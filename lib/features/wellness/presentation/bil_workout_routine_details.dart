@@ -93,7 +93,22 @@ class _BilWorkoutRoutineDetailsPageState
       );
       return;
     }
-    await context.push('/plans?focus=subscription');
+    Future<void> showPlans() async {
+      await context.push<void>('/plans?focus=subscription');
+    }
+
+    if (verified?.plan == CommercePlan.free) {
+      final opened = await showVerifiedFreeFeatureUpgradePreview(
+        context,
+        ref,
+        feature: PremiumGateFeature.workoutLibrary,
+        tier: 'BIL PREMIUM',
+        onVerifiedConfirm: showPlans,
+      );
+      if (!opened) return;
+    } else {
+      await showPlans();
+    }
     if (!mounted) return;
     // Purchase and restore complete at the verified server boundary. Discard
     // the pre-paywall snapshot before deciding whether paid media can render.
@@ -158,6 +173,18 @@ class _BilWorkoutRoutineDetailsPageState
                 Text(item.description),
                 const SizedBox(height: 16),
                 _RoutineMeta(item: item),
+                if (_workoutPresenterMetadata(context, item) case final metadata
+                    when metadata.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 6,
+                    children: [
+                      for (final entry in metadata)
+                        _MetaLabel(icon: entry.icon, text: entry.text),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 24),
                 if (locked)
                   _LockedWorkoutPanel(minimumAccess: item.minimumAccess)

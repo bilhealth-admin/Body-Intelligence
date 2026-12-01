@@ -2,11 +2,13 @@ import 'dart:convert';
 
 import 'package:body_intelligence_log/app/services/local_data_lifecycle_service.dart';
 import 'package:body_intelligence_log/data/database/app_database.dart';
+import 'package:body_intelligence_log/data/database/nutrient_evidence.dart';
 import 'package:body_intelligence_log/data/repositories/challenge_repository.dart';
 import 'package:body_intelligence_log/data/repositories/food_repository.dart';
 import 'package:body_intelligence_log/data/repositories/weight_repository.dart';
 import 'package:body_intelligence_log/data/repositories/daily_log_repository.dart';
 import 'package:body_intelligence_log/data/repositories/user_profile_repository.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -15,6 +17,15 @@ void main() {
 
   setUp(() => database = AppDatabase.forTesting(NativeDatabase.memory()));
   tearDown(() => database.close());
+
+  Future<void> addMeasurement() => database
+      .into(database.bodyMeasurementEntries)
+      .insert(
+        BodyMeasurementEntriesCompanion.insert(
+          dayKey: '2026-11-27',
+          waistCm: const Value(82.5),
+        ),
+      );
 
   test(
     'export includes every durable local collection and schema metadata',
@@ -41,6 +52,7 @@ void main() {
       await ChallengeRepository(
         database,
       ).start(type: 'water', title: 'Export challenge', targetDays: 7);
+      await addMeasurement();
 
       final json =
           jsonDecode(
@@ -53,6 +65,9 @@ void main() {
       expect(json['schemaVersion'], 23);
       expect(json['selectedDisplayUnits'], 'imperial');
       expect(json['profile'], isNotNull);
+      final measurement = (json['bodyMeasurements'] as List).single as Map;
+      expect(measurement['dayKey'], '2026-11-27');
+      expect(measurement['waistCm'], 82.5);
       for (final key in const [
         'goals',
         'planSettings',
@@ -152,12 +167,17 @@ void main() {
     await ChallengeRepository(
       database,
     ).start(type: 'protein', title: 'Delete challenge', targetDays: 7);
+    await addMeasurement();
 
     await LocalDataLifecycleService(database).clearAll();
 
     expect(await database.select(database.userProfile).get(), isEmpty);
     expect(await database.select(database.foods).get(), isEmpty);
     expect(await database.select(database.challenges).get(), isEmpty);
+    expect(
+      await database.select(database.bodyMeasurementEntries).get(),
+      isEmpty,
+    );
     expect(await database.select(database.planSettings).get(), isEmpty);
     expect(await database.select(database.personalExperiments).get(), isEmpty);
     expect(
@@ -165,4 +185,102 @@ void main() {
       isEmpty,
     );
   });
+
+  test(
+    'portable meal export keeps calendar, identity, and unknown values',
+    () async {
+      const uuid = '975c089a-d08e-452d-8078-ffdc8637ee4d';
+      final mealId = await database
+          .into(database.meals)
+          .insert(
+            MealsCompanion.insert(
+              uuid: const Value(uuid),
+              date: DateTime.utc(2026, 11, 26, 12, 30),
+              dayKey: '2026-11-27',
+              type: const Value('lunch'),
+              name: const Value('private manual title'),
+            ),
+          );
+      final foodId = await database
+          .into(database.foods)
+          .insert(
+            FoodsCompanion.insert(
+              name: 'Private food name',
+              calories: 0,
+              protein: 0,
+              carbs: 0,
+              fats: 0,
+            ),
+          );
+      Future<void> saveItem({
+        required double calories,
+        required double protein,
+        double? carbohydrates,
+        required double fat,
+        DateTime? deletedAt,
+      }) async {
+        await database
+            .into(database.mealItems)
+            .insert(
+              MealItemsCompanion.insert(
+                mealId: mealId,
+                foodId: foodId,
+                calories: Value(calories),
+                protein: Value(protein),
+                carbs: Value(carbohydrates ?? 0),
+                fats: Value(fat),
+                deletedAt: Value(deletedAt),
+                nutrientEvidenceMask: Value(
+                  NutrientEvidenceMask.fromValues(
+                    calories: calories,
+                    protein: protein,
+                    carbohydrates: carbohydrates,
+                    fat: fat,
+                  ),
+                ),
+              ),
+            );
+      }
+
+      await saveItem(calories: 120, protein: 5, carbohydrates: 8, fat: 0);
+      await saveItem(calories: 80, protein: 3, fat: 0);
+      await saveItem(
+        calories: 900,
+        protein: 50,
+        fat: 9,
+        deletedAt: DateTime(2026, 11, 28),
+      );
+
+      final lifecycle = LocalDataLifecycleService(database);
+      final day = DateTime(2026, 11, 27);
+      final rows = (await lifecycle.exportPortableMealSummariesCsv(
+        from: day,
+        to: day,
+      )).split('\r\n');
+      expect(rows, [
+        '"summarySchema","mealUuid","dayKey","mealDateUtc","mealType",'
+            '"itemCount","caloriesKcal","proteinG","carbohydratesG","fatG"',
+        '"bil-meal-summary-v1","$uuid","2026-11-27","2026-11-26T12:30:00.000Z",'
+            '"lunch","2","200.0","8.0","","0.0"',
+      ]);
+      expect(
+        await lifecycle.exportPortableMealSummariesCsv(),
+        rows.join('\r\n'),
+      );
+      expect(
+        (await lifecycle.exportPortableMealSummariesCsv(
+          to: DateTime(2026, 11, 26),
+        )).split('\r\n'),
+        [rows.first],
+      );
+      expect(
+        (await lifecycle.exportCsvFiles()).keys,
+        unorderedEquals([
+          'BIL-progress.csv',
+          'BIL-meal-nutrition.csv',
+          'BIL-exercise.csv',
+        ]),
+      );
+    },
+  );
 }

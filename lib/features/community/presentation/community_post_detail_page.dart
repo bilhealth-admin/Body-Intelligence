@@ -58,6 +58,7 @@ class _CommunityPostDetailPageState extends State<_CommunityPostDetailPage> {
   bool _followBusy = false;
   int? _viewCount;
   CommunityProfileOverview? _authorProfile;
+  int _authorProfileRead = 0;
   String? _authorMembershipTier;
   final Set<String> _busyComments = <String>{};
   final Set<String> _membershipTierResolvedUsers = <String>{};
@@ -124,21 +125,39 @@ class _CommunityPostDetailPageState extends State<_CommunityPostDetailPage> {
     }
   });
 
-  Future<void> _loadAuthorProfile() => _runDetailOwner(() async {
-    if (!widget.repository.useServerCommunityReferenceParity) return;
-    if (widget.post.authorId == widget.repository.currentUserId) return;
-    try {
-      final profile = await widget.repository.loadProfileOverview(
-        widget.post.authorId,
-      );
-      _detailOwnerScope.check();
-      if (mounted && _detailOwnerIsCurrent) {
-        setState(() => _authorProfile = profile);
-      }
-    } on Object {
-      // The post remains readable if the relationship affordance cannot load.
-    }
-  });
+  Future<void> _loadAuthorProfile({bool afterVisit = false}) =>
+      _runDetailOwner(() async {
+        if (_followBusy || !widget.repository.useServerCommunityReferenceParity)
+          return;
+        if (widget.post.authorId == widget.repository.currentUserId) return;
+        final generation = ++_authorProfileRead;
+        if (afterVisit) setState(() => _followBusy = true);
+        try {
+          final profile = await widget.repository.loadProfileOverview(
+            widget.post.authorId,
+          );
+          _detailOwnerScope.check();
+          if (mounted &&
+              _detailOwnerIsCurrent &&
+              generation == _authorProfileRead) {
+            setState(() => _authorProfile = profile);
+          }
+        } on Object {
+          if (afterVisit &&
+              mounted &&
+              _detailOwnerIsCurrent &&
+              generation == _authorProfileRead) {
+            setState(() => _authorProfile = null);
+          }
+        } finally {
+          if (afterVisit &&
+              mounted &&
+              _detailOwnerIsCurrent &&
+              generation == _authorProfileRead) {
+            setState(() => _followBusy = false);
+          }
+        }
+      });
 
   Future<void> _toggleAuthorFollow() => _runDetailOwner(() async {
     final profile = _authorProfile;
@@ -318,14 +337,12 @@ class _CommunityPostDetailPageState extends State<_CommunityPostDetailPage> {
     }
   });
 
-  void _retry() {
-    setState(() {
-      _loading = _loadInitial();
-    });
-  }
+  void _retry() => unawaited(_refresh());
 
   Future<void> _refresh() => _runDetailOwner(() async {
-    if (_submitting || _busyComments.isNotEmpty || _likingPost) return;
+    if (_refreshing || _submitting || _busyComments.isNotEmpty || _likingPost) {
+      return;
+    }
     final future = _loadInitial();
     setState(() {
       _loading = future;
@@ -708,21 +725,8 @@ class _CommunityPostDetailPageState extends State<_CommunityPostDetailPage> {
         _busyComments.remove(comment.id);
         await _refresh();
       }
-      if (mounted &&
-          _detailOwnerIsCurrent &&
-          action != 'delete' &&
-          action != 'block') {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              communityText(
-                context,
-                'Report sent for human review.',
-                'تم إرسال البلاغ للمراجعة البشرية.',
-              ),
-            ),
-          ),
-        );
+      if (mounted && _detailOwnerIsCurrent && action == 'report') {
+        showCommunityReportOnFile(context);
       }
     } on CommunityOwnerOperationCancelled {
       rethrow;

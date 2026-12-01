@@ -1,5 +1,6 @@
 import '../domain/coach_context_snapshot.dart';
 import 'coach_cloud_request.dart';
+import 'coach_provider_timeout.dart';
 import 'local_model_gateway_stub.dart'
     if (dart.library.io) 'local_model_gateway_io.dart'
     as implementation;
@@ -13,6 +14,7 @@ enum CoachServiceStatus {
   quotaExhausted,
   creditsRequired,
   safetyBlocked,
+  providerTimedOut,
   temporarilyUnavailable,
 }
 
@@ -33,6 +35,8 @@ CoachServiceStatus coachServiceStatusForFunctionError(
   (402, 'ai_usage_exhausted') => CoachServiceStatus.creditsRequired,
   (402, _) => CoachServiceStatus.quotaExhausted,
   (422, 'ai_safety_blocked') => CoachServiceStatus.safetyBlocked,
+  _ when CoachProviderTimeout.matches(status, code) =>
+    CoachServiceStatus.providerTimedOut,
   _ => CoachServiceStatus.temporarilyUnavailable,
 };
 
@@ -42,7 +46,8 @@ bool coachServiceStatusAllowsAutomaticSpeech(CoachServiceStatus status) =>
     status != CoachServiceStatus.safetyBlocked;
 
 bool coachServiceStatusAllowsSameRequestRetry(CoachServiceStatus status) =>
-    status == CoachServiceStatus.temporarilyUnavailable;
+    status == CoachServiceStatus.temporarilyUnavailable ||
+    status == CoachServiceStatus.providerTimedOut;
 
 class CoachConversationTurn {
   const CoachConversationTurn({required this.role, required this.content});

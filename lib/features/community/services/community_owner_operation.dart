@@ -4,6 +4,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../auth/retryable_auth_session.dart';
 
+/// The initial notification is a snapshot. Use the live session for that
+/// event so a replay cannot replace it. Subsequent notifications keep their
+/// delivered owner, including a genuine A -> B -> A transition.
+Session? communityOwnerEventSession(AuthState state, Session? current) =>
+    state.event == AuthChangeEvent.initialSession ? current : state.session;
+
 class CommunityOwnerOperationCancelled extends AuthException {
   const CommunityOwnerOperationCancelled()
     : super('Community operation owner changed');
@@ -32,7 +38,10 @@ class CommunityOwnerOperation {
     var deliveredOwner = client.auth.currentUser?.id;
     _auth = client.auth.onAuthStateChange.listen(
       (state) {
-        final next = state.session?.user.id;
+        final next = communityOwnerEventSession(
+          state,
+          client.auth.currentSession,
+        )?.user.id;
         if (next != deliveredOwner) {
           _cancelled = true;
         }

@@ -17,14 +17,18 @@ Future<bool> showProductReviewSubmissionDialog(
   BuildContext context, {
   required String barcode,
   ProductIdentity? suggestedProduct,
+  bool isLabelBackedCorrection = false,
 }) async {
   final languageCode = BilLocalePolicy.canonicalTag(
     Localizations.localeOf(context),
   );
   String t(String en, String ar) =>
       communityTextForLanguage(languageCode, en, ar);
-  if (!AppEnvironment.cloudConfigured ||
-      Supabase.instance.client.auth.currentUser == null) {
+  final client = AppEnvironment.cloudConfigured
+      ? Supabase.instance.client
+      : null;
+  final ownerId = client?.auth.currentUser?.id;
+  if (ownerId == null) {
     final signIn = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => BilPearlMaterialAlertDialog(
@@ -58,6 +62,9 @@ Future<bool> showProductReviewSubmissionDialog(
           barcode: barcode,
           suggestedProduct: suggestedProduct,
           languageCode: languageCode,
+          ownerId: ownerId,
+          repository: CommunityRepository(client!),
+          isLabelBackedCorrection: isLabelBackedCorrection,
         ),
       ) ??
       false;
@@ -67,12 +74,18 @@ class _ProductReviewSubmissionDialog extends StatefulWidget {
   const _ProductReviewSubmissionDialog({
     required this.barcode,
     required this.languageCode,
+    required this.ownerId,
+    required this.repository,
+    required this.isLabelBackedCorrection,
     this.suggestedProduct,
   });
 
   final String barcode;
   final ProductIdentity? suggestedProduct;
   final String languageCode;
+  final String ownerId;
+  final CommunityRepository repository;
+  final bool isLabelBackedCorrection;
 
   @override
   State<_ProductReviewSubmissionDialog> createState() =>
@@ -89,6 +102,7 @@ class _ProductReviewSubmissionDialogState
   late final TextEditingController note;
   late ProductKind kind;
   bool submitting = false;
+  bool shareLabel = false;
 
   bool get arabic => widget.languageCode == 'ar';
   String _t(String en, String ar) =>
@@ -140,21 +154,27 @@ class _ProductReviewSubmissionDialogState
   }
 
   Future<void> _submit() async {
+    if (submitting || (widget.isLabelBackedCorrection && !shareLabel)) return;
     if (!(formKey.currentState?.validate() ?? false)) return;
     setState(() => submitting = true);
     try {
-      await CommunityRepository(Supabase.instance.client).submitProductReview(
-        ProductReviewDraft(
-          name: name.text.trim(),
-          barcode: widget.barcode,
-          kind: kind,
-          brand: _optional(brand.text),
-          countryCode: _optional(country.text),
-          evidenceUrl: _optional(evidence.text),
-          note: _optional(note.text),
-          observedSource: widget.suggestedProduct?.source,
-          observedConfidence: widget.suggestedProduct?.confidence,
+      await widget.repository.runForCommunityOwner(
+        () => widget.repository.submitProductReview(
+          ProductReviewDraft(
+            name: name.text.trim(),
+            barcode: widget.barcode,
+            kind: kind,
+            brand: _optional(brand.text),
+            countryCode: _optional(country.text),
+            evidenceUrl: _optional(evidence.text),
+            note: _optional(note.text),
+            observedSource: widget.suggestedProduct?.source,
+            observedConfidence: widget.suggestedProduct?.confidence,
+            isLabelBackedCorrection: widget.isLabelBackedCorrection,
+          ),
         ),
+        ownerId: widget.ownerId,
+        isCurrentOwner: () => mounted,
       );
       if (mounted) Navigator.pop(context, true);
     } on CommunityTextPolicyException catch (error) {
@@ -187,7 +207,11 @@ class _ProductReviewSubmissionDialogState
 
   @override
   Widget build(BuildContext context) => BilPearlMaterialAlertDialog(
-    title: Text(_t('Submit product for review', 'إرسال منتج للمراجعة')),
+    title: Text(
+      widget.isLabelBackedCorrection
+          ? _t('Suggest a product correction', 'اقتراح تصحيح للمنتج')
+          : _t('Submit product for review', 'إرسال منتج للمراجعة'),
+    ),
     content: SizedBox(
       width: 480,
       child: Form(
@@ -197,10 +221,15 @@ class _ProductReviewSubmissionDialogState
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                _t(
-                  'This product will not become verified or searchable until a moderator reviews it. Do not submit estimated nutrition values.',
-                  'لن يصبح المنتج موثقًا أو ظاهرًا في البحث حتى يراجعه مشرف. لا تُرسل قيمًا غذائية تخمينية.',
-                ),
+                widget.isLabelBackedCorrection
+                    ? _t(
+                        'Share a link to a public product label and describe the correction. Your diary stays private, and a moderator reviews the suggestion.',
+                        'أرسل رابطًا عامًا لملصق المنتج واشرح التصحيح. تبقى يومياتك خاصة ويراجع المشرف الاقتراح.',
+                      )
+                    : _t(
+                        'This product will not become verified or searchable until a moderator reviews it. Do not submit estimated nutrition values.',
+                        'لن يصبح المنتج موثقًا أو ظاهرًا في البحث حتى يراجعه مشرف. لا تُرسل قيمًا غذائية تخمينية.',
+                      ),
               ),
               const SizedBox(height: 16),
               TextFormField(
@@ -279,12 +308,22 @@ class _ProductReviewSubmissionDialogState
                 controller: evidence,
                 keyboardType: TextInputType.url,
                 decoration: InputDecoration(
-                  labelText: _t(
-                    'Evidence URL (optional)',
-                    'رابط المصدر (اختياري)',
-                  ),
+                  labelText: widget.isLabelBackedCorrection
+                      ? _t(
+                          'Public product label link',
+                          'رابط ملصق المنتج العام',
+                        )
+                      : _t('Evidence URL (optional)', 'رابط المصدر (اختياري)'),
                 ),
                 validator: (value) {
+                  if (widget.isLabelBackedCorrection) {
+                    return ProductReviewDraft.publicLabelUrl(value) != null
+                        ? null
+                        : _t(
+                            'Enter a public HTTPS link to the product label',
+                            'أدخل رابط HTTPS عامًا لملصق المنتج',
+                          );
+                  }
                   final text = value?.trim() ?? '';
                   if (text.isEmpty) return null;
                   final uri = Uri.tryParse(text);
@@ -300,12 +339,33 @@ class _ProductReviewSubmissionDialogState
                 maxLength: 1000,
                 maxLines: 3,
                 decoration: InputDecoration(
-                  labelText: _t(
-                    'Note for reviewer (optional)',
-                    'ملاحظة للمراجع (اختياري)',
+                  labelText: widget.isLabelBackedCorrection
+                      ? _t('What needs correcting?', 'ما الذي يحتاج إلى تصحيح؟')
+                      : _t(
+                          'Note for reviewer (optional)',
+                          'ملاحظة للمراجع (اختياري)',
+                        ),
+                ),
+                validator: (value) =>
+                    widget.isLabelBackedCorrection &&
+                        (value?.trim().isEmpty ?? true)
+                    ? _t('Describe the correction', 'اشرح التصحيح المطلوب')
+                    : null,
+              ),
+              if (widget.isLabelBackedCorrection)
+                CheckboxListTile(
+                  value: shareLabel,
+                  contentPadding: EdgeInsets.zero,
+                  onChanged: submitting
+                      ? null
+                      : (value) => setState(() => shareLabel = value ?? false),
+                  title: Text(
+                    _t(
+                      'Share this correction and label link for review',
+                      'مشاركة التصحيح ورابط الملصق للمراجعة',
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         ),
@@ -317,7 +377,9 @@ class _ProductReviewSubmissionDialogState
         child: Text(_t('Cancel', 'إلغاء')),
       ),
       FilledButton(
-        onPressed: submitting ? null : _submit,
+        onPressed: submitting || (widget.isLabelBackedCorrection && !shareLabel)
+            ? null
+            : _submit,
         child: submitting
             ? const SizedBox.square(
                 dimension: 20,

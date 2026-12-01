@@ -19,7 +19,10 @@ class CommunityAccountVisit extends ChangeNotifier {
     _auth = auth?.onAuthStateChange.listen(
       (state) {
         if (_disposed) return;
-        final next = state.session?.user.id;
+        final next = communityOwnerEventSession(
+          state,
+          auth?.currentSession,
+        )?.user.id;
         if (next == _deliveredOwner) return;
         _deliveredOwner = next;
         _epoch++;

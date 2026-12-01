@@ -7,10 +7,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/localization/bil_locale_policy.dart';
-import '../../../app/theme/bil_semantic_icons.dart';
+import '../../commerce/domain/commerce_plan.dart';
+import '../../commerce/domain/subscription_state.dart';
+import '../../commerce/presentation/premium_access_lock.dart';
 import '../../commerce/presentation/premium_label_badge.dart';
+import '../../commerce/providers/commerce_providers.dart';
+import '../../profile/providers/profile_auth_identity_provider.dart';
 import '../../profile/providers/user_profile_provider.dart';
 import '../domain/nutrition_pathway.dart';
+import '../domain/nutrition_pathway_access_policy.dart';
 import '../domain/nutrition_pathway_catalog.dart';
 import '../domain/nutrition_pathway_localizer.dart';
 import '../../nutrition/presentation/nutrition_copy.dart';
@@ -24,6 +29,21 @@ class NutritionPathwaysPage extends ConsumerWidget {
       Localizations.localeOf(context),
     );
     final activeId = ref.watch(activeNutritionPathwayProvider).value;
+    final subscription = ref
+        .watch(verifiedSubscriptionAccessProvider)
+        .asData
+        ?.value;
+    final identity = ref.watch(profileAuthIdentityProvider).asData?.value;
+    final localFree = identity?.isAuthenticated == false;
+    final resolved =
+        subscription?.authority == EntitlementAuthority.verifiedServer;
+    final showPremiumOffer = resolved
+        ? subscription?.plan == CommercePlan.free
+        : localFree;
+    bool? premiumAccess(NutritionPathway plan) => resolved || localFree
+        ? nutritionPathwayAccessGranted(plan, subscription)
+        : null;
+
     void open(NutritionPathway plan) =>
         context.push('/nutrition-plans/${Uri.encodeComponent(plan.id)}');
 
@@ -88,18 +108,20 @@ class NutritionPathwaysPage extends ConsumerWidget {
         body: ListView(
           padding: const EdgeInsets.only(bottom: 32),
           children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: PremiumLabelBadge(
-                  key: Key('nutrition-pathways-premium-page-label'),
-                  semanticLabel: nutritionText(context, 'Premium', 'مميز'),
-                  onTap: () => context.push('/plans'),
+            if (showPremiumOffer) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: PremiumLabelBadge(
+                    key: const Key('nutrition-pathways-premium-page-label'),
+                    semanticLabel: nutritionText(context, 'Premium', 'مميز'),
+                    onTap: () => context.push('/plans'),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 12),
+              const SizedBox(height: 12),
+            ],
             SizedBox(
               // Keep the approved normal-size card; scaled Arabic/native fonts
               // and the optional current-plan chip need extra vertical space.
@@ -118,6 +140,7 @@ class NutritionPathwaysPage extends ConsumerWidget {
                   plan: nutritionPathways[index],
                   localeTag: localeTag,
                   selected: activeId == nutritionPathways[index].id,
+                  hasAccess: premiumAccess(nutritionPathways[index]),
                   onOpen: open,
                 ),
               ),
@@ -136,6 +159,7 @@ class NutritionPathwaysPage extends ConsumerWidget {
                 plan: plan,
                 localeTag: localeTag,
                 selected: activeId == plan.id,
+                hasAccess: premiumAccess(plan),
                 onOpen: open,
               ),
             ),
@@ -151,11 +175,13 @@ class _HeroCard extends StatelessWidget {
     required this.plan,
     required this.localeTag,
     required this.selected,
+    required this.hasAccess,
     required this.onOpen,
   });
   final NutritionPathway plan;
   final String localeTag;
   final bool selected;
+  final bool? hasAccess;
   final ValueChanged<NutritionPathway> onOpen;
 
   @override
@@ -185,6 +211,7 @@ class _HeroCard extends StatelessWidget {
                     plan: plan,
                     localeTag: localeTag,
                     surface: 'hero',
+                    hasAccess: hasAccess,
                   ),
                 ),
               ],
@@ -235,11 +262,13 @@ class _PlanRow extends StatelessWidget {
     required this.plan,
     required this.localeTag,
     required this.selected,
+    required this.hasAccess,
     required this.onOpen,
   });
   final NutritionPathway plan;
   final String localeTag;
   final bool selected;
+  final bool? hasAccess;
   final ValueChanged<NutritionPathway> onOpen;
 
   @override
@@ -272,6 +301,7 @@ class _PlanRow extends StatelessWidget {
               plan: plan,
               localeTag: localeTag,
               surface: 'row',
+              hasAccess: hasAccess,
               compact: true,
             ),
             const SizedBox(width: 7),
@@ -294,20 +324,35 @@ class _PathwayAccessBadge extends StatelessWidget {
     required this.plan,
     required this.localeTag,
     required this.surface,
+    required this.hasAccess,
     this.compact = false,
   });
 
   final NutritionPathway plan;
   final String localeTag;
   final String surface;
+  final bool? hasAccess;
   final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    final premium = plan.access == NutritionPathwayAccess.premium;
+    final key = Key('nutrition-pathway-access-$surface-${plan.id}');
+    if (plan.access == NutritionPathwayAccess.premium) {
+      final access = hasAccess;
+      if (access == null) return const SizedBox.shrink();
+      return PremiumAccessLock(
+        key: key,
+        unlocked: access,
+        dimension: compact ? 24 : 28,
+        semanticLabel: access
+            ? '${nutritionTextForLanguage(localeTag, 'Premium', 'مميز')}, '
+                  '${nutritionTextForLanguage(localeTag, 'Active', 'مفعّل')}'
+            : nutritionTextForLanguage(localeTag, 'Premium', 'مميز'),
+      );
+    }
     final label = nutritionTextForLanguage(localeTag, 'Free', 'مجاني');
     return Container(
-      key: Key('nutrition-pathway-access-$surface-${plan.id}'),
+      key: key,
       constraints: BoxConstraints(maxWidth: compact ? 112 : 132),
       padding: EdgeInsets.symmetric(
         horizontal: compact ? 8 : 11,
@@ -315,14 +360,10 @@ class _PathwayAccessBadge extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(99),
-        gradient: LinearGradient(
-          colors: premium
-              ? const [Color(0xFFFFF0B7), Color(0xFFE4AD35)]
-              : const [Color(0xFFE2FAF5), Color(0xFFAFE8DC)],
+        gradient: const LinearGradient(
+          colors: [Color(0xFFE2FAF5), Color(0xFFAFE8DC)],
         ),
-        border: Border.all(
-          color: premium ? const Color(0xFFD99B26) : const Color(0xFF58B9A7),
-        ),
+        border: Border.all(color: const Color(0xFF58B9A7)),
         boxShadow: const [
           BoxShadow(
             color: Color(0x24000000),
@@ -335,27 +376,22 @@ class _PathwayAccessBadge extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            premium ? BilSemanticIcons.subscription : Icons.lock_open_rounded,
-            semanticLabel: premium
-                ? nutritionTextForLanguage(localeTag, 'Premium', 'مميز')
-                : null,
+            Icons.lock_open_rounded,
             size: compact ? 14 : 16,
-            color: premium ? const Color(0xFF4C3300) : const Color(0xFF006D60),
+            color: const Color(0xFF006D60),
           ),
-          if (!premium) ...[
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: const Color(0xFF006D60),
-                  fontWeight: FontWeight.w900,
-                ),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: const Color(0xFF006D60),
+                fontWeight: FontWeight.w900,
               ),
             ),
-          ],
+          ),
         ],
       ),
     );

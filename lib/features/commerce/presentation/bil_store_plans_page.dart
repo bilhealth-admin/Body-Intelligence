@@ -1,4 +1,5 @@
 import '../../../shared/widgets/bil_page_heading.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -6,7 +7,10 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/localization/app_localizations.dart';
+import '../domain/commerce_entitlement.dart';
 import '../domain/commerce_plan.dart';
+import '../domain/subscription_lifecycle.dart';
+import '../domain/subscription_provider.dart';
 import '../domain/subscription_state.dart';
 import '../domain/market_offer_policy.dart';
 import '../domain/store_catalog_configuration.dart';
@@ -21,6 +25,7 @@ import 'bil_store_copy.dart';
 
 part 'bil_store_plans_presentation.dart';
 part 'bil_store_plans_catalog_policy.dart';
+part 'bil_store_plans_render.dart';
 
 /// The production plan route. It no longer embeds legacy or synthetic prices.
 class BilStorePlansPage extends ConsumerStatefulWidget {
@@ -101,9 +106,11 @@ class _BilStorePlansPageState extends ConsumerState<BilStorePlansPage>
     if (store != null &&
         (store.state == VerifiedStoreState.purchasePending ||
             const {
+              'restore_timeout',
               'purchase_status_unknown',
               'verification_failed',
               'restore_verification_failed',
+              'market_plan_mismatch',
               'store_finish_pending',
               'purchase_owned_by_another_account',
             }.contains(store.messageCode))) {
@@ -143,6 +150,7 @@ class _BilStorePlansPageState extends ConsumerState<BilStorePlansPage>
     }
     setState(() {
       _purchaseFeedbackKey = switch (boost.presentationErrorCode) {
+        'purchase_cancelled' => null,
         'purchase_status_unknown' => 'purchase_confirmation_pending',
         'license_unlicensed' => 'license_unlicensed',
         'play_license_recovered' => 'play_license_recovered',
@@ -188,8 +196,12 @@ class _BilStorePlansPageState extends ConsumerState<BilStorePlansPage>
         store.state == VerifiedStoreState.verified &&
         _lastStoreState != VerifiedStoreState.verified;
     final settledRestore =
-        store.messageCode == 'no_restorable_purchases' &&
-        _lastStoreMessage != 'no_restorable_purchases';
+        const {
+          'no_restorable_purchases',
+          'restore_expired',
+          'restore_inactive',
+        }.contains(store.messageCode) &&
+        _lastStoreMessage != store.messageCode;
     // An authentic inactive receipt is settled without a paid grant. Refresh
     // mounted surfaces immediately, not only after an active purchase. Empty
     // store history also uses this message: it triggers a read, never a local
@@ -232,6 +244,8 @@ class _BilStorePlansPageState extends ConsumerState<BilStorePlansPage>
       'subscription_verified',
       'ai_boost_verified',
       'no_restorable_purchases',
+      'restore_expired',
+      'restore_inactive',
     }.contains(store.messageCode)) {
       conflict.clearAfterVerifiedOwnership(store.lastVerifiedProductId);
     }
@@ -285,13 +299,21 @@ class _BilStorePlansPageState extends ConsumerState<BilStorePlansPage>
   Future<void> _restorePurchases() async {
     final catalog = _catalog;
     final store = widget.store ?? _ownedStore;
-    if (catalog == null || _restoring || store?.busy == true) return;
+    if (catalog == null || _restoring) return;
+    if (store?.busy == true) {
+      const messageKey = 'restore_blocked_busy';
+      setState(() {
+        _purchaseFeedbackKey = messageKey;
+        _purchaseFeedbackIsError = false;
+      });
+      return;
+    }
     setState(() {
       _restoring = true;
       _purchaseFeedbackKey = 'restore_checking';
       _purchaseFeedbackIsError = false;
     });
-    var messageKey = 'restore_checked';
+    String messageKey;
     try {
       final operation = catalog.restorePurchases();
       try {
@@ -308,19 +330,22 @@ class _BilStorePlansPageState extends ConsumerState<BilStorePlansPage>
       messageKey = switch (store?.messageCode) {
         'subscription_verified' => 'restore_verified',
         'no_restorable_purchases' => 'restore_none',
+        'restore_expired' => 'restore_expired',
+        'restore_inactive' => 'restore_inactive',
         'restore_cancelled' => 'restore_cancelled',
         'restore_unconfirmed' => 'restore_unconfirmed',
+        'restore_timeout' => 'restore_timeout',
         'authentication_required' => 'restore_sign_in',
         'restore_failed' => 'restore_failed',
         'purchase_status_unknown' => 'purchase_confirmation_pending',
+        'market_plan_mismatch' => 'market_plan_mismatch',
         'store_finish_pending' => 'purchase_verification_unavailable',
-        'purchase_owned_by_another_account' =>
-          'purchase_owned_by_another_account',
+        'purchase_owned_by_another_account' => 'restore_ownership_conflict',
         'restore_verification_failed' ||
         'verification_failed' ||
         'reconciliation_verification_failed' => 'restore_verification_failed',
         _ when store?.state == VerifiedStoreState.failed => 'restore_failed',
-        _ => 'restore_checked',
+        _ => 'restore_unconfirmed',
       };
     } on TimeoutException {
       messageKey = 'restore_timeout';
@@ -330,25 +355,16 @@ class _BilStorePlansPageState extends ConsumerState<BilStorePlansPage>
     if (!mounted) return;
     setState(() {
       _restoring = false;
-      // The routine completed check already has its existing SnackBar below.
-      // Keep unresolved/verified transaction outcomes persistent, without
-      // duplicating this transient acknowledgement above the purchase CTA.
-      _purchaseFeedbackKey = messageKey == 'restore_checked'
-          ? null
-          : messageKey;
+      _purchaseFeedbackKey = messageKey;
       _purchaseFeedbackIsError = const {
         'restore_failed',
         'restore_timeout',
         'restore_verification_failed',
-        'purchase_owned_by_another_account',
+        'market_plan_mismatch',
+        'restore_ownership_conflict',
       }.contains(messageKey);
     });
-    final locale = Localizations.localeOf(context).toLanguageTag();
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(_purchaseFeedbackText(locale, messageKey))),
-      );
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
   }
 
   Future<void> _requestPurchase(BilStoreOfferMetadata offer) async {
@@ -432,8 +448,13 @@ class _BilStorePlansPageState extends ConsumerState<BilStorePlansPage>
       final visit = ref.read(verifiedEntitlementOwnerVisitProvider);
       setState(() => _requestedCheckoutVisit = visit);
     }
+    final marketMismatch = store?.messageCode == 'market_plan_mismatch';
     final message = ownershipBlocked
         ? BilStoreCopy.text(locale, 'purchase_owned_by_another_account')
+        : marketMismatch
+        ? BilStoreCopy.text(locale, 'market_plan_mismatch')
+        : store?.messageCode == 'restore_timeout'
+        ? BilStoreCopy.text(locale, 'restore_timeout')
         : unresolved
         ? BilStoreCopy.text(locale, 'purchase_reconciliation_failed')
         : copy.text(
@@ -495,200 +516,5 @@ class _BilStorePlansPageState extends ConsumerState<BilStorePlansPage>
   }
 
   @override
-  Widget build(BuildContext context) {
-    final locale = Localizations.localeOf(context).toLanguageTag();
-    final scheme = Theme.of(context).colorScheme;
-    final pageBackground = scheme.brightness == Brightness.dark
-        ? scheme.surface
-        : Colors.white;
-    final pageForeground = scheme.brightness == Brightness.dark
-        ? scheme.onSurface
-        : const Color(0xFF171717);
-    // Only a completed server decision may name a current plan. Catalog
-    // readiness says nothing about the signed-in account's existing access.
-    AsyncValue<SubscriptionState>? accountAccess;
-    CommercePlan? currentPlan;
-    CommercePlan? authoritativePlan;
-    var refreshingKnownFree = false;
-    (int, int)? slowRead;
-    try {
-      final access = ref.watch(verifiedSubscriptionPresentationProvider);
-      accountAccess = access;
-      currentPlan = _verifiedPlan(access);
-      final authority = ref.watch(verifiedSubscriptionAccessProvider);
-      authoritativePlan = _verifiedPlan(authority);
-      refreshingKnownFree =
-          currentPlan == CommercePlan.free && authority.isLoading;
-      if (!authority.isLoading) {
-        _retriedPendingVisit = null;
-        _requestedCheckoutVisit = null;
-      } else if ((currentPlan == null || currentPlan == CommercePlan.free) &&
-          ref.watch(verifiedEntitlementOwnerIdProvider) != null) {
-        final generation = ref
-            .read(verifiedSubscriptionReadWitnessProvider)
-            .generation;
-        final visit = ref.watch(verifiedEntitlementOwnerVisitProvider);
-        final overdue = ref.watch(_plansReadDeadline(generation)).asData?.value;
-        if (overdue == true && _requestedCheckoutVisit == visit) {
-          slowRead = (generation, visit);
-        }
-      }
-    } on StateError {
-      // Standalone previews have no account authority or native checkout.
-      currentPlan = CommercePlan.free;
-      authoritativePlan = CommercePlan.free;
-    }
-    final store = widget.store ?? _ownedStore;
-    PurchaseOwnershipConflictStore? ownershipConflict;
-    try {
-      ownershipConflict = ref.watch(purchaseOwnershipConflictStoreProvider);
-    } on StateError {
-      ownershipConflict = null;
-    }
-    final blockedPurchaseKinds =
-        ownershipConflict?.blockedKinds ?? const <BilStoreProductKind>{};
-    final purchaseFeedbackKey =
-        _purchaseFeedbackKey == 'purchase_owned_by_another_account'
-        ? null
-        : _purchaseFeedbackKey;
-    return Scaffold(
-      backgroundColor: pageBackground,
-      appBar: AppBar(
-        backgroundColor: pageBackground,
-        foregroundColor: pageForeground,
-        surfaceTintColor: Colors.transparent,
-        scrolledUnderElevation: 0,
-        leading: IconButton(
-          tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-          onPressed: _leavePlans,
-          icon: const Icon(Icons.close_rounded),
-        ),
-        centerTitle: true,
-        title: Text(
-          BilStoreCopy.text(locale, 'plans'),
-          style: bilPageHeadingStyle(context, color: pageForeground),
-        ),
-      ),
-      body: Column(
-        children: [
-          if (slowRead != null)
-            _slowAccessStatus(slowRead.$1, slowRead.$2)
-          else if (accountAccess?.isLoading == true &&
-              currentPlan == null &&
-              ref.watch(verifiedEntitlementOwnerIdProvider) != null)
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: TextButton(
-                key: const Key('store-request-account-refresh'),
-                onPressed:
-                    _retriedPendingVisit ==
-                        ref.watch(verifiedEntitlementOwnerVisitProvider)
-                    ? null
-                    : () => _retrySlowRead(
-                        ref
-                            .read(verifiedSubscriptionReadWitnessProvider)
-                            .generation,
-                        ref.read(verifiedEntitlementOwnerVisitProvider),
-                      ),
-                child: Text(
-                  AppLocalizations(
-                    Localizations.localeOf(context),
-                  ).text('Refresh access'),
-                ),
-              ),
-            )
-          else if (accountAccess != null &&
-              currentPlan != CommercePlan.free &&
-              (!accountAccess.isLoading || currentPlan != null))
-            _accountAccessStatus(
-              locale: locale,
-              access: accountAccess,
-              plan: currentPlan,
-            ),
-          Expanded(
-            child: BilDynamicStoreOffers(
-              locale: locale,
-              offers: _offers,
-              loading: _loading,
-              purchaseInProgress: _purchaseInProgress,
-              restoreInProgress:
-                  _restoring || store?.isRecoveringSubscription == true,
-              refreshingKnownFree:
-                  refreshingKnownFree && (store?.canStartPurchase ?? true),
-              purchaseEnabled:
-                  authoritativePlan != null &&
-                  (store?.canStartPurchase ?? true),
-              purchaseAllowedForKind: (kind) =>
-                  kind == BilStoreProductKind.aiBoostConsumable &&
-                      _sharedBoost != null
-                  ? _sharedBoost!.canPurchase
-                  : (kind == BilStoreProductKind.aiBoostConsumable ||
-                            authoritativePlan != null) &&
-                        (store?.canStartPurchase ?? true),
-              onContinueVerification:
-                  (_sharedBoost?.canRecoverPlayLicense == true ||
-                      _sharedBoost?.canRetry == true ||
-                      (store != null &&
-                          !store.busy &&
-                          (store.hasPendingVerifiedFinish ||
-                              const {
-                                'purchase_status_unknown',
-                                'store_finish_pending',
-                              }.contains(store.messageCode))))
-                  ? () async {
-                      if (_sharedBoost?.canRecoverPlayLicense == true) {
-                        await _sharedBoost!.recoverPlayLicense();
-                      } else if (_sharedBoost?.canRetry == true) {
-                        await _sharedBoost!.retryPendingTransaction();
-                      } else {
-                        await store!.continueVerification();
-                      }
-                    }
-                  : null,
-              continueVerificationLabel: BilStoreCopy.text(
-                locale,
-                _sharedBoost?.canRecoverPlayLicense == true
-                    ? 'fix_play_license'
-                    : 'continue_verification',
-              ),
-              blockedPurchaseKinds: blockedPurchaseKinds,
-              blockedPurchaseMessage: BilStoreCopy.text(
-                locale,
-                'purchase_owned_by_another_account',
-              ),
-              purchaseStatusMessage: purchaseFeedbackKey == null
-                  ? null
-                  : _purchaseFeedbackText(locale, purchaseFeedbackKey),
-              purchaseStatusIsError:
-                  blockedPurchaseKinds.isNotEmpty || _purchaseFeedbackIsError,
-              currentPlan: currentPlan,
-              initialFocus: widget.initialFocus,
-              initialSelectedProductId: _ownedActiveProductHint(
-                store,
-                currentPlan,
-              ),
-              onPurchaseRequested: _requestPurchase,
-              onBlockedPurchaseRequested: _explainBlockedPurchase,
-              onOfferSelected: _onOfferSelected,
-              onRestore: _catalog == null ? null : _restorePurchases,
-              onManage: _catalog == null
-                  ? null
-                  : () => _catalog.openManageSubscriptions(),
-              onRetry: _catalog == null || _loading ? null : _load,
-              onTerms: StoreCatalogConfiguration.legalLinksConfigured
-                  ? () => unawaited(
-                      _openLegalLink(StoreCatalogConfiguration.termsUrl),
-                    )
-                  : null,
-              onPrivacy: StoreCatalogConfiguration.legalLinksConfigured
-                  ? () => unawaited(
-                      _openLegalLink(StoreCatalogConfiguration.privacyUrl),
-                    )
-                  : null,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => _buildPlansPage(context);
 }

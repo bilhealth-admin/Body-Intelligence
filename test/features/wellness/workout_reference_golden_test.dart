@@ -1,4 +1,5 @@
 import 'package:body_intelligence_log/app/localization/app_localizations.dart';
+import 'package:body_intelligence_log/app/theme/bil_flagship_theme.dart';
 import 'package:body_intelligence_log/features/commerce/domain/free_plan.dart';
 import 'package:body_intelligence_log/features/commerce/providers/commerce_providers.dart';
 import 'package:body_intelligence_log/features/wellness/presentation/bil_workout_routines_page.dart';
@@ -20,6 +21,7 @@ void main() {
     required Locale locale,
     required Brightness brightness,
     required Widget home,
+    ThemeData? appTheme,
   }) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -45,7 +47,7 @@ void main() {
             ...GlobalMaterialLocalizations.delegates,
           ],
           theme: visualEvidenceTheme(
-            ThemeData(brightness: brightness, useMaterial3: true),
+            appTheme ?? ThemeData(brightness: brightness, useMaterial3: true),
             fontFamily: font,
           ),
           builder: (context, child) =>
@@ -100,11 +102,24 @@ void main() {
       tester,
       locale: const Locale('en'),
       brightness: Brightness.light,
+      appTheme: BilFlagshipTheme.light(),
       home: BilWorkoutRoutinesPage(
         offline: true,
         loader: (_) async => const [],
       ),
     );
+
+    await settleVisualAssetImages(tester);
+    for (final category in ['cardio', 'strength']) {
+      final preview = find.byKey(
+        ValueKey('workout-metadata-preview-$category'),
+      );
+      final artwork = find.descendant(
+        of: preview,
+        matching: find.byType(RawImage),
+      );
+      expect(tester.widget<RawImage>(artwork).image, isNotNull);
+    }
 
     await expectLater(
       find.byType(BilWorkoutRoutinesPage),

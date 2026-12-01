@@ -13,6 +13,7 @@ import 'package:body_intelligence_log/features/intelligence_center/domain/coach_
 import 'package:body_intelligence_log/features/intelligence_center/domain/intelligence_action.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/intelligence_message.dart';
 import 'package:body_intelligence_log/features/intelligence_center/presentation/intelligence_center_page.dart';
+import 'package:body_intelligence_log/features/intelligence_center/services/coach_action_presentation_policy.dart';
 import 'package:body_intelligence_log/features/intelligence_center/services/coach_context_provider.dart';
 import 'package:body_intelligence_log/features/intelligence_center/services/intelligence_health_context_provider.dart';
 import 'package:body_intelligence_log/features/intelligence_center/services/local_model_gateway.dart';
@@ -24,6 +25,72 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 void main() {
+  test('diary navigation requires a complete destination request', () {
+    const policy = CoachActionPresentationPolicy();
+    for (final command in [
+      'Open my diary.',
+      'Please open the daily log',
+      'Go to my diary',
+      'افتح السجل',
+      'لو سمحت، افتح يومياتي',
+    ]) {
+      expect(policy.isExplicitDiaryOpen(command), isTrue, reason: command);
+    }
+    for (final other in [
+      'Review my day',
+      'Explain my sleep',
+      'Can you explain my diary?',
+      'Do not open my diary',
+      'Open my diary and log 500 ml',
+      'Open my diary for yesterday',
+      'How do I open my diary?',
+      'Save a note: Open my diary',
+      'راجع يومي',
+      'لا تفتح السجل',
+      'اشرح نومي',
+      'خطتي',
+      'افتح سجل الماء',
+      'افتح السجل ثم سجل ٥٠٠ مل',
+    ]) {
+      expect(policy.isExplicitDiaryOpen(other), isFalse, reason: other);
+    }
+  });
+
+  testWidgets(
+    'explicit diary commands navigate without a model call or a health write',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 932));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final gateway = _RecordingLanguageGateway();
+      final opened = <(String, bool)>[];
+      await tester.pumpWidget(
+        _coachApp(
+          database: db,
+          gateway: gateway,
+          navigation: (_, path, push) async {
+            opened.add((path, push));
+          },
+        ),
+      );
+      try {
+        await openCoachConversationFromOverview(tester);
+        await tester.pumpAndSettle();
+        for (final input in ['Open my diary', 'افتح السجل']) {
+          await _send(tester, input);
+          await tester.pumpAndSettle();
+        }
+        expect(opened, [('/daily-log', false), ('/daily-log', false)]);
+        expect(gateway.locales, isEmpty);
+        expect(await db.select(db.mealItems).get(), isEmpty);
+        expect(await db.select(db.goals).get(), isEmpty);
+      } finally {
+        await _disposeCoachAndFlushDrift(tester);
+      }
+    },
+  );
+
   testWidgets('day review English Arabic English switches actual gateway hint', (
     tester,
   ) async {

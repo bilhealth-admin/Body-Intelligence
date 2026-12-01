@@ -143,15 +143,21 @@ final class CloudRestoreV2Engine {
           final counts = await database.transaction(() async {
             _guard();
             var accepted = 0, installed = 0;
+            final awaiting = {
+              for (final row in outgoing) row.pending!['operation_id']: row.key,
+            };
             for (final raw in response['receipts']! as List) {
               final receipt = Map<String, Object?>.from(raw as Map);
-              final matches = outgoing.where(
-                (r) => r.pending?['operation_id'] == receipt['operation_id'],
-              );
-              if (matches.length != 1) {
+              final receiptOperation = receipt['operation_id'];
+              final key = awaiting.remove(receiptOperation);
+              if (key == null) {
                 throw const _RestoreFailure('invalid_receipt');
               }
-              final row = (await journal.entry(matches.single.key))!;
+              final row = await journal.entry(key);
+              if (row == null ||
+                  row.pending?['operation_id'] != receiptOperation) {
+                throw const _RestoreFailure('invalid_receipt');
+              }
               if (receipt['outcome'] == 'accepted') {
                 final revision = receipt['server_revision'];
                 if (revision is! int || revision <= row.revision) {
@@ -169,14 +175,18 @@ final class CloudRestoreV2Engine {
                 if (current is! Map) {
                   throw const _RestoreFailure('missing_conflict');
                 }
-                await _decodeRecord(Map<String, Object?>.from(current), scope);
-                row.conflict = Map<String, Object?>.from(current);
+                final record = Map<String, Object?>.from(current);
+                final snapshot = await _decodeRecord(record, scope);
+                if (snapshot.key != key) {
+                  throw const _RestoreFailure('invalid_conflict_identity');
+                }
+                row.conflict = record;
               } else {
                 throw const _RestoreFailure('unknown_receipt');
               }
               await journal.save(row);
             }
-            if ((response['receipts']! as List).length != outgoing.length) {
+            if (awaiting.isNotEmpty) {
               throw const _RestoreFailure('missing_receipt');
             }
             for (final raw in response['records']! as List) {

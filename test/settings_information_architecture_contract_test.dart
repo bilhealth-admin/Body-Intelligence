@@ -38,11 +38,15 @@ void main() {
       'Settings',
       'Sharing & Privacy',
       'Help',
-      'Sync now',
+      'Sync',
     ]) {
       final index = more.indexOf("copy('$label')");
       expect(index, greaterThan(-1), reason: label);
     }
+    expect(
+      more,
+      contains("_CloudSyncRow(label: copy('Sync'), status: cloudSyncStatus)"),
+    );
     expect(
       more,
       contains('wellnessWorkoutVideosAndRoutinesTitle(context)'),

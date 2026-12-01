@@ -20,7 +20,12 @@ const _offer = BilStoreOfferMetadata(
 );
 
 void main() {
-  for (final result in ['restore_failed', 'restore_cancelled']) {
+  for (final result in [
+    'restore_failed',
+    'restore_timeout',
+    'restore_cancelled',
+    'market_plan_mismatch',
+  ]) {
     testWidgets('restore support UI appends fixed code only for $result', (
       tester,
     ) async {
@@ -52,13 +57,43 @@ void main() {
         expected,
       );
       expect(
-        find.descendant(
-          of: find.byType(SnackBar),
-          matching: find.text(expected),
-        ),
+        find.byKey(const ValueKey('store-purchase-status')),
         findsOneWidget,
       );
-      expect(catalog.restores, 1);
+      expect(find.text(expected), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      if (result == 'restore_timeout') {
+        final offers = tester.widget<BilDynamicStoreOffers>(
+          find.byType(BilDynamicStoreOffers),
+        );
+        expect(offers.onContinueVerification, isNull);
+        expect(
+          find.text(BilStoreCopy.text('en', 'purchase_confirmation_pending')),
+          findsNothing,
+        );
+        await tester.ensureVisible(restore);
+        await tester.tap(restore);
+        await tester.pumpAndSettle();
+      }
+      if (result == 'market_plan_mismatch') {
+        expect(
+          tester
+              .widget<BilDynamicStoreOffers>(find.byType(BilDynamicStoreOffers))
+              .purchaseStatusIsError,
+          isTrue,
+        );
+        expect(expected, contains('subscription settings'));
+        expect(
+          BilStoreCopy.text('ar', result),
+          contains('إعدادات الاشتراك في المتجر'),
+        );
+        final manage = find.text(BilStoreCopy.text('en', 'manage'));
+        await tester.ensureVisible(manage);
+        await tester.tap(manage);
+        await tester.pumpAndSettle();
+        expect(catalog.manages, 1);
+      }
+      expect(catalog.restores, result == 'restore_timeout' ? 2 : 1);
       expect(catalog.purchases, 0);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -94,13 +129,12 @@ void main() {
       expect(offers.purchaseStatusIsError, isFalse);
       expect(offers.restoreInProgress, isFalse);
       expect(offers.purchaseInProgress, isFalse);
+      expect(find.text(BilStoreCopy.text('en', code)), findsOneWidget);
       expect(
-        find.descendant(
-          of: find.byType(SnackBar),
-          matching: find.text(BilStoreCopy.text('en', code)),
-        ),
+        find.byKey(const ValueKey('store-purchase-status')),
         findsOneWidget,
       );
+      expect(find.byType(SnackBar), findsNothing);
       for (final incorrect in [
         'restore_none',
         'restore_checked',
@@ -177,6 +211,93 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+
+  for (final code in ['restore_expired', 'restore_inactive']) {
+    testWidgets('actual Plans restore explains $code and allows retry', (
+      tester,
+    ) async {
+      final store = _OutcomeStore();
+      final catalog = _OutcomeCatalog(store, code);
+      addTearDown(store.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: BilStorePlansPage(
+              store: store,
+              catalog: catalog,
+              productIds: const {StoreCatalogConfiguration.premiumMonthly},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final restore = find.text(BilStoreCopy.text('en', 'restore'));
+      await tester.ensureVisible(restore);
+      await tester.tap(restore);
+      await tester.pumpAndSettle();
+
+      final offers = tester.widget<BilDynamicStoreOffers>(
+        find.byType(BilDynamicStoreOffers),
+      );
+      expect(offers.purchaseStatusMessage, BilStoreCopy.text('en', code));
+      expect(offers.purchaseStatusIsError, isFalse);
+      expect(find.text(BilStoreCopy.text('en', code)), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('store-purchase-status')),
+        findsOneWidget,
+      );
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.text(BilStoreCopy.text('en', 'restore_none')), findsNothing);
+      expect(catalog.restores, 1);
+      expect(catalog.purchases, 0);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  testWidgets('Restore explains and disables while a purchase is processing', (
+    tester,
+  ) async {
+    final store = _OutcomeStore()..state = VerifiedStoreState.purchasePending;
+    final catalog = _OutcomeCatalog(store, 'restore_verified');
+    addTearDown(store.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: BilStorePlansPage(
+            store: store,
+            catalog: catalog,
+            productIds: const {StoreCatalogConfiguration.premiumMonthly},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.ensureVisible(
+      find.byKey(const Key('store-restore-unavailable')),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final offers = tester.widget<BilDynamicStoreOffers>(
+      find.byType(BilDynamicStoreOffers),
+    );
+    expect(
+      offers.restoreUnavailableMessage,
+      BilStoreCopy.text('en', 'restore_blocked_busy'),
+    );
+    final restoreButton = tester.widget<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, BilStoreCopy.text('en', 'restore')),
+    );
+    expect(restoreButton.onPressed, isNull);
+    expect(
+      find.text(BilStoreCopy.text('en', 'restore_blocked_busy')),
+      findsOneWidget,
+    );
+    expect(catalog.restores, 0);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }
 
 final class _OutcomeStore extends VerifiedStorePurchaseService {
@@ -204,6 +325,7 @@ final class _OutcomeCatalog implements BilStoreCatalogGateway {
   final _OutcomeStore store;
   final String code;
   int restores = 0;
+  int manages = 0;
   int purchases = 0;
 
   @override
@@ -212,7 +334,9 @@ final class _OutcomeCatalog implements BilStoreCatalogGateway {
   ) async => const [_offer];
 
   @override
-  Future<void> openManageSubscriptions() async {}
+  Future<void> openManageSubscriptions() async {
+    manages++;
+  }
 
   @override
   Future<void> requestPurchase(BilStoreOfferMetadata offer) async {

@@ -16,6 +16,7 @@ abstract interface class DurableCloudStore {
     CloudSyncOperation operation, {
     DateTime? nextAttemptAt,
   });
+  Future<void> saveOperationOnce(CloudSyncOperation operation);
   Future<List<CloudSyncOperation>> readReadyOperations({
     required String ownerId,
     required DateTime now,
@@ -37,7 +38,6 @@ abstract interface class DurableCloudStore {
   Future<void> saveCursor(String ownerId, String deviceId, String? cursor);
 
   Future<bool> hasIdempotencyKey(String key);
-  Future<void> saveIdempotencyReceipt(CloudIdempotencyReceipt receipt);
   Future<void> saveBackup(CloudBackupArtifact backup);
   Future<CloudBackupArtifact?> readBackup(String backupId);
   Future<void> replaceOwnerRecords(
@@ -51,7 +51,7 @@ abstract interface class DurableCloudStore {
 
   Future<int> pendingCount({String? ownerId});
   Future<int> deadLetterCount();
-  Future<int> conflictCount();
+  Future<int> conflictCount({String? ownerId});
 }
 
 abstract interface class CloudRecordOutboxSink {

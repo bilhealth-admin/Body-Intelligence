@@ -11,6 +11,9 @@ void main() {
       testWidgets('waiting phases retain geometry rtl=$rtl scale=$scale', (
         tester,
       ) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
         final labels = rtl
             ? ['أجهّز ردك…', 'أعمل على سؤالك…', 'شكرًا لانتظارك…']
             : [
@@ -50,10 +53,17 @@ void main() {
         expect(indicator.color, const Color(0xFF697178));
         expect(indicator.animating, isTrue);
         expect(tester.getSize(spinner), const Size.square(24));
-        void expectIndicatorOnPhysicalLeft(String label) {
+        void expectIndicatorAtTextStart(String label) {
+          final waiting = tester.getRect(find.byKey(const Key('waiting')));
+          final circle = tester.getRect(spinner);
+          final textRect = tester.getRect(find.text(label));
           expect(
-            tester.getRect(spinner).right,
-            lessThan(tester.getRect(find.text(label)).left),
+            rtl ? circle.right : circle.left,
+            closeTo(rtl ? waiting.right - 4 : waiting.left + 4, 0.01),
+          );
+          expect(
+            rtl ? circle.left - textRect.right : textRect.left - circle.right,
+            closeTo(8, 0.01),
           );
           expect(
             Directionality.of(tester.element(find.text(label))),
@@ -61,16 +71,16 @@ void main() {
           );
         }
 
-        expectIndicatorOnPhysicalLeft(labels[0]);
+        expectIndicatorAtTextStart(labels[0]);
         await tester.pump(const Duration(milliseconds: 4500));
         await tester.pump(const Duration(milliseconds: 500));
         expect(find.text(labels[1]), findsOneWidget);
-        expectIndicatorOnPhysicalLeft(labels[1]);
+        expectIndicatorAtTextStart(labels[1]);
         expect(tester.getRect(find.byKey(const Key('anchor'))), rect);
         await tester.pump(const Duration(seconds: 4));
         await tester.pump(const Duration(milliseconds: 500));
         expect(find.text(labels[2]), findsOneWidget);
-        expectIndicatorOnPhysicalLeft(labels[2]);
+        expectIndicatorAtTextStart(labels[2]);
         expect(tester.getRect(find.byKey(const Key('anchor'))), rect);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());

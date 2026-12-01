@@ -10,14 +10,31 @@ class _HealthSourceCard extends ConsumerWidget {
   });
 
   final ConnectedHealthSnapshot snapshot;
-  final VoidCallback onOpenSettings;
+  final Future<void> Function() onOpenSettings;
   final String title;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     String tr(String en, String ar) => connectedHealthText(context, en, ar);
     final controller = ref.read(connectedHealthProvider.notifier);
-    final canSync = switch (snapshot.status) {
+    final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    final isAndroid =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    final hasReadAccess = _hasHealthSourceReadAccess(snapshot);
+    final status = hasReadAccess
+        ? snapshot.status
+        : switch (snapshot.status) {
+            ConnectedHealthStatus.unavailable ||
+            ConnectedHealthStatus.updateRequired ||
+            ConnectedHealthStatus.permissionRequired ||
+            ConnectedHealthStatus.permissionDenied => snapshot.status,
+            _
+                when snapshot.bilReadRequestRecorded == false ||
+                    snapshot.androidReadPermissionGranted == false =>
+              ConnectedHealthStatus.permissionRequired,
+            _ => ConnectedHealthStatus.degraded,
+          };
+    final supportsSync = switch (status) {
       ConnectedHealthStatus.ready ||
       ConnectedHealthStatus.syncing ||
       ConnectedHealthStatus.synchronized ||
@@ -41,12 +58,13 @@ class _HealthSourceCard extends ConsumerWidget {
           Semantics(
             label: tr('Connection status', 'حالة الاتصال'),
             child: Text(
-              snapshot.failureCode == 'health_history_sync_incomplete'
+              hasReadAccess &&
+                      snapshot.failureCode == 'health_history_sync_incomplete'
                   ? tr(
                       connectedHealthHistoryIncompleteEnglish,
                       connectedHealthHistoryIncompleteArabic,
                     )
-                  : connectedHealthStatusText(context, snapshot.status),
+                  : connectedHealthStatusText(context, status),
               style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
                 height: 1.35,
@@ -54,7 +72,28 @@ class _HealthSourceCard extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 16),
-          if (canSync)
+          if (isIos || isAndroid) ...[
+            ConnectedHealthAccessStatus(
+              snapshot: snapshot,
+              isIos: isIos,
+              isAndroid: isAndroid,
+              onReviewAccess: () async {
+                if (isIos) {
+                  await showAppleHealthPermissionReview(
+                    context,
+                    onOpenSettings: onOpenSettings,
+                  );
+                } else {
+                  await onOpenSettings();
+                }
+              },
+              onRefresh: () async {
+                await controller.refresh();
+              },
+            ),
+            const SizedBox(height: 16),
+          ],
+          if (hasReadAccess && supportsSync)
             FilledButton.icon(
               key: const Key('connected-health-sync-now'),
               onPressed: snapshot.isBusy ? null : controller.synchronize,
@@ -73,7 +112,7 @@ class _HealthSourceCard extends ConsumerWidget {
                 textAlign: TextAlign.center,
               ),
             ),
-          if (connectedHealthCanRequestPermissions(snapshot.status))
+          if (connectedHealthCanRequestPermissions(status))
             FilledButton.icon(
               onPressed: snapshot.isBusy
                   ? null
@@ -87,24 +126,13 @@ class _HealthSourceCard extends ConsumerWidget {
                               'health_permissions_review_required') {
                         await showAppleHealthPermissionReview(
                           context,
-                          onOpenSettings: controller.openSystemSettings,
+                          onOpenSettings: onOpenSettings,
                         );
                       }
                     },
               icon: const Icon(Icons.verified_user_outlined),
               label: Text(
                 tr('Grant health access', 'منح إذن الصحة'),
-                textAlign: TextAlign.center,
-              ),
-            ),
-          if (snapshot.status == ConnectedHealthStatus.updateRequired ||
-              snapshot.status == ConnectedHealthStatus.permissionDenied ||
-              snapshot.failureCode == 'revoke_in_system_settings_required')
-            OutlinedButton.icon(
-              onPressed: snapshot.isBusy ? null : onOpenSettings,
-              icon: const Icon(Icons.settings_outlined),
-              label: Text(
-                tr('Open system settings', 'فتح إعدادات النظام'),
                 textAlign: TextAlign.center,
               ),
             ),
@@ -116,34 +144,7 @@ class _HealthSourceCard extends ConsumerWidget {
 
             trailing: const BilCrystalExpansionIndicator(),
             children: [
-              if (!kIsWeb &&
-                  defaultTargetPlatform == TargetPlatform.iOS &&
-                  snapshot.status ==
-                      ConnectedHealthStatus.authorizationRequested &&
-                  snapshot.signals.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    tr(
-                      'Apple Health does not reveal read permission status. Open the Health app, check BIL under Apps, then return and tap Sync now. Only records actually provided by Apple Health will appear.',
-                      'لا تكشف Apple Health حالة إذن القراءة. افتح تطبيق الصحة، تحقق من BIL ضمن التطبيقات، ثم عد واضغط «تحديث الساعة». ستظهر فقط السجلات التي يوفرها Apple Health فعليًا.',
-                    ),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  key: const Key('connected-health-refresh-status'),
-                  onPressed: snapshot.isBusy ? null : controller.refresh,
-                  icon: const Icon(Icons.fact_check_outlined),
-                  label: Text(
-                    tr('Refresh status', 'فحص الاتصال'),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ),
-              if (snapshot.deviceVerified) ...[
+              if (hasReadAccess && snapshot.deviceVerified) ...[
                 if (!kIsWeb &&
                     connectedHealthWriteTypeNamesForPlatform(
                       defaultTargetPlatform,

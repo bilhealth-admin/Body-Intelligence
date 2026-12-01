@@ -9,8 +9,9 @@ void main() {
     'Review my day',
     'Review my day from my saved BIL data and tell me the most useful next step.',
     'Review my day using only records shared in this request. If data is missing, say it cannot be verified. Use a heading and three bullets. Do not log or change anything.',
+    'Based on my selected BIL context, what is the single best thing to focus on next and why?',
   ]) {
-    test('English day review overrides prior Arabic writing: $question', () {
+    test('Clear English requests override prior Arabic writing: $question', () {
       final result = resolver.resolve(
         input: question,
         uiLocale: 'ar',

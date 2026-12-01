@@ -10,6 +10,7 @@ import '../../../app/localization/bil_locale_policy.dart';
 import '../../../app/localization/runtime_copy_meal_voice.dart';
 import '../../../app/localization/runtime_copy_voice_status.dart';
 import '../services/meal_voice_session.dart';
+import 'nutrition_entry_fields.dart';
 import '../../../app/theme/bil_pearl_finish.dart';
 
 /// Reusable BIL voice-capture presentation shared by meal entry points.
@@ -27,9 +28,12 @@ class BilMealVoiceCaptureDialog extends StatelessWidget {
     required this.onCancel,
     required this.onUse,
     this.error,
+    this.showMealVoiceGuidance = false,
     this.phase = MealVoicePhase.review,
     this.onTextChanged,
     this.onRetry,
+    this.onContinue,
+    this.onType,
     this.onStop,
     this.textFieldKey = const Key('editable-voice-food-candidate'),
     this.useKey = const Key('accept-reviewed-voice-candidate'),
@@ -52,9 +56,10 @@ class BilMealVoiceCaptureDialog extends StatelessWidget {
   final VoidCallback onCancel;
   final VoidCallback? onUse;
   final String? error;
+  final bool showMealVoiceGuidance;
   final MealVoicePhase phase;
   final ValueChanged<String>? onTextChanged;
-  final VoidCallback? onRetry, onStop;
+  final VoidCallback? onRetry, onContinue, onStop, onType;
   final Key textFieldKey, useKey;
   final String? reviewLabel, unitLabel;
   final int? maxLength;
@@ -72,6 +77,20 @@ class BilMealVoiceCaptureDialog extends StatelessWidget {
         VoiceStatusRuntimeCopy.resolve(key, locale);
     final listening = phase == MealVoicePhase.listening;
     final preparing = phase == MealVoicePhase.initializing;
+    final recordingMeal = showMealVoiceGuidance && (listening || preparing);
+    final instructionsText = Text(
+      instructions,
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: scheme.onSurfaceVariant,
+        height: 1.5,
+      ),
+    );
+    final stopButton = FilledButton.icon(
+      key: const Key('stop-voice-food-candidate'),
+      onPressed: onStop,
+      icon: const Icon(Icons.stop_rounded),
+      label: Text(statusCopy(VoiceStatusCopyKey.stop)),
+    );
     final status = switch (phase) {
       MealVoicePhase.initializing => statusCopy(
         VoiceStatusCopyKey.initializing,
@@ -114,35 +133,54 @@ class BilMealVoiceCaptureDialog extends StatelessWidget {
                     const SizedBox(height: 12),
                     Semantics(
                       liveRegion: true,
-                      child: Row(
-                        children: [
-                          if (preparing &&
-                              !MediaQuery.disableAnimationsOf(context))
-                            const SizedBox.square(
-                              dimension: 20,
-                              child: BilFeatureWelcomeStatus(),
-                            )
-                          else
-                            Icon(
-                              listening
-                                  ? Icons.mic_rounded
-                                  : Icons.mic_off_outlined,
-                              size: 22,
-                              color: listening
-                                  ? scheme.primary
-                                  : scheme.onSurfaceVariant,
-                            ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              status,
-                              key: const Key('meal-voice-status'),
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: scheme.onSurfaceVariant,
+                      child: Container(
+                        padding: showMealVoiceGuidance
+                            ? const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              )
+                            : null,
+                        decoration: showMealVoiceGuidance
+                            ? BoxDecoration(
+                                color: listening
+                                    ? Color.alphaBlend(
+                                        scheme.primary.withValues(alpha: .12),
+                                        scheme.surface,
+                                      )
+                                    : scheme.surfaceContainerLow,
+                                borderRadius: BorderRadius.circular(14),
+                              )
+                            : null,
+                        child: Row(
+                          children: [
+                            if (preparing &&
+                                !MediaQuery.disableAnimationsOf(context))
+                              const SizedBox.square(
+                                dimension: 20,
+                                child: BilFeatureWelcomeStatus(),
+                              )
+                            else
+                              Icon(
+                                listening
+                                    ? Icons.mic_rounded
+                                    : Icons.mic_off_outlined,
+                                size: 22,
+                                color: listening
+                                    ? scheme.primary
+                                    : scheme.onSurfaceVariant,
+                              ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                status,
+                                key: const Key('meal-voice-status'),
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -155,6 +193,14 @@ class BilMealVoiceCaptureDialog extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (recordingMeal) ...[
+                      instructionsText,
+                      if (listening) ...[
+                        const SizedBox(height: 12),
+                        stopButton,
+                      ],
+                      const SizedBox(height: 12),
+                    ],
                     TextField(
                       key: textFieldKey,
                       controller: editor,
@@ -190,14 +236,10 @@ class BilMealVoiceCaptureDialog extends StatelessWidget {
                           ),
                         ),
                       ),
-                    const SizedBox(height: 10),
-                    Text(
-                      instructions,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                        height: 1.5,
-                      ),
-                    ),
+                    if (!recordingMeal) ...[
+                      const SizedBox(height: 10),
+                      instructionsText,
+                    ],
                     const SizedBox(height: 16),
                     Wrap(
                       alignment: WrapAlignment.end,
@@ -215,14 +257,24 @@ class BilMealVoiceCaptureDialog extends StatelessWidget {
                             onPressed: onRetry,
                             child: Text(statusCopy(VoiceStatusCopyKey.retry)),
                           ),
-                        if (listening)
-                          FilledButton.icon(
-                            key: const Key('stop-voice-food-candidate'),
-                            onPressed: onStop,
-                            icon: const Icon(Icons.stop_rounded),
-                            label: Text(statusCopy(VoiceStatusCopyKey.stop)),
-                          )
-                        else
+                        if (onContinue != null && !listening && !preparing)
+                          OutlinedButton.icon(
+                            key: const Key('continue-voice-food-candidate'),
+                            onPressed: onContinue,
+                            icon: const Icon(Icons.mic_none_rounded),
+                            label: Text(
+                              statusCopy(VoiceStatusCopyKey.continueSpeaking),
+                            ),
+                          ),
+                        if (onType != null && !listening && !preparing)
+                          OutlinedButton.icon(
+                            key: const Key('type-voice-food-candidate'),
+                            onPressed: onType,
+                            icon: const Icon(Icons.keyboard_alt_outlined),
+                            label: Text(typedMealLabel(context)),
+                          ),
+                        if (listening && !showMealVoiceGuidance) stopButton,
+                        if (!listening && !recordingMeal)
                           FilledButton.icon(
                             key: useKey,
                             onPressed: preparing ? null : onUse,

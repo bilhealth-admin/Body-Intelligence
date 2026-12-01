@@ -132,27 +132,22 @@ class _DiaryFoodRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final largeText = MediaQuery.textScalerOf(context).scale(16) >= 24;
     final locale = BilLocalePolicy.canonicalTag(
       Localizations.localeOf(context),
     );
     final evidence = MealFoodEvidence.read(item, ownerKey: ownerKey);
-    final immutableName = evidence.foodName;
-    final name =
-        immutableName ??
-        (evidence.isModern || food == null
-            ? context.strings.text('Historical food')
-            : FoodPresentationLocalizer.foodName(
-                name: food!.name,
-                arabicName: food!.arabicName,
-                localeTag: locale,
-                isCustom: food!.isCustom,
-                source: food!.source,
-              ));
-    final serving = _servingText(
+    final name = _diaryFoodName(context, evidence, food);
+    final mass = _diaryServingText(
       item.quantity,
       item.servingUnitSnapshot,
       locale,
     );
+    final count = MealItemEvidencePresenter.documentedCountLabel(
+      evidence,
+      Localizations.localeOf(context).languageCode,
+    );
+    final serving = count == null ? mass : '$count · $mass';
     final localTime = MaterialLocalizations.of(context).formatTimeOfDay(
       TimeOfDay.fromDateTime(item.createdAt.toLocal()),
       alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
@@ -191,8 +186,10 @@ class _DiaryFoodRow extends StatelessWidget {
                   children: [
                     Text(
                       name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      maxLines: largeText ? null : 1,
+                      overflow: largeText
+                          ? TextOverflow.clip
+                          : TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -201,8 +198,10 @@ class _DiaryFoodRow extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       detail,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      maxLines: largeText ? null : 1,
+                      overflow: largeText
+                          ? TextOverflow.clip
+                          : TextOverflow.ellipsis,
                       textDirection: TextDirection.ltr,
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         fontSize: 13,
@@ -215,8 +214,10 @@ class _DiaryFoodRow extends StatelessWidget {
                         key: Key('daily-food-insights-${item.id}'),
                         child: Text(
                           insight,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          maxLines: largeText ? null : 1,
+                          overflow: largeText
+                              ? TextOverflow.clip
+                              : TextOverflow.ellipsis,
                           textDirection: TextDirection.ltr,
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(
@@ -265,17 +266,35 @@ class _DiaryFoodRow extends StatelessWidget {
       ),
     );
   }
+}
 
-  String _servingText(double quantity, String unit, String locale) {
-    final amount = quantity == quantity.roundToDouble()
-        ? quantity.toStringAsFixed(0)
-        : quantity.toStringAsFixed(1);
-    return FoodPresentationLocalizer.servingText(
-      amount: amount,
-      unit: unit,
-      localeTag: locale,
-    );
+String _diaryFoodName(
+  BuildContext context,
+  MealFoodEvidence evidence,
+  Food? food,
+) {
+  final capturedName = evidence.foodName;
+  if (capturedName != null) return capturedName;
+  if (evidence.isModern || food == null) {
+    return context.strings.text('Historical food');
   }
+  return FoodPresentationLocalizer.foodName(
+    name: food.name,
+    arabicName: food.arabicName,
+    localeTag: BilLocalePolicy.canonicalTag(Localizations.localeOf(context)),
+    isCustom: food.isCustom,
+    source: food.source,
+  );
+}
+
+String _diaryServingText(double quantity, String unit, String locale) {
+  final formatter = NumberFormat.decimalPattern(locale)
+    ..maximumFractionDigits = 6;
+  return FoodPresentationLocalizer.servingText(
+    amount: formatter.format(quantity),
+    unit: unit,
+    localeTag: locale,
+  );
 }
 
 class _DiaryEmptyMeals extends StatelessWidget {

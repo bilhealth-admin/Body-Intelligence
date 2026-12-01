@@ -429,6 +429,43 @@ abstract final class FoodLogRuntimeCopy {
     ],
   };
 
+  static const _nutritionBadges = <String, (String, String)>{
+    'en': ('High protein', 'Low saturated fat'),
+    'ar': ('عالي البروتين', 'قليل الدهون المشبعة'),
+    'fr': ('Riche en protéines', 'Peu de graisses saturées'),
+    'es': ('Alto en proteínas', 'Bajo en grasas saturadas'),
+    'tr': ('Yüksek protein', 'Düşük doymuş yağ'),
+    'de': ('Proteinreich', 'Wenig gesättigte Fettsäuren'),
+    'it': ('Ricco di proteine', 'Pochi grassi saturi'),
+    'pt-BR': ('Rico em proteínas', 'Pouca gordura saturada'),
+    'pt-PT': ('Rico em proteínas', 'Pouca gordura saturada'),
+    'ur': ('پروٹین زیادہ', 'سیر شدہ چکنائی کم'),
+    'fa': ('پروتئین بالا', 'چربی اشباع کم'),
+    'hi': ('उच्च प्रोटीन', 'कम संतृप्त वसा'),
+    'id': ('Tinggi protein', 'Rendah lemak jenuh'),
+    'ms': ('Tinggi protein', 'Rendah lemak tepu'),
+    'ja': ('高たんぱく', '飽和脂肪が少ない'),
+    'ko': ('고단백', '포화지방이 적음'),
+    'zh-Hans': ('高蛋白', '饱和脂肪较少'),
+    'zh-Hant': ('高蛋白', '飽和脂肪較少'),
+    'ru': ('Много белка', 'Мало насыщенных жиров'),
+    'bn': ('বেশি প্রোটিন', 'কম সম্পৃক্ত চর্বি'),
+    'vi': ('Giàu protein', 'Ít chất béo bão hòa'),
+    'th': ('โปรตีนสูง', 'ไขมันอิ่มตัวต่ำ'),
+    'pl': ('Dużo białka', 'Mało tłuszczów nasyconych'),
+    'nl': ('Eiwitrijk', 'Weinig verzadigd vet'),
+    'uk': ('Багато білка', 'Мало насичених жирів'),
+  };
+
+  static ({String highProtein, String lowSaturatedFat}) nutritionBadgeLabels(
+    String localeTag,
+  ) {
+    final tag = BilLocalePolicy.canonicalSupportedTag(localeTag);
+    final (protein, saturatedFat) =
+        _nutritionBadges[tag] ?? _nutritionBadges['en']!;
+    return (highProtein: protein, lowSaturatedFat: saturatedFat);
+  }
+
   static String? resolve(String source, String localeTag) {
     final index = sources.indexOf(source);
     if (index < 0) return null;
@@ -443,6 +480,11 @@ abstract final class FoodLogRuntimeCopy {
 
   static bool get balanced =>
       supported.length == 25 &&
+      _nutritionBadges.length == supported.length &&
+      supported.every((tag) {
+        final labels = _nutritionBadges[tag];
+        return labels != null && labels.$1.isNotEmpty && labels.$2.isNotEmpty;
+      }) &&
       rows.keys.toSet().containsAll(supported) &&
       supported.containsAll(rows.keys) &&
       rows.values.every(

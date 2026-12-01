@@ -48,7 +48,7 @@ extension BilSmartPlanDraftRepository on BilSmartPlanRepository {
         plan.revision != 1) {
       throw StateError('smart_plan_foreign_draft');
     }
-    return plan;
+    return _withStoredRecipeStyle(plan);
   }
 
   Future<List<BilSmartPlan>> readArchives(String owner) async {
@@ -64,7 +64,9 @@ extension BilSmartPlanDraftRepository on BilSmartPlanRepository {
         plans.map((plan) => plan.id).toSet().length != plans.length) {
       throw StateError('smart_plan_foreign_archive');
     }
-    return List.unmodifiable(plans);
+    return List.unmodifiable(
+      await Future.wait(plans.map(_withStoredRecipeStyle)),
+    );
   }
 
   Future<BilSmartPlan> stageDraft(
@@ -80,13 +82,19 @@ extension BilSmartPlanDraftRepository on BilSmartPlanRepository {
       throw StateError('smart_plan_invalid_replacement');
     }
     final encoded = draft.encode();
+    final styleKey = _recipeStyleKey(draft);
     final success = await preferences.mutateIfUnchanged(
-      expected: {storageKey(owner): approved.encode(), draftKey(owner): null},
+      expected: {
+        storageKey(owner): approved.encode(),
+        draftKey(owner): null,
+        styleKey: null,
+      },
       set: {
         draftKey(owner): jsonEncode({
           'base': approved.encode(),
           'draft': encoded,
         }),
+        if (draft.recipeStyle != null) styleKey: draft.recipeStyle!.name,
       },
       isCurrent: () =>
           currentOwnerId() == owner && preferences.localOwnerId == owner,
@@ -95,6 +103,7 @@ extension BilSmartPlanDraftRepository on BilSmartPlanRepository {
     if (!success) throw StateError('smart_plan_revision_conflict');
     final saved = await readDraft(owner);
     if (saved?.encode() != encoded ||
+        saved?.recipeStyle != draft.recipeStyle ||
         (await readFor(owner))?.encode() != approved.encode()) {
       throw StateError('smart_plan_save_unverified');
     }
@@ -121,6 +130,12 @@ extension BilSmartPlanDraftRepository on BilSmartPlanRepository {
                 .encode()) {
       throw StateError('smart_plan_revision_conflict');
     }
+    final styleKey = _recipeStyleKey(draft);
+    final styleRaw = await preferences.get(styleKey);
+    _requireOwner(owner);
+    if (reviewed.recipeStyle != _storedRecipeStyle(styleRaw)) {
+      throw StateError('smart_plan_recipe_style_conflict');
+    }
     final archiveRaw = await preferences.get(archiveKey(owner));
     final archives = await readArchives(owner);
     if (archives.length >= 20 || archives.any((plan) => plan.id == base.id)) {
@@ -139,6 +154,7 @@ extension BilSmartPlanDraftRepository on BilSmartPlanRepository {
         storageKey(owner): base.encode(),
         draftKey(owner): raw,
         archiveKey(owner): archiveRaw,
+        styleKey: styleRaw,
       },
       set: {storageKey(owner): encoded, archiveKey(owner): archiveNext},
       remove: [draftKey(owner)],
@@ -149,6 +165,7 @@ extension BilSmartPlanDraftRepository on BilSmartPlanRepository {
     if (!success) throw StateError('smart_plan_revision_conflict');
     final saved = await readFor(owner);
     if (saved?.encode() != encoded ||
+        saved?.recipeStyle != reviewed.recipeStyle ||
         !(await readArchives(
           owner,
         )).any((plan) => plan.encode() == base.encode())) {
@@ -166,7 +183,7 @@ extension BilSmartPlanDraftRepository on BilSmartPlanRepository {
         (jsonDecode(raw) as Map)['draft'] != reviewed.encode() ||
         !await preferences.mutateIfUnchanged(
           expected: {draftKey(owner): raw},
-          remove: [draftKey(owner)],
+          remove: [draftKey(owner), _recipeStyleKey(reviewed)],
           isCurrent: () =>
               currentOwnerId() == owner && preferences.localOwnerId == owner,
         )) {
@@ -183,6 +200,7 @@ extension BilSmartPlanDraftRepository on BilSmartPlanRepository {
   }) async {
     _requireOwner(owner);
     final previous = await readArchives(owner);
+    final draft = expectedDraft == null ? null : await readDraft(owner);
     final removed = await preferences.mutateIfUnchanged(
       expected: {
         archiveKey(owner): expectedArchives,
@@ -193,6 +211,8 @@ extension BilSmartPlanDraftRepository on BilSmartPlanRepository {
         archiveKey(owner),
         draftKey(owner),
         'bil.smart-plan.conflicts.$owner.v1',
+        if (draft != null) _recipeStyleKey(draft),
+        for (final plan in previous) _recipeStyleKey(plan),
         for (final plan in previous)
           for (final day in plan.days)
             'bil.smart-plan.workout.${plan.id}.${day.date}',

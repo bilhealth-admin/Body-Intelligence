@@ -34,6 +34,19 @@ void main() {
       );
     },
   );
+  test('portable meal summaries are prepared by explicit selection', () async {
+    final database = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(database.close);
+    final lifecycle = LocalDataLifecycleService(database);
+    final service = CoachExportCommandService.production(lifecycle);
+    final prepared = await service.prepare(datasets: {'meal_summaries'});
+    expect(prepared.datasets, {'meal_summaries'});
+    expect(prepared.files, {
+      'BIL-meal-summaries-v1.csv': await lifecycle
+          .exportPortableMealSummariesCsv(),
+    });
+  });
+
   test(
     'missing selected dataset produces explicit error before sharing',
     () async {

@@ -7,8 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   Future<void> open(
     WidgetTester tester,
-    Future<void> Function(QuickMacroDraft draft) onSave,
-  ) async {
+    Future<void> Function(QuickMacroDraft draft) onSave, {
+    bool requireCalories = false,
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
@@ -19,6 +20,7 @@ void main() {
                 copy: (english, _) => english,
                 mealLabel: 'Breakfast',
                 onSave: onSave,
+                requireCalories: requireCalories,
               ),
               child: const Text('Open'),
             ),
@@ -29,6 +31,56 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('meal Quick Add requires valid calories before confirm', (
+    tester,
+  ) async {
+    QuickMacroDraft? saved;
+    await open(tester, (draft) async => saved = draft, requireCalories: true);
+    final confirm = find.byKey(const Key('quick-macro-confirm'));
+    final calories = find.byKey(const Key('quick-macro-field-0'));
+    final fat = find.byKey(const Key('quick-macro-field-3'));
+    final carbs = find.byKey(const Key('quick-macro-field-2'));
+    final protein = find.byKey(const Key('quick-macro-field-1'));
+    bool canConfirm() => tester.widget<FilledButton>(confirm).onPressed != null;
+    expect(find.text('Breakfast'), findsOneWidget);
+    expect(find.text('Required'), findsOneWidget);
+    expect(
+      find.descendant(of: confirm, matching: find.byIcon(Icons.check_rounded)),
+      findsOneWidget,
+    );
+    for (final field in [fat, carbs, protein]) {
+      final input = find.descendant(
+        of: field,
+        matching: find.byType(TextField),
+      );
+      expect(tester.widget<TextField>(input).decoration?.suffixText, 'g');
+    }
+    expect(canConfirm(), isFalse);
+    await tester.enterText(fat, '9');
+    await tester.pump();
+    expect(canConfirm(), isFalse);
+    await tester.enterText(calories, '9');
+    await tester.pump();
+    expect(canConfirm(), isTrue);
+    expect(saved, isNull);
+    await tester.enterText(carbs, '-1');
+    await tester.pump();
+    expect(canConfirm(), isFalse);
+    await tester.enterText(carbs, '');
+    await tester.enterText(fat, '0');
+    await tester.pump();
+    expect(canConfirm(), isTrue);
+    await tester.ensureVisible(confirm);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(saved?.calories, 9);
+    expect(saved?.caloriesKnown, isTrue);
+    expect(saved?.fat, 0);
+    expect(saved?.fatKnown, isTrue);
+    expect(saved?.proteinKnown, isFalse);
+    expect(saved?.carbohydratesKnown, isFalse);
+  });
 
   testWidgets('saves explicit fields without inventing blank macro evidence', (
     tester,
@@ -142,71 +194,95 @@ void main() {
     );
   });
 
-  testWidgets('compact RTL dark layout keeps identity, fields, and actions', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(320, 568);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final semantics = tester.ensureSemantics();
+  for (final requireCalories in [false, true]) {
+    testWidgets(
+      'compact RTL dark layout at 200% keeps fields, required=$requireCalories',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 568);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final semantics = tester.ensureSemantics();
+        QuickMacroDraft? saved;
 
-    await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('ar'),
-        theme: ThemeData.dark(useMaterial3: true).copyWith(
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFF1D4ED8),
-            brightness: Brightness.dark,
-          ),
-        ),
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: const TextScaler.linear(2)),
-          child: Directionality(
-            textDirection: TextDirection.rtl,
-            child: child ?? const SizedBox.shrink(),
-          ),
-        ),
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: TextButton(
-              onPressed: () => showQuickMacroEntryDialog(
-                context: context,
-                copy: (_, arabic) => arabic,
-                mealLabel: 'الإفطار',
-                onSave: (_) async {},
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('ar'),
+            theme: ThemeData.dark(useMaterial3: true).copyWith(
+              colorScheme: ColorScheme.fromSeed(
+                seedColor: const Color(0xFF1D4ED8),
+                brightness: Brightness.dark,
               ),
-              child: const Text('فتح'),
+            ),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(2)),
+              child: Directionality(
+                textDirection: TextDirection.rtl,
+                child: child ?? const SizedBox.shrink(),
+              ),
+            ),
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => showQuickMacroEntryDialog(
+                    context: context,
+                    copy: (_, arabic) => arabic,
+                    mealLabel: 'الإفطار',
+                    requireCalories: requireCalories,
+                    onSave: (draft) async => saved = draft,
+                  ),
+                  child: const Text('فتح'),
+                ),
+              ),
             ),
           ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('فتح'));
-    await tester.pumpAndSettle();
+        );
+        await tester.tap(find.text('فتح'));
+        await tester.pumpAndSettle();
 
-    final wordmark = find.byKey(const Key('quick-macro-wordmark'));
-    expect(wordmark, findsOneWidget);
-    expect(tester.getSemantics(wordmark).label, 'Body Intelligence Log');
-    expect(
-      (tester
-                  .getRect(_visualWordmark(const Key('quick-macro-wordmark')))
-                  .center
-                  .dx -
-              tester
-                  .getRect(find.byKey(const Key('quick-macro-dialog')))
-                  .center
-                  .dx)
-          .abs(),
-      lessThanOrEqualTo(1),
+        final wordmark = find.byKey(const Key('quick-macro-wordmark'));
+        expect(wordmark, findsOneWidget);
+        expect(tester.getSemantics(wordmark).label, 'Body Intelligence Log');
+        expect(
+          (tester
+                      .getRect(
+                        _visualWordmark(const Key('quick-macro-wordmark')),
+                      )
+                      .center
+                      .dx -
+                  tester
+                      .getRect(find.byKey(const Key('quick-macro-dialog')))
+                      .center
+                      .dx)
+              .abs(),
+          lessThanOrEqualTo(1),
+        );
+        expect(find.byKey(const Key('quick-macro-field-0')), findsOneWidget);
+        expect(find.byKey(const Key('quick-macro-field-3')), findsOneWidget);
+        expect(find.text('إضافة'), findsOneWidget);
+        if (requireCalories) {
+          final calories = find.byKey(const Key('quick-macro-field-0'));
+          final confirm = find.byKey(const Key('quick-macro-confirm'));
+          expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+          expect(find.text('مطلوب'), findsOneWidget);
+          await tester.ensureVisible(calories);
+          await tester.enterText(calories, '٩');
+          await tester.pump();
+          expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+          await tester.ensureVisible(confirm);
+          await tester.tap(confirm);
+          await tester.pumpAndSettle();
+          expect(saved?.calories, 9);
+          expect(saved?.proteinKnown, isFalse);
+          expect(saved?.carbohydratesKnown, isFalse);
+          expect(saved?.fatKnown, isFalse);
+        }
+        expect(tester.takeException(), isNull);
+        semantics.dispose();
+      },
     );
-    expect(find.byKey(const Key('quick-macro-field-0')), findsOneWidget);
-    expect(find.byKey(const Key('quick-macro-field-3')), findsOneWidget);
-    expect(find.text('إضافة'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    semantics.dispose();
-  });
+  }
 }
 
 Finder _visualWordmark(Key ownerKey) => find

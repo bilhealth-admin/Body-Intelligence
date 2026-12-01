@@ -14,6 +14,7 @@ import '../../../data/database/database_scope.dart';
 import '../../../app/localization/bil_locale_policy.dart';
 import '../../nutrition/services/food_presentation_localizer.dart';
 import '../domain/trusted_recipe.dart';
+import '../domain/recipe_ingredient_evidence.dart';
 import '../providers/trusted_recipe_providers.dart';
 import '../repositories/trusted_recipe_repository.dart';
 import 'recipe_draft_form.dart';
@@ -42,6 +43,8 @@ class _TrustedRecipeImportPageState
   bool _confirmed = false;
   bool _retired = false;
   List<TrustedIngredientMatch> _matches = const [];
+  Map<int, String> _pastedLines = const {};
+  bool _preserveSavedUnlinkedIngredients = false;
 
   @override
   void initState() {
@@ -70,7 +73,9 @@ class _TrustedRecipeImportPageState
       }
       final matches = rows.where((row) => row.id == widget.recipeId);
       if (matches.length != 1) throw StateError('Recipe unavailable');
-      await _setDraft(matches.single.recipe);
+      final saved = matches.single.recipe;
+      _preserveSavedUnlinkedIngredients = saved.nutrition == null;
+      await _setDraft(saved);
     } on Object {
       if (mounted) {
         setState(
@@ -97,6 +102,7 @@ class _TrustedRecipeImportPageState
         setState(() {
           _draft = null;
           _formDraft = null;
+          _pastedLines = const {};
           _loading = false;
           _error = _text('Account changed. Reopen the recipe.');
         });
@@ -139,7 +145,11 @@ class _TrustedRecipeImportPageState
         TextButton(onPressed: _loadExisting, child: Text(_text('Retry')))
       else
         Expanded(
-          child: RecipeDraftForm(initial: _formDraft, onReview: _setDraft),
+          child: RecipeDraftForm(
+            initial: _formDraft,
+            initialPastedLines: _pastedLines,
+            onReview: _setDraft,
+          ),
         ),
     ],
   );
@@ -167,11 +177,13 @@ class _TrustedRecipeImportPageState
           label: Text(_text('Source')),
         ),
       const SizedBox(height: 20),
+      if (recipe.cookedWeightGrams case final weight?)
+        Text("${_text('Net cooked weight')}: ${_number(weight)} ${_unit('g')}"),
       Text(
         _text('Ingredients'),
         style: Theme.of(context).textTheme.titleMedium,
       ),
-      for (final item in recipe.ingredients)
+      for (final (index, item) in recipe.ingredients.indexed) ...[
         ListTile(
           dense: true,
           onTap: _saving || _loading ? null : () => _linkIngredient(item),
@@ -187,9 +199,7 @@ class _TrustedRecipeImportPageState
               isCustom: widget.initialDraft == null,
             ),
           ),
-          subtitle: _matchFor(item)?.status == IngredientMatchStatus.exact
-              ? Text(_text('Linked food record'))
-              : Text(_text('Tap to choose the matching food')),
+          subtitle: Text(_ingredientStatus(item)),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -206,6 +216,26 @@ class _TrustedRecipeImportPageState
             ],
           ),
         ),
+        if (_matchFor(item)?.reviewableCup case final cup?)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 12, bottom: 4),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                key: ValueKey('recipe-use-documented-cup-$index'),
+                onPressed: _saving || _loading
+                    ? null
+                    : () => _confirmDocumentedCup(item, cup),
+                icon: const Icon(Icons.scale_outlined, size: 18),
+                label: Text(
+                  _locale.startsWith('ar')
+                      ? 'اعتمد ${_number(cup.grams)} ${_unit('g')}'
+                      : 'Use ${_number(cup.grams)} ${_unit('g')}',
+                ),
+              ),
+            ),
+          ),
+      ],
       const SizedBox(height: 12),
       Text(_text('Method'), style: Theme.of(context).textTheme.titleMedium),
       for (var index = 0; index < recipe.steps.length; index++)
@@ -288,8 +318,12 @@ class _TrustedRecipeImportPageState
     ],
   );
 
-  Future<void> _setDraft(TrustedRecipeDraft draft) async {
+  Future<void> _setDraft(
+    TrustedRecipeDraft draft, {
+    Map<int, String>? pastedLines,
+  }) async {
     if (_retired || !mounted) return;
+    final originalLines = pastedLines ?? _pastedLines;
     final generation = ++_generation;
     final authority = ref.read(foodRuntimeSearchAuthorityProvider);
     setState(() {
@@ -297,27 +331,41 @@ class _TrustedRecipeImportPageState
       _error = null;
     });
     try {
-      final matches = await TrustedRecipeIngredientReconciler(
-        authority,
-        localeTag: _locale,
-      ).reconcile(draft);
+      final matches =
+          await TrustedRecipeIngredientReconciler(
+            authority,
+            localeTag: _locale,
+          ).reconcile(
+            draft,
+            requireExplicitSources: {
+              ...originalLines.keys,
+              if (_preserveSavedUnlinkedIngredients)
+                for (final (index, row) in draft.ingredients.indexed)
+                  if (row.sourceRecordId == null) index,
+            },
+          );
       if (!mounted ||
           generation != _generation ||
           !identical(authority, ref.read(foodRuntimeSearchAuthorityProvider))) {
         return;
       }
-      final calculated =
-          draft.nutrition ??
-          RecipeNutritionCalculator.calculate(
-            draft,
-            matches,
-            ownerKey: LocalDatabaseScope.keyForOwner(
-              ref.read(databaseProvider).localOwnerId,
-            ),
-          );
+      final hasPreparationMismatch = matches.any(
+        (match) => match.status == IngredientMatchStatus.preparationMismatch,
+      );
+      final calculated = hasPreparationMismatch
+          ? null
+          : draft.nutrition ??
+                RecipeNutritionCalculator.calculate(
+                  draft,
+                  matches,
+                  ownerKey: LocalDatabaseScope.keyForOwner(
+                    ref.read(databaseProvider).localOwnerId,
+                  ),
+                );
       final reviewed = TrustedRecipeDraft(
         name: draft.name,
         servings: draft.servings,
+        cookedWeightGrams: draft.cookedWeightGrams,
         prepMinutes: draft.prepMinutes,
         cookMinutes: draft.cookMinutes,
         ingredients: draft.ingredients,
@@ -328,6 +376,7 @@ class _TrustedRecipeImportPageState
       setState(() {
         _draft = reviewed;
         _formDraft = reviewed;
+        _pastedLines = Map.unmodifiable(originalLines);
         _matches = matches;
         _confirmed = false;
       });
@@ -350,6 +399,16 @@ class _TrustedRecipeImportPageState
       initialQuery: ingredient.name,
     );
     if (!mounted || food == null || _draft != draft) return;
+    if (RecipeIngredientEvidence.hasPreparationMismatch(
+      ingredient.name,
+      food.name,
+      localizedSource: food.arabicName,
+    )) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_text(recipePreparationMismatchText))),
+      );
+      return;
+    }
     final label = FoodPresentationLocalizer.foodName(
       name: food.name,
       arabicName: food.arabicName,
@@ -361,6 +420,7 @@ class _TrustedRecipeImportPageState
       TrustedRecipeDraft(
         name: draft.name,
         servings: draft.servings,
+        cookedWeightGrams: draft.cookedWeightGrams,
         prepMinutes: draft.prepMinutes,
         cookMinutes: draft.cookMinutes,
         steps: draft.steps,
@@ -380,6 +440,71 @@ class _TrustedRecipeImportPageState
         ],
       ),
     );
+  }
+
+  Future<void> _confirmDocumentedCup(
+    TrustedRecipeIngredient ingredient,
+    ReviewedRecipeCup preview,
+  ) async {
+    final draft = _draft;
+    final match = _matchFor(ingredient);
+    final food = match?.food;
+    if (draft == null ||
+        food == null ||
+        match?.reviewableCup != preview ||
+        _loading ||
+        _saving ||
+        _retired) {
+      return;
+    }
+    final generation = ++_generation;
+    final authority = ref.read(foodRuntimeSearchAuthorityProvider);
+    setState(() => _loading = true);
+    try {
+      final verified = await TrustedRecipeIngredientReconciler(
+        authority,
+        localeTag: _locale,
+      ).documentedCupFor(ingredient, food);
+      if (!mounted ||
+          _retired ||
+          generation != _generation ||
+          !identical(_draft, draft) ||
+          !identical(authority, ref.read(foodRuntimeSearchAuthorityProvider))) {
+        return;
+      }
+      if (verified != preview) {
+        await _setDraft(draft);
+        return;
+      }
+      await _setDraft(
+        TrustedRecipeDraft(
+          name: draft.name,
+          servings: draft.servings,
+          cookedWeightGrams: draft.cookedWeightGrams,
+          prepMinutes: draft.prepMinutes,
+          cookMinutes: draft.cookMinutes,
+          steps: draft.steps,
+          sourceUrl: draft.sourceUrl,
+          ingredients: [
+            for (final row in draft.ingredients)
+              if (identical(row, ingredient))
+                TrustedRecipeIngredient(
+                  name: row.name,
+                  quantity: preview.grams,
+                  unit: 'g',
+                  sourceRecordId: food.uuid,
+                  reviewedCup: preview,
+                )
+              else
+                row,
+          ],
+        ),
+      );
+    } finally {
+      if (mounted && generation == _generation) {
+        setState(() => _loading = false);
+      }
+    }
   }
 
   Future<void> _ingredientSource(TrustedRecipeIngredient ingredient) async {
@@ -426,6 +551,35 @@ class _TrustedRecipeImportPageState
         context,
       ).showSnackBar(SnackBar(content: Text(_text('Could not open link.'))));
     }
+  }
+
+  String _ingredientStatus(TrustedRecipeIngredient ingredient) {
+    final match = _matchFor(ingredient);
+    if (match?.status == IngredientMatchStatus.preparationMismatch) {
+      return _text(recipePreparationMismatchText);
+    }
+    if (match?.status != IngredientMatchStatus.exact) {
+      return _text('Tap to choose the matching food');
+    }
+    if ((ingredient.reviewedCup ?? match?.reviewableCup) case final cup?) {
+      final definition = cup.definition == 'cup'
+          ? _unit('cup')
+          : cup.definition;
+      final basis = '1 $definition = ${_number(cup.gramsPerCup)} ${_unit('g')}';
+      if (ingredient.reviewedCup != null) {
+        return 'USDA · ${_number(cup.cups)} ${_unit('cup')} · $basis';
+      }
+      return 'USDA · $basis';
+    }
+    final food = match?.food;
+    if (food != null &&
+        RecipeNutritionCalculator.needsDocumentedWeight(
+          ingredient.unit,
+          food.servingUnit,
+        )) {
+      return _text(recipeMissingWeightText);
+    }
+    return _text('Linked food record');
   }
 
   TrustedIngredientMatch? _matchFor(TrustedRecipeIngredient ingredient) {

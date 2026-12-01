@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:body_intelligence_log/data/database/app_database.dart';
@@ -6,6 +7,7 @@ import 'package:body_intelligence_log/features/nutrition/domain/unified_food.dar
 import 'package:body_intelligence_log/features/nutrition/presentation/food_barcode_scanner_page.dart';
 import 'package:body_intelligence_log/features/nutrition/repositories/usda_core_catalog_repository.dart';
 import 'package:body_intelligence_log/features/nutrition/services/food_runtime_search_authority.dart';
+import 'package:body_intelligence_log/features/nutrition/services/nutrition_picker_search_models.dart';
 import 'package:body_intelligence_log/features/nutrition/services/trusted_food_network_search_resolver.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +23,118 @@ void main() {
   });
 
   tearDown(() => database.close());
+
+  test(
+    'EN and AR first letters return local rows before the gateway',
+    () async {
+      final apple = await local.addFood(
+        name: 'Apple',
+        arabicName: 'تفاح',
+        category: 'fruit',
+        calories: 52,
+        protein: .3,
+        carbs: 14,
+        fats: .2,
+        servingSize: 100,
+        servingUnit: 'g',
+      );
+      final apricot = await local.addFood(
+        name: 'Apricot',
+        arabicName: 'مشمش',
+        category: 'fruit',
+        calories: 48,
+        protein: 1.4,
+        carbs: 11,
+        fats: .4,
+        servingSize: 100,
+        servingUnit: 'g',
+      );
+      final gateway = _DeferredGateway();
+      final authority = FoodRuntimeSearchAuthority(
+        local,
+        networkSearchResolver: gateway,
+        catalogResolver: () async => UsdaCoreCatalogRepository.open(
+          'assets/catalogs/bil_food_core.sqlite',
+        ),
+      );
+      for (final language in ['en', 'ar']) {
+        final firstLetter = language == 'en' ? 'a' : 'ت';
+        final refined = language == 'en' ? 'app' : 'تف';
+        final result = await authority
+            .searchWithPreviewsProgressively(
+              firstLetter,
+              remoteDebounce: const Duration(minutes: 1),
+            )
+            .first;
+        expect(result.source, FoodRuntimeSearchSource.localOnly);
+        expect(gateway.searches, isEmpty);
+        final localIds = result.rows.whereType<SavedNutritionPickerRow>().map(
+          (row) => row.food.id,
+        );
+        expect(
+          localIds,
+          unorderedEquals(language == 'en' ? [apple, apricot] : [apple]),
+        );
+        expect(
+          authority
+              .retainPickerMatches(result.rows, refined)
+              .whereType<SavedNutritionPickerRow>()
+              .map((row) => row.food.id),
+          [apple],
+        );
+      }
+    },
+  );
+
+  test(
+    'replacing a query retires its response and details wait for selection',
+    () async {
+      final gateway = _DeferredGateway();
+      final authority = FoodRuntimeSearchAuthority(
+        local,
+        networkSearchResolver: gateway,
+        catalogResolver: () async => null,
+      );
+      final oldResults = <NutritionPickerSearchRow>[];
+      final oldSearch = authority
+          .searchWithPreviewsProgressively(
+            'old item',
+            remoteDebounce: Duration.zero,
+          )
+          .listen((event) => oldResults.addAll(event.rows));
+      addTearDown(oldSearch.cancel);
+      final oldRequest = await gateway.requestFor('old item');
+      await oldSearch.cancel();
+      expect(oldRequest.isCurrent(), isFalse);
+
+      final currentResults = authority
+          .searchWithPreviewsProgressively(
+            'new item',
+            remoteDebounce: Duration.zero,
+          )
+          .expand((event) => event.rows)
+          .firstWhere((row) => row.id == 'usda:90002');
+      final currentRequest = await gateway.requestFor('new item');
+      oldRequest.respond(_preview('90001', 'Old item'));
+      currentRequest.respond(_preview('90002', 'New item'));
+      final choice = await currentResults;
+      expect(oldResults, isEmpty);
+      expect(choice, isA<DeferredTrustedNutritionPickerRow>());
+      expect(choice.knownValue(FoodNutrient.calories), isNull);
+      expect(gateway.details, isEmpty);
+      expect(await local.getFoods(), isEmpty);
+
+      final hydrated = await authority.resolvePickerRow(
+        choice,
+        isCurrent: () => true,
+      );
+      expect(gateway.details, ['90002']);
+      expect(hydrated?.uuid, 'usda:90002');
+      expect(hydrated?.calories, 52);
+      expect((await local.getFoods()).map((food) => food.uuid), ['usda:90002']);
+      expect(await database.select(database.mealItems).get(), isEmpty);
+    },
+  );
 
   test(
     'incremental text uses local plus bundled SQLite core and trusted gateway only on miss',
@@ -147,7 +261,20 @@ void main() {
     expect(entry, contains('_mealQuerySuggestions(controller, query, locale)'));
     expect(search, contains('effectiveQuery = query.trim()'));
     expect(search, contains('controller.text.trim() == effectiveQuery'));
-    expect(search, contains('authority.searchProgressively(effectiveQuery'));
+    expect(
+      search,
+      contains('authority.searchWithPreviewsProgressively(effectiveQuery'),
+    );
+    expect(
+      search,
+      contains(
+        'authority.retainPickerMatches(_mealSearchVisible, effectiveQuery)',
+      ),
+    );
+    expect(search, contains('generation == mealSearchGeneration'));
+    expect(search, contains("Key('daily-meal-search-landing')"));
+    expect(search, contains('ref.watch(favoriteFoodsProvider)'));
+    expect(search, contains('ref.watch(recentFoodsProvider)'));
     expect(
       search,
       contains(
@@ -174,6 +301,64 @@ void main() {
     expect(dailyCapture, contains(".lookupBarcodeJourney(rawBarcode)"));
   });
 }
+
+final class _DeferredGateway extends TrustedFoodNetworkSearchResolver {
+  _DeferredGateway() : super(remotePreviewsEnabled: true);
+
+  final searches = <String, Completer<_PreviewRequest>>{};
+  final details = <String>[];
+
+  Future<_PreviewRequest> requestFor(String query) => searches
+      .putIfAbsent(query, Completer<_PreviewRequest>.new)
+      .future
+      .timeout(const Duration(seconds: 5));
+
+  @override
+  Future<List<NutritionPickerSearchRow>> searchPreviews(
+    String query, {
+    int limit = 10,
+    required bool Function() isCurrent,
+  }) {
+    final request = _PreviewRequest(isCurrent);
+    searches
+        .putIfAbsent(query, Completer<_PreviewRequest>.new)
+        .complete(request);
+    return request.response.future;
+  }
+
+  @override
+  bool isPreviewOwnerCurrent(String ownerId) => ownerId == 'test-owner';
+
+  @override
+  Future<UnifiedFood?> resolvePreview(
+    DeferredTrustedNutritionPickerRow row, {
+    required bool Function() isCurrent,
+  }) async {
+    if (!isCurrent()) return null;
+    details.add(row.fdcId);
+    return _food(id: row.id, name: row.name);
+  }
+}
+
+final class _PreviewRequest {
+  _PreviewRequest(this.isCurrent);
+
+  final bool Function() isCurrent;
+  final response = Completer<List<NutritionPickerSearchRow>>();
+
+  void respond(NutritionPickerSearchRow row) => response.complete([row]);
+}
+
+DeferredTrustedNutritionPickerRow _preview(String fdcId, String name) =>
+    DeferredTrustedNutritionPickerRow(
+      fdcId: fdcId,
+      ownerId: 'test-owner',
+      locale: 'en',
+      name: name,
+      arabicName: null,
+      category: 'Foundation',
+      keywords: const [],
+    );
 
 class _TrustedGatewaySpy extends TrustedFoodNetworkSearchResolver {
   _TrustedGatewaySpy(this.food);

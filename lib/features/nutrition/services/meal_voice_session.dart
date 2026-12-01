@@ -38,6 +38,7 @@ class MealVoiceSession extends ChangeNotifier {
   MealVoicePhase phase = MealVoicePhase.initializing;
   MealVoiceFailure? failure;
   String? selectedLocale;
+  String? recognizerTranscript;
   bool _closed = false, _starting = false, _edited = false;
   int _generation = 0;
   Timer? _timeout;
@@ -47,6 +48,7 @@ class MealVoiceSession extends ChangeNotifier {
       phase != MealVoicePhase.initializing &&
       phase != MealVoicePhase.listening;
   bool get starting => _starting;
+  bool get canContinue => canAccept && !_starting;
 
   void _publish() {
     if (!_closed) notifyListeners();
@@ -54,8 +56,13 @@ class MealVoiceSession extends ChangeNotifier {
 
   bool _current(int generation) => !_closed && generation == _generation;
 
-  Future<void> start() async {
-    if (_closed || _starting) return;
+  Future<void> start({bool continueDraft = false}) async {
+    if (_closed || _starting || (continueDraft && !canContinue)) return;
+    final draftPrefix = continueDraft ? editor.text.trim() : '';
+    final recognizedPrefix = continueDraft
+        ? recognizerTranscript?.trim() ?? ''
+        : '';
+    var heardInThisAttempt = false;
     _starting = true;
     final generation = ++_generation;
     _timeout?.cancel();
@@ -122,9 +129,19 @@ class MealVoiceSession extends ChangeNotifier {
       await speech.listen(
         onResult: (result) {
           if (!_current(generation) || _edited) return;
-          final text =
-              reviewTextForResult?.call(result) ??
-              result.recognizedWords.trim();
+          final heard = result.recognizedWords.trim();
+          if (heard.isNotEmpty) {
+            heardInThisAttempt = true;
+            recognizerTranscript = recognizedPrefix.isEmpty
+                ? result.recognizedWords
+                : '$recognizedPrefix $heard';
+          }
+          final segment = reviewTextForResult?.call(result) ?? heard;
+          final text = draftPrefix.isEmpty
+              ? segment
+              : segment.trim().isEmpty
+              ? editor.text
+              : '$draftPrefix ${segment.trim()}';
           editor.value = TextEditingValue(
             text: text,
             selection: TextSelection.collapsed(offset: text.length),
@@ -132,10 +149,9 @@ class MealVoiceSession extends ChangeNotifier {
           finalReceived = result.isFinal;
           if (result.isFinal) {
             _timeout?.cancel();
-            failure = text.isEmpty ? MealVoiceFailure.noMatch : null;
-            phase = text.isEmpty
-                ? MealVoicePhase.failure
-                : MealVoicePhase.review;
+            final missing = continueDraft ? !heardInThisAttempt : text.isEmpty;
+            failure = missing ? MealVoiceFailure.noMatch : null;
+            phase = missing ? MealVoicePhase.failure : MealVoicePhase.review;
           }
           _publish();
         },
@@ -155,7 +171,8 @@ class MealVoiceSession extends ChangeNotifier {
           phase == MealVoicePhase.initializing) {
         _timeout = Timer(options.listenFor + const Duration(seconds: 1), () {
           if (!_current(generation)) return;
-          if (editor.text.trim().isEmpty) {
+          if (editor.text.trim().isEmpty ||
+              (continueDraft && !heardInThisAttempt)) {
             failure = MealVoiceFailure.timeout;
             phase = MealVoicePhase.failure;
           } else {

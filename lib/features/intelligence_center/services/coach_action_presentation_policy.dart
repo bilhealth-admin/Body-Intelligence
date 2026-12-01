@@ -1,4 +1,5 @@
 import '../domain/intelligence_action.dart';
+import 'coach_request_intent.dart';
 
 /// Keeps model wording separate from effects performed by the Flutter client.
 /// A proposed navigation is not a receipt that navigation already happened.
@@ -65,6 +66,20 @@ class CoachActionPresentationPolicy {
     r'i\s+(?:want|need|would like)\s+(?:you\s+)?to\s+)?'
     r'(?:open|show|view|take me to|go to)(?![\p{L}\p{N}_])',
     unicode: true,
+  );
+
+  /// A complete destination command. A mention, negation, date, or a pending
+  /// write's literal text cannot redirect the user to a different screen.
+  bool isExplicitDiaryOpen(String input) {
+    final text = normalizeCoachMeaning(
+      input,
+    ).replaceFirst(RegExp(r'[.!?؟]+$'), '').trim();
+    return _diaryCommand.hasMatch(text);
+  }
+
+  static final _diaryCommand = RegExp(
+    r'^(?:(?:please[, ]+)?(?:open|go to|take me to) (?:my |the )?(?:diary|daily log)'
+    r'|(?:(?:من فضلك|لو سمحت)[،, ]+)?(?:افتح|فتح|اعرض) (?:السجل(?: اليومي)?|سجلي(?: اليومي)?|اليوميات|يومياتي))$',
   );
 
   bool isContextualOpenFollowUp(String input) {

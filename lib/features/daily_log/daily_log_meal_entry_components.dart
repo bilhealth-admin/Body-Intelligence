@@ -59,41 +59,75 @@ class _DiaryActionButton extends StatelessWidget {
 
 class _FoodMacroValue extends StatelessWidget {
   const _FoodMacroValue({
+    required this.id,
     required this.label,
     required this.value,
     required this.color,
+    required this.useFullRow,
   });
 
+  final String id;
   final String label;
-  final double value;
+  final double? value;
   final Color color;
+  final bool useFullRow;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        PremiumNutritionGlass(
-          compact: true,
-          showLabel: false,
-          child: Text(
-            '${value.round()}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              color: color,
-              fontWeight: FontWeight.w900,
-            ),
+    final locale = BilLocalePolicy.canonicalTag(
+      Localizations.localeOf(context),
+    );
+    final format = intl.NumberFormat.decimalPattern(locale)
+      ..maximumFractionDigits = 1;
+    final grams = value;
+    final amount = grams == null || !grams.isFinite || grams < 0
+        ? '—'
+        : grams > 0 && grams < .1
+        ? '<${format.format(.1)}'
+        : format.format(grams);
+    final amountView = PremiumNutritionGlass(
+      compact: true,
+      showLabel: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minWidth: useFullRow ? 48 : 0),
+        child: Text(
+          amount,
+          textDirection: TextDirection.ltr,
+          textAlign: useFullRow ? TextAlign.end : TextAlign.center,
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            color: color,
+            fontWeight: FontWeight.w900,
           ),
         ),
-        const SizedBox(height: 2),
-        Text(
-          '$label · g',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.labelSmall,
+      ),
+    );
+    final caption = Text(
+      '$label · ${FoodPresentationLocalizer.servingUnit('g', locale)}',
+      key: ValueKey('daily-log-food-macro-label-$id'),
+      textAlign: useFullRow ? TextAlign.start : TextAlign.center,
+      style: Theme.of(context).textTheme.labelSmall,
+    );
+    if (useFullRow) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Row(
+          children: [
+            Expanded(flex: 3, child: caption),
+            const SizedBox(width: 12),
+            Expanded(
+              flex: 2,
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: amountView,
+              ),
+            ),
+          ],
         ),
-      ],
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [amountView, const SizedBox(height: 2), caption],
     );
   }
 }

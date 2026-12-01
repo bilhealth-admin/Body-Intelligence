@@ -10,32 +10,51 @@ import '../../../commerce/providers/commerce_providers.dart';
 
 /// Presentation continuity uses the same Overview owner-visit memory as the
 /// badge. This never grants a route, a token, or a server operation.
-final coachOverviewCreditAccessProvider = Provider.autoDispose<bool>((ref) {
-  ref.watch(_paidLabelMemoryProvider);
-  final memory = ref.read(_paidLabelMemoryProvider.notifier);
-  final owner = ref.watch(verifiedEntitlementOwnerIdProvider);
-  final ownerSnapshot = ref.watch(verifiedEntitlementOwnerProvider);
-  if (memory.owner != owner) {
-    memory.retire(owner);
-  }
-  if (owner == null || ownerSnapshot.hasError) return false;
-  final source = ref.watch(aiCoachCreditAccessProvider);
-  final future = ref.watch(aiCoachCreditAccessProvider.future);
-  final store = ref.read(aiCoachAccessSnapshotStoreProvider);
-  memory.observedCreditStore = store;
-  memory.observedCreditFuture = future;
-  future.ignore();
-  final currentRead = store.generation > 0
-      ? !identical(store, memory.retiredCreditStore) ||
-            store.generation > memory.retiredCreditGeneration
-      : !memory.retiredCreditFutures.contains(future);
-  if (!source.isLoading && !source.hasError && currentRead) {
-    memory.creditAccess = source.asData?.value == true;
-    memory.acceptedCreditFuture = future;
-    memory.retiredCreditFutures.clear();
-  }
-  return memory.creditAccess == true;
-});
+final _coachCreditPresentationProvider =
+    Provider.autoDispose<({bool access, bool gold})>((ref) {
+      ref.watch(_paidLabelMemoryProvider);
+      final memory = ref.read(_paidLabelMemoryProvider.notifier);
+      final owner = ref.watch(verifiedEntitlementOwnerIdProvider);
+      final ownerSnapshot = ref.watch(verifiedEntitlementOwnerProvider);
+      if (memory.owner != owner) {
+        memory.retire(owner);
+      }
+      if (owner == null || ownerSnapshot.hasError) {
+        return (access: false, gold: false);
+      }
+      final source = ref.watch(aiCoachCreditAccessProvider);
+      final future = ref.watch(aiCoachCreditAccessProvider.future);
+      final store = ref.read(aiCoachAccessSnapshotStoreProvider);
+      memory.observedCreditStore = store;
+      memory.observedCreditFuture = future;
+      future.ignore();
+      final currentRead = store.generation > 0
+          ? !identical(store, memory.retiredCreditStore) ||
+                store.generation > memory.retiredCreditGeneration
+          : !memory.retiredCreditFutures.contains(future);
+      if (!source.isLoading && currentRead) {
+        if (source.error is InvalidAiCoachFunding) {
+          memory.creditAccess = false;
+          memory.usesEarnedGold = false;
+        } else if (!source.hasError) {
+          memory.creditAccess = source.asData?.value == true;
+          memory.usesEarnedGold =
+              memory.creditAccess == true &&
+              (store.verifiedEarnedGoldRemaining ?? 0) > 0;
+          memory.acceptedCreditFuture = future;
+          memory.retiredCreditFutures.clear();
+        }
+      }
+      return (access: memory.creditAccess == true, gold: memory.usesEarnedGold);
+    });
+
+final coachOverviewCreditAccessProvider = Provider.autoDispose<bool>(
+  (ref) => ref.watch(_coachCreditPresentationProvider).access,
+);
+
+final coachOverviewEarnedGoldAccessProvider = Provider.autoDispose<bool>(
+  (ref) => ref.watch(_coachCreditPresentationProvider).gold,
+);
 
 /// The Overview label follows the same bounded server proof as paid access.
 /// Independent Boost credits retain their own presentation semantics above.
@@ -92,6 +111,7 @@ class _PaidLabelMemory extends Notifier<int> {
   final retiredFutures = <Future<SubscriptionState>>{};
   int retiredSubscriptionGeneration = -1;
   bool? creditAccess;
+  bool usesEarnedGold = false;
   Future<bool>? observedCreditFuture;
   Future<bool>? acceptedCreditFuture;
   final retiredCreditFutures = <Future<bool>>{};
@@ -131,6 +151,7 @@ class _PaidLabelMemory extends Notifier<int> {
       retiredFutures.add(observedFuture!);
     }
     creditAccess = null;
+    usesEarnedGold = false;
     // Do not read an owner-dependent provider inside the auth listener: that
     // could flush an intermediate account and start extra verification calls.
     retiredCreditStore = observedCreditStore;

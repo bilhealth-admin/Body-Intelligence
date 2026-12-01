@@ -5,6 +5,7 @@ import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/database/database_provider.dart';
 import 'package:body_intelligence_log/data/database/nutrient_evidence.dart';
 import 'package:body_intelligence_log/data/repositories/food_repository.dart';
+import 'package:body_intelligence_log/data/repositories/meal_repository.dart';
 import 'package:body_intelligence_log/features/foods/providers/food_provider.dart';
 import 'package:body_intelligence_log/features/nutrition/food_page.dart';
 import 'package:body_intelligence_log/features/nutrition/community_catalog/data/community_food_outbox_store.dart';
@@ -18,6 +19,92 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'catalog refresh leaves a private label and its recorded meal intact',
+    () async {
+      final database = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(database.close);
+      final repository = FoodRepository(database);
+      final meals = MealRepository(database);
+      const barcode = '4006381333931';
+      UnifiedFood catalog(String source, double grams, double calories) =>
+          UnifiedFood(
+            id: '$source:$barcode',
+            name: 'Public product',
+            barcode: barcode,
+            serving: FoodServing(amount: grams, unit: 'g', grams: grams),
+            nutrients: {FoodNutrient.calories: NutrientAmount.known(calories)},
+            source: FoodDataSource.branded,
+            sourceLabel: source,
+            verified: true,
+            isCustom: false,
+          );
+
+      final publicFood = await repository.materializeUnifiedFood(
+        catalog('provider-one', 100, 150),
+      );
+      final privateId = await repository.addFood(
+        name: 'My measured label',
+        category: 'custom',
+        barcode: barcode,
+        servingSize: 250,
+        servingUnit: 'ml',
+        calories: 82,
+        protein: 0,
+        carbs: 3,
+        fats: 0,
+        proteinKnown: false,
+        fatsKnown: false,
+      );
+      final privateFood = (await repository.getFoods()).firstWhere(
+        (row) => row.id == privateId,
+      );
+      final meal = await meals.createMeal(
+        date: DateTime(2026, 11, 28),
+        name: 'Breakfast',
+        type: 'breakfast',
+      );
+      await meals.addMealItem(mealId: meal, foodId: privateId, quantity: 250);
+      await meals.addMealItem(
+        mealId: meal,
+        foodId: publicFood.id,
+        quantity: 100,
+        quantityInGrams: true,
+      );
+      final saved = await database.select(database.mealItems).get();
+      final privateSnapshot = saved.singleWhere(
+        (item) => item.foodId == privateId,
+      );
+      final publicSnapshot = saved.singleWhere(
+        (item) => item.foodId == publicFood.id,
+      );
+      expect(privateSnapshot.calories, 82);
+      expect(privateSnapshot.servingUnitSnapshot, 'ml');
+      expect(privateSnapshot.foodEvidenceJson, isNotNull);
+      expect(publicSnapshot.calories, 150);
+
+      final other = await repository.materializeUnifiedFood(
+        catalog('provider-two', 45, 25),
+      );
+      final refreshed = await repository.materializeUnifiedFood(
+        catalog('provider-one', 100, 160),
+      );
+      expect(refreshed.id, publicFood.id);
+      expect(refreshed.calories, 160);
+      expect(other.id, isNot(publicFood.id));
+      expect((await repository.getFoods()).length, 3);
+
+      final exact = await repository.findById(privateFood.uuid);
+      expect(exact!.serving.grams, 0);
+      expect(exact.knownValue(FoodNutrient.protein), isNull);
+      expect(await repository.materializeUnifiedFood(exact), privateFood);
+      expect(
+        await database.select(database.mealItems).get(),
+        unorderedEquals(saved),
+      );
+    },
+  );
+
   test('duplicate active custom barcodes fail closed', () async {
     final database = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(database.close);
@@ -198,6 +285,7 @@ void main() {
     expect(find.text('Personal yogurt'), findsOneWidget);
 
     await _tapReach(tester, find.widgetWithText(ListTile, 'Personal yogurt'));
+    expect(find.text('Suggest a product correction'), findsNothing);
     await _tapReach(tester, find.text('Edit custom food'));
     final caloriesEditor = find.widgetWithText(TextFormField, 'Calories');
     for (

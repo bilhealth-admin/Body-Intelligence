@@ -53,12 +53,7 @@ class AuthPageTopBar extends StatelessWidget {
                   tooltip: authEntryText(context, AuthEntryCopyKey.back),
                   onPressed: onBack,
                   icon: BilNavigationFeedback(
-                    child: Icon(
-                      Directionality.of(context) == TextDirection.rtl
-                          ? Icons.arrow_forward_ios_rounded
-                          : Icons.arrow_back_ios_new_rounded,
-                      size: 19,
-                    ),
+                    child: Icon(Icons.arrow_back_ios_new_rounded, size: 19),
                   ),
                   color: scheme.onSurface,
                 ),

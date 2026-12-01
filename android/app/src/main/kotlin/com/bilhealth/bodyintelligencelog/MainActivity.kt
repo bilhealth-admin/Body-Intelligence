@@ -115,6 +115,21 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         BILSettingsSymbolsBridge.register(this, flutterEngine.dartExecutor.binaryMessenger)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bil/ads_privacy")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "adMobQaIdentity") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                @Suppress("DEPRECATION")
+                val metadata = packageManager.getApplicationInfo(
+                    packageName, PackageManager.GET_META_DATA,
+                ).metaData
+                result.success(mapOf(
+                    "packageName" to packageName,
+                    "appId" to metadata?.getString("com.google.android.gms.ads.APPLICATION_ID"),
+                ))
+            }
         io.flutter.plugin.common.MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "bil/launch",

@@ -210,35 +210,16 @@ final verifiedSubscriptionAccessProvider =
       return AsyncValue.data(state);
     });
 
-/// Pure fail-closed mapping from the server quota snapshot to AI Coach route
-/// access. Subscription allowances and paid Boost credits unlock the coach;
-/// neither source is converted into a Premium entitlement.
+/// Map the authenticated quota snapshot to Coach access without creating a
+/// Premium entitlement. The versioned funding contract includes the server's
+/// current reservation minimum.
 bool aiCoachAccessFromUsageStatus(Object? value) =>
     verifiedAiCoachAccessFromUsageStatus(value) == true;
 
-/// Null is an unavailable authority response; it never means a verified zero.
-bool? verifiedAiCoachAccessFromUsageStatus(Object? value) {
-  if (value is! Map) return null;
-  try {
-    final status = Map<String, Object?>.from(value);
-    final rawCredits = status['credits'];
-    if (rawCredits is! Map) return null;
-    final credits = Map<String, Object?>.from(rawCredits);
-    // The server computes total_remaining from reserved-aware included and paid
-    // balances in one transaction. Treat that single field as the access
-    // authority regardless of whether the balance came from an AI subscription
-    // allowance or a paid Boost. Reconstructing it (or gating it on the plan
-    // label) can race an in-flight reserve and can incorrectly reject a Boost
-    // owned by someone who also has ordinary Premium.
-    final remaining = credits['total_remaining'];
-    if (remaining is! num || !remaining.isFinite || remaining < 0) return null;
-    return remaining > 0;
-  } on Object {
-    // Maps with non-string keys or malformed nested structures also fail
-    // closed without incorrectly turning unavailable authority into an upsell.
-    return null;
-  }
-}
+/// Null is unavailable authority, distinct from a verified balance too low
+/// to fund a request.
+bool? verifiedAiCoachAccessFromUsageStatus(Object? value) =>
+    AiCoachUsageCredits.fromStatus(value)?.canReserve;
 
 bool hasVerifiedAiSubscription(SubscriptionState? state, {DateTime? now}) {
   if (state?.authority != EntitlementAuthority.verifiedServer ||

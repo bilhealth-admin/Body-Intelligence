@@ -2,6 +2,7 @@ import '../domain/coach_question_purpose.dart';
 import '../services/coach_date_resolver.dart';
 import '../services/coach_request_intent.dart';
 import 'coach_food_catalog_adapter.dart';
+import '../../nutrition/services/food_unit_engine.dart';
 
 enum CoachFoodTurnKind {
   none,
@@ -425,7 +426,9 @@ final class CoachFoodTurnParser {
       if (amount > 0 && grams > 0) {
         return CoachFoodFixedApproval(
           alias: conversion.group(1)!.trim(),
-          inputUnit: normalizeFoodUnit(conversion.group(3)!),
+          inputUnit: FoodUnitEngine.isScoop(conversion.group(3)!)
+              ? 'scoop'
+              : normalizeFoodUnit(conversion.group(3)!),
           gramsPerUnit: grams / amount,
         );
       }

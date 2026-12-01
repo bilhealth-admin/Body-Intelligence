@@ -1,5 +1,4 @@
 import '../../shared/widgets/bil_pearl_feature_welcome.dart';
-import 'package:body_intelligence_log/shared/widgets/calendar/bil_crystal_date_picker.dart';
 import 'package:body_intelligence_log/shared/widgets/bil_crystal_arrow.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,7 +14,7 @@ import '../../data/database/date_keys.dart';
 import 'daily_body_context_copy.dart';
 import 'domain/daily_body_context_codec.dart';
 import 'presentation/daily_log_input_sections.dart';
-import 'presentation/daily_log_summary_widgets.dart';
+import 'presentation/diary_calendar_navigation.dart';
 import 'providers/daily_log_provider.dart';
 
 // A visit changes even when an owner/day returns to an earlier value. It is
@@ -195,35 +194,11 @@ class _DailyBodyContextPageState extends ConsumerState<DailyBodyContextPage> {
                 title: copy('title'),
                 onRetry: () => ref.invalidate(selectedDailyLogProvider),
               ),
-            DiaryDateNavigator(
+            DiaryCalendarNavigation(
               date: date,
+              lastDate: normalizedToday,
               arabic: arabic,
-              onPrevious: () =>
-                  ref.read(selectedLogDateProvider.notifier).state = date
-                      .subtract(const Duration(days: 1)),
-              onNext: date.isBefore(normalizedToday)
-                  ? () => ref.read(selectedLogDateProvider.notifier).state =
-                        date.add(const Duration(days: 1))
-                  : null,
-              onPick: () async {
-                final pickerVisit = ref.read(_bodyContextVisitProvider);
-                final picked = await showBilCrystalDatePicker(
-                  context: context,
-                  initialDate: date,
-                  firstDate: DateTime(2000),
-                  lastDate: normalizedToday,
-                );
-                if (!mounted ||
-                    !identical(
-                      pickerVisit,
-                      ref.read(_bodyContextVisitProvider),
-                    )) {
-                  return;
-                }
-                if (picked != null) {
-                  ref.read(selectedLogDateProvider.notifier).state = picked;
-                }
-              },
+              busy: _saving,
             ),
             const SizedBox(height: PremiumDesignTokens.spaceLg),
             if (selectionReady)

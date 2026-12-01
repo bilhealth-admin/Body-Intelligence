@@ -9,10 +9,14 @@ import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/repositories/preferences_repository.dart';
 import 'package:body_intelligence_log/features/meal_planner/domain/meal_plan.dart';
 import 'package:body_intelligence_log/features/meal_planner/services/meal_plan_engine.dart';
+import 'package:body_intelligence_log/features/meal_planner/services/released_meal_plan.dart';
+import 'package:body_intelligence_log/features/wellness/repositories/recipe_release_repository.dart';
+import 'package:body_intelligence_log/features/nutrition/domain/dietary_preferences.dart';
 import 'package:body_intelligence_log/features/meal_planner/presentation/meal_planner_page.dart';
 import 'package:body_intelligence_log/features/profile/providers/user_profile_provider.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -21,6 +25,7 @@ import 'package:go_router/go_router.dart';
 
 const _weekKey = 'mealPlanner.week.v1';
 const _checksKey = 'mealPlanner.groceryChecks.v1';
+late final ReleasedMealPlanCatalog _release;
 
 final _ownerRepositoryProvider = StateProvider<PreferencesRepository?>(
   (ref) => null,
@@ -81,7 +86,10 @@ Future<void> _pumpPlanner(
   await tester.binding.setSurfaceSize(size);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [preferencesRepositoryProvider.overrideWithValue(repository)],
+      overrides: [
+        preferencesRepositoryProvider.overrideWithValue(repository),
+        releasedMealPlanCatalogProvider.overrideWithValue(_release),
+      ],
       child: router == null
           ? MaterialApp(
               locale: locale,
@@ -117,6 +125,188 @@ Future<void> _dispose(WidgetTester tester, AppDatabase database) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    final repository = RecipeReleaseRepository();
+    _release = ReleasedMealPlanCatalog(repository);
+    final shards = <int>{};
+    for (final summary in await repository.loadIndex()) {
+      if (shards.add(summary.shard)) await repository.loadDetail(summary);
+    }
+  });
+
+  testWidgets(
+    'new week opens the exact released recipe and keeps the shopping check when reopened',
+    (tester) async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final repo = _ControlledRepository(db);
+      addTearDown(() => _dispose(tester, db));
+      final router = GoRouter(
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => const MealPlannerPage()),
+          GoRoute(
+            path: '/wellness/recipes',
+            builder: (_, state) => Scaffold(
+              body: Text('recipe=${state.uri.queryParameters['recipe']}'),
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await _pumpPlanner(
+        tester,
+        repo,
+        router: router,
+        size: const Size(700, 1200),
+      );
+      final generate = find.byKey(const Key('generate-weekly-meal-plan'));
+      await tester.ensureVisible(generate);
+      await tester.tap(generate);
+      await tester.pumpAndSettle();
+      final week = WeeklyMealPlan.decode((await repo.get(_weekKey))!);
+      expect(week.meals.map((m) => m.recipeId).toSet(), hasLength(7));
+      final first = find.byKey(const ValueKey('planned-recipe-0'));
+      await tester.ensureVisible(first);
+      await tester.tap(first);
+      await tester.pumpAndSettle();
+      expect(find.text('recipe=${week.meals.first.recipeId}'), findsOneWidget);
+      expect(await db.select(db.mealItems).get(), isEmpty);
+      router.pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Grocery list'));
+      await tester.pumpAndSettle();
+      final firstCheck = find.byType(CheckboxListTile).first;
+      final key = tester.widget<CheckboxListTile>(firstCheck).key!;
+      await tester.ensureVisible(firstCheck);
+      await tester.tap(firstCheck);
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _pumpPlanner(tester, repo, size: const Size(700, 1200));
+      await tester.tap(find.text('Grocery list'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<CheckboxListTile>(find.byKey(key)).value, isTrue);
+    },
+  );
+
+  testWidgets(
+    'food matrix 89 applies servings to the saved meals and refreshes grocery quantities',
+    (tester) async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final repo = _ControlledRepository(db);
+      addTearDown(() => _dispose(tester, db));
+      await _seed(repo, 'lentil_soup');
+      final originalWeek = await repo.get(_weekKey);
+      await repo.set(_checksKey, jsonEncode(['Red lentils (cups)']));
+      await _pumpPlanner(tester, repo, size: const Size(700, 1200));
+      const itemKey = ValueKey('Red lentils (cups)');
+      await tester.tap(find.text('Grocery list'));
+      await tester.pumpAndSettle();
+      var grocery = tester.widget<CheckboxListTile>(find.byKey(itemKey));
+      expect((grocery.subtitle! as Text).data, '1');
+      expect(grocery.value, isTrue);
+
+      await tester.tap(find.text('Preferences'));
+      await tester.pumpAndSettle();
+      final servings = find.byType(Slider).last;
+      await tester.ensureVisible(servings);
+      tester.widget<Slider>(servings).onChanged!(6);
+      await tester.pumpAndSettle();
+
+      // Draft quantities do not affect the saved shopping list.
+      await tester.tap(find.text('Grocery list'));
+      await tester.pumpAndSettle();
+      grocery = tester.widget<CheckboxListTile>(find.byKey(itemKey));
+      expect((grocery.subtitle! as Text).data, '1');
+      expect(grocery.value, isTrue);
+
+      await tester.tap(find.text('Preferences'));
+      await tester.pumpAndSettle();
+      final apply = find.byKey(const Key('apply-servings-to-current-week'));
+      await tester.ensureVisible(apply);
+      await tester.tap(apply);
+      await tester.pumpAndSettle();
+
+      expect(await repo.get(_weekKey), originalWeek);
+      expect(
+        jsonDecode((await repo.get('mealPlanner.preferences.v1'))!)['servings'],
+        6,
+      );
+      await tester.tap(find.text('Grocery list'));
+      await tester.pumpAndSettle();
+      grocery = tester.widget<CheckboxListTile>(find.byKey(itemKey));
+      expect((grocery.subtitle! as Text).data, '3');
+      expect(grocery.value, isFalse, reason: 'The old check covered one cup.');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'food matrix 90 confirms an allergy-filtered recipe then refreshes the shopping list',
+    (tester) async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final repo = _ControlledRepository(db);
+      addTearDown(() => _dispose(tester, db));
+      const dietary = DietaryPreferences(allergens: {DietaryAllergen.milk});
+      await repo.set(DietaryPreferences.storageKey, dietary.encode());
+      final original = WeeklyMealPlan(
+        createdAt: DateTime(2026, 10, 25),
+        meals: const [
+          PlannedMeal(day: 0, recipeId: 'yogurt_oats'),
+          PlannedMeal(day: 1, recipeId: 'chickpea_bowl'),
+        ],
+      );
+      await repo.set(_weekKey, original.encode());
+      await repo.set(_checksKey, jsonEncode(['Chickpeas (cups)']));
+      await _pumpPlanner(tester, repo, size: const Size(900, 1600));
+      const milkGrocery = ValueKey('Plain yogurt (cups)');
+      const preservedGrocery = ValueKey('Chickpeas (cups)');
+      await tester.tap(find.text('Grocery list'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(milkGrocery), findsOneWidget);
+      await tester.tap(find.text('Week'));
+      await tester.pumpAndSettle();
+
+      final replace = find.byKey(const ValueKey('replace-planned-recipe-0'));
+      await tester.ensureVisible(replace);
+      await tester.tap(replace);
+      await tester.pumpAndSettle();
+      expect(await repo.get(_weekKey), original.encode());
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(await repo.get(_weekKey), original.encode());
+      expect(repo.attemptedMutations, 0);
+
+      await tester.tap(replace);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('confirm-planned-recipe-replacement')),
+      );
+      await tester.pumpAndSettle();
+
+      final stored = WeeklyMealPlan.decode((await repo.get(_weekKey))!);
+      expect(stored.createdAt, original.createdAt);
+      expect(stored.meals.first.day, 0);
+      expect(stored.meals.first.recipeId, isNot('yogurt_oats'));
+      expect(stored.meals.last.recipeId, 'chickpea_bowl');
+      final details = await _release.reopen(stored, dietary);
+      final replacement = details[stored.meals.first.recipeId]!;
+      expect(replacement.summary.mealTypes, contains('breakfast'));
+      expect(replacement.dietaryEvidence.allows(dietary), isTrue);
+      expect(replacement.dietaryEvidence.allergens, isNot(contains('milk')));
+      final rows = releasedGroceries(stored, 2, details, 'en');
+      expect(rows, isNotEmpty);
+
+      await tester.tap(find.text('Grocery list'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(milkGrocery), findsNothing);
+      expect(
+        tester.widget<CheckboxListTile>(find.byKey(preservedGrocery)).value,
+        isTrue,
+      );
+      expect(find.byKey(ValueKey(rows.first.key)), findsOneWidget);
+      expect(repo.attemptedMutations, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'saved planner names and slots follow all locales without rewriting the week',
@@ -371,6 +561,118 @@ void main() {
   );
 
   testWidgets(
+    'old purchased items, pantry and quantities survive reopening; native share gets labelled sections only on request',
+    (tester) async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final repo = _ControlledRepository(db);
+      addTearDown(() => _dispose(tester, db));
+      await _seed(repo, 'lentil_soup');
+      await repo.set(_checksKey, '["Carrot"]');
+      const pantryKey = 'mealPlanner.pantry.v1';
+      const channel = MethodChannel('dev.fluttercommunity.plus/share');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final shares = <Map>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'share');
+        shares.add(call.arguments as Map);
+        return '';
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      Future<void> groceries() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await _pumpPlanner(tester, repo, size: const Size(700, 1000));
+        await tester.tap(find.text('Grocery list'));
+        await tester.pumpAndSettle();
+      }
+
+      await groceries();
+      expect(find.text('Fruit and vegetables'), findsOneWidget);
+      expect(find.text('Legumes and nuts'), findsOneWidget);
+      expect(
+        tester
+            .widget<CheckboxListTile>(find.byKey(const ValueKey('Carrot')))
+            .value,
+        isTrue,
+      );
+      final home = find.byKey(const ValueKey('pantry-Onion'));
+      await tester.tap(home);
+      await tester.pumpAndSettle();
+      expect((jsonDecode((await repo.get(pantryKey))!) as Map)['items'], [
+        'Onion',
+      ]);
+      expect(await repo.get(_checksKey), '["Carrot"]');
+      await groceries();
+      expect(tester.widget<IconButton>(home).isSelected, isTrue);
+      expect(find.text('1 · At home'), findsOneWidget);
+      expect(shares, isEmpty);
+      await tester.tap(find.byKey(const Key('share-meal-plan-grocery-list')));
+      await tester.pumpAndSettle();
+      final payload = shares.single['text'] as String;
+      expect(payload, contains('Carrot · 1 · Purchased'));
+      expect(payload, contains('Onion · 1 · At home'));
+      expect(payload, contains('Red lentils (cups) · 1 · To buy'));
+      expect(payload, contains('Fruit and vegetables'));
+      expect(payload, contains('Legumes and nuts'));
+      expect(shares.single['originWidth'], greaterThan(0));
+      expect(await db.select(db.mealItems).get(), isEmpty);
+      await tester.tap(find.byKey(const ValueKey('Onion')));
+      await tester.pumpAndSettle();
+      expect(await repo.get(pantryKey), isNull);
+      expect(await repo.get(_checksKey), '["Carrot","Onion"]');
+      await tester.tap(home);
+      await tester.pumpAndSettle();
+      expect(await repo.get(_checksKey), '["Carrot"]');
+      // Simulate an older app regenerating the week without the pantry key.
+      final old = _plan('lentil_soup');
+      await repo.set(
+        _weekKey,
+        WeeklyMealPlan(
+          createdAt: old.createdAt.add(const Duration(days: 7)),
+          meals: old.meals,
+        ).encode(),
+      );
+      await groceries();
+      expect(tester.widget<IconButton>(home).isSelected, isFalse);
+      expect(shares, hasLength(1));
+      expect(await db.select(db.mealItems).get(), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'stale pantry change rolls back and prevents sharing until readback',
+    (tester) async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final repo = _ControlledRepository(db);
+      addTearDown(() => _dispose(tester, db));
+      await _seed(repo, 'lentil_soup');
+      await _pumpPlanner(tester, repo, size: const Size(700, 1000));
+      await tester.tap(find.text('Grocery list'));
+      await tester.pumpAndSettle();
+      final share = find.byKey(const Key('share-meal-plan-grocery-list'));
+      final remote = jsonEncode({
+        'week': await repo.get(_weekKey),
+        'items': ['Carrot'],
+      });
+      await repo.set('mealPlanner.pantry.v1', remote);
+      await tester.tap(find.byKey(const ValueKey('pantry-Onion')));
+      await tester.pumpAndSettle();
+      expect(await repo.get('mealPlanner.pantry.v1'), remote);
+      expect(await repo.get(_checksKey), isNull);
+      expect(tester.widget<OutlinedButton>(share).onPressed, isNull);
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<IconButton>(find.byKey(const ValueKey('pantry-Carrot')))
+            .isSelected,
+        isTrue,
+      );
+      expect(tester.widget<OutlinedButton>(share).onPressed, isNotNull);
+    },
+  );
+
+  testWidgets(
     '320px Arabic RTL tabs scroll and long recipe sheet avoids overflow',
     (tester) async {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
@@ -389,23 +691,39 @@ void main() {
         Directionality.of(tester.element(find.byType(TabBar))),
         TextDirection.rtl,
       );
-      // A 320px RTL screen does not initially build the offscreen recipe.
-      // Scroll the actual Week ListView rather than tapping a missing child.
+      // The Week list may build a cached recipe before its title is tappable.
+      final recipe = find.text('شوربة العدس الأحمر').hitTestable();
       final weekScroll = find.descendant(
         of: find.byType(ListView).first,
         matching: find.byType(Scrollable),
       );
-      await tester.scrollUntilVisible(
-        find.text('شوربة العدس الأحمر'),
-        160,
-        scrollable: weekScroll,
-      );
-      await tester.tap(find.text('شوربة العدس الأحمر'));
+      await tester.scrollUntilVisible(recipe, 160, scrollable: weekScroll);
+      await tester.pumpAndSettle();
+      expect(recipe, findsOneWidget);
+      await tester.tap(recipe);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      await tester.ensureVisible(find.text('راجع وسجّل'));
+
+      final sheetHeader = find.byKey(
+        const Key('meal-planner-recipe-pinned-header'),
+      );
+      expect(sheetHeader.hitTestable(), findsOneWidget);
+      final headerPosition = tester.getTopLeft(sheetHeader);
+      final reviewAndLog = find.text('راجع وسجّل');
+      final sheetScroll = find.ancestor(
+        of: reviewAndLog,
+        matching: find.byType(Scrollable),
+      );
+      expect(sheetScroll, findsOneWidget);
+      await tester.scrollUntilVisible(
+        reviewAndLog.hitTestable(),
+        120,
+        scrollable: sheetScroll,
+      );
       await tester.pumpAndSettle();
-      expect(find.text('راجع وسجّل').hitTestable(), findsOneWidget);
+      expect(reviewAndLog.hitTestable(), findsOneWidget);
+      expect(tester.getTopLeft(sheetHeader), headerPosition);
+      expect(tester.takeException(), isNull);
     },
   );
 
@@ -564,21 +882,29 @@ void main() {
       );
       expect(committedPreferences.servings, 6);
       final committedPlan = WeeklyMealPlan.decode((await repo.get(_weekKey))!);
-      final grocery = const MealPlanEngine().groceryList(
+      final details = await _release.reopen(
         committedPlan,
-        committedPreferences,
+        const DietaryPreferences(),
+      );
+      final grocery = releasedGroceries(
+        committedPlan,
+        committedPreferences.servings,
+        details,
+        'en',
       );
       expect(grocery, isNotEmpty);
-      final firstItem = grocery.entries.toList()
-        ..sort((a, b) => a.key.compareTo(b.key));
       await tester.ensureVisible(find.text('Grocery list'));
       await tester.tap(find.text('Grocery list'));
       await tester.pumpAndSettle();
-      final amount = firstItem.first.value;
+      final tile = tester.widget<CheckboxListTile>(
+        find.byType(CheckboxListTile).first,
+      );
+      final visibleKey = (tile.key! as ValueKey<String>).value;
+      final amount = grocery.singleWhere((row) => row.key == visibleKey).amount;
       final expectedText = amount == amount.roundToDouble()
           ? '${amount.toInt()}'
           : amount.toStringAsFixed(1);
-      expect(displayedAmount(firstItem.first.key), expectedText);
+      expect((tile.subtitle as Text).data, '$expectedText g');
       expect(repo.attemptedMutations, 1);
     },
   );

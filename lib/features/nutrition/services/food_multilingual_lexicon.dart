@@ -100,6 +100,7 @@ class FoodMultilingualLexicon {
       'banaan',
       'банан',
     ],
+    'dates deglet noor': ['تمر دقلة نور', 'دقلة نور'],
     'orange': [
       'برتقال',
       'orange',

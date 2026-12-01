@@ -2,11 +2,37 @@ import 'package:body_intelligence_log/shared/widgets/calendar/bil_crystal_date_p
 import 'package:body_intelligence_log/shared/widgets/bil_crystal_arrow.dart';
 import 'package:flutter/material.dart';
 import '../../../app/localization/app_localizations.dart';
+import '../domain/serving_measure.dart';
+import '../services/food_presentation_localizer.dart';
+import 'package:intl/intl.dart' as intl;
 
 String nutritionEntryText(BuildContext context, String en, String ar) =>
     Localizations.localeOf(context).languageCode == 'ar'
     ? ar
     : context.strings.text(en);
+
+String typedMealLabel(BuildContext context) =>
+    nutritionEntryText(context, 'Type a meal', 'اكتب وجبتك');
+
+String documentedCountServingLabel(
+  BuildContext context,
+  DocumentedFoodCountServing serving,
+) {
+  final locale = Localizations.localeOf(context).toLanguageTag();
+  final grams = FoodPresentationLocalizer.servingText(
+    amount: intl.NumberFormat.decimalPattern(
+      locale,
+    ).format(serving.measure.grams),
+    unit: 'g',
+    localeTag: locale,
+  );
+  final piece = nutritionEntryText(
+    context,
+    '1 pitted date',
+    'حبة تمر منزوعة النواة',
+  );
+  return '$piece · $grams';
+}
 
 String canonicalNutritionNumberInput(String input) {
   const arabic = '٠١٢٣٤٥٦٧٨٩', persian = '۰۱۲۳۴۵۶۷۸۹';
@@ -20,6 +46,9 @@ String canonicalNutritionNumberInput(String input) {
         return '${arabic.contains(digit) ? arabic.indexOf(digit) : persian.indexOf(digit)}';
       });
 }
+
+String formatNutritionPortionInput(double amount) =>
+    intl.NumberFormat('0.##########', 'en').format(amount);
 
 double? parseNutritionNumber(String input) {
   final number = double.tryParse(canonicalNutritionNumberInput(input));
@@ -62,6 +91,8 @@ Widget nutritionDestinationFields(
     DropdownButtonFormField<String>(
       key: ValueKey(type),
       initialValue: type,
+      isExpanded: true,
+      itemHeight: null,
       decoration: InputDecoration(
         labelText: nutritionEntryText(context, 'Meal', 'الوجبة'),
       ),

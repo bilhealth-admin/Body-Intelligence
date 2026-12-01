@@ -6,7 +6,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../app/environment/app_environment.dart';
 import '../../data/database/date_keys.dart';
+import '../../data/database/meal_food_evidence.dart';
+import '../../data/database/nutrient_evidence.dart';
 import '../../data/database/app_database.dart';
+import '../../data/repositories/meal_repository.dart';
 import '../../engine/body_profile.dart';
 import '../../engine/plan_engine.dart';
 import '../dashboard/providers/dashboard_provider.dart';
@@ -87,11 +90,16 @@ final weeklyReportProvider = FutureProvider.autoDispose<WeeklyReportSnapshot>(
       fatPercent: savedFatPercent ?? 0,
     );
     final asOf = ref.watch(selectedWeeklyReportDateProvider);
-    final cutoff = asOf.subtract(const Duration(days: 6));
-    bool recent(DateTime value) =>
-        dayKeyFor(value).compareTo(dayKeyFor(cutoff)) >= 0 &&
-        dayKeyFor(value).compareTo(dayKeyFor(asOf)) <= 0;
-    final weekMeals = meals.where((entry) => recent(entry.meal.date)).toList();
+    final cutoff = DateTime(asOf.year, asOf.month, asOf.day - 6);
+    final startKey = dayKeyFor(cutoff);
+    final endKey = dayKeyFor(asOf);
+    bool inWindow(String key) =>
+        key.compareTo(startKey) >= 0 && key.compareTo(endKey) <= 0;
+    bool recent(DateTime value) => inWindow(dayKeyFor(value));
+    final recordedMeals = meals.where((entry) => entry.items.isNotEmpty);
+    final weekMeals = recordedMeals.where(
+      (entry) => inWindow(entry.meal.dayKey),
+    );
     final recommendedCalorieGoal = profile == null
         ? null
         : PlanEngine.recommend(
@@ -109,7 +117,10 @@ final weeklyReportProvider = FutureProvider.autoDispose<WeeklyReportSnapshot>(
               hipCm: bodyMeasurements.firstOrNull?.hipsCm,
             ),
           ).targets.calories.toDouble();
-    final fallbackCalorieGoal = ref.watch(nutritionMacroGoalsNeedReviewProvider)
+    final macroGoalsNeedReview = ref.watch(
+      nutritionMacroGoalsNeedReviewProvider,
+    );
+    final fallbackCalorieGoal = macroGoalsNeedReview
         ? null
         : savedPercentageGoals?.calories ??
               plan?.overrideCalories?.toDouble() ??
@@ -117,7 +128,7 @@ final weeklyReportProvider = FutureProvider.autoDispose<WeeklyReportSnapshot>(
     final reportEnd = DateTime(asOf.year, asOf.month, asOf.day);
     final reportDays = [
       for (var offset = 0; offset < 7; offset++)
-        reportEnd.subtract(Duration(days: offset)),
+        DateTime(reportEnd.year, reportEnd.month, reportEnd.day - offset),
     ];
     final dailyLogsByDay = {
       for (final entry in dailyLogs.where((entry) => recent(entry.date)))
@@ -176,6 +187,8 @@ final weeklyReportProvider = FutureProvider.autoDispose<WeeklyReportSnapshot>(
     final fastingHistory = FastingHistoryCodec.decode(
       await preferences.get('wellness_fasting_history_v1'),
     );
+    String fastingDayKey(FastingHistoryEntry entry) =>
+        entry.endedDayKey ?? dayKeyFor(entry.endedAt);
     final weeklyActivity = <WeeklyActivityObservation>[
       for (final day in reportDays)
         if (dailyLogsByDay[dayKeyFor(day)] != null ||
@@ -196,28 +209,35 @@ final weeklyReportProvider = FutureProvider.autoDispose<WeeklyReportSnapshot>(
             )?.kcal,
           ),
     ];
+    final savedMacroGoal = macroGoalsNeedReview || savedPercentageGoals == null
+        ? null
+        : WeeklyMacroMix.fromGrams((
+            protein: savedPercentageGoals.proteinGrams,
+            carbs: savedPercentageGoals.carbohydratesGrams,
+            fat: savedPercentageGoals.fatGrams,
+          ));
     final calorieGoalsByDay = <String, double>{};
-    for (var offset = 0; offset < 7; offset++) {
-      final day = reportEnd.subtract(Duration(days: offset));
-      final goal = goalSchedule.targetFor(day)?.calories ?? fallbackCalorieGoal;
-      if (goal != null) calorieGoalsByDay[dayKeyFor(day)] = goal;
+    final macroGoalsByDay = <String, WeeklyMacroMix>{};
+    for (final day in reportDays) {
+      final dayKey = dayKeyFor(day);
+      final scheduled = goalSchedule.targetFor(day);
+      final calorieGoal = scheduled?.calories ?? fallbackCalorieGoal;
+      if (calorieGoal != null) calorieGoalsByDay[dayKey] = calorieGoal;
+      final macroGoal = scheduled == null
+          ? savedMacroGoal
+          : WeeklyMacroMix.fromGrams((
+              protein: scheduled.proteinGrams,
+              carbs: scheduled.carbsGrams,
+              fat: scheduled.fatGrams,
+            ));
+      if (macroGoal != null) macroGoalsByDay[dayKey] = macroGoal;
     }
     return const WeeklyReportEngine().build(
       asOf: asOf,
       mealCount: weekMeals.length,
       nutrition: [
         for (final meal in weekMeals)
-          for (final item in meal.items)
-            WeeklyNutritionObservation(
-              dayKey: meal.meal.dayKey,
-              calories: item.calories,
-              proteinG: item.protein,
-              carbsG: item.carbs,
-              fatG: item.fats,
-              sodiumMg: item.sodium,
-              foodCategory: meal.foodsById[item.foodId]?.category,
-              foodName: meal.foodsById[item.foodId]?.name,
-            ),
+          for (final item in meal.items) _savedFoodObservation(meal, item),
       ],
       water: [
         for (final item in water.where((entry) => recent(entry.occurredAt)))
@@ -235,11 +255,11 @@ final weeklyReportProvider = FutureProvider.autoDispose<WeeklyReportSnapshot>(
       sleep: sleepByDay.values,
       fasting: [
         for (final entry in fastingHistory.where(
-          (entry) => recent(entry.endedAt),
+          (entry) => inWindow(fastingDayKey(entry)),
         ))
           WeeklyFastingObservation(
-            dayKey: dayKeyFor(entry.endedAt),
-            durationMinutes: entry.duration.inMinutes,
+            dayKey: fastingDayKey(entry),
+            duration: entry.duration,
             reachedTarget: entry.reachedTarget,
           ),
       ],
@@ -251,7 +271,7 @@ final weeklyReportProvider = FutureProvider.autoDispose<WeeklyReportSnapshot>(
               types: DailyBodyContextCodec.engineTypes(item.notes),
             ),
       ],
-      allTimeMealCount: meals.length,
+      allTimeMealCount: recordedMeals.length,
       allTimeFoodCount: meals.fold<int>(
         0,
         (total, meal) => total + meal.items.length,
@@ -263,8 +283,9 @@ final weeklyReportProvider = FutureProvider.autoDispose<WeeklyReportSnapshot>(
       allTimeSteps: _allTimeSteps(dailyLogs, verifiedStepsByDay),
       dailyCalorieGoal: fallbackCalorieGoal?.round(),
       calorieGoalsByDay: calorieGoalsByDay,
+      macroGoalsByDay: macroGoalsByDay,
       loggingStreakDays: computeWeeklyLoggingStreak(asOf, <String>{
-        ...meals.map((entry) => entry.meal.dayKey),
+        ...recordedMeals.map((entry) => entry.meal.dayKey),
         ...water.map((entry) => entry.dayKey),
         ...weights.map((entry) => dayKeyFor(entry.date)),
         ...dailyLogs
@@ -274,6 +295,7 @@ final weeklyReportProvider = FutureProvider.autoDispose<WeeklyReportSnapshot>(
       }),
     );
   },
+  dependencies: [connectedHealthProvider],
   retry: (retryCount, _) {
     // iOS can need longer than a single 250 ms window to finish opening the
     // local Drift database after a cold launch. Keep recovery bounded, but let
@@ -281,6 +303,41 @@ final weeklyReportProvider = FutureProvider.autoDispose<WeeklyReportSnapshot>(
     return weeklyReportRetryDelay(retryCount);
   },
 );
+
+WeeklyNutritionObservation _savedFoodObservation(
+  MealWithItems meal,
+  MealItem item,
+) {
+  final evidence = MealFoodEvidence.read(item, ownerKey: meal.ownerKey);
+  final food = evidence.isValid ? meal.foodsById[item.foodId] : null;
+  final source = switch (evidence) {
+    MealFoodEvidence(isValid: false) => null,
+    MealFoodEvidence(vision: != null) => 'Photo estimate',
+    MealFoodEvidence(recipe: != null) => 'Saved recipe',
+    _ when item.foodSourceSnapshot == 'quick_add' => 'Quick Add',
+    MealFoodEvidence(portion: != null) ||
+    MealFoodEvidence(unit: != null) => 'Food diary',
+    _ when item.foodSourceSnapshot == 'local' => 'Food diary',
+    _ => item.foodSourceSnapshot,
+  };
+  final protein = evidence.value(TrackedNutrient.protein);
+  final carbs = evidence.value(TrackedNutrient.carbohydrates);
+  final fat = evidence.value(TrackedNutrient.fat);
+  return WeeklyNutritionObservation(
+    dayKey: meal.meal.dayKey,
+    recordedMacros: protein == null || carbs == null || fat == null
+        ? null
+        : (protein: protein, carbs: carbs, fat: fat),
+    calories: evidence.value(TrackedNutrient.calories),
+    proteinG: item.protein,
+    carbsG: item.carbs,
+    fatG: item.fats,
+    sodiumMg: item.sodium,
+    foodCategory: food?.category,
+    foodName: evidence.foodName ?? food?.name,
+    calorieSource: source,
+  );
+}
 
 int? _allTimeSteps(List<DailyLog> dailyLogs, Map<String, int> verifiedByDay) {
   final byDay = <String, int>{
@@ -327,7 +384,7 @@ int computeWeeklyLoggingStreak(DateTime asOf, Set<String> recordedDays) {
   var day = DateTime(asOf.year, asOf.month, asOf.day);
   while (recordedDays.contains(dayKeyFor(day))) {
     streak++;
-    day = day.subtract(const Duration(days: 1));
+    day = DateTime(day.year, day.month, day.day - 1);
   }
   return streak;
 }

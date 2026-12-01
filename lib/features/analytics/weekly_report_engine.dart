@@ -1,5 +1,32 @@
 import 'dart:collection';
 
+typedef WeeklyMacroGrams = ({double protein, double carbs, double fat});
+
+final class WeeklyMacroMix {
+  const WeeklyMacroMix._({
+    required this.protein,
+    required this.carbs,
+    required this.fat,
+  });
+
+  final double protein, carbs, fat;
+
+  static WeeklyMacroMix? fromGrams(WeeklyMacroGrams grams) {
+    final protein = grams.protein * 4;
+    final carbs = grams.carbs * 4;
+    final fat = grams.fat * 9;
+    final total = protein + carbs + fat;
+    if (!total.isFinite || total <= 0 || protein < 0 || carbs < 0 || fat < 0) {
+      return null;
+    }
+    return WeeklyMacroMix._(
+      protein: protein / total,
+      carbs: carbs / total,
+      fat: fat / total,
+    );
+  }
+}
+
 final class WeeklyNutritionObservation {
   const WeeklyNutritionObservation({
     required this.dayKey,
@@ -10,11 +37,15 @@ final class WeeklyNutritionObservation {
     required this.sodiumMg,
     this.foodCategory,
     this.foodName,
+    this.calorieSource,
+    this.recordedMacros,
   });
   final String dayKey;
-  final double calories, proteinG, carbsG, fatG, sodiumMg;
+  final double? calories;
+  final double proteinG, carbsG, fatG, sodiumMg;
   final String? foodCategory;
-  final String? foodName;
+  final String? foodName, calorieSource;
+  final WeeklyMacroGrams? recordedMacros;
 }
 
 final class WeeklyWaterObservation {
@@ -66,11 +97,11 @@ final class WeeklySleepObservation {
 final class WeeklyFastingObservation {
   const WeeklyFastingObservation({
     required this.dayKey,
-    required this.durationMinutes,
+    required this.duration,
     required this.reachedTarget,
   });
   final String dayKey;
-  final int durationMinutes;
+  final Duration duration;
   final bool reachedTarget;
 }
 
@@ -87,6 +118,8 @@ final class WeeklyReportDay {
   const WeeklyReportDay({
     required this.dayKey,
     required this.hasNutrition,
+    required this.foodEntries,
+    required this.foodsWithCalories,
     required this.hasWater,
     required this.hasWeight,
     required this.hasExercise,
@@ -103,6 +136,7 @@ final class WeeklyReportDay {
     this.verifiedActiveEnergyKcal,
     this.steps,
     this.calorieGoal,
+    this.macroGoal,
   });
   final String dayKey;
   final bool hasNutrition,
@@ -113,10 +147,31 @@ final class WeeklyReportDay {
       hasFasting,
       hasBodyContext;
   final double calories, proteinG, carbsG, fatG, sodiumMg;
+  final List<WeeklyNutritionObservation> foodEntries;
+  int get foodCount => foodEntries.length;
+  final int foodsWithCalories;
+  double? get recordedCalories =>
+      foodCount > 0 && foodsWithCalories == foodCount ? calories : null;
   final int waterMl;
   final double? sleepHours, verifiedActiveEnergyKcal;
   final int? steps;
   final double? calorieGoal;
+  final WeeklyMacroMix? macroGoal;
+
+  WeeklyMacroMix? get loggedMacroMix {
+    var protein = 0.0;
+    var carbs = 0.0;
+    var fat = 0.0;
+    for (final entry in foodEntries) {
+      final macros = entry.recordedMacros;
+      if (macros == null) return null;
+      protein += macros.protein;
+      carbs += macros.carbs;
+      fat += macros.fat;
+    }
+    return WeeklyMacroMix.fromGrams((protein: protein, carbs: carbs, fat: fat));
+  }
+
   bool get hasAnyRecord =>
       hasNutrition ||
       hasWater ||
@@ -197,6 +252,17 @@ final class WeeklyReportSnapshot {
       days.isNotEmpty && days.every((day) => day.calorieGoal != null)
       ? days.fold<double>(0, (sum, day) => sum + day.calorieGoal!)
       : null;
+  int get foodDays => days.where((day) => day.hasNutrition).length;
+  int get completeCalorieDays =>
+      days.where((day) => day.recordedCalories != null).length;
+  double? get recordedCalorieTotal =>
+      foodDays > 0 && foodDays == completeCalorieDays ? totalCalories : null;
+  double? get averageRecordedCalories {
+    final complete = days.map((day) => day.recordedCalories).nonNulls;
+    if (complete.isEmpty) return null;
+    return complete.reduce((a, b) => a + b) / complete.length;
+  }
+
   int get trackedDays => days.where((day) => day.hasAnyRecord).length;
   int get missingDays => days.length - trackedDays;
   bool get isEmpty => trackedDays == 0;
@@ -224,6 +290,7 @@ final class WeeklyReportEngine {
     int? allTimeSteps,
     int? dailyCalorieGoal,
     Map<String, double> calorieGoalsByDay = const {},
+    Map<String, WeeklyMacroMix> macroGoalsByDay = const {},
     int loggingStreakDays = 0,
   }) {
     if (mealCount < 0) {
@@ -240,12 +307,13 @@ final class WeeklyReportEngine {
     final foodCategoryCounts = <String, int>{};
     final foodCounts = <String, int>{};
     for (final row in nutrition) {
-      _finite(row.calories, 'calories');
+      final calories = row.calories;
+      if (calories != null) _finite(calories, 'calories');
       _finite(row.proteinG, 'proteinG');
       _finite(row.carbsG, 'carbsG');
       _finite(row.fatG, 'fatG');
       _finite(row.sodiumMg, 'sodiumMg');
-      if (row.calories < 0 ||
+      if ((calories != null && calories < 0) ||
           row.proteinG < 0 ||
           row.carbsG < 0 ||
           row.fatG < 0 ||
@@ -333,8 +401,9 @@ final class WeeklyReportEngine {
     }
     final fastingRows = <WeeklyFastingObservation>[];
     for (final row in fasting) {
-      if (row.durationMinutes <= 0 || row.durationMinutes > 10080) {
-        throw ArgumentError.value(row.durationMinutes, 'durationMinutes');
+      if (row.duration <= Duration.zero ||
+          row.duration.inMinutes > const Duration(days: 7).inMinutes) {
+        throw ArgumentError.value(row.duration, 'duration');
       }
       if (allowed.contains(row.dayKey)) fastingRows.add(row);
     }
@@ -353,13 +422,17 @@ final class WeeklyReportEngine {
         WeeklyReportDay(
           dayKey: key,
           hasNutrition: nutrients.isNotEmpty,
+          foodEntries: List.unmodifiable(nutrients),
+          foodsWithCalories: nutrients
+              .where((row) => row.calories != null)
+              .length,
           hasWater: waterByDay.containsKey(key),
           hasWeight: weightKeys.contains(key),
           hasExercise: activityByDay[key]?.hasExercise == true,
           hasSleep: sleepByDay.containsKey(key),
           hasFasting: fastingDays.contains(key),
           hasBodyContext: bodyContextByDay[key]?.isNotEmpty == true,
-          calories: nutrients.fold(0, (sum, row) => sum + row.calories),
+          calories: nutrients.fold(0, (sum, row) => sum + (row.calories ?? 0)),
           proteinG: nutrients.fold(0, (sum, row) => sum + row.proteinG),
           carbsG: nutrients.fold(0, (sum, row) => sum + row.carbsG),
           fatG: nutrients.fold(0, (sum, row) => sum + row.fatG),
@@ -370,6 +443,7 @@ final class WeeklyReportEngine {
               activityByDay[key]?.verifiedActiveEnergyKcal,
           steps: activityByDay[key]?.steps,
           calorieGoal: calorieGoalsByDay[key] ?? dailyCalorieGoal?.toDouble(),
+          macroGoal: macroGoalsByDay[key],
         ),
       );
     }

@@ -27,7 +27,7 @@ import 'package:body_intelligence_log/features/nutrition/food_page.dart';
 import 'package:body_intelligence_log/features/nutrition_plans/presentation/nutrition_pathways_page.dart';
 import 'package:body_intelligence_log/features/onboarding/onboarding_page.dart';
 import 'package:body_intelligence_log/features/profile/premium_profile_page.dart';
-import 'package:body_intelligence_log/features/settings/settings_page.dart';
+import 'package:body_intelligence_log/features/settings/sharing_privacy_settings_page.dart';
 import 'package:body_intelligence_log/features/settings/premium_meal_features_page.dart';
 import 'package:body_intelligence_log/features/wellness/presentation/wellness_library_page.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -41,7 +41,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'visual_closure/visual_evidence_font.dart';
 
-// Protected Food, More, Progress, and Plans store captures share a single
+// Protected Food, Privacy, Progress, and Plans store captures share a single
 // server-verified Free member. Without that evidence, the UI correctly
 // fails closed to Retry rather than showing the reviewed Premium preview.
 // This affects only the screenshot fixture, never production entitlements.
@@ -61,17 +61,20 @@ final class _StoreHealthGateway implements ConnectedHealthGateway {
 
   @override
   Future<ConnectedHealthSnapshot> load() async {
-    final platformSource = defaultTargetPlatform == TargetPlatform.iOS
-        ? 'Apple Health'
-        : 'Health Connect';
+    final isIos = defaultTargetPlatform == TargetPlatform.iOS;
+    final platformSource = isIos ? 'Apple Health' : 'Health Connect';
     return ConnectedHealthSnapshot(
-      status: ConnectedHealthStatus.permissionDenied,
+      status: isIos
+          ? ConnectedHealthStatus.authorizationRequested
+          : ConnectedHealthStatus.permissionDenied,
       platformSource: platformSource,
       availableSources: [platformSource],
       signals: const [],
       importedCount: 0,
       lastSyncAt: null,
-      failureCode: 'permission_denied',
+      failureCode: isIos ? null : 'health_permission_denied',
+      bilReadRequestRecorded: true,
+      androidReadPermissionGranted: isIos ? null : false,
     );
   }
 
@@ -251,7 +254,7 @@ void main() {
         page is DashboardPage ||
         page is DailyLogPage ||
         page is FoodPage ||
-        page is SettingsPage ||
+        page is SharingPrivacySettingsPage ||
         page is AnalyticsPage ||
         page is BilStorePlansPage;
     if (page is DailyLogPage) {
@@ -395,6 +398,38 @@ void main() {
       );
     }
     try {
+      if (page is SharingPrivacySettingsPage) {
+        expect(
+          find.byKey(const Key('bil-safe-return')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('sharing-privacy-diary-sharing')).hitTestable(),
+          findsOneWidget,
+          reason: 'A privacy capture must show an actual privacy control.',
+        );
+      }
+      if (page is ConnectedHealthPage) {
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(ConnectedHealthPage)),
+        );
+        final snapshot = container.read(connectedHealthProvider).requireValue;
+        final isIos = defaultTargetPlatform == TargetPlatform.iOS;
+        expect(
+          snapshot.status,
+          isIos
+              ? ConnectedHealthStatus.authorizationRequested
+              : ConnectedHealthStatus.permissionDenied,
+        );
+        expect(snapshot.bilReadRequestRecorded, isTrue);
+        expect(snapshot.androidReadPermissionGranted, isIos ? isNull : isFalse);
+        expect(snapshot.lastSyncAt, isNull);
+        expect(snapshot.signals, isEmpty);
+        expect(
+          find.byKey(const Key('connected-health-review-access')).hitTestable(),
+          findsOneWidget,
+        );
+      }
       if (verifiedMemberCapture) {
         final container = ProviderScope.containerOf(
           tester.element(find.byType(Scaffold).first),
@@ -526,7 +561,7 @@ void main() {
   );
   registerSnapshot(
     name: 'iphone_69_en_06_privacy_settings',
-    page: const SettingsPage(),
+    page: const SharingPrivacySettingsPage(),
     physicalSize: const Size(1290, 2796),
     locale: const Locale('en'),
     platform: TargetPlatform.iOS,
@@ -615,7 +650,7 @@ void main() {
   );
   registerSnapshot(
     name: 'iphone_69_ar_08_privacy_settings_dark',
-    page: const SettingsPage(),
+    page: const SharingPrivacySettingsPage(),
     physicalSize: const Size(1290, 2796),
     locale: const Locale('ar'),
     platform: TargetPlatform.iOS,
@@ -674,7 +709,7 @@ void main() {
   );
   registerSnapshot(
     name: 'android_phone_en_06_privacy_settings',
-    page: const SettingsPage(),
+    page: const SharingPrivacySettingsPage(),
     physicalSize: const Size(1080, 1920),
     locale: const Locale('en'),
     platform: TargetPlatform.android,

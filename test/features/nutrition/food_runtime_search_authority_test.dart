@@ -68,6 +68,28 @@ void main() {
     expect(throughAuthority.single.barcode, '4006381333931');
   });
 
+  test(
+    'amount fragments stop before catalog lookup in both search APIs',
+    () async {
+      var catalogReads = 0;
+      final guardedAuthority = FoodRuntimeSearchAuthority(
+        repository,
+        catalogResolver: () async {
+          catalogReads++;
+          return null;
+        },
+      );
+      final detailed = await guardedAuthority.searchDetailed('0.5 kg');
+      final progressive = await guardedAuthority
+          .searchResultsProgressively('ملعقة كبيرة')
+          .single;
+
+      expect(detailed.foods, isEmpty);
+      expect(progressive.foods, isEmpty);
+      expect(catalogReads, 0);
+    },
+  );
+
   test('empty search keeps personalized local ordering behavior', () async {
     final firstId = await repository.addFood(
       name: 'Alpha',

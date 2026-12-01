@@ -65,7 +65,7 @@ dependencies:
   qr: ^3.0.2
   file_selector: ^1.1.0
   image_picker: ^1.2.3
-  image: ^4.9.1
+  image: 4.10.2
   camera: ^0.12.0+2
   camera_windows: ^0.2.6+4
   flutter_local_notifications: ^22.2.0
@@ -163,6 +163,8 @@ flutter:
     - assets/images/community/community_welcome_athletes.webp
     - assets/branding/bil_splash_identity.png
     - assets/branding/bil_splash_motion.mp4
+    - assets/branding/bil_plans_loop_poster.png
+    - assets/branding/bil_plans_loop.mp4
     - assets/branding/google_g.svg
     - assets/branding/google_translate_color.png
     - assets/branding/google_translate_white.png
@@ -174,6 +176,7 @@ flutter:
     - assets/images/professional/recipes/chicken_shawarma_bowl.jpg
     - assets/images/professional/recipes/chicken_sweet_potato.jpg
     - assets/images/professional/recipes/chickpea_herb_salad.jpg
+    - assets/images/professional/recipes/chickpea-salad.png
     - assets/images/professional/recipes/grilled_fish_vegetables.jpg
     - assets/images/professional/recipes/hummus_falafel_plate.jpg
     - assets/images/professional/recipes/lentil_soup.jpg
@@ -188,6 +191,7 @@ flutter:
     - assets/images/professional/recipes/tofu_vegetable_stir_fry.jpg
     - assets/images/professional/recipes/vegetable_lentil_stew.jpg
     - assets/images/professional/recipes/yogurt_oat_bowl.jpg
+    - assets/images/professional/recipes/yogurt-oats.png
     - assets/images/professional/workouts/
     - assets/images/brand/generated/
     - assets/images/workouts/

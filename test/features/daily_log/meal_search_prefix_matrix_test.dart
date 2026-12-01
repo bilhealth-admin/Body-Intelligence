@@ -25,23 +25,23 @@ final class _RecordingFoodSearchAuthority extends FoodRuntimeSearchAuthority {
   final resultNames = <String, List<String>>{};
 
   @override
-  Stream<List<Food>> searchProgressively(
+  Stream<FoodRuntimeSearchResult> searchResultsProgressively(
     String query, {
     int limit = 50,
     Duration remoteDebounce = const Duration(milliseconds: 180),
   }) {
     return super
-        .searchProgressively(
+        .searchResultsProgressively(
           query,
           limit: limit,
           remoteDebounce: remoteDebounce,
         )
-        .map((foods) {
+        .map((result) {
           queries.add(query);
-          resultNames[query] = foods
+          resultNames[query] = result.foods
               .map((food) => food.name)
               .toList(growable: false);
-          return foods;
+          return result;
         });
   }
 }

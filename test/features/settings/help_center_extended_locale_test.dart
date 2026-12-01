@@ -135,4 +135,45 @@ void main() {
       expect(tester.takeException(), isNull, reason: platform.name);
     }
   });
+
+  testWidgets('Arabic Help arrows point toward the trailing edge', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        locale: Locale('ar'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: [
+          AppLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        home: HelpCenterPage(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final row = find
+        .byWidgetPredicate(
+          (widget) =>
+              widget is ListTile && widget.trailing is BilNavigationFeedback,
+        )
+        .first;
+    final arrow = find.descendant(
+      of: row,
+      matching: find.byIcon(Icons.chevron_right_rounded),
+    );
+    expect(arrow, findsOneWidget);
+    expect(Directionality.of(tester.element(arrow)), TextDirection.rtl);
+    expect(tester.getCenter(arrow).dx, lessThan(tester.getCenter(row).dx));
+
+    final transforms = tester.widgetList<Transform>(
+      find.descendant(of: arrow, matching: find.byType(Transform)),
+    );
+    expect(
+      transforms.where((item) => item.transform.storage[0] < 0),
+      hasLength(1),
+    );
+  });
 }

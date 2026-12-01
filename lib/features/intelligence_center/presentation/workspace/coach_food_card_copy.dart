@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 
+import '../../../nutrition/domain/serving_measure.dart';
 import '../../domain/food_v2/coach_food_v2.dart';
 import '../../intelligence_locale_copy.dart';
 
@@ -136,6 +137,11 @@ final class CoachFoodCardCopy {
       result = grams;
     } else if (conversion.inputUnit == 'ml') {
       result = '${number(conversion.inputAmount)} ${tr('ml', 'مل')}';
+    } else if (isDocumentedUsdaCupReference(conversion.source.ref)) {
+      final unit = conversion.inputAmount > 1
+          ? tr('cups', 'كوب')
+          : tr('cup', 'كوب');
+      result = '${number(conversion.inputAmount)} $unit';
     } else {
       result = conversion.inputAmount == 1
           ? tr('1 item', 'حبة واحدة')
@@ -157,8 +163,9 @@ final class CoachFoodCardCopy {
   String reviewLabel(CoachFoodPortion portion) {
     final conversion = portion.quantity.evidence.conversion;
     final name = _isolateName(portion.food.name);
-    if (conversion?.inputUnit == 'item') {
-      return '${number(conversion!.inputAmount)} $name ${_isolateMeasure('(${gramAmount(portion)})')}';
+    if (conversion?.inputUnit == 'item' &&
+        !isDocumentedUsdaCupReference(conversion!.source.ref)) {
+      return '${number(conversion.inputAmount)} $name ${_isolateMeasure('(${gramAmount(portion)})')}';
     }
     return '$name ${_isolateMeasure('(${amount(portion)})')}';
   }

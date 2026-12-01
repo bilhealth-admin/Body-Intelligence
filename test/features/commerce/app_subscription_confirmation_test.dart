@@ -369,6 +369,12 @@ void main() {
                 'rowReads=$rowReads paths=$requestPaths',
           );
           expect(service.state, VerifiedStoreState.verified);
+          final welcome = find.byKey(
+            const Key('store-subscription-welcome-screen'),
+          );
+          expect(welcome, findsOneWidget);
+          expect(tester.getTopLeft(welcome).dx, 0);
+          expect(tester.getSize(welcome).width, width);
           expect(native.finish.isCompleted, isFalse);
           expect(native.finishes, 1);
           expect(
@@ -392,15 +398,16 @@ void main() {
           );
           expect(
             find.text(
-              'أهلًا بك في ${plan == CommercePlan.premiumAiCoach ? 'Premium AI Coach' : 'BIL Premium'}',
+              plan == CommercePlan.premiumAiCoach
+                  ? 'Premium AI Coach'
+                  : 'BIL Premium',
             ),
             findsOneWidget,
           );
+          expect(find.text('أهلًا بك في'), findsOneWidget);
           expect(
             find.text(
-              lifecycle == 'trial'
-                  ? 'بدأت فترتك التجريبية. ميزات خطتك جاهزة للاستخدام.'
-                  : 'تم تفعيل خطتك. ميزاتها جاهزة للاستخدام.',
+              lifecycle == 'trial' ? 'بدأت فترتك التجريبية.' : 'خطتك مفعّلة.',
             ),
             findsOneWidget,
           );

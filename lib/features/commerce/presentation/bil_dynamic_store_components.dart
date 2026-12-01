@@ -1,9 +1,8 @@
 part of 'bil_dynamic_store_offers.dart';
 
 class _StoreHero extends StatelessWidget {
-  const _StoreHero({required this.eyebrow, required this.title});
+  const _StoreHero({required this.title});
 
-  final String eyebrow;
   final String title;
 
   @override
@@ -30,34 +29,14 @@ class _StoreHero extends StatelessWidget {
         const PremiumCrownEmblem(size: 44),
         const SizedBox(width: 11),
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                eyebrow,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: const Color(0xFF71510A),
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: .9,
-                ),
-              ),
-              const SizedBox(height: 5),
-              Text(
-                title,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontFamily: 'BILDisplay',
-                  fontFamilyFallback: const ['BILArabic'],
-                  color: const Color(0xFF17130B),
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -.35,
-                  height: 1.1,
-                ),
-              ),
-            ],
+          child: Text(
+            title,
+            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+              color: const Color(0xFF17130B),
+              fontWeight: FontWeight.w700,
+              letterSpacing: -.35,
+              height: 1.1,
+            ),
           ),
         ),
       ],
@@ -123,8 +102,6 @@ class _FreeTierCard extends StatelessWidget {
                 child: Text(
                   label,
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontFamily: 'BILDisplay',
-                    fontFamilyFallback: const ['BILArabic'],
                     color: dark ? scheme.onSurface : const Color(0xFF171717),
                     fontWeight: FontWeight.w700,
                   ),
@@ -168,10 +145,8 @@ class _StoreTierCard extends StatelessWidget {
     required this.monthlyEquivalentLabel,
     required this.perMonthLabel,
     required this.saveLabel,
-    required this.trialLabel,
+    required this.showTrial,
     required this.sevenDayTrialLabel,
-    required this.trialRenewsMonthlyLabel,
-    required this.trialRenewsAnnuallyLabel,
     required this.viewAllFeaturesLabel,
     required this.showFewerFeaturesLabel,
     required this.loading,
@@ -199,10 +174,8 @@ class _StoreTierCard extends StatelessWidget {
   final String monthlyEquivalentLabel;
   final String perMonthLabel;
   final String saveLabel;
-  final String trialLabel;
+  final bool showTrial;
   final String sevenDayTrialLabel;
-  final String trialRenewsMonthlyLabel;
-  final String trialRenewsAnnuallyLabel;
   final String viewAllFeaturesLabel;
   final String showFewerFeaturesLabel;
   final bool loading;
@@ -254,17 +227,13 @@ class _StoreTierCard extends StatelessWidget {
                 final artworkSize = (constraints.maxWidth * .17)
                     .clamp(54.0, 82.0)
                     .toDouble();
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (coachArtwork)
-                      BilAiBoostCoachArtwork(
+                final artwork = coachArtwork
+                    ? BilAiBoostCoachArtwork(
                         key: const ValueKey('store-ai-boost-coach-artwork'),
                         size: artworkSize,
                         semanticLabel: title,
                       )
-                    else
-                      Container(
+                    : Container(
                         width: 46,
                         height: 46,
                         decoration: BoxDecoration(
@@ -278,56 +247,73 @@ class _StoreTierCard extends StatelessWidget {
                           padding: EdgeInsets.all(7),
                           child: PremiumCrownEmblem(size: 32),
                         ),
+                      );
+                final heading = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (eyebrow != null) ...[
+                      Text(
+                        eyebrow!,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: const Color(0xFF167985),
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: .7,
+                        ),
                       ),
-                    const SizedBox(width: 13),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (eyebrow != null) ...[
-                            Text(
-                              eyebrow!,
-                              style: Theme.of(context).textTheme.labelSmall
-                                  ?.copyWith(
-                                    color: const Color(0xFF167985),
-                                    fontWeight: FontWeight.w900,
-                                    letterSpacing: .7,
-                                  ),
-                            ),
-                            const SizedBox(height: 4),
-                          ],
-                          Text(
-                            title,
-                            style: Theme.of(context).textTheme.titleLarge
-                                ?.copyWith(
-                                  fontFamily: 'BILDisplay',
-                                  fontFamilyFallback: const ['BILArabic'],
-                                  color: dark
-                                      ? scheme.onSurface
-                                      : const Color(0xFF171717),
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: -.2,
-                                  height: 1.12,
-                                ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            detail,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(
-                                  color: dark
-                                      ? scheme.onSurfaceVariant
-                                      : const Color(0xFF66666F),
-                                  height: 1.3,
-                                ),
-                          ),
-                        ],
+                      const SizedBox(height: 4),
+                    ],
+                    Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        color: dark
+                            ? scheme.onSurface
+                            : const Color(0xFF171717),
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -.2,
+                        height: 1.12,
                       ),
                     ),
-                    if (currentLabel != null)
-                      _CurrentBadge(label: currentLabel!),
+                    const SizedBox(height: 3),
+                    Text(
+                      detail,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: dark
+                            ? scheme.onSurfaceVariant
+                            : const Color(0xFF66666F),
+                        height: 1.3,
+                      ),
+                    ),
+                  ],
+                );
+                final scaledTitle = MediaQuery.textScalerOf(context).scale(16);
+                final badge = currentLabel == null
+                    ? null
+                    : _CurrentBadge(label: currentLabel!);
+                if (scaledTitle >= 27) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          artwork,
+                          if (badge != null) ...[
+                            const SizedBox(width: 13),
+                            Flexible(child: badge),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      heading,
+                    ],
+                  );
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    artwork,
+                    const SizedBox(width: 13),
+                    Expanded(child: heading),
+                    if (badge != null) badge,
                   ],
                 );
               },
@@ -407,7 +393,11 @@ class _StoreTierCard extends StatelessWidget {
               LayoutBuilder(
                 builder: (context, constraints) {
                   const gap = 10.0;
-                  final tileWidth = offers.length > 1
+                  final twoColumns =
+                      offers.length > 1 &&
+                      constraints.maxWidth >= 280 &&
+                      MediaQuery.textScalerOf(context).scale(16) < 24;
+                  final tileWidth = twoColumns
                       ? (constraints.maxWidth - gap) / 2
                       : constraints.maxWidth;
                   return Wrap(
@@ -437,25 +427,16 @@ class _StoreTierCard extends StatelessWidget {
                             monthlyEquivalentLabel: monthlyEquivalentLabel,
                             perMonthLabel: perMonthLabel,
                             saveLabel: saveLabel,
-                            trialLabel: _isVerifiedAiTrialOffer(offer)
-                                ? switch (offer.trialPeriodIso8601) {
-                                    'P1W' || 'P7D' => sevenDayTrialLabel,
-                                    _ => trialLabel,
-                                  }
+                            trialLabel:
+                                showTrial && _isVerifiedAiTrialOffer(offer)
+                                ? sevenDayTrialLabel
                                 : null,
-                            trialRenewalLabel: _isVerifiedAiTrialOffer(offer)
-                                ? switch (offer.billingPeriodIso8601) {
-                                    'P1M' => trialRenewsMonthlyLabel.replaceAll(
-                                      '{price}',
-                                      offer.localizedPrice,
-                                    ),
-                                    'P1Y' =>
-                                      trialRenewsAnnuallyLabel.replaceAll(
-                                        '{price}',
-                                        offer.localizedPrice,
-                                      ),
-                                    _ => null,
-                                  }
+                            trialRenewalLabel:
+                                showTrial &&
+                                    _isVerifiedAiTrialOffer(offer) &&
+                                    _offerIdentity(offer) !=
+                                        selectedOfferIdentity
+                                ? _trialRenewal(locale, offer)
                                 : null,
                             onPressed: interactionLocked
                                 ? null
@@ -497,6 +478,7 @@ class _StickyPurchaseBar extends StatelessWidget {
   const _StickyPurchaseBar({
     required this.label,
     required this.price,
+    required this.trialRenewal,
     required this.loading,
     required this.enabled,
     required this.statusMessage,
@@ -509,6 +491,7 @@ class _StickyPurchaseBar extends StatelessWidget {
 
   final String label;
   final String price;
+  final String? trialRenewal;
   final bool loading;
   final bool enabled;
   final String? statusMessage;
@@ -522,6 +505,11 @@ class _StickyPurchaseBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final dark = scheme.brightness == Brightness.dark;
+    final largeText = MediaQuery.textScalerOf(context).scale(14) >= 25;
+    final displayPrice = Directionality.of(context) == TextDirection.rtl
+        ? '\u2068$price\u2069'
+        : price;
+    final separator = largeText ? '\n' : ' · ';
     return DecoratedBox(
       key: const ValueKey('store-sticky-purchase-bar'),
       decoration: BoxDecoration(
@@ -586,6 +574,15 @@ class _StickyPurchaseBar extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                 ],
+                if (trialRenewal != null) ...[
+                  Text(
+                    trialRenewal!,
+                    key: const ValueKey('store-cta-trial-renewal'),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 Opacity(
                   opacity: enabled || loading || refreshingKnownFree ? 1 : .55,
                   child: DecoratedBox(
@@ -624,35 +621,44 @@ class _StickyPurchaseBar extends StatelessWidget {
                               ? onPressed
                               : onBlockedTap,
                           borderRadius: BorderRadius.circular(19),
-                          child: SizedBox(
-                            height: 56,
-                            child: Center(
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      '$label · $price',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .labelLarge
-                                          ?.copyWith(
-                                            color: const Color(0xFF06121D),
-                                            fontWeight: FontWeight.w900,
-                                          ),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 56),
+                            child: Padding(
+                              padding: largeText
+                                  ? const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    )
+                                  : EdgeInsets.zero,
+                              child: Center(
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        trialRenewal != null
+                                            ? label
+                                            : '$label$separator$displayPrice',
+                                        textAlign: TextAlign.center,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelLarge
+                                            ?.copyWith(
+                                              color: const Color(0xFF06121D),
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 9),
-                                  const BilGlassPressFeedback(
-                                    child: Icon(
-                                      Icons.arrow_forward_rounded,
-                                      color: Color(0xFF06121D),
-                                      size: 20,
+                                    const SizedBox(width: 9),
+                                    const BilGlassPressFeedback(
+                                      child: Icon(
+                                        Icons.arrow_forward_rounded,
+                                        color: Color(0xFF06121D),
+                                        size: 20,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),

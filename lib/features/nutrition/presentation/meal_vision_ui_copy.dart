@@ -26,6 +26,17 @@ class MealVisionUiCopy {
       'ok': 'OK',
       'take': 'Take a photo',
       'choose': 'Choose from device',
+      'capture_title': 'Meal photo',
+      'capture_hint': 'Keep the full meal in view.',
+      'capture_review_hint':
+          'Review the photo. You\'ll check the foods before saving.',
+      'capture_analyze': 'Analyze photo',
+      'capture_retake': 'Retake',
+      'capture_flash': 'Flash mode',
+      'capture_flash_off': 'Off',
+      'capture_flash_auto': 'Auto',
+      'capture_flash_on': 'On',
+      'capture_flash_unavailable': 'This flash mode is unavailable.',
       'camera_failed':
           'Camera or photo access failed. Check permission and try again.',
       'none':
@@ -46,6 +57,16 @@ class MealVisionUiCopy {
       'ok': 'حسنًا',
       'take': 'التقط صورة',
       'choose': 'اختر من الجهاز',
+      'capture_title': 'صورة الوجبة',
+      'capture_hint': 'ضع الوجبة كاملة داخل الإطار.',
+      'capture_review_hint': 'راجع الصورة. ستؤكد الأطعمة قبل حفظها.',
+      'capture_analyze': 'حلّل الصورة',
+      'capture_retake': 'أعد التصوير',
+      'capture_flash': 'وضع الفلاش',
+      'capture_flash_off': 'إيقاف',
+      'capture_flash_auto': 'تلقائي',
+      'capture_flash_on': 'تشغيل',
+      'capture_flash_unavailable': 'وضع الفلاش هذا غير متاح.',
       'camera_failed':
           'تعذر فتح الكاميرا أو مكتبة الصور. تحقق من الإذن ثم حاول مجددًا.',
       'none':
@@ -63,6 +84,17 @@ class MealVisionUiCopy {
       'ok': 'OK',
       'take': 'Prendre une photo',
       'choose': 'Choisir sur l’appareil',
+      'capture_title': 'Photo du repas',
+      'capture_hint': 'Cadrez le repas entier.',
+      'capture_review_hint':
+          'Vérifiez la photo. Vous confirmerez les aliments avant de les enregistrer.',
+      'capture_analyze': 'Analyser la photo',
+      'capture_retake': 'Reprendre',
+      'capture_flash': 'Mode du flash',
+      'capture_flash_off': 'Désactivé',
+      'capture_flash_auto': 'Auto',
+      'capture_flash_on': 'Activé',
+      'capture_flash_unavailable': 'Ce mode de flash est indisponible.',
       'camera_failed':
           'Impossible d’ouvrir l’appareil photo ou la photothèque. Vérifiez l’autorisation et réessayez.',
       'none':
@@ -83,6 +115,17 @@ class MealVisionUiCopy {
       'ok': 'Aceptar',
       'take': 'Tomar una foto',
       'choose': 'Elegir del dispositivo',
+      'capture_title': 'Foto de la comida',
+      'capture_hint': 'Encuadra toda la comida.',
+      'capture_review_hint':
+          'Revisa la foto. Confirmarás los alimentos antes de guardarlos.',
+      'capture_analyze': 'Analizar foto',
+      'capture_retake': 'Volver a tomar',
+      'capture_flash': 'Modo de flash',
+      'capture_flash_off': 'Desactivado',
+      'capture_flash_auto': 'Automático',
+      'capture_flash_on': 'Activado',
+      'capture_flash_unavailable': 'Este modo de flash no está disponible.',
       'camera_failed':
           'No se pudo abrir la cámara o la galería. Comprueba el permiso e inténtalo de nuevo.',
       'none':
@@ -104,6 +147,17 @@ class MealVisionUiCopy {
       'ok': 'Tamam',
       'take': 'Fotoğraf çek',
       'choose': 'Cihazdan seç',
+      'capture_title': 'Öğün fotoğrafı',
+      'capture_hint': 'Öğünün tamamını çerçeveye alın.',
+      'capture_review_hint':
+          'Fotoğrafı inceleyin. Yiyecekleri kaydetmeden önce onaylayacaksınız.',
+      'capture_analyze': 'Fotoğrafı analiz et',
+      'capture_retake': 'Yeniden çek',
+      'capture_flash': 'Flaş modu',
+      'capture_flash_off': 'Kapalı',
+      'capture_flash_auto': 'Otomatik',
+      'capture_flash_on': 'Açık',
+      'capture_flash_unavailable': 'Bu flaş modu kullanılamıyor.',
       'camera_failed':
           'Kamera veya fotoğraf kitaplığı açılamadı. İzni kontrol edip yeniden deneyin.',
       'none':

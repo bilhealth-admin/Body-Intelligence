@@ -59,9 +59,18 @@ void main() {
       foodPage,
       matches(RegExp(r'_UnverifiedBarcodeAction\s*\.\s*scanProductLabel')),
     );
-    expect(foodPage, contains('const MealImageGuidePage()'));
-    expect(foodPage, contains('if (accepted == true && mounted)'));
-    expect(foodPage, contains("'/intelligence-center?vision=capture&barcode="));
+    expect(
+      foodPage,
+      matches(
+        RegExp(
+          r'else if \(action == _UnverifiedBarcodeAction\.scanProductLabel\) \{\s*'
+          r'[\s\S]*?final accepted = await Navigator\.of\(context\)\.push<bool>\([\s\S]*?'
+          r'const MealImageGuidePage\(\)[\s\S]*?'
+          r'if \(accepted == true && mounted && sameOwner\(\)\) \{\s*'
+          r"await context\.push\(\s*'/intelligence-center\?vision=capture&barcode=",
+        ),
+      ),
+    );
     expect(
       router,
       contains("state.uri.queryParameters['vision'] == 'capture'"),

@@ -325,6 +325,30 @@ void main() {
     );
   });
 
+  test('later sourced recipes enter the bounded daily scoring window', () {
+    BilVerifiedRecipe choice(BilPlanMealSlot slot, String id, double kcal) =>
+        BilVerifiedRecipe(
+          id: id,
+          slot: slot,
+          nutrition: BilPlanNutrients(values: {'kcal': kcal}, source: id),
+        );
+    final meals = selectSmartPlanMeals(
+      choices: {
+        BilPlanMealSlot.breakfast: [
+          for (var i = 0; i < 12; i++)
+            choice(BilPlanMealSlot.breakfast, 'breakfast-$i', 400),
+          choice(BilPlanMealSlot.breakfast, 'later-breakfast', 800),
+        ],
+        BilPlanMealSlot.lunch: [choice(BilPlanMealSlot.lunch, 'lunch', 600)],
+        BilPlanMealSlot.dinner: [choice(BilPlanMealSlot.dinner, 'dinner', 600)],
+      },
+      target: BilPlanNutrients(values: {'kcal': 2000}, source: 'saved_goal'),
+      useCount: const {},
+      rotation: 1,
+    );
+    expect(meals[BilPlanMealSlot.breakfast]!.id, 'later-breakfast');
+  });
+
   test(
     'a calorie tie cannot silently change another source nutrient total',
     () {

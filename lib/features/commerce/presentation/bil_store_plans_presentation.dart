@@ -85,6 +85,10 @@ extension _BilStorePlansPresentation on _BilStorePlansPageState {
       'restore_pending' => 'restore_checking',
       'restore_cancelled' => 'restore_cancelled',
       'restore_unconfirmed' => 'restore_unconfirmed',
+      'restore_timeout' => 'restore_timeout',
+      'restore_expired' => 'restore_expired',
+      'restore_inactive' => 'restore_inactive',
+      'restore_blocked_busy' => 'restore_blocked_busy',
       'reconciliation_pending' => 'purchase_reconciliation_pending',
       // Cancelling the native sheet is an intentional choice, not an error.
       // Keep the catalog actionable so another term can be selected at once.
@@ -103,6 +107,7 @@ extension _BilStorePlansPresentation on _BilStorePlansPageState {
             ? 'purchase_inactive'
             : 'purchase_verified',
       'restore_verification_failed' => 'restore_verification_failed',
+      'market_plan_mismatch' => 'market_plan_mismatch',
       'purchase_owned_by_another_account' =>
         'purchase_owned_by_another_account',
       'reconciliation_verification_failed' => 'purchase_reconciliation_failed',
@@ -119,7 +124,9 @@ extension _BilStorePlansPresentation on _BilStorePlansPageState {
         const {
           'purchase_error',
           'purchase_owned_by_another_account',
+          'restore_timeout',
           'restore_verification_failed',
+          'market_plan_mismatch',
           'purchase_reconciliation_failed',
         }.contains(key) ||
         code == 'verification_failed';
@@ -127,7 +134,12 @@ extension _BilStorePlansPresentation on _BilStorePlansPageState {
   }
 
   String _purchaseFeedbackText(String locale, String key) {
-    final text = BilStoreCopy.text(locale, key);
+    final text = BilStoreCopy.text(
+      locale,
+      key == 'restore_ownership_conflict'
+          ? 'purchase_owned_by_another_account'
+          : key,
+    );
     final code = key == 'restore_failed'
         ? (widget.store ?? _ownedStore)?.restoreSupportCode
         : null;
@@ -151,50 +163,179 @@ extension _BilStorePlansPresentation on _BilStorePlansPageState {
     );
   }
 
-  Widget _accountAccessStatus({
-    required String locale,
-    required AsyncValue<SubscriptionState> access,
-    required CommercePlan? plan,
-  }) {
+  Widget _accountAccessStatus() {
     final copy = AppLocalizations(Localizations.localeOf(context));
-    final active = plan != null && plan != CommercePlan.free;
-    final checking = access.isLoading;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (active) ...[
-            Text(
-              '${BilStoreCopy.text(locale, 'current_plan')}: '
-              '${BilStoreCopy.text(locale, plan == CommercePlan.premiumAiCoach ? 'premium_ai_coach' : 'premium')}',
+          Text(
+            copy.text('Subscription check unavailable'),
+            key: const Key('store-account-access-status'),
+          ),
+          TextButton.icon(
+            key: const Key('store-account-access-retry'),
+            onPressed: () => ref.invalidate(verifiedSubscriptionStateProvider),
+            icon: const Icon(Icons.refresh_rounded),
+            label: Text(copy.text('Try again')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _membershipSummary(
+    String locale,
+    SubscriptionState state, {
+    VoidCallback? onManage,
+  }) {
+    final copy = AppLocalizations(Localizations.localeOf(context));
+    final planLabel = BilStoreCopy.text(
+      locale,
+      state.plan == CommercePlan.premiumAiCoach
+          ? 'premium_ai_coach'
+          : 'premium',
+    );
+    final status = switch (state.lifecycle) {
+      SubscriptionLifecycle.trial => BilStoreCopy.text(locale, 'trial'),
+      SubscriptionLifecycle.cancelled => BilStoreCopy.membershipStatus(
+        locale,
+        inGrace: false,
+      ),
+      SubscriptionLifecycle.gracePeriod => BilStoreCopy.membershipStatus(
+        locale,
+        inGrace: true,
+      ),
+      _ => copy.text('Active'),
+    };
+    final periodStart =
+        (state.lifecycle == SubscriptionLifecycle.gracePeriod
+                ? state.currentPeriodEndsAt
+                : state.startedAt)
+            ?.toLocal();
+    final periodEnd = verifiedSubscriptionBoundary(state)?.toLocal();
+    final dates = MaterialLocalizations.of(context);
+    const benefitKeys = {
+      CommerceEntitlement.adFree: 'premium_benefit_2',
+      CommerceEntitlement.advancedAnalytics: 'premium_benefit_dashboard',
+      CommerceEntitlement.mealPlanning: 'premium_benefit_3',
+      CommerceEntitlement.connectedHealth: 'premium_benefit_4',
+      CommerceEntitlement.advancedIntelligence: 'premium_benefit_reports',
+    };
+
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    return Container(
+      key: const Key('store-membership-summary'),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: const Color(0x65B9E8FF)),
+        gradient: LinearGradient(
+          begin: AlignmentDirectional.topStart,
+          end: AlignmentDirectional.bottomEnd,
+          colors: dark
+              ? const [Color(0xFF104C79), Color(0xFF081C3B)]
+              : const [Color(0xFF0D5F95), Color(0xFF10274A)],
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x33031D3C),
+            blurRadius: 18,
+            offset: Offset(0, 7),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              '${BilStoreCopy.text(locale, 'current_plan')}: $planLabel',
               key: const Key('store-current-plan-status'),
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            Text(copy.text('Active')),
-            const SizedBox(height: 8),
-            FilledButton.icon(
-              key: const Key('store-current-plan-continue'),
-              onPressed: _leavePlans,
-              icon: const Icon(Icons.check_circle_outline_rounded),
-              label: Text(BilStoreCopy.text(locale, 'continue')),
-            ),
-          ] else if (plan == null) ...[
-            Text(
-              checking
-                  ? BilStoreCopy.text(locale, 'plans')
-                  : copy.text('Subscription check unavailable'),
-              key: const Key('store-account-access-status'),
-            ),
-            if (!checking)
-              TextButton.icon(
-                key: const Key('store-account-access-retry'),
-                onPressed: () =>
-                    ref.invalidate(verifiedSubscriptionStateProvider),
-                icon: const Icon(Icons.refresh_rounded),
-                label: Text(copy.text('Try again')),
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
               ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            status,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: const Color(0xFFE3F4FF),
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            key: const Key('store-current-plan-continue'),
+            onPressed: _leavePlans,
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: const Color(0xFF103D65),
+              minimumSize: const Size.fromHeight(48),
+            ),
+            icon: const Icon(Icons.check_circle_outline_rounded),
+            label: Text(BilStoreCopy.text(locale, 'continue')),
+          ),
+          if (periodStart != null &&
+              periodEnd != null &&
+              periodEnd.isAfter(periodStart)) ...[
+            const SizedBox(height: 8),
+            Text(
+              copy.text('Current period'),
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: const Color(0xFFE3F4FF),
+              ),
+            ),
+            Text(
+              '⁨${dates.formatMediumDate(periodStart)}⁩ – '
+              '⁨${dates.formatMediumDate(periodEnd)}⁩',
+              key: const Key('store-current-plan-period'),
+              style: theme.textTheme.bodyMedium?.copyWith(color: Colors.white),
+            ),
           ],
+          if (onManage != null)
+            TextButton.icon(
+              key: const Key('store-current-plan-manage'),
+              onPressed: onManage,
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white,
+                minimumSize: const Size.fromHeight(48),
+              ),
+              icon: const Icon(Icons.settings_outlined),
+              label: Text(
+                BilStoreCopy.text(locale, 'manage'),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          for (final entry in benefitKeys.entries)
+            if (state.grants(entry.key))
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.check_rounded,
+                      color: Color(0xFF9FDBFF),
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        BilStoreCopy.text(locale, entry.value),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
         ],
       ),
     );

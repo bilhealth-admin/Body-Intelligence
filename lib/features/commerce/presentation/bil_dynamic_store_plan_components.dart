@@ -204,6 +204,7 @@ class _StoreOfferTile extends StatelessWidget {
             annualComparison!.twelveMonthlyPaymentsMicros,
           )
         : null;
+    final largePrice = MediaQuery.textScalerOf(context).scale(14) >= 25;
     final monthlyEquivalentPrice = hasStoreDerivedAnnualComparison
         ? _formatStoreDerivedPrice(annualComparison!.monthlyEquivalentMicros)
         : null;
@@ -350,7 +351,10 @@ class _StoreOfferTile extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        annualReferencePrice,
+                        largePrice
+                            ? _wrapDerivedPriceCurrency(annualReferencePrice)
+                            : annualReferencePrice,
+                        semanticsLabel: annualReferencePrice,
                         key: ValueKey(
                           'annual-reference-price-${offer.productId}',
                         ),
@@ -469,15 +473,31 @@ class _StoreOfferTile extends StatelessWidget {
     );
   }
 
+  String _wrapDerivedPriceCurrency(String price) {
+    final currency = offer.currencyCode.trim().toUpperCase();
+    final unit = price.indexOf(currency);
+    if (currency.isEmpty || unit < 0) return price;
+    return [
+      price.substring(0, unit).trim(),
+      currency,
+      price.substring(unit + currency.length).trim(),
+    ].where((part) => part.isNotEmpty).join('\n');
+  }
+
   String _formatStoreDerivedPrice(int micros) {
     final amount = micros / 1000000;
+    final currency = offer.currencyCode.trim().toUpperCase();
+    // Store prices remain verbatim. Label calculated amounts with their ISO
+    // code so symbols shared across storefronts (such as dinar) are explicit.
+    NumberFormat formatter(String language) => NumberFormat.currency(
+      locale: language,
+      name: currency,
+      symbol: '$currency\u00a0',
+    );
     try {
-      return NumberFormat.simpleCurrency(
-        locale: locale,
-        name: offer.currencyCode,
-      ).format(amount);
-    } on Object {
-      return '${offer.currencyCode} ${amount.toStringAsFixed(2)}';
+      return formatter(locale).format(amount).trim();
+    } on ArgumentError {
+      return formatter('en').format(amount).trim();
     }
   }
 }

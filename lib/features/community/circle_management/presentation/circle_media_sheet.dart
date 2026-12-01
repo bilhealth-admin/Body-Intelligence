@@ -206,7 +206,7 @@ class _CircleMediaFormState extends State<_CircleMediaForm> {
     final image = _drafts[kind];
     final label = kind == CircleMediaKind.avatar
         ? circleManagementText(context, 'Circle image', 'صورة الدائرة')
-        : circleManagementText(context, 'Cover image', 'صورة الغلاف');
+        : communityText(context, 'Cover image', 'صورة الغلاف');
     return Column(
       key: Key('bil06-media-${kind.name}'),
       crossAxisAlignment: CrossAxisAlignment.stretch,

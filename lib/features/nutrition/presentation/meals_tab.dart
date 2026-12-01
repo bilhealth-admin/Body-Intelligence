@@ -51,8 +51,8 @@ class _MealsTab extends ConsumerWidget {
         const SizedBox(height: 18),
         Text(
           t(
-            'Your recorded meals appear here, including meals recorded only once. Choose a meal, review its foods, and choose the copy date and meal type.',
-            'تظهر هنا وجباتك المسجّلة، حتى التي سُجّلت مرة واحدة. اختر الوجبة، راجع أطعمتها ثم حدّد تاريخ النسخ ونوع الوجبة.',
+            'Choose a recorded meal, review its foods, and select the dates and meal type before copying.',
+            'اختر وجبة مسجّلة، وراجع أطعمتها، ثم حدّد التواريخ ونوع الوجبة قبل النسخ.',
           ),
         ),
         const SizedBox(height: 14),

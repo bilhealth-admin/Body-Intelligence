@@ -69,6 +69,12 @@ void main() {
     final mealCapture = File(
       'lib/features/daily_log/daily_log_capture_actions.dart',
     ).readAsStringSync();
+    final camera = File(
+      'lib/features/daily_log/presentation/food_camera_permission.dart',
+    ).readAsStringSync();
+    final scanner = File(
+      'lib/features/nutrition/presentation/food_barcode_scanner_page.dart',
+    ).readAsStringSync();
     final voice = File(
       'lib/features/nutrition/services/meal_voice_input_service.dart',
     ).readAsStringSync();
@@ -89,11 +95,31 @@ void main() {
     expect(policy, contains('openAppSettings'));
     expect(policy, contains('Permission.speech'));
     expect(policy, isNot(contains('Permission.photos')));
-    expect(mealCapture, contains('_ensureCameraPermission'));
+    expect(mealCapture, contains('requestFoodCameraPermission('));
     expect(
       mealCapture,
+      matches(
+        RegExp(
+          r'await _foodCameraPermission\(isCurrent: current\);\s*'
+          r'if \(camera != FoodCameraPermissionResult\.camera \|\| !current\(\)\) return;\s*'
+          r'final barcode = await ref\.read\(dailyLogBarcodeScannerLauncherProvider\)',
+        ),
+      ),
+    );
+    expect(camera, contains('policy.status(BilRuntimeCapability.camera)'));
+    expect(camera, contains('policy.request(BilRuntimeCapability.camera)'));
+    expect(
+      camera,
       contains(
-        'BIL only uses the camera after you choose barcode or meal-photo capture.',
+        '!requiresRequest && state == BilRuntimePermissionState.permanentlyDenied',
+      ),
+    );
+    expect(camera, contains('await policy.openSettings()'));
+    expect(camera, contains('FoodCameraPermissionResult.gallery'));
+    expect(
+      camera,
+      contains(
+        'Camera permission was not granted, so the camera stayed closed.',
       ),
     );
     expect(voice, contains('_ensureMicrophonePermission'));
@@ -107,6 +133,18 @@ void main() {
         'Enable camera access in system settings to take a profile photo.',
       ),
     );
-    expect(foodPage, contains('Manual barcode entry remains available'));
+    expect(
+      foodPage,
+      matches(
+        RegExp(
+          r'case _FoodAddMethod\.manualBarcode:\s*await _barcodeLookup\(\);',
+        ),
+      ),
+    );
+    expect(
+      scanner,
+      contains('onPressed: handled ? null : _enterBarcodeManually'),
+    );
+    expect(scanner, contains("Key('barcode-manual-input')"));
   });
 }

@@ -6,6 +6,7 @@ import 'package:body_intelligence_log/features/analytics/weekly_report_engine.da
 import 'package:body_intelligence_log/features/analytics/weekly_report_page.dart';
 import 'package:body_intelligence_log/features/analytics/weekly_report_provider.dart';
 import 'package:body_intelligence_log/features/connected_health/connected_health_model.dart';
+import 'package:body_intelligence_log/features/connected_health/steps_goal_preference.dart';
 import 'package:body_intelligence_log/features/commerce/domain/free_plan.dart';
 import 'package:body_intelligence_log/features/commerce/domain/commerce_entitlement.dart';
 import 'package:body_intelligence_log/features/commerce/domain/commerce_plan.dart';
@@ -20,6 +21,257 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('weekly steps retain measured zero and use the saved goal', (
+    tester,
+  ) async {
+    final database = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(database.close);
+    final preferences = PreferencesRepository(database);
+    final report = const WeeklyReportEngine().build(
+      asOf: DateTime(2026, 8, 23),
+      nutrition: const [],
+      water: const [],
+      weights: const [],
+      mealCount: 0,
+      activity: const [
+        WeeklyActivityObservation(dayKey: '2026-08-21', steps: 0),
+      ],
+    );
+    expect(report.totalSteps, 0);
+    expect(
+      report.days.firstWhere((day) => day.dayKey == '2026-08-22').steps,
+      isNull,
+    );
+
+    try {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            weeklyReportProvider.overrideWith((ref) async => report),
+            accountCreatedAtProvider.overrideWithValue(null),
+            userProfileProvider.overrideWith((ref) => Stream.value(null)),
+            preferencesRepositoryProvider.overrideWithValue(preferences),
+            verifiedSubscriptionStateProvider.overrideWithValue(
+              AsyncData(FreePlan.createState()),
+            ),
+          ],
+          child: const MaterialApp(
+            localizationsDelegates: [
+              AppLocalizations.delegate,
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            home: WeeklyReportPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final goal = find.byKey(const Key('weekly-step-goal-value'));
+      await tester.scrollUntilVisible(
+        goal,
+        700,
+        scrollable: find.byType(Scrollable).first,
+        maxScrolls: 25,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: goal, matching: find.text('—')),
+        findsOneWidget,
+      );
+      await preferences.set(stepDailyGoalPreferenceKey, '7200');
+      ProviderScope.containerOf(
+        tester.element(goal),
+        listen: false,
+      ).invalidate(storedDailyStepGoalProvider);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: goal, matching: find.text('50,400')),
+        findsOneWidget,
+      );
+
+      final zeroDay = find.byKey(const Key('weekly-steps-day-2026-08-21'));
+      await tester.scrollUntilVisible(
+        zeroDay,
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('No steps logged'), findsNothing);
+      expect(
+        find.byKey(const Key('weekly-steps-zero-2026-08-21')),
+        findsOneWidget,
+      );
+      await tester.tap(zeroDay);
+      await tester.pumpAndSettle();
+      final reading = find.byKey(const Key('weekly-selected-steps'));
+      expect(tester.widget<Text>(reading).data, contains('Logged steps: 0'));
+
+      final missingDay = find.byKey(const Key('weekly-steps-day-2026-08-22'));
+      await tester.tap(missingDay);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(reading).data, contains('No steps logged'));
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    }
+  });
+
+  for (final language in ['en', 'ar']) {
+    testWidgets(
+      'weekly macro mix keeps goals and logged energy separate ($language)',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(320, 750);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        final database = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(database.close);
+        final preferences = PreferencesRepository(database);
+        final report = const WeeklyReportEngine().build(
+          asOf: DateTime(2026, 8, 23),
+          mealCount: 3,
+          water: const [],
+          weights: const [],
+          nutrition: const [
+            WeeklyNutritionObservation(
+              dayKey: '2026-08-23',
+              calories: 210,
+              proteinG: 10,
+              carbsG: 20,
+              fatG: 10,
+              sodiumMg: 0,
+              recordedMacros: (protein: 10, carbs: 20, fat: 10),
+            ),
+            WeeklyNutritionObservation(
+              dayKey: '2026-08-22',
+              calories: 500,
+              proteinG: 0,
+              sodiumMg: 0,
+            ),
+            WeeklyNutritionObservation(
+              dayKey: '2026-08-21',
+              calories: 0,
+              proteinG: 0,
+              sodiumMg: 0,
+              recordedMacros: (protein: 0, carbs: 0, fat: 0),
+            ),
+          ],
+          macroGoalsByDay: {
+            '2026-08-23': WeeklyMacroMix.fromGrams((
+              protein: 25,
+              carbs: 25,
+              fat: 0,
+            ))!,
+          },
+        );
+        final actual = report.days.last;
+        expect(actual.loggedMacroMix!.protein, closeTo(40 / 210, .001));
+        expect(actual.loggedMacroMix!.carbs, closeTo(80 / 210, .001));
+        expect(actual.loggedMacroMix!.fat, closeTo(90 / 210, .001));
+        expect(actual.macroGoal!.fat, 0);
+        final noRatios = report.days.where(
+          (day) =>
+              ['2026-08-20', '2026-08-21', '2026-08-22'].contains(day.dayKey),
+        );
+        expect(noRatios.map((day) => day.hasNutrition), [false, true, true]);
+        expect(noRatios.every((day) => day.loggedMacroMix == null), isTrue);
+
+        try {
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                weeklyReportProvider.overrideWith((ref) async => report),
+                accountCreatedAtProvider.overrideWithValue(null),
+                userProfileProvider.overrideWith((ref) => Stream.value(null)),
+                preferencesRepositoryProvider.overrideWithValue(preferences),
+                verifiedSubscriptionStateProvider.overrideWithValue(
+                  AsyncData(FreePlan.createState()),
+                ),
+              ],
+              child: MaterialApp(
+                locale: Locale(language),
+                supportedLocales: const [Locale('en'), Locale('ar')],
+                localizationsDelegates: const [
+                  AppLocalizations.delegate,
+                  GlobalMaterialLocalizations.delegate,
+                  GlobalWidgetsLocalizations.delegate,
+                  GlobalCupertinoLocalizations.delegate,
+                ],
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    textScaler: TextScaler.linear(language == 'ar' ? 1.6 : 1),
+                  ),
+                  child: child!,
+                ),
+                home: const WeeklyReportPage(),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final logged = find.byKey(const Key('weekly-macro-day-2026-08-23'));
+          final details = find.byKey(const Key('weekly-macro-tooltip'));
+          await tester.scrollUntilVisible(
+            logged,
+            375,
+            scrollable: find.byType(Scrollable).first,
+            maxScrolls: 25,
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(logged);
+          await tester.pumpAndSettle();
+          expect(details, findsOneWidget);
+
+          final localizations = MaterialLocalizations.of(
+            tester.element(details),
+          );
+          final loggedPercent = localizations.formatDecimal(43);
+          final goalPercent = localizations.formatDecimal(50);
+          Finder inDetails(String value) => find.descendant(
+            of: details,
+            matching: find.textContaining(value),
+          );
+          expect(inDetails('${loggedPercent}%'), findsOneWidget);
+          expect(inDetails('${goalPercent}%'), findsOneWidget);
+          expect(
+            inDetails(language == 'ar' ? 'المسجل' : 'Logged'),
+            findsOneWidget,
+          );
+          expect(
+            inDetails(language == 'ar' ? 'الهدف' : 'Goal'),
+            findsOneWidget,
+          );
+
+          await tester.tap(
+            find.byKey(const Key('weekly-macro-day-2026-08-22')),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            inDetails(
+              language == 'ar' ? 'غير متاحة' : 'Macro percentages unavailable',
+            ),
+            findsOneWidget,
+          );
+
+          await tester.tap(
+            find.byKey(const Key('weekly-macro-day-2026-08-20')),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            inDetails(
+              language == 'ar' ? 'لا توجد بيانات' : 'No macro data logged',
+            ),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+        }
+      },
+    );
+  }
+
   test('weekly goals use exact day goals and synthetic imports stay out', () {
     final report = const WeeklyReportEngine().build(
       asOf: DateTime(2026, 8, 23),
@@ -146,7 +398,7 @@ void main() {
         fasting: [
           WeeklyFastingObservation(
             dayKey: '2026-08-21',
-            durationMinutes: 16 * 60,
+            duration: const Duration(hours: 16),
             reachedTarget: true,
           ),
         ],
@@ -171,6 +423,32 @@ void main() {
       expect(report.trackedDays, 4);
     },
   );
+
+  test('weekly fasting counts a real sub-minute session', () {
+    final report = const WeeklyReportEngine().build(
+      asOf: DateTime(2026, 8, 23),
+      mealCount: 0,
+      nutrition: [],
+      water: [],
+      weights: [],
+      fasting: const [
+        WeeklyFastingObservation(
+          dayKey: '2026-08-22',
+          duration: Duration(seconds: 6),
+          reachedTarget: false,
+        ),
+        WeeklyFastingObservation(
+          dayKey: '2026-08-23',
+          duration: Duration(seconds: 62),
+          reachedTarget: false,
+        ),
+      ],
+    );
+
+    expect(report.fastingSessions, 2);
+    expect(report.fastingTargetsReached, 0);
+    expect(report.trackedDays, 2);
+  });
 
   test('My Nutrition preserves the More navigation entry context', () {
     expect(
@@ -274,7 +552,7 @@ void main() {
   });
 
   testWidgets(
-    'weekly digest uses the original BIL pulse and signal hierarchy',
+    'weekly digest keeps the overview and charts ahead of food details',
     (tester) async {
       final database = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(database.close);
@@ -313,6 +591,25 @@ void main() {
       final foodSurface = find.byKey(const Key('weekly-food-insights-hero'));
       expect(find.byKey(const Key('weekly-pulse-hero')), findsOneWidget);
       expect(find.byKey(const Key('weekly-pulse-days')), findsOneWidget);
+      expect(find.byKey(const Key('weekly-nutrition-cover')), findsOneWidget);
+      final scroll = find.byType(Scrollable).first;
+      for (final section in const [
+        'weekly-calories-section',
+        'weekly-macros-section',
+        'weekly-exercise-section',
+        'weekly-food-insights-hero',
+      ]) {
+        final before = tester.state<ScrollableState>(scroll).position.pixels;
+        await tester.scrollUntilVisible(
+          find.byKey(Key(section)),
+          250,
+          scrollable: scroll,
+          maxScrolls: 20,
+        );
+        await tester.pumpAndSettle();
+        final after = tester.state<ScrollableState>(scroll).position.pixels;
+        expect(after, greaterThanOrEqualTo(before));
+      }
       expect(
         find.byKey(const Key('weekly-food-composition-strip')),
         findsOneWidget,

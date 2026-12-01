@@ -45,12 +45,18 @@ void main() {
     final dailyCaptureActions = source(
       'lib/features/daily_log/daily_log_capture_actions.dart',
     );
+    final diaryBarcodeReview = source(
+      'lib/features/nutrition/presentation/barcode_food_review_dialog.dart',
+    );
     final submission = source(
       'lib/features/community/presentation/product_review_submission_dialog.dart',
     );
 
     expect(foodPage, contains('showProductReviewSubmissionDialog'));
-    expect(dailyCaptureActions, contains('showProductReviewSubmissionDialog'));
+    expect(dailyCaptureActions, contains('showDiaryBarcodeLookupReview'));
+    expect(diaryBarcodeReview, contains('showProductReviewSubmissionDialog'));
+    expect(foodPage, contains('isLabelBackedCorrection: true'));
+    expect(foodPage, contains('food.verified && !food.isCustom'));
     expect(submission, contains('submitProductReview'));
     expect(submission, contains('will not become verified or searchable'));
     expect(submission, isNot(contains('calories_kcal')));

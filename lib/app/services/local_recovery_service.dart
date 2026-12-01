@@ -30,6 +30,7 @@ class LocalRecoveryService {
     'daily_logs',
     'user_profile',
     'weight_entries',
+    'body_measurement_entries',
     'foods',
     'meals',
     'meal_items',

@@ -110,12 +110,14 @@ void main() {
       'lib/features/community/presentation/community_post_composer_reference_actions.dart',
       'lib/features/community/presentation/community_post_composer_reference_sections.dart',
     ].map((path) => File(path).readAsStringSync()).join('\n');
-    final card = File(
+    final card = [
       'lib/features/community/presentation/community_post_card.dart',
-    ).readAsStringSync();
+      'lib/features/community/presentation/community_post_author_header.dart',
+    ].map((path) => File(path).readAsStringSync()).join('\n');
     final detail = [
       'lib/features/community/presentation/community_post_detail_page.dart',
       'lib/features/community/presentation/community_post_detail_header.dart',
+      'lib/features/community/presentation/community_post_author_header.dart',
       'lib/features/community/presentation/community_post_detail_rendering.dart',
     ].map((path) => File(path).readAsStringSync()).join('\n');
 

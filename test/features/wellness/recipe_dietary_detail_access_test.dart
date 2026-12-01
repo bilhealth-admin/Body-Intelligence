@@ -98,16 +98,12 @@ void main() {
       expect(title, findsWidgets);
       final button = find.descendant(
         of: gate,
-        matching: find.widgetWithText(FilledButton, 'Review and save recipe'),
+        matching: find.byKey(const Key('recipe-detail-review-ingredients')),
       );
-      await tester.scrollUntilVisible(
-        button,
-        300,
-        scrollable: find
-            .descendant(of: gate, matching: find.byType(Scrollable))
-            .last,
-      );
-      final review = tester.widget<FilledButton>(button).onPressed!;
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      expect(button.hitTestable(), findsOneWidget);
+      final review = tester.widget<OutlinedButton>(button).onPressed!;
       changes.add(const DietaryPreferences(allergens: {DietaryAllergen.egg}));
       await tester.runAsync(() async {
         for (

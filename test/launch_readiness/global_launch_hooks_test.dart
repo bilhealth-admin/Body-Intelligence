@@ -1,6 +1,7 @@
 import 'package:body_intelligence_log/app/analytics/bil_launch_deep_link.dart';
 import 'package:body_intelligence_log/app/analytics/bil_launch_event.dart';
 import 'package:body_intelligence_log/app/analytics/bil_incoming_link_controller.dart';
+import 'package:body_intelligence_log/app/analytics/consented_launch_analytics_sink.dart';
 import 'package:body_intelligence_log/features/commerce/domain/store_offer_metadata.dart';
 import 'package:body_intelligence_log/features/commerce/domain/storefront_context.dart';
 import 'package:body_intelligence_log/features/commerce/services/subscription_lifecycle_coordinator.dart';
@@ -64,6 +65,62 @@ void main() {
       );
       expect(await controller.handle(Uri.parse('bil://goals')), isTrue);
       expect(route, '/goals');
+    },
+  );
+
+  test(
+    'incoming link telemetry strips IDs and queries after consent',
+    () async {
+      final sink = _Sink();
+      var consent = false;
+      final routes = <String>[];
+      final controller = BilIncomingLinkController(
+        analytics: ConsentedLaunchAnalyticsSink(
+          consentGranted: () => consent,
+          delegate: sink,
+        ),
+        navigate: routes.add,
+        clock: () => DateTime.utc(2026, 8, 12),
+      );
+      final invite = 'a' * 48;
+      final member = 'b' * 32;
+      const post = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      const comment = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+      final samples = [
+        (
+          'bil://invite/$invite',
+          '/community/invite/$invite',
+          '/community/invite',
+        ),
+        (
+          'https://www.bilhealth.com/download?member=$member',
+          '/community/member/$member',
+          '/community/member',
+        ),
+        (
+          'bil://community/content/$post?comment=$comment',
+          '/community/content/$post?comment=$comment',
+          '/community/content',
+        ),
+        (
+          'bil://intelligence-center?barcode=1234567890123',
+          '/intelligence-center?barcode=1234567890123',
+          '/intelligence-center',
+        ),
+      ];
+      await controller.handle(Uri.parse(samples.first.$1));
+      expect(sink.events, isEmpty);
+
+      consent = true;
+      for (final (address, navigationRoute, analyticsRoute) in samples) {
+        expect(await controller.handle(Uri.parse(address)), isTrue);
+        expect(routes.last, navigationRoute);
+        expect(sink.events.last.properties, {'route': analyticsRoute});
+      }
+      consent = false;
+      await controller.handle(Uri.parse(samples.last.$1));
+      expect(routes.length, samples.length + 2);
+      expect(sink.events.length, samples.length);
     },
   );
 

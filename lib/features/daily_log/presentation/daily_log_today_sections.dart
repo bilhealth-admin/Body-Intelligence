@@ -1,4 +1,6 @@
-import '../../../shared/widgets/bil_navigation_feedback.dart';
+import 'dart:math' as math;
+
+import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/material.dart';
 import '../../../app/theme/bil_pearl_finish.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +8,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/localization/app_localizations.dart';
 import '../../../core/units/measurement_units.dart';
+import '../../../data/database/database_provider.dart';
+import '../../analytics/weekly_report_provider.dart'
+    show computeWeeklyLoggingStreak;
 import '../../connected_health/connected_health_copy.dart';
 import '../../connected_health/connected_health_model.dart';
 import '../../connected_health/providers/connected_health_provider.dart';
@@ -14,6 +19,7 @@ import '../../weight/providers/weight_provider.dart';
 import '../domain/daily_body_context_codec.dart';
 import '../daily_body_context_copy.dart';
 import '../providers/daily_log_provider.dart';
+import '../../../data/database/date_keys.dart';
 
 class DailyLogTodayBackground extends StatelessWidget {
   const DailyLogTodayBackground({
@@ -86,96 +92,161 @@ String dailyLogHabitsTitle(BuildContext context) {
       'Healthy habits';
 }
 
-/// Date selection only: circles never invent logged/completed-day evidence.
+/// Counts dates that contain a current food item in the owner's local diary.
+final dailyLogFoodStreakProvider = StreamProvider.autoDispose
+    .family<int, DateTime>((ref, today) {
+      final database = ref.watch(databaseProvider);
+      final todayKey = dayKeyFor(today);
+      return database
+          .customSelect(
+            'SELECT DISTINCT m.day_key FROM meals m JOIN meal_items i '
+            'ON m.id = i.meal_id WHERE m.deleted_at IS NULL '
+            'AND i.deleted_at IS NULL AND m.day_key <= ?',
+            variables: [Variable.withString(todayKey)],
+            readsFrom: {database.meals, database.mealItems},
+          )
+          .watch()
+          .map((rows) {
+            final loggedFoodDays = rows
+                .map((row) => row.read<String>('day_key'))
+                .toSet();
+            // Keep yesterday's streak until the end of today's local date.
+            final start = loggedFoodDays.contains(todayKey)
+                ? today
+                : DateTime(today.year, today.month, today.day - 1);
+            return computeWeeklyLoggingStreak(start, loggedFoodDays);
+          });
+    });
+
+/// Date selection, actual food evidence and the local current day are independent.
 class DailyLogWeekStrip extends StatelessWidget {
   const DailyLogWeekStrip({
     super.key,
     required this.date,
     required this.onSelected,
+    this.today,
     this.firstDate,
     this.lastDate,
+    this.loggedFoodDays = const {},
+    this.loggingStreak,
   });
   final DateTime date;
+  final DateTime? today;
   final ValueChanged<DateTime>? onSelected;
   final DateTime? firstDate;
   final DateTime? lastDate;
+  final Set<String> loggedFoodDays;
+
+  /// Null while the owner's streak is unavailable. Zero is a measured result.
+  final int? loggingStreak;
 
   @override
   Widget build(BuildContext context) {
     final material = MaterialLocalizations.of(context);
+    final copy = context.strings;
+    final currentDate = today ?? DateTime.now();
     // A rolling seven-day window keeps the selected date in the middle.
     // Construct calendar dates rather than adding 24h across DST boundaries.
     const offset = 3;
     final scheme = Theme.of(context).colorScheme;
-    return Row(
+    final markerColor = scheme.brightness == Brightness.dark
+        ? const Color(0xFF92D5FF)
+        : const Color(0xFF0C64A6);
+    final week = Row(
       key: const Key('daily-log-week-strip'),
       children: List.generate(7, (index) {
         final day = DateTime(date.year, date.month, date.day - offset + index);
         final selected = DateUtils.isSameDay(day, date);
+        final isToday = DateUtils.isSameDay(day, currentDate);
+        final key = dayKeyFor(day);
+        final logged = loggedFoodDays.contains(key);
         final enabled =
             onSelected != null &&
             (firstDate == null ||
                 !day.isBefore(DateUtils.dateOnly(firstDate!))) &&
             (lastDate == null || !day.isAfter(DateUtils.dateOnly(lastDate!)));
+        final onTap = enabled ? () => onSelected!(day) : null;
         return Expanded(
           child: Semantics(
             selected: selected,
             enabled: enabled,
             button: true,
-            label: material.formatFullDate(day),
+            onTap: onTap,
+            label: [
+              material.formatFullDate(day),
+              if (isToday) copy.text('Today'),
+              if (logged) copy.text('Food logged'),
+            ].join(', '),
             excludeSemantics: true,
             child: InkWell(
               key: ValueKey('daily-log-week-${day.toIso8601String()}'),
-              onTap: enabled ? () => onSelected!(day) : null,
+              onTap: onTap,
               borderRadius: BorderRadius.circular(16),
               child: Padding(
-                padding: const EdgeInsets.only(top: 10, bottom: 22),
+                padding: const EdgeInsets.only(top: 4, bottom: 8),
                 child: Column(
                   children: [
+                    SizedBox(
+                      height: 8,
+                      child: isToday
+                          ? Center(
+                              child: Container(
+                                key: const Key('daily-log-week-today-dot'),
+                                width: 4,
+                                height: 4,
+                                decoration: BoxDecoration(
+                                  color: markerColor,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                            )
+                          : null,
+                    ),
                     Text(
                       material.narrowWeekdays[day.weekday % 7],
-                      style: TextStyle(
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
                         color: selected
-                            ? scheme.primary
+                            ? scheme.onSurface
                             : scheme.onSurfaceVariant,
-                        fontWeight: selected
-                            ? FontWeight.w800
-                            : FontWeight.w500,
+                        fontWeight: selected ? FontWeight.w700 : null,
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Container(
+                    const SizedBox(height: 5),
+                    SizedBox.square(
                       key: selected
                           ? const Key('daily-log-selected-date-circle')
                           : null,
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: selected
-                            ? scheme.primaryContainer
-                            : Colors.transparent,
-                        border: Border.all(
-                          color: selected
-                              ? scheme.primary
-                              : scheme.onSurfaceVariant.withValues(alpha: .55),
-                          width: selected ? 2 : 1.5,
-                        ),
-                      ),
-                      child: Center(
-                        child: Text(
-                          '${day.day}',
-                          style: TextStyle(
-                            color: selected
-                                ? scheme.onPrimaryContainer
-                                : scheme.onSurfaceVariant,
-                            fontSize: 12,
-                            fontWeight: selected
-                                ? FontWeight.w800
-                                : FontWeight.w600,
-                          ),
-                        ),
-                      ),
+                      dimension: 26,
+                      child: logged
+                          ? DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: markerColor,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Center(
+                                child: Icon(
+                                  Icons.check_rounded,
+                                  key: ValueKey('diary-week-food-$key'),
+                                  color: scheme.brightness == Brightness.dark
+                                      ? scheme.surface
+                                      : Colors.white,
+                                  size: 16,
+                                ),
+                              ),
+                            )
+                          : selected
+                          ? CustomPaint(
+                              painter: _DailyLogPendingDayPainter(markerColor),
+                            )
+                          : DecoratedBox(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: scheme.outline,
+                                  width: 1.4,
+                                ),
+                              ),
+                            ),
                     ),
                   ],
                 ),
@@ -185,7 +256,140 @@ class DailyLogWeekStrip extends StatelessWidget {
         );
       }),
     );
+
+    return Row(
+      mainAxisSize: MainAxisSize.max,
+      children: [
+        Expanded(child: week),
+        SizedBox(
+          width: 36,
+          child: switch (loggingStreak) {
+            final count? => Padding(
+              padding: const EdgeInsetsDirectional.only(start: 2),
+              child: _DailyLogStreakBadge(count: count),
+            ),
+            null => null,
+          },
+        ),
+      ],
+    );
   }
+}
+
+class _DailyLogPendingDayPainter extends CustomPainter {
+  const _DailyLogPendingDayPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final bounds = (Offset.zero & size).deflate(1.25);
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round;
+    const segment = math.pi / 4;
+    for (var index = 0; index < 8; index++) {
+      canvas.drawArc(bounds, index * segment, segment * .55, false, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DailyLogPendingDayPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+class _DailyLogStreakBadge extends StatelessWidget {
+  const _DailyLogStreakBadge({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.strings;
+    final countLabel = copy.number(count);
+    final label = switch (copy.locale.languageCode) {
+      'ar' => 'سلسلة التسجيل الحالية',
+      'fr' => 'Série de suivi actuelle',
+      'es' => 'Racha de registro actual',
+      'tr' => 'Mevcut kayıt serisi',
+      _ => copy.text('Current logging streak'),
+    };
+    final typography = Theme.of(context).textTheme;
+    return Semantics(
+      key: const Key('daily-log-food-streak'),
+      label: '$label, $countLabel',
+      excludeSemantics: true,
+      child: SizedBox(
+        width: 34,
+        height: 42,
+        child: CustomPaint(
+          painter: _StreakFlamePainter(active: count > 0),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(6, 23, 6, 5),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                countLabel,
+                style: typography.labelSmall?.copyWith(
+                  color: const Color(0xFF321E14),
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StreakFlamePainter extends CustomPainter {
+  const _StreakFlamePainter({required this.active});
+
+  final bool active;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final flame = Path()
+      ..moveTo(w * .52, h * .03)
+      ..cubicTo(w * .48, h * .22, w * .73, h * .29, w * .73, h * .48)
+      ..cubicTo(w * .82, h * .44, w * .86, h * .37, w * .85, h * .30)
+      ..cubicTo(w * .90, h * .46, w * .98, h * .56, w * .98, h * .71)
+      ..cubicTo(w * .98, h * .88, w * .78, h * .99, w * .51, h * .99)
+      ..cubicTo(w * .24, h * .99, w * .05, h * .89, w * .05, h * .71)
+      ..cubicTo(w * .05, h * .58, w * .12, h * .47, w * .22, h * .38)
+      ..cubicTo(w * .22, h * .49, w * .27, h * .54, w * .34, h * .57)
+      ..cubicTo(w * .31, h * .37, w * .39, h * .17, w * .52, h * .03)
+      ..close();
+    final gradient = LinearGradient(
+      begin: Alignment.topRight,
+      end: Alignment.bottomLeft,
+      colors: active
+          ? const [Color(0xFFBB3D2B), Color(0xFFF7953D), Color(0xFFFFD283)]
+          : const [Color(0xFF9A6453), Color(0xFFCD966B), Color(0xFFE9B983)],
+    );
+    canvas.drawPath(
+      flame,
+      Paint()..shader = gradient.createShader(Offset.zero & size),
+    );
+
+    final ember = Path()
+      ..moveTo(w * .50, h * .48)
+      ..cubicTo(w * .58, h * .59, w * .82, h * .64, w * .82, h * .77)
+      ..cubicTo(w * .82, h * .88, w * .70, h * .95, w * .50, h * .95)
+      ..cubicTo(w * .31, h * .95, w * .20, h * .88, w * .20, h * .77)
+      ..cubicTo(w * .20, h * .66, w * .41, h * .61, w * .50, h * .48)
+      ..close();
+    canvas.drawPath(ember, Paint()..color = const Color(0xFFFCE8BE));
+  }
+
+  @override
+  bool shouldRepaint(_StreakFlamePainter oldDelegate) =>
+      oldDelegate.active != active;
 }
 
 /// Reads the same canonical projections as BIL's existing pages. Opening Today
@@ -203,11 +407,12 @@ class DailyLogStepsShortcut extends ConsumerWidget {
     )[DateUtils.dateOnly(date)];
     return ListTile(
       key: const Key('daily-log-steps-shortcut'),
-      minTileHeight: 80,
+      minTileHeight: 64,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
       title: Text(
         connectedHealthDataTypeText(context, 'steps'),
         style: Theme.of(context).textTheme.titleMedium?.copyWith(
-          fontSize: 18,
+          fontSize: 16,
           fontWeight: FontWeight.w600,
         ),
       ),
@@ -217,7 +422,7 @@ class DailyLogStepsShortcut extends ConsumerWidget {
             : MaterialLocalizations.of(context).formatDecimal(steps.round()),
         key: const Key('daily-log-steps-value'),
       ),
-      trailing: const BilNavigationFeedback(child: Icon(Icons.chevron_right)),
+      trailing: const Icon(Icons.chevron_right_rounded, size: 18),
       onTap: () => context.push('/connected-health/steps/history'),
     );
   }
@@ -250,7 +455,7 @@ class DailyLogWeightShortcut extends ConsumerWidget {
         DailyLogTodayCard(
           key: const Key('daily-log-weight-shortcut'),
           child: ListTile(
-            minTileHeight: 80,
+            minTileHeight: 64,
             title: Text(
               weight == null
                   ? '—'
@@ -264,10 +469,13 @@ class DailyLogWeightShortcut extends ConsumerWidget {
                       context,
                     ).formatMediumDate(weight.date.toLocal()),
                   ),
-            trailing: const BilNavigationFeedback(
-              child: Icon(Icons.chevron_right),
+            trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+            onTap: () => context.push(
+              Uri(
+                path: '/weight-history',
+                queryParameters: {'date': dayKeyFor(date)},
+              ).toString(),
             ),
-            onTap: () => context.push('/weight-history'),
           ),
         ),
       ],
@@ -293,7 +501,6 @@ class DailyLogNotesShortcut extends ConsumerWidget {
       if (contextLabels.isNotEmpty) contextLabels.join(' · '),
       if (selection.other.trim().isNotEmpty) selection.other.trim(),
     ].join('\n');
-    final direction = Directionality.of(context);
     return Padding(
       padding: const EdgeInsets.only(top: 20, bottom: 12),
       child: Column(
@@ -324,13 +531,7 @@ class DailyLogNotesShortcut extends ConsumerWidget {
                 // this shortcut. A fixed fallback sentence could remain in
                 // English for an incomplete locale and made the card look
                 // editable even though editing belongs on the focused page.
-                trailing: BilNavigationFeedback(
-                  child: Icon(
-                    direction == TextDirection.rtl
-                        ? Icons.chevron_left_rounded
-                        : Icons.chevron_right_rounded,
-                  ),
-                ),
+                trailing: const Icon(Icons.chevron_right_rounded, size: 18),
                 onTap: () => context.push('/daily-log/body-context'),
               ),
             ),

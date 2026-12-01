@@ -969,7 +969,7 @@ void registerCoachRevealViewportCases() {
   }
 
   testWidgets(
-    'wide tablet history expands while header and composer stay put',
+    'wide tablet centers history, header and composer in one column',
     (tester) async {
       final database = AppDatabase.forTesting(NativeDatabase.memory());
       final gateway = _HeldGateway();
@@ -997,22 +997,24 @@ void registerCoachRevealViewportCases() {
           'coach-message-text-',
           '',
         );
-        expect(
-          tester
-              .getSize(find.byKey(ValueKey('ai-coach-reply-card-$messageId')))
-              .width,
-          greaterThan(880),
+        final reply = tester.getRect(
+          find.byKey(ValueKey('ai-coach-reply-card-$messageId')),
         );
-        expect(
-          tester.getSize(find.byKey(const ValueKey('ai-coach-hero'))).width,
-          closeTo(760, .1),
+        final history = tester.getRect(find.byType(ChatHistoryViewport));
+        final header = tester.getRect(
+          find.byKey(const ValueKey('ai-coach-hero')),
         );
-        expect(
-          tester
-              .getSize(find.byKey(const Key('ai-coach-composer-surface')))
-              .width,
-          closeTo(760, .1),
+        final composer = tester.getRect(
+          find.byKey(const Key('ai-coach-composer-surface')),
         );
+        expect(header.width, closeTo(760, .1));
+        expect(header.center.dx, closeTo(512, .1));
+        for (final bounds in [history, composer]) {
+          expect(bounds.left, closeTo(header.left, .1));
+          expect(bounds.right, closeTo(header.right, .1));
+        }
+        expect(reply.left - history.left, closeTo(10, .1));
+        expect(history.right - reply.right, closeTo(10, .1));
         expect(tester.takeException(), isNull);
       } finally {
         for (final pending in gateway.replies) {

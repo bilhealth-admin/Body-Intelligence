@@ -11,15 +11,40 @@ class BilPearlAlertDialog extends StatelessWidget {
     required this.title,
     required this.content,
     this.actions = const [],
+    this.showScrollBar = false,
   });
 
   final Widget title;
   final Widget content;
   final List<Widget> actions;
+  final bool showScrollBar;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final disclosure = SingleChildScrollView(
+      primary: showScrollBar ? true : null,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            namesRoute: true,
+            child: DefaultTextStyle.merge(
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+              child: title,
+            ),
+          ),
+          const SizedBox(height: 16),
+          DefaultTextStyle.merge(
+            style: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
+            child: content,
+          ),
+        ],
+      ),
+    );
     return AlertDialog(
       elevation: 0,
       backgroundColor: Colors.transparent,
@@ -37,30 +62,9 @@ class BilPearlAlertDialog extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Flexible(
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Semantics(
-                        namesRoute: true,
-                        child: DefaultTextStyle.merge(
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                          child: title,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      DefaultTextStyle.merge(
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          height: 1.5,
-                        ),
-                        child: content,
-                      ),
-                    ],
-                  ),
-                ),
+                child: showScrollBar
+                    ? Scrollbar(thumbVisibility: true, child: disclosure)
+                    : disclosure,
               ),
               if (actions.isNotEmpty) ...[
                 const SizedBox(height: 18),
@@ -85,20 +89,31 @@ class BilDialogDecisionActions extends StatelessWidget {
     super.key,
     required this.secondaryAction,
     required this.primaryAction,
+    this.stackVertically = false,
   });
 
   final Widget secondaryAction;
   final Widget primaryAction;
+  final bool stackVertically;
 
   @override
-  Widget build(BuildContext context) => IntrinsicHeight(
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(child: secondaryAction),
-        const SizedBox(width: 8),
-        Expanded(child: primaryAction),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    if (stackVertically) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [secondaryAction, const SizedBox(height: 8), primaryAction],
+      );
+    }
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: secondaryAction),
+          const SizedBox(width: 8),
+          Expanded(child: primaryAction),
+        ],
+      ),
+    );
+  }
 }

@@ -23,7 +23,17 @@ void main() {
       expect(manifest, contains('@style/HealthPermissionRationaleTheme'));
       expect(lightStyles, contains('HealthPermissionRationaleTheme'));
       expect(darkStyles, contains('HealthPermissionRationaleTheme'));
-      expect(activity, contains('Color.parseColor(if (isDark) "#030405"'));
+      expect(activity, contains('R.color.bil_health_rationale_background'));
+      expect(
+        activity,
+        contains('Color.parseColor(if (isDark) "#0B0D10" else "#FFFFFF")'),
+      );
+      expect(
+        darkStyles,
+        contains(
+          '<color name="bil_health_rationale_background">#030405</color>',
+        ),
+      );
       expect(activity, contains('R.drawable.bil_symbol_health'));
       expect(activity, contains('GradientDrawable.Orientation.TL_BR'));
       expect(activity, contains('health_permissions_rationale_body'));

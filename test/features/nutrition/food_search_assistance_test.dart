@@ -18,9 +18,44 @@ void main() {
     expect(assistance.expand('بطيخ الكيوي'), contains('watermelon'));
   });
 
+  test('reviewed Arabic phrases retain an explicitly stated preparation', () {
+    expect(
+      assistance.identityVariants('أوراق الجوت النيئة'),
+      contains('jute potherb raw'),
+    );
+    expect(
+      assistance.identityVariants('الجوت مسلوق'),
+      contains('jute potherb boiled'),
+    );
+    expect(
+      assistance.identityVariants('بامية مطبوخة'),
+      contains('okra cooked'),
+    );
+    expect(assistance.expand('بامية مطبوخة'), isNot(contains('cooked')));
+    expect(
+      assistance.identityVariants('أوراق الجوت المشوية مع الأرز'),
+      isNot(contains('jute potherb')),
+    );
+  });
+
   test('does not rewrite the valid food or brand term rise as rice', () {
     expect(assistance.expand('rise'), isNot(contains('rice')));
     expect(assistance.explicitCorrectionFor('rise'), isNull);
+  });
+
+  test('reviewed Arabic typing prefixes expand only to the intended food', () {
+    expect(assistance.expand('خي'), unorderedEquals(['خي', 'cucumber']));
+    expect(assistance.identityVariants('خي'), contains('cucumber'));
+    expect(assistance.correctionFor('خي'), isNull);
+    expect(assistance.explicitCorrectionFor('خي'), isNull);
+    expect(assistance.expand('بام'), unorderedEquals(['بام', 'okra']));
+    expect(assistance.identityVariants('بام'), contains('okra'));
+    expect(assistance.explicitCorrectionFor('بام'), isNull);
+  });
+
+  test('localizes the reviewed raw banana identity', () {
+    expect(assistance.arabicNameFor('Bananas, raw'), 'موز نيّئ');
+    expect(assistance.arabicNameFor('Pepper, banana, raw'), isNot('موز نيّئ'));
   });
 
   test('generates useful Arabic names', () {
@@ -55,6 +90,29 @@ void main() {
       'دجاج صدر مشوي بدون جلد',
     );
   });
+
+  test(
+    'preserves the reviewed Deglet Noor cultivar name and exact identity',
+    () {
+      expect(assistance.arabicNameFor('Dates, deglet noor'), 'تمر دقلة نور');
+      expect(assistance.arabicNameFor('Dates, medjool'), isNot('تمر دقلة نور'));
+      for (final alias in ['تمر دقلة نور', 'دقلة نور']) {
+        expect(
+          assistance.identityVariants(alias),
+          contains('dates deglet noor'),
+        );
+        expect(assistance.explicitCorrectionFor(alias), isNull);
+      }
+      expect(
+        assistance.identityVariants('تمر دقلة نور بالحليب'),
+        isNot(contains('dates deglet noor')),
+      );
+      expect(
+        assistance.identityVariants('تمر دقلة نون'),
+        isNot(contains('dates deglet noor')),
+      );
+    },
+  );
 
   test('expands common food names independently of UI language', () {
     expect(assistance.expand('яблоко'), contains('apple'));

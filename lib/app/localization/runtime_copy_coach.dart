@@ -581,7 +581,7 @@ abstract final class CoachRuntimeCopy {
     },
     "Foods with the greatest impact": {
       'en': "Foods with the greatest impact",
-      "ar": "الأطعمة ذات التأثير الأكبر",
+      "ar": "الأطعمة الأكثر تأثيرًا",
       "fr": "Aliments ayant le plus grand impact",
       "es": "Alimentos con mayor impacto",
       "tr": "En büyük etkiye sahip gıdalar",
@@ -799,8 +799,8 @@ abstract final class CoachRuntimeCopy {
     },
     "Macro and nutrient trends": {
       'en': "Macro and nutrient trends",
-      "ar": "الاتجاهات الكلية والمغذيات",
-      "fr": "Tendances macroéconomiques et nutritionnelles",
+      "ar": "اتجاهات الماكروز والمغذيات",
+      "fr": "Tendances des macronutriments et des autres nutriments",
       "es": "Tendencias macro y nutricionales",
       "tr": "Makro ve besin eğilimleri",
     },
@@ -1245,7 +1245,7 @@ abstract final class CoachRuntimeCopy {
       'en':
           "Understand calories, macros, nutrients, and the foods shaping your results.",
       "ar":
-          "فهم السعرات الحرارية ووحدات الماكرو والمواد المغذية والأطعمة التي تشكل نتائجك.",
+          "راجع السعرات والماكروز والمغذيات لفهم أثر ما تسجّله من طعام.",
       "fr":
           "Comprenez les calories, les macros, les nutriments et les aliments qui influencent vos résultats.",
       "es":

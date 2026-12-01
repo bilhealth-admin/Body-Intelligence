@@ -677,8 +677,6 @@ extension _IntelligenceActionFlow on _IntelligenceCenterPageState {
       'revert',
       'تراجع',
       'تراجع عن ذلك',
-      'الغاء',
-      'إلغاء',
     }.contains(normalized);
   }
 

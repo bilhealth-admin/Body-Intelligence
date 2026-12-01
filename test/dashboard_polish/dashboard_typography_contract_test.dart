@@ -18,13 +18,22 @@ void main() {
     // The approved compact fitness group emphasizes only its numeric weight
     // value. All headings, labels and body copy keep the lighter hierarchy.
     final numericWeightStyle = RegExp(
-      r'Text\(\s*value!,\s*textDirection: TextDirection\.ltr,\s*'
-      r'style: Theme\.of\(context\)\.textTheme\.labelMedium\s*'
-      r'\?\.copyWith\(\s*fontWeight: FontWeight\.w800,\s*'
-      r'fontSize: 14,\s*\),\s*\)',
+      r'_compactValueStyle\(BuildContext context\)\s*=>\s*Theme\.of\(\s*context,?\s*\)'
+      r'\.textTheme\.labelMedium\?\.copyWith\(\s*fontWeight:\s*FontWeight\.w800,'
+      r'\s*fontSize:\s*14\s*\)',
     );
     final dailyReturn = File(files[2]).readAsStringSync();
     expect(numericWeightStyle.allMatches(dailyReturn), hasLength(1));
+    expect(
+      dailyReturn,
+      matches(
+        RegExp(
+          r'Text\(\s*value!,\s*textDirection:\s*TextDirection\.ltr,'
+          r'\s*textAlign:\s*largeText\s*\?\s*TextAlign\.center\s*:\s*null,'
+          r'\s*style:\s*_compactValueStyle\(context\),\s*\)',
+        ),
+      ),
+    );
     expect(
       source.replaceAll(numericWeightStyle, ''),
       isNot(contains('FontWeight.w800')),

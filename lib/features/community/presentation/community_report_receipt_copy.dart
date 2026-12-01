@@ -3,6 +3,9 @@ import '../../../app/localization/bil_locale_policy.dart';
 abstract final class CommunityReportReceiptCopy {
   static const alreadyReported =
       'You already reported this item. Your new note was not added.';
+  static const onFile = 'Your report is on file.';
+  static const retainedNote =
+      'Moderators can review the report and the original note on file. Submitting again keeps that note.';
 
   static const values = <String, String>{
     'en': alreadyReported,
@@ -41,9 +44,108 @@ abstract final class CommunityReportReceiptCopy {
     'uk': 'Ви вже поскаржилися на цей елемент. Нову примітку не додано.',
   };
 
+  static const recorded = <String, (String receipt, String notice)>{
+    'en': (onFile, retainedNote),
+    'ar': (
+      'بلاغك مسجّل.',
+      'يمكن للمشرفين مراجعة البلاغ وملاحظته الأصلية. تبقى تلك الملاحظة عند تكرار البلاغ.',
+    ),
+    'fr': (
+      'Votre signalement est enregistré.',
+      'Les modérateurs peuvent consulter le signalement et sa note initiale. Un nouvel envoi conserve cette note.',
+    ),
+    'es': (
+      'Tu denuncia está registrada.',
+      'El equipo de moderación puede revisar la denuncia y la nota original. Al volver a enviarla, esa nota se conserva.',
+    ),
+    'tr': (
+      'Bildiriminiz kayıtlı.',
+      'Moderatörler bildirimi ve ilk notu inceleyebilir. Tekrar göndermek bu notu korur.',
+    ),
+    'de': (
+      'Deine Meldung ist erfasst.',
+      'Das Moderationsteam kann die Meldung und die ursprüngliche Notiz prüfen. Beim erneuten Senden bleibt diese Notiz erhalten.',
+    ),
+    'it': (
+      'La tua segnalazione è registrata.',
+      'I moderatori possono esaminare la segnalazione e la nota originale. Un nuovo invio mantiene quella nota.',
+    ),
+    'pt-BR': (
+      'Sua denúncia está registrada.',
+      'A moderação pode analisar a denúncia e a observação original. Um novo envio mantém essa observação.',
+    ),
+    'pt-PT': (
+      'A sua denúncia está registada.',
+      'A moderação pode analisar a denúncia e a nota inicial. Um novo envio mantém essa nota.',
+    ),
+    'ur': (
+      'آپ کی رپورٹ درج ہے۔',
+      'نگران رپورٹ اور اصل نوٹ دیکھ سکتے ہیں۔ دوبارہ بھیجنے پر یہی نوٹ برقرار رہتا ہے۔',
+    ),
+    'fa': (
+      'گزارش شما ثبت شده است.',
+      'ناظران می‌توانند گزارش و یادداشت اولیه را بررسی کنند. با ارسال دوباره، همان یادداشت حفظ می‌شود.',
+    ),
+    'hi': (
+      'आपकी रिपोर्ट दर्ज है।',
+      'मॉडरेटर रिपोर्ट और उसका मूल नोट देख सकते हैं। दोबारा भेजने पर वही नोट रहता है।',
+    ),
+    'id': (
+      'Laporan Anda tercatat.',
+      'Moderator dapat meninjau laporan dan catatan awalnya. Pengiriman ulang mempertahankan catatan itu.',
+    ),
+    'ms': (
+      'Laporan anda telah direkodkan.',
+      'Moderator boleh menyemak laporan dan nota asal. Menghantar semula akan mengekalkan nota itu.',
+    ),
+    'ja': ('報告は記録されています。', 'モデレーターは報告と最初のメモを確認できます。再送信してもそのメモは保持されます。'),
+    'ko': (
+      '신고가 기록되어 있습니다.',
+      '관리자는 신고와 최초 메모를 검토할 수 있습니다. 다시 제출해도 해당 메모가 유지됩니다.',
+    ),
+    'zh-Hans': ('你的举报已记录。', '审核人员可以查看举报及原始备注。再次提交时会保留原备注。'),
+    'zh-Hant': ('你的檢舉已記錄。', '審核人員可以查看檢舉及原始備註。再次提交時會保留原備註。'),
+    'ru': (
+      'Ваша жалоба зарегистрирована.',
+      'Модераторы могут проверить жалобу и исходное примечание. Повторная отправка сохраняет это примечание.',
+    ),
+    'bn': (
+      'আপনার রিপোর্ট নথিভুক্ত আছে।',
+      'মডারেটররা রিপোর্ট ও মূল নোট পর্যালোচনা করতে পারেন। আবার পাঠালেও সেই নোটটি থাকে।',
+    ),
+    'vi': (
+      'Báo cáo của bạn đã được ghi nhận.',
+      'Nhóm kiểm duyệt có thể xem báo cáo và ghi chú ban đầu. Gửi lại sẽ giữ nguyên ghi chú đó.',
+    ),
+    'th': (
+      'ระบบบันทึกรายงานของคุณแล้ว',
+      'ผู้ดูแลสามารถตรวจสอบรายงานและหมายเหตุเดิมได้ การส่งซ้ำจะคงหมายเหตุเดิมไว้',
+    ),
+    'pl': (
+      'Twoje zgłoszenie jest zapisane.',
+      'Moderatorzy mogą sprawdzić zgłoszenie i pierwotną notatkę. Ponowne wysłanie zachowuje tę notatkę.',
+    ),
+    'nl': (
+      'Je melding is geregistreerd.',
+      'Moderators kunnen de melding en de oorspronkelijke notitie bekijken. Bij opnieuw verzenden blijft die notitie staan.',
+    ),
+    'uk': (
+      'Вашу скаргу зареєстровано.',
+      'Модератори можуть переглянути скаргу й початкову примітку. Повторне надсилання зберігає цю примітку.',
+    ),
+  };
+
   static String? resolve(String source, String localeTag) {
-    if (source != alreadyReported) return null;
+    if (!const {alreadyReported, onFile, retainedNote}.contains(source)) {
+      return null;
+    }
     final tag = BilLocalePolicy.canonicalSupportedTag(localeTag);
-    return tag == null ? null : values[tag];
+    if (tag == null) return null;
+    return switch (source) {
+      alreadyReported => values[tag],
+      onFile => recorded[tag]?.$1,
+      retainedNote => recorded[tag]?.$2,
+      _ => null,
+    };
   }
 }

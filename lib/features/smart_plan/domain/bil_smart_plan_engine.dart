@@ -1,3 +1,4 @@
+import '../../meal_planner/domain/meal_plan.dart';
 import 'bil_smart_plan.dart';
 import 'bil_smart_plan_nutrition.dart';
 
@@ -58,6 +59,7 @@ final class BilPlanCreationRequest {
     this.currentWeightKg,
     this.targetBy,
     this.setup,
+    this.recipeStyle,
     this.phases = const [],
     this.nutritionTargets = const {},
   });
@@ -77,6 +79,7 @@ final class BilPlanCreationRequest {
   final List<BilVerifiedWorkout> workoutCatalog;
   final List<BilVerifiedRecipe> recipeCatalog;
   final BilPlanSetup? setup;
+  final MealPlanDiet? recipeStyle;
   final List<BilVerifiedPlanPhase> phases;
   final Map<String, BilPlanNutrients> nutritionTargets;
 }
@@ -288,6 +291,9 @@ final class BilSmartPlanEngine {
       updatedAt: now.toUtc(),
       days: days,
       setup: request.setup,
+      recipeStyle: request.focus == BilPlanFocus.training
+          ? null
+          : request.recipeStyle,
     );
   }
 }

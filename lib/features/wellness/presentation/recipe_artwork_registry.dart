@@ -9,6 +9,7 @@ const bundledRecipeImageAssets = <String, String>{
       'assets/images/professional/recipes/chicken_shawarma_bowl.jpg',
   'chicken-sweet-potato':
       'assets/images/professional/recipes/chicken_sweet_potato.jpg',
+  'chickpea-salad': 'assets/images/professional/recipes/chickpea-salad.png',
   'grilled-fish-vegetables':
       'assets/images/professional/recipes/grilled_fish_vegetables.jpg',
   'hummus-falafel-plate':
@@ -28,4 +29,5 @@ const bundledRecipeImageAssets = <String, String>{
   'spinach-omelet': 'assets/images/professional/recipes/spinach_omelet.jpg',
   'vegetable-lentil-stew':
       'assets/images/professional/recipes/vegetable_lentil_stew.jpg',
+  'yogurt-oats': 'assets/images/professional/recipes/yogurt-oats.png',
 };

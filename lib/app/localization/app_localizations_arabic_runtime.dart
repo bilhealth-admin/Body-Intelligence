@@ -1,6 +1,7 @@
 part of 'app_localizations.dart';
 
 const _appLocaleArabicRuntime = {
+  'Recipe library': 'مكتبة الوصفات',
   'Measured': 'تاريخ القياس',
   'Last 30 days': 'آخر ٣٠ يومًا',
   'Body context': 'سياق الجسم',
@@ -53,6 +54,7 @@ const _appLocaleArabicRuntime = {
   'System': 'النظام',
   'Light': 'فاتح',
   'Dark': 'داكن',
+  'Unit': 'الوحدة',
   'Units': 'الوحدات',
   'Metric (kg, cm)': 'متري (كجم، سم)',
   'Imperial (lb, in)': 'إمبراطوري (رطل، بوصة)',

@@ -34,6 +34,23 @@ import java.time.Period
 import kotlin.reflect.KClass
 import org.json.JSONObject
 
+/**
+ * Health Connect records preserve the user-experienced offset at the record start.
+ * Use the device zone only when a provider omitted that offset.
+ */
+internal fun healthConnectStartTimeZoneId(
+    record: Record,
+    fallbackTimeZone: ZoneId = ZoneId.systemDefault(),
+): String {
+    val startZoneOffset = when (record) {
+        is StepsRecord -> record.startZoneOffset
+        is DistanceRecord -> record.startZoneOffset
+        is ActiveCaloriesBurnedRecord -> record.startZoneOffset
+        else -> null
+    }
+    return startZoneOffset?.id ?: fallbackTimeZone.id
+}
+
 /** Production Health Connect bridge. Device/OEM certification is tracked separately. */
 class BILGlobalHealthBridge(
     private val activity: Activity,
@@ -386,7 +403,7 @@ class BILGlobalHealthBridge(
             "sourceId" to metadata.dataOrigin.packageName,
             "deviceId" to device?.model,
             "confidence" to 1.0,
-            "timeZoneId" to "UTC",
+            "timeZoneId" to healthConnectStartTimeZoneId(record),
             "deleted" to false,
         )
         fun output(

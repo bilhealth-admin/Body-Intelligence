@@ -132,6 +132,16 @@ abstract final class FoodPresentationLocalizer {
     final probe = _normalizeLanguageProbe(query);
     if (probe.isEmpty) return fallback;
 
+    // A short prefix can be a complete word in another language that shares
+    // the same script. Keep the interface language for that ambiguous input.
+    if (probe.runes.length < 3 && RegExp(r'[؀-ۿ]').hasMatch(probe)) {
+      return BilWrittenLanguageResolver.detectLocale(
+            query,
+            fallbackLocaleTag: fallback,
+          ) ??
+          fallback;
+    }
+
     // Exact/whole-name matches are stronger than script heuristics. This also
     // distinguishes names such as simplified/traditional Chinese reviewed by
     // BIL, and handles Latin-script queries such as "poulet" and "mela".
@@ -212,6 +222,9 @@ abstract final class FoodPresentationLocalizer {
           _units['unavailable']?['en'] ??
           'Serving unavailable';
     }
+    if (normalized == 'cup' || normalized == 'cups') {
+      return locale == 'ar' ? 'كوب' : original;
+    }
     final concept = switch (normalized) {
       'g' || 'gram' || 'grams' => 'g',
       'mg' || 'milligram' || 'milligrams' => 'mg',
@@ -226,6 +239,12 @@ abstract final class FoodPresentationLocalizer {
     };
     if (concept == null) return original;
     return _units[concept]?[locale] ?? _units[concept]?['en'] ?? original;
+  }
+
+  /// The SI abbreviation remains mL in locales that use Latin units.
+  static String milliliterUnit(String localeTag) {
+    final localized = _units['ml']?[localeTag] ?? servingUnit('ml', localeTag);
+    return localized == 'ml' ? 'mL' : localized;
   }
 
   static bool hasKnownServingUnit(String raw) =>

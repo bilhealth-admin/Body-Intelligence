@@ -139,6 +139,32 @@ void main() {
     expect(response.serviceStatus, CoachServiceStatus.temporarilyUnavailable);
   });
 
+  test(
+    'provider timeout presents status and discards supplied advice and actions',
+    () async {
+      final response = await _answer(
+        const LocalCoachResult(
+          actions: [_openMeals],
+          processedOnDevice: false,
+          answer: 'Invented priority.',
+          spokenAnswer: 'Unverified speech.',
+          serviceStatus: CoachServiceStatus.providerTimedOut,
+        ),
+      );
+      expect(
+        response.message.text,
+        'The Coach ran out of time before it could answer. Check the request status before sending it again.',
+      );
+      expect(response.spokenText, isNull);
+      expect(response.actions, isEmpty);
+      expect(response.runtime, CoachAnswerRuntime.localFallback);
+      expect(
+        coachServiceStatusAllowsSameRequestRetry(response.serviceStatus),
+        isTrue,
+      );
+    },
+  );
+
   test('safety-blocked cloud payload exposes no answer or action', () async {
     final response = await _answer(
       const LocalCoachResult(

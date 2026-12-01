@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import '../domain/cloud_identity_models.dart';
 import '../domain/cloud_operational_models.dart';
 import '../domain/cloud_platform_policy.dart';
@@ -40,6 +38,8 @@ final class DurableOfflineFirstCloudPlatform {
     if (policy.requireEncryption && !cipher.isAvailable) {
       throw StateError('Encryption is required.');
     }
+    final id = '${record.stableKey}:${record.revision.token}';
+    if (await store.hasIdempotencyKey(id)) return;
     final protected = CloudRecordEnvelope(
       entityKind: record.entityKind,
       recordId: record.recordId,
@@ -50,11 +50,7 @@ final class DurableOfflineFirstCloudPlatform {
       schemaVersion: record.schemaVersion,
       payload: await cipher.encrypt(record.payload),
     );
-    final id = '${record.stableKey}:${record.revision.token}';
-    if (await store.hasIdempotencyKey(id)) {
-      return;
-    }
-    await store.saveOperation(
+    await store.saveOperationOnce(
       CloudSyncOperation(
         operationId: id,
         mutation: record.isTombstone
@@ -62,13 +58,6 @@ final class DurableOfflineFirstCloudPlatform {
             : CloudMutationKind.upsert,
         record: protected,
         createdAt: clock.now(),
-      ),
-    );
-    await store.saveIdempotencyReceipt(
-      CloudIdempotencyReceipt(
-        key: id,
-        payloadDigest: _digest(jsonEncode(protected.payload)),
-        recordedAt: clock.now(),
       ),
     );
   }
@@ -79,15 +68,15 @@ final class DurableOfflineFirstCloudPlatform {
     required CloudSession session,
   }) async {
     final started = clock.now();
-    if (!consent.isActive || !device.active) {
-      return _report(started, CloudPlatformAvailability.revoked, [
-        'Consent or device trust is revoked.',
-      ]);
-    }
     if (consent.ownerId != device.ownerId ||
         consent.ownerId != session.ownerId) {
       return _report(started, CloudPlatformAvailability.revoked, [
         'Cloud owner identity mismatch.',
+      ], ownerId: null);
+    }
+    if (!consent.isActive || !device.active) {
+      return _report(started, CloudPlatformAvailability.revoked, [
+        'Consent or device trust is revoked.',
       ], ownerId: consent.ownerId);
     }
     if (!session.isUsableAt(started) || session.deviceId != device.deviceId) {
@@ -95,13 +84,14 @@ final class DurableOfflineFirstCloudPlatform {
         started,
         CloudPlatformAvailability.paused,
         ['Authenticated session unavailable.'],
+        ownerId: consent.ownerId,
         failureCode: 'cloud_sync_session_unavailable',
       );
     }
     if (!connectivity.isOnline) {
       return _report(started, CloudPlatformAvailability.localOnly, [
         'Offline; durable outbox preserved.',
-      ]);
+      ], ownerId: consent.ownerId);
     }
     var pending = <CloudSyncOperation>[];
     var stage = 'outbox_read';
@@ -293,15 +283,17 @@ final class DurableOfflineFirstCloudPlatform {
     DateTime started,
     CloudPlatformAvailability availability,
     List<String> diagnostics, {
-    String? ownerId,
+    required String? ownerId,
     String? failureCode,
   }) async => CloudSyncReport(
     startedAt: started,
     completedAt: clock.now(),
     pushed: 0,
     pulled: 0,
-    conflicts: await store.conflictCount(),
-    pending: await store.pendingCount(ownerId: ownerId),
+    conflicts: ownerId == null
+        ? 0
+        : await store.conflictCount(ownerId: ownerId),
+    pending: ownerId == null ? 0 : await store.pendingCount(ownerId: ownerId),
     availability: availability,
     diagnostics: diagnostics,
     failureCode: failureCode,
@@ -329,6 +321,4 @@ final class DurableOfflineFirstCloudPlatform {
     }
     return a == b;
   }
-
-  static String _digest(String value) => base64Url.encode(utf8.encode(value));
 }

@@ -2142,5 +2142,33 @@ abstract final class SmartPlanRuntimeCopy {
       "es": "Calienta antes de tu sesión",
       "tr": "Seanstan önce ısınmak",
     },
+    "Loading recipes": {
+      'en': "Loading recipes",
+      "ar": "جارٍ تحميل الوصفات",
+      "fr": "Chargement des recettes",
+      "es": "Cargando recetas",
+      "tr": "Tarifler yükleniyor",
+    },
+    "Could not load recipes.": {
+      'en': "Could not load recipes.",
+      "ar": "تعذّر تحميل الوصفات.",
+      "fr": "Impossible de charger les recettes.",
+      "es": "No se pudieron cargar las recetas.",
+      "tr": "Tarifler yüklenemedi.",
+    },
+    "Search compatible recipes": {
+      'en': "Search compatible recipes",
+      "ar": "ابحث في الوصفات المتوافقة",
+      "fr": "Rechercher des recettes compatibles",
+      "es": "Buscar recetas compatibles",
+      "tr": "Uygun tarifleri ara",
+    },
+    "Browse recipes": {
+      'en': "Browse recipes",
+      "ar": "تصفّح الوصفات",
+      "fr": "Parcourir les recettes",
+      "es": "Explorar recetas",
+      "tr": "Tariflere göz at",
+    },
   };
 }

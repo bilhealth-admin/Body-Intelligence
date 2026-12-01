@@ -125,8 +125,10 @@ void main() {
     'server error is inline, keeps input, and allows an explicit retry',
     (tester) async {
       var calls = 0;
-      await openSheet(tester, (_) async {
+      final requestIds = <String?>[];
+      await openSheet(tester, (draft) async {
         calls++;
+        requestIds.add(draft.requestId);
         if (calls == 1) throw StateError('private server detail');
       });
       await fill(tester);
@@ -153,6 +155,8 @@ void main() {
       await tester.tap(find.byKey(const Key('community-food-submit')));
       await tester.pumpAndSettle();
       expect(calls, 2);
+      expect(requestIds.first, isNotEmpty);
+      expect(requestIds.last, requestIds.first);
       expect(find.byType(CommunityFoodSubmissionSheet), findsNothing);
     },
   );

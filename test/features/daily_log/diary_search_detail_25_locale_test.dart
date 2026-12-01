@@ -64,6 +64,23 @@ void main() {
       );
       await foods.recordRecent(foodId);
       final food = (await database.select(database.foods).get()).single;
+      if (tag == 'ar' || tag == 'en') {
+        final favoriteId = await foods.addFood(
+          name: 'Apple',
+          arabicName: 'تفاح',
+          category: 'Fruit',
+          calories: 52,
+          protein: 0.3,
+          carbs: 14,
+          fats: 0.2,
+          servingSize: 100,
+          servingUnit: 'g',
+          isCustom: false,
+          verified: true,
+          source: 'USDA FoodData Central',
+        );
+        await foods.setFavorite(favoriteId, true);
+      }
       final selectedDate = DateTime(2026, 8, 22);
 
       await tester.pumpWidget(
@@ -202,6 +219,38 @@ void main() {
       await tester.pumpAndSettle();
       expect(searchController.isOpen, isTrue);
 
+      final landing = find.byKey(const Key('daily-meal-search-landing'));
+      expect(landing, findsOneWidget);
+      final recentName = FoodPresentationLocalizer.foodName(
+        name: food.name,
+        arabicName: food.arabicName,
+        localeTag: tag,
+        source: food.source,
+      );
+      final recent = find.descendant(
+        of: landing,
+        matching: find.text(recentName),
+      );
+      final favoriteName = tag == 'ar' ? 'تفاح' : 'Apple';
+      if (tag == 'ar' || tag == 'en') {
+        await _settleSearch(tester, recent);
+        expect(
+          recent,
+          findsOneWidget,
+          reason: '$tag shows recent food on open',
+        );
+        final favorite = find.descendant(
+          of: landing,
+          matching: find.text(favoriteName),
+        );
+        await _settleSearch(tester, favorite);
+        expect(
+          favorite,
+          findsOneWidget,
+          reason: '$tag shows favorites on open',
+        );
+      }
+
       const query = 'chicken';
       final resultLocale = FoodPresentationLocalizer.resultLocaleForQuery(
         query: query,
@@ -217,11 +266,6 @@ void main() {
         arabicName: food.arabicName,
         localeTag: resultLocale,
         source: food.source,
-      );
-      expect(
-        find.text(expectedName),
-        findsNothing,
-        reason: '$tag remains empty before a query',
       );
       if (tag == 'ar') {
         await tester.enterText(find.byType(SearchBar).last, 'تيف مطبوخ');
@@ -239,8 +283,19 @@ void main() {
         );
       }
       await tester.enterText(find.byType(SearchBar).last, query);
-      await _settleSearch(tester, find.text(expectedName));
-      expect(find.text(expectedName), findsOneWidget, reason: '$tag food name');
+      final results = find.byKey(const Key('daily-meal-search-results'));
+      final matchingChicken = find.descendant(
+        of: results,
+        matching: find.text(expectedName),
+      );
+      await _settleSearch(tester, matchingChicken);
+      expect(matchingChicken, findsOneWidget, reason: '$tag food name');
+      expect(landing, findsNothing, reason: '$tag query replaces the landing');
+      expect(
+        find.descendant(of: results, matching: find.text(favoriteName)),
+        findsNothing,
+        reason: '$tag an unrelated favorite cannot survive the query',
+      );
       final verifiedBadge = find.byKey(
         const Key('daily-search-verified-food-badge'),
       );

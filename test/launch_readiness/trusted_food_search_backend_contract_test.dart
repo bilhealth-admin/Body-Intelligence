@@ -6,6 +6,37 @@ import 'package:body_intelligence_log/features/nutrition/services/food_presentat
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('trusted hint keeps complete dishes, authored aliases and variants', () {
+    const resolver = TrustedFoodNetworkSearchResolver();
+    expect(resolver.searchHintForTesting('ساندويش شاورما دجاج'), isNull);
+    expect(resolver.searchHintForTesting('فول مدمس'), isNull);
+    expect(resolver.searchHintForTesting('جريش'), isNull);
+    expect(resolver.searchHintForTesting('أرز مطبوخ'), 'rice cooked');
+    expect(resolver.searchHintForTesting('طعمية'), 'falafel');
+    expect(resolver.searchHintForTesting('بطيخ الكيوي'), 'watermelon');
+  });
+
+  test(
+    'trusted response distinguishes empty evidence and provider failure',
+    () {
+      const resolver = TrustedFoodNetworkSearchResolver();
+      const unresolved = {'status': 'unresolved', 'foods': []};
+      expect(resolver.decodeSearchResponseForTesting(404, unresolved), isEmpty);
+      expect(resolver.decodeSearchResponseForTesting(200, unresolved), isEmpty);
+      for (final (status, body) in <(int, Object?)>[
+        (404, {'message': 'function unavailable'}),
+        (429, {'error': 'rate_limited'}),
+        (503, {'error': 'food_provider_unavailable'}),
+        (200, {'status': 'found'}),
+      ]) {
+        expect(
+          () => resolver.decodeSearchResponseForTesting(status, body),
+          throwsA(isA<TrustedFoodSearchUnavailable>()),
+        );
+      }
+    },
+  );
+
   test(
     'USDA units preserve kJ conversion, mcg RAE, known zero and missing instead of IU or wrong fat units',
     () {

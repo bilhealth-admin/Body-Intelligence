@@ -1,5 +1,6 @@
 import '../../features/commerce/domain/store_catalog_configuration.dart';
 import '../../features/ads/services/admob_configuration.dart';
+import '../../features/ads/services/admob_qa_configuration.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 enum EnvironmentProfile { development, testing, staging, production }
@@ -7,17 +8,29 @@ enum EnvironmentProfile { development, testing, staging, production }
 class AppEnvironment {
   const AppEnvironment._();
 
+  static const String _profileName = String.fromEnvironment(
+    'BIL_ENVIRONMENT',
+    defaultValue: 'development',
+  );
+  static const bool _explicitCloudOnly =
+      _profileName == 'testing' ||
+      _profileName == 'staging' ||
+      _profileName == 'qa';
+
   static const bool useSupabase = bool.fromEnvironment(
     'BIL_USE_SUPABASE',
     defaultValue: true,
   );
   static const String supabaseUrl = String.fromEnvironment(
     'SUPABASE_URL',
-    defaultValue: 'https://tgmanzhqulksykhslrzb.supabase.co',
+    defaultValue: _explicitCloudOnly ? '' : 'https://$productionSupabaseHost',
   );
+  static const productionSupabaseHost = 'tgmanzhqulksykhslrzb.supabase.co';
   static const String supabaseAnonKey = String.fromEnvironment(
     'SUPABASE_ANON_KEY',
-    defaultValue: 'sb_publishable_eMoUVfgwfU0RpQOwPJr-yw_ZgtStgld',
+    defaultValue: _explicitCloudOnly
+        ? ''
+        : 'sb_publishable_eMoUVfgwfU0RpQOwPJr-yw_ZgtStgld',
   );
   static const String serverUrl = String.fromEnvironment('BIL_SERVER_URL');
 
@@ -90,9 +103,25 @@ class AppEnvironment {
   static const String adMobPublisherId = String.fromEnvironment(
     'BIL_ADMOB_PUBLISHER_ID',
   );
-  static const String _profileName = String.fromEnvironment(
-    'BIL_ENVIRONMENT',
-    defaultValue: 'development',
+  static const adMobQa = AdMobQaConfiguration(
+    mode: String.fromEnvironment('BIL_ADMOB_QA_MODE'),
+    isTestingProfile: _profileName == 'testing',
+    supabaseUrl: supabaseUrl,
+    supabaseKey: supabaseAnonKey,
+    approvedManagedOrigin: 'https://tkwtnoycdelthnxwtpdo.supabase.co',
+    approvedManagedKeySha256:
+        'd0582ad25c930dcba532675ae6a75dcc174104f00110260f6ed058527a16c8bd',
+    isolatedBackendOrigin: String.fromEnvironment(
+      'BIL_ADMOB_QA_BACKEND_ORIGIN',
+    ),
+    otherServiceUrls: [serverUrl, mealVisionEndpoint],
+    externalIntegrationsEnabled:
+        paymentsEnabled || pushEnabled || facebookLoginEnabled,
+    testDeviceId: String.fromEnvironment('BIL_ADMOB_QA_TEST_DEVICE_ID'),
+    umpDebugGeography: String.fromEnvironment(
+      'BIL_ADMOB_QA_UMP_DEBUG_GEOGRAPHY',
+    ),
+    umpTestDeviceId: String.fromEnvironment('BIL_ADMOB_QA_UMP_TEST_DEVICE_ID'),
   );
 
   static EnvironmentProfile get profile => switch (_profileName) {
@@ -104,8 +133,51 @@ class AppEnvironment {
 
   static bool get isProduction => profile == EnvironmentProfile.production;
 
-  static bool get cloudConfigured =>
-      useSupabase && supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
+  static bool get cloudConfigured => isCloudConfigurationReady(
+    useSupabase: useSupabase,
+    supabaseUrl: supabaseUrl,
+    supabaseAnonKey: supabaseAnonKey,
+    requiresIsolatedCloud: _explicitCloudOnly,
+    adMobQa: adMobQa,
+  );
+
+  static bool isCloudConfigurationReady({
+    required bool useSupabase,
+    required String supabaseUrl,
+    required String supabaseAnonKey,
+    required bool requiresIsolatedCloud,
+    required AdMobQaConfiguration adMobQa,
+  }) {
+    if (!useSupabase ||
+        supabaseUrl.isEmpty ||
+        supabaseAnonKey.isEmpty ||
+        (adMobQa.requested && !adMobQa.enabled)) {
+      return false;
+    }
+    if (!requiresIsolatedCloud) return true;
+
+    final endpoint = Uri.tryParse(supabaseUrl);
+    if (endpoint == null ||
+        !endpoint.hasAuthority ||
+        endpoint.authority.contains('@') ||
+        endpoint.hasQuery ||
+        endpoint.hasFragment ||
+        (endpoint.path.isNotEmpty && endpoint.path != '/')) {
+      return false;
+    }
+    final host = endpoint.host.toLowerCase().replaceFirst(RegExp(r'\.+$'), '');
+    if (host.isEmpty ||
+        const {
+          'bilhealth.com',
+          'www.bilhealth.com',
+          productionSupabaseHost,
+        }.contains(host)) {
+      return false;
+    }
+    return endpoint.scheme == 'https' ||
+        (endpoint.scheme == 'http' &&
+            const {'localhost', '127.0.0.1', '::1'}.contains(host));
+  }
 
   static bool get supabaseRuntimeReady {
     if (!cloudConfigured) return false;

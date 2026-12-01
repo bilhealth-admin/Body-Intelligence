@@ -3,7 +3,9 @@ part of 'verified_store_purchase_service.dart';
 // Explicit restore is isolated from checkout and receipt verification so the
 // release-critical service remains reviewable by responsibility.
 extension VerifiedStorePurchaseRestore on VerifiedStorePurchaseService {
-  Future<void> restore() async {
+  Future<void> restore() => _restore(requestAppleSync: true);
+
+  Future<void> _restore({required bool requestAppleSync}) async {
     if (_disposed || !configured || busy) return;
     _clearRestoreDiagnostic();
     _ownedActiveRestoreProof = null;
@@ -37,10 +39,12 @@ extension VerifiedStorePurchaseRestore on VerifiedStorePurchaseService {
     messageCode = 'restore_pending';
     notifyListeners();
     try {
-      // StoreKit 2's generic restore reads current entitlements but does not
-      // itself force a server sync. This is an explicit Restore tap, which is
-      // the only appropriate time to ask App Store to synchronize.
-      await _coalescedNativeRestore(attempt).timeout(pendingTimeout);
+      // Explicit Restore may request Apple authentication. Verification of an
+      // existing pending transaction only enumerates StoreKit 2 entitlements.
+      await _coalescedNativeRestore(
+        attempt,
+        requestAppleSync: requestAppleSync,
+      ).timeout(pendingTimeout);
       // StoreKit may complete AppStore.sync just before it publishes its
       // restored transaction to the stream. Wait briefly for that callback
       // instead of falsely reporting an empty history; a later callback still
@@ -121,8 +125,20 @@ extension VerifiedStorePurchaseRestore on VerifiedStorePurchaseService {
       }
     } on TimeoutException {
       if (!_disposed &&
+          _isCurrentStoreOwner(restoreOwnerId) &&
           _storeVisit.isCurrent(visit) &&
           state == VerifiedStoreState.purchasePending) {
+        if (defaultTargetPlatform == TargetPlatform.iOS &&
+            !restoreEventObserved.isCompleted) {
+          // A timed-out restore with no transaction has no purchase to confirm.
+          // Preserve a prior checkout blocker and let late events settle normally.
+          _settleRestoreWithoutReceipt(
+            previousState: previousState,
+            previousMessageCode: previousMessageCode,
+            resultCode: 'restore_timeout',
+          );
+          return;
+        }
         // A native authentication/sync timeout is an unknown result, never
         // proof that nothing was purchased. Stop the indefinite spinner while
         // keeping checkout blocked and preserving late receipt callbacks.
@@ -167,6 +183,13 @@ extension VerifiedStorePurchaseRestore on VerifiedStorePurchaseService {
       messageCode = 'restore_failed';
       notifyListeners();
     } finally {
+      if (_isCurrentRestoreAttempt(attempt) &&
+          attempt.marketPlanMismatch &&
+          !_restoreOwnershipConflict &&
+          !_hasOwnedActiveRestoreProof()) {
+        state = VerifiedStoreState.failed;
+        messageCode = 'market_plan_mismatch';
+      }
       if (identical(_restoreEventObserved, restoreEventObserved)) {
         _restoreEventObserved = null;
       }
@@ -190,6 +213,7 @@ extension VerifiedStorePurchaseRestore on VerifiedStorePurchaseService {
     final previouslyBlocked =
         previousMessageCode == 'store_finish_pending' ||
         (previousState == VerifiedStoreState.failed &&
+            previousMessageCode != 'restore_timeout' &&
             !canStartStorePurchase(
               state: previousState,
               productAvailable: products.isNotEmpty,
@@ -197,6 +221,8 @@ extension VerifiedStorePurchaseRestore on VerifiedStorePurchaseService {
             ));
     state = previouslyBlocked
         ? previousState
+        : resultCode == 'restore_timeout'
+        ? VerifiedStoreState.failed
         : entitlement?.grantsPaidAccess == true
         ? VerifiedStoreState.verified
         : products.isEmpty
@@ -206,7 +232,10 @@ extension VerifiedStorePurchaseRestore on VerifiedStorePurchaseService {
     notifyListeners();
   }
 
-  Future<void> _coalescedNativeRestore(_StoreRestoreAttempt attempt) {
+  Future<void> _coalescedNativeRestore(
+    _StoreRestoreAttempt attempt, {
+    required bool requestAppleSync,
+  }) {
     final running = _nativeRestoreOperation;
     if (running != null) {
       attempt.phase = StoreRestorePhase.coalescedWait;
@@ -216,10 +245,12 @@ extension VerifiedStorePurchaseRestore on VerifiedStorePurchaseService {
     late final Future<void> operation;
     operation =
         Future<void>(() async {
-          if (_isCurrentRestoreAttempt(attempt)) {
-            attempt.phase = StoreRestorePhase.sync;
+          if (requestAppleSync) {
+            if (_isCurrentRestoreAttempt(attempt)) {
+              attempt.phase = StoreRestorePhase.sync;
+            }
+            await _syncAppleStoreForExplicitRestore();
           }
-          await _syncAppleStoreForExplicitRestore();
           if (_disposed || !_storeVisit.isCurrent(visit)) return;
           if (_isCurrentRestoreAttempt(attempt)) {
             attempt.phase = StoreRestorePhase.enumeration;

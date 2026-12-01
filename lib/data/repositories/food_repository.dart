@@ -1,10 +1,13 @@
 import 'package:drift/drift.dart';
 
 import '../database/app_database.dart';
+import '../database/catalog_nutrient_evidence.dart';
 import '../database/food_basis_evidence.dart';
 import '../database/nutrient_evidence.dart';
+import '../database/unit_food_evidence.dart';
 import '../database/database_scope.dart';
 import '../../features/nutrition/adapters/unified_food_adapter.dart';
+import '../../features/nutrition/domain/barcode_volume_portions.dart';
 import '../../features/nutrition/domain/food_access.dart';
 import '../../features/nutrition/domain/unified_food.dart';
 import '../../features/nutrition/repositories/unified_food_repository.dart';
@@ -21,6 +24,14 @@ part 'food_repository_validation.dart';
 part 'food_repository_access.dart';
 part 'food_repository_read_streams.dart';
 part 'food_repository_custom_writes.dart';
+part 'food_repository_catalog_materialization.dart';
+
+// Keep historical shared snapshots readable by diary local ID, without
+// reinstating them in a new generic food search or a personal quick-add list.
+Expression<bool> _discoverableFood($FoodsTable row) =>
+    row.deletedAt.isNull() &
+    row.uuid.like('$qaSharedFoodIdPrefix%').not() &
+    row.source.isIn(UnitFoodEvidence.importedMealSummarySources).not();
 
 class FoodRepository
     with _FoodRepositoryReadStreams, _FoodRepositoryAccessMethods
@@ -41,6 +52,8 @@ class FoodRepository
     this._barcodeResolver = const OfflineBarcodeResolver(),
     this._foodAccessEngine = const FoodAccessEngine(),
   });
+
+  String? get localOwnerId => _database.localOwnerId;
 
   Future<int> addFood({
     required String name,
@@ -166,7 +179,7 @@ class FoodRepository
 
   Stream<List<Food>> watchFoods() {
     return (_database.select(_database.foods)
-          ..where((row) => row.deletedAt.isNull())
+          ..where(_discoverableFood)
           ..orderBy([(t) => OrderingTerm.asc(t.name)]))
         .watch();
   }
@@ -174,7 +187,7 @@ class FoodRepository
   @override
   Future<List<Food>> getFoods() {
     return (_database.select(_database.foods)
-          ..where((row) => row.deletedAt.isNull())
+          ..where(_discoverableFood)
           ..orderBy([(t) => OrderingTerm.asc(t.name)]))
         .get();
   }
@@ -250,207 +263,62 @@ class FoodRepository
           ? LocalDatabaseScope.keyForOwner(_database.localOwnerId)
           : null,
     );
+    if (raw == row.foodEvidenceJson) return;
     await (_database.update(_database.foods)..where((r) => r.id.equals(row.id)))
         .write(FoodsCompanion(foodEvidenceJson: Value(raw)));
   }
 
-  Future<Food> materializeUnifiedFood(UnifiedFood food) async {
-    await (_database.select(_database.foods)..limit(1)).get();
-    return _database.transaction(() async {
-      final row = await _materializeUnifiedFood(food);
-      final prior = FoodBasisEvidence.read(row);
-      if (food.isCustom ||
-          FoodNutrient.values
-              .where((n) => n.index > FoodNutrient.vitaminC.index)
-              .any((n) => food.knownValue(n) != null) ||
-          prior.isCatalog) {
-        await _writeCatalogEvidence(row, {
-          for (final n in FoodNutrient.values)
-            n: food.knownValue(n) ?? prior.value(n),
-        });
-        return (_database.select(
-          _database.foods,
-        )..where((r) => r.id.equals(row.id))).getSingle();
-      }
-      return row;
-    });
+  Future<Food> materializeUnifiedFood(
+    UnifiedFood food, {
+    bool Function()? isCurrent,
+  }) => _materializeCatalogFood(food, isCurrent: isCurrent);
+
+  Future<Food> materializeBarcodeVolumeFood(UnifiedFood food) {
+    final barcode = FoodSearchNormalizer.normalizeBarcode(food.barcode ?? '');
+    if (barcode.isEmpty || !BarcodeVolumePortions.hasFoodBasis(food, barcode)) {
+      throw StateError('Invalid barcode nutrition per 100 mL');
+    }
+    return _materializeCatalogFood(food, volumeBasis: true);
   }
 
-  Future<Food> _materializeUnifiedFood(UnifiedFood food) async {
-    final canonicalServingGrams = food.serving.grams;
-    if (!canonicalServingGrams.isFinite || canonicalServingGrams <= 0) {
-      throw StateError('Catalog food ${food.id} has no valid gram basis');
-    }
-    final byUuid = await (_database.select(
-      _database.foods,
-    )..where((row) => row.uuid.equals(food.id))).getSingleOrNull();
-    // A previous barcode lookup may have materialized a name-only row under a
-    // different UUID. Merge the newly resolved nutrition into that row rather
-    // than returning the stale zero-valued record unchanged.
-    final byBarcode = byUuid == null && food.barcode?.trim().isNotEmpty == true
-        ? await (_database.select(_database.foods)
-                ..where((row) => row.barcode.equals(food.barcode!.trim())))
-              .getSingleOrNull()
-        : null;
-    final existing = byUuid ?? byBarcode;
-    if (existing != null) {
-      final incomingCalories = food.knownValue(FoodNutrient.calories);
-      final incomingProtein = food.knownValue(FoodNutrient.protein);
-      final incomingCarbs = food.knownValue(FoodNutrient.carbohydrates);
-      final incomingFats = food.knownValue(FoodNutrient.fat);
-      final incomingEvidenceMask = NutrientEvidenceMask.fromValues(
-        calories: incomingCalories,
-        protein: incomingProtein,
-        carbohydrates: incomingCarbs,
-        fat: incomingFats,
-        fiber: food.knownValue(FoodNutrient.fiber),
-        sugar: food.knownValue(FoodNutrient.sugar),
-        sodium: food.knownValue(FoodNutrient.sodium),
-        potassium: food.knownValue(FoodNutrient.potassium),
-        calcium: food.knownValue(FoodNutrient.calcium),
-        magnesium: food.knownValue(FoodNutrient.magnesium),
-        phosphorus: food.knownValue(FoodNutrient.phosphorus),
-      );
-      final incomingArabicName = _optional(food.arabicName);
-      final hasNewEvidence =
-          incomingEvidenceMask & ~existing.nutrientEvidenceMask != 0;
-      final nutrientValuesChanged =
-          (incomingCalories != null && existing.calories != incomingCalories) ||
-          (incomingProtein != null && existing.protein != incomingProtein) ||
-          (incomingCarbs != null && existing.carbs != incomingCarbs) ||
-          (incomingFats != null && existing.fats != incomingFats) ||
-          _knownValueChanged(
-            food.knownValue(FoodNutrient.fiber),
-            existing.fiber,
-          ) ||
-          _knownValueChanged(
-            food.knownValue(FoodNutrient.sugar),
-            existing.sugar,
-          ) ||
-          _knownValueChanged(
-            food.knownValue(FoodNutrient.sodium),
-            existing.sodium,
-          ) ||
-          _knownValueChanged(
-            food.knownValue(FoodNutrient.potassium),
-            existing.potassium,
-          ) ||
-          _knownValueChanged(
-            food.knownValue(FoodNutrient.calcium),
-            existing.calcium,
-          ) ||
-          _knownValueChanged(
-            food.knownValue(FoodNutrient.magnesium),
-            existing.magnesium,
-          ) ||
-          _knownValueChanged(
-            food.knownValue(FoodNutrient.phosphorus),
-            existing.phosphorus,
-          );
-      final catalogIdentityChanged =
-          existing.name != food.name ||
-          existing.arabicName != incomingArabicName ||
-          existing.source != food.sourceLabel ||
-          existing.verified != food.verified;
-      final servingBasisChanged =
-          (existing.servingSize - canonicalServingGrams).abs() > 0.0001 ||
-          existing.servingUnit.toLowerCase() != 'g';
-
-      if (!hasNewEvidence &&
-          !nutrientValuesChanged &&
-          !catalogIdentityChanged &&
-          !servingBasisChanged) {
-        return existing;
+  Future<Food> _materializeCatalogFood(
+    UnifiedFood food, {
+    bool Function()? isCurrent,
+    bool volumeBasis = false,
+  }) async {
+    void verifyCurrent() {
+      if (isCurrent != null && !isCurrent()) {
+        throw StateError('Food selection retired.');
       }
-
-      await (_database.update(
-        _database.foods,
-      )..where((row) => row.id.equals(existing.id))).write(
-        FoodsCompanion(
-          name: Value(food.name),
-          // Null intentionally clears an old lossy generated translation.
-          arabicName: Value(incomingArabicName),
-          category: Value(food.category ?? existing.category),
-          keywords: Value(food.keywords.join(',')),
-          // The local diary stores quantities as mass. Preserve the catalog's
-          // authoritative gram basis so portion labels such as "1 large" do
-          // not accidentally become one gram after materialization.
-          servingSize: Value(canonicalServingGrams),
-          servingUnit: const Value('g'),
-          calories: Value(incomingCalories ?? existing.calories),
-          protein: Value(incomingProtein ?? existing.protein),
-          carbs: Value(incomingCarbs ?? existing.carbs),
-          fats: Value(incomingFats ?? existing.fats),
-          fiber: Value(food.knownValue(FoodNutrient.fiber) ?? existing.fiber),
-          sugar: Value(food.knownValue(FoodNutrient.sugar) ?? existing.sugar),
-          sodium: Value(
-            food.knownValue(FoodNutrient.sodium) ?? existing.sodium,
-          ),
-          potassium: Value(
-            food.knownValue(FoodNutrient.potassium) ?? existing.potassium,
-          ),
-          calcium: Value(
-            food.knownValue(FoodNutrient.calcium) ?? existing.calcium,
-          ),
-          magnesium: Value(
-            food.knownValue(FoodNutrient.magnesium) ?? existing.magnesium,
-          ),
-          phosphorus: Value(
-            food.knownValue(FoodNutrient.phosphorus) ?? existing.phosphorus,
-          ),
-          iron: Value(food.knownValue(FoodNutrient.iron) ?? existing.iron),
-          vitaminC: Value(
-            food.knownValue(FoodNutrient.vitaminC) ?? existing.vitaminC,
-          ),
-          nutrientEvidenceMask: Value(
-            existing.nutrientEvidenceMask | incomingEvidenceMask,
-          ),
-          source: Value(food.sourceLabel),
-          verified: Value(food.verified),
-          updatedAt: Value(DateTime.now()),
-        ),
-      );
-
-      return (_database.select(
-        _database.foods,
-      )..where((row) => row.id.equals(existing.id))).getSingle();
     }
 
-    final barcode = food.barcode?.trim();
-    final id = await addFood(
-      uuid: food.id,
-      name: food.name,
-      arabicName: food.arabicName,
-      category: food.category ?? 'food',
-      keywords: food.keywords.join(','),
-      barcode: barcode,
-      servingSize: canonicalServingGrams,
-      servingUnit: 'g',
-      calories: food.knownValue(FoodNutrient.calories) ?? 0,
-      protein: food.knownValue(FoodNutrient.protein) ?? 0,
-      carbs: food.knownValue(FoodNutrient.carbohydrates) ?? 0,
-      fats: food.knownValue(FoodNutrient.fat) ?? 0,
-      fiber: food.knownValue(FoodNutrient.fiber),
-      sugar: food.knownValue(FoodNutrient.sugar),
-      sodium: food.knownValue(FoodNutrient.sodium),
-      potassium: food.knownValue(FoodNutrient.potassium),
-      calcium: food.knownValue(FoodNutrient.calcium),
-      magnesium: food.knownValue(FoodNutrient.magnesium),
-      phosphorus: food.knownValue(FoodNutrient.phosphorus),
-      iron: food.knownValue(FoodNutrient.iron) ?? 0,
-      vitaminC: food.knownValue(FoodNutrient.vitaminC) ?? 0,
-      source: food.sourceLabel,
-      isCustom: false,
-      verified: food.verified,
-      caloriesKnown: food.knownValue(FoodNutrient.calories) != null,
-      proteinKnown: food.knownValue(FoodNutrient.protein) != null,
-      carbsKnown: food.knownValue(FoodNutrient.carbohydrates) != null,
-      fatsKnown: food.knownValue(FoodNutrient.fat) != null,
-    );
-
-    return (_database.select(
-      _database.foods,
-    )..where((row) => row.id.equals(id))).getSingle();
+    verifyCurrent();
+    await (_database.select(_database.foods)..limit(1)).get();
+    return _database.transaction(() async {
+      verifyCurrent();
+      final localId = food.localId;
+      if (localId != null) {
+        final selected =
+            await (_database.select(_database.foods)..where(
+                  (row) =>
+                      row.id.equals(localId) &
+                      row.uuid.equals(food.id) &
+                      row.deletedAt.isNull(),
+                ))
+                .getSingleOrNull();
+        if (selected == null) {
+          throw StateError('The selected local food is no longer available');
+        }
+        verifyCurrent();
+        return selected;
+      }
+      final materialized = await _materializeUnifiedFood(
+        food,
+        volumeBasis: volumeBasis,
+      );
+      verifyCurrent();
+      return materialized;
+    });
   }
 
   Future<List<Food>> search(String query, {int limit = 50}) async {
@@ -529,10 +397,15 @@ class FoodRepository
   Future<List<UnifiedFood>> getAll() async =>
       _adapter.adaptAll(await getFoods());
 
+  Future<Food?> findActiveFoodById(int id) =>
+      (_database.select(_database.foods)
+            ..where((row) => row.id.equals(id) & row.deletedAt.isNull()))
+          .getSingleOrNull();
+
   @override
   Future<UnifiedFood?> findById(String id) async {
     final normalized = id.trim();
-    if (normalized.isEmpty) return null;
+    if (normalized.isEmpty || isQaSharedFoodId(normalized)) return null;
     final food =
         await (_database.select(_database.foods)..where(
               (row) => row.uuid.equals(normalized) & row.deletedAt.isNull(),
@@ -611,7 +484,4 @@ class FoodRepository
       duplicatePairLimit: duplicatePairLimit,
     );
   }
-
-  bool _knownValueChanged(double? incoming, double stored) =>
-      incoming != null && incoming != stored;
 }

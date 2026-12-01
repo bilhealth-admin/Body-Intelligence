@@ -40,6 +40,7 @@ part 'reference_preferences_goal_sources.dart';
 part 'reference_preferences_goal_writes.dart';
 part 'reference_preferences_goal_editor_help.dart';
 part 'reference_preferences_email.dart';
+part 'reference_preferences_appearance.dart';
 
 final _macroLockProvider = StreamProvider.family<bool, String>(
   (ref, key) => ref
@@ -155,61 +156,6 @@ class ReferenceUnitPreferencesPage extends ConsumerWidget {
   }
 }
 
-class ReferenceAppearancePage extends ConsumerWidget {
-  const ReferenceAppearancePage({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final mode = ref.watch(appSettingsProvider).themeMode;
-    return BilCalmVisualScope(
-      builder: (context) => Scaffold(
-        appBar: AppBar(
-          centerTitle: true,
-          title: Text(_diaryText(context, 'App appearance')),
-        ),
-        body: ListView(
-          padding: const EdgeInsets.only(top: 8, bottom: 24),
-          children: [
-            const _SectionLabel('Select theme'),
-            const Divider(height: 1),
-            RadioGroup<String>(
-              groupValue: mode,
-              onChanged: (value) {
-                if (value != null) {
-                  ref.read(appSettingsProvider.notifier).setThemeMode(value);
-                }
-              },
-              child: Column(
-                children: [
-                  for (final entry in const [
-                    ('system', 'System default'),
-                    ('light', 'Light theme'),
-                    ('dark', 'Dark theme'),
-                  ]) ...[
-                    RadioListTile<String>(
-                      value: entry.$1,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                      ),
-                      title: Text(
-                        _diaryText(context, entry.$2),
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      activeColor: const Color(0xFF0A6FF5),
-                      controlAffinity: ListTileControlAffinity.trailing,
-                    ),
-                    const Divider(height: 1, indent: 18),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class ReferenceDiarySearchTabPage extends ConsumerStatefulWidget {
   const ReferenceDiarySearchTabPage({super.key});
   @override
@@ -315,6 +261,11 @@ class _DiarySearchTabState extends ConsumerState<ReferenceDiarySearchTabPage> {
   );
 }
 
+final diarySharingClientProvider = Provider<SupabaseClient?>(
+  (ref) =>
+      AppEnvironment.supabaseRuntimeReady ? Supabase.instance.client : null,
+);
+
 class ReferenceDiarySharingPage extends ConsumerStatefulWidget {
   const ReferenceDiarySharingPage({super.key});
   @override
@@ -323,14 +274,25 @@ class ReferenceDiarySharingPage extends ConsumerStatefulWidget {
 }
 
 class _DiarySharingState extends ConsumerState<ReferenceDiarySharingPage> {
+  static const _sharingImpact =
+      'If you share your diary, your weight and eating habits may be visible to the people you choose.';
+
+  String _sharingImpactText(BuildContext context) =>
+      _diaryCopy[Localizations.localeOf(
+        context,
+      ).languageCode]?['sharing_warning'] ??
+      context.strings.text(_sharingImpact);
+
   String selected = 'private';
   String? _accessKeyHash;
   bool loading = true;
   bool saving = false;
+  bool _prompting = false;
   Object? error;
   @override
   void initState() {
     super.initState();
+    ref.listenManual(preferencesRepositoryProvider, (_, _) => _loadSharing());
     _loadSharing();
   }
 
@@ -339,23 +301,27 @@ class _DiarySharingState extends ConsumerState<ReferenceDiarySharingPage> {
       loading = true;
       error = null;
     });
+    final repository = ref.read(preferencesRepositoryProvider);
+    bool isCurrent() =>
+        mounted &&
+        identical(ref.read(preferencesRepositoryProvider), repository);
     try {
-      final repository = ref.read(preferencesRepositoryProvider);
       final values = await Future.wait([
         repository.get('diary.sharing'),
         repository.get('diary.sharingKeySha256'),
       ]);
-      if (!mounted) return;
+      if (!isCurrent()) return;
       setState(() {
         final value = values.first;
-        if (const {'private', 'public', 'friends', 'locked'}.contains(value)) {
-          selected = value!;
-        }
+        selected =
+            const {'private', 'public', 'friends', 'locked'}.contains(value)
+            ? value!
+            : 'private';
         _accessKeyHash = values.last;
         loading = false;
       });
     } catch (caught) {
-      if (mounted) {
+      if (isCurrent()) {
         setState(() {
           loading = false;
           error = caught;
@@ -365,14 +331,69 @@ class _DiarySharingState extends ConsumerState<ReferenceDiarySharingPage> {
   }
 
   Future<void> _select(String value) async {
-    if (saving ||
+    if (_prompting ||
+        saving ||
         loading ||
         error != null ||
         (value == selected && value != 'locked')) {
       return;
     }
+    final preferences = ref.read(preferencesRepositoryProvider);
+    final client = ref.read(diarySharingClientProvider);
+    final session = client?.auth.currentSession;
+    if (preferences.localOwnerId != session?.user.id) return;
+    bool isCurrent() =>
+        mounted &&
+        identical(ref.read(preferencesRepositoryProvider), preferences) &&
+        identical(ref.read(diarySharingClientProvider), client) &&
+        identical(client?.auth.currentSession, session);
+
+    if (value != 'private' && session == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(context.strings.text('Sign in to manage cloud sync.')),
+        ),
+      );
+      return;
+    }
+
     String? accessKeyHash;
+    if (value == 'public' || value == 'friends') {
+      _prompting = true;
+      try {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => BilPearlAlertDialog(
+            title: Text(_diaryText(dialogContext, 'Diary sharing')),
+            content: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(_diaryText(dialogContext, value)),
+                const SizedBox(height: 8),
+                Text(_sharingImpactText(dialogContext)),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: Text(_diaryText(dialogContext, 'Cancel')),
+              ),
+              FilledButton(
+                key: const Key('diary-sharing-confirm'),
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: Text(_diaryText(dialogContext, 'Save')),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true || !isCurrent()) return;
+      } finally {
+        _prompting = false;
+      }
+    }
+
     if (value == 'locked') {
+      _prompting = true;
       final controller = TextEditingController();
       final key = await showDialog<String>(
         context: context,
@@ -402,6 +423,8 @@ class _DiarySharingState extends ConsumerState<ReferenceDiarySharingPage> {
         ),
       );
       controller.dispose();
+      _prompting = false;
+      if (!isCurrent()) return;
       if (key == null || !diarySharingAccessKeyLengthIsValid(key)) {
         if (mounted && key != null) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -417,46 +440,30 @@ class _DiarySharingState extends ConsumerState<ReferenceDiarySharingPage> {
       accessKeyHash = sha256.convert(utf8.encode(key)).toString();
     }
 
-    DiarySharingSupportRepository? cloudRepository;
-    if (AppEnvironment.supabaseRuntimeReady) {
-      final client = Supabase.instance.client;
-      if (client.auth.currentUser != null) {
-        cloudRepository = DiarySharingSupportRepository(client);
-      }
-    }
-    if (value != 'private' && cloudRepository == null) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              context.strings.text('Sign in to manage cloud sync.'),
-            ),
-          ),
-        );
-      }
-      return;
-    }
-
+    final cloudRepository = client == null || session == null
+        ? null
+        : DiarySharingSupportRepository(client);
     final previous = selected;
     final previousAccessKeyHash = _accessKeyHash;
     setState(() => saving = true);
     try {
-      await cloudRepository?.setDiarySharing(
-        visibility: value,
-        accessKeySha256: accessKeyHash,
+      if (session != null) {
+        await cloudRepository?.setDiarySharing(
+          session: session,
+          visibility: value,
+          accessKeySha256: accessKeyHash,
+        );
+      }
+      if (!isCurrent()) return;
+      await preferences.mutateIfUnchanged(
+        expected: const {},
+        isCurrent: isCurrent,
+        set: {'diary.sharing': value, 'diary.sharingKeySha256': ?accessKeyHash},
+        remove: accessKeyHash == null
+            ? const ['diary.sharingKeySha256']
+            : const [],
       );
-      await ref
-          .read(preferencesRepositoryProvider)
-          .mutate(
-            set: {
-              'diary.sharing': value,
-              'diary.sharingKeySha256': ?accessKeyHash,
-            },
-            remove: accessKeyHash == null
-                ? const ['diary.sharingKeySha256']
-                : const [],
-          );
-      if (mounted) {
+      if (isCurrent()) {
         setState(() {
           selected = value;
           _accessKeyHash = accessKeyHash;
@@ -470,15 +477,20 @@ class _DiarySharingState extends ConsumerState<ReferenceDiarySharingPage> {
       // restore the previous server policy so the UI never reports a stale
       // privacy choice. A failed rollback is intentionally swallowed; the
       // original failure remains the actionable result for the user.
-      try {
-        await cloudRepository?.setDiarySharing(
-          visibility: previous,
-          accessKeySha256: previous == 'locked' ? previousAccessKeyHash : null,
-        );
-      } on Object {
-        // Best-effort consistency rollback.
+      if (isCurrent() && session != null) {
+        try {
+          await cloudRepository?.setDiarySharing(
+            session: session,
+            visibility: previous,
+            accessKeySha256: previous == 'locked'
+                ? previousAccessKeyHash
+                : null,
+          );
+        } on Object {
+          // Best-effort consistency rollback.
+        }
       }
-      if (mounted) {
+      if (isCurrent()) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(context.strings.text('Could not save changes.')),
@@ -511,11 +523,7 @@ class _DiarySharingState extends ConsumerState<ReferenceDiarySharingPage> {
               children: [
                 Padding(
                   padding: const EdgeInsets.all(18),
-                  child: Text(
-                    context.strings.text(
-                      'If you share your diary, your weight and eating habits may be visible to the people you choose.',
-                    ),
-                  ),
+                  child: Text(_sharingImpactText(context)),
                 ),
                 for (final option in const [
                   'private',

@@ -5,7 +5,7 @@ import 'package:sqlite3/sqlite3.dart';
 
 import '../domain/barcode_identity.dart';
 import '../domain/unified_food.dart';
-import '../repositories/unified_food_repository.dart';
+import 'catalog_food_preview.dart';
 import '../services/food_deduplication_engine.dart';
 import '../services/food_foundation_integrity_engine.dart';
 import '../services/food_migration_engine.dart';
@@ -19,21 +19,37 @@ import '../services/offline_food_search_pipeline.dart';
 ///
 /// The repository understands only the compact BIL delivery schema. It never
 /// reads USDA tables or source-specific identifiers.
-class MobileCatalogFoodRepository implements UnifiedFoodRepository {
+class MobileCatalogFoodRepository implements CatalogFoodPreviewRepository {
   static const FoodSearchAssistance _searchAssistance = FoodSearchAssistance();
+  static const _serving = FoodServing(amount: 100, unit: 'g', grams: 100);
   final Database _database;
   final bool _ownsDatabase;
+  final CatalogFoodOrigin _origin;
   List<UnifiedFood>? _cache;
   bool _closed = false;
+  bool _hasPreviewNutrientFilter = false;
 
-  MobileCatalogFoodRepository.open(
+  factory MobileCatalogFoodRepository.open(
     String path, {
     OfflineFoodSearchPipeline searchPipeline =
         const OfflineFoodSearchPipeline(),
     OfflineBarcodeResolver barcodeResolver = const OfflineBarcodeResolver(),
-  }) : _database = sqlite3.open(path, mode: OpenMode.readOnly),
-       _ownsDatabase = true {
-    _validateSchema();
+  }) {
+    final catalog = openPreviewCatalog(path);
+    return MobileCatalogFoodRepository._opened(
+      catalog.database,
+      catalog.origin,
+    );
+  }
+
+  MobileCatalogFoodRepository._opened(this._database, this._origin)
+    : _ownsDatabase = true {
+    try {
+      _validateSchema();
+    } on Object {
+      _database.close();
+      rethrow;
+    }
   }
 
   MobileCatalogFoodRepository.fromDatabase(
@@ -42,9 +58,16 @@ class MobileCatalogFoodRepository implements UnifiedFoodRepository {
     OfflineFoodSearchPipeline searchPipeline =
         const OfflineFoodSearchPipeline(),
     OfflineBarcodeResolver barcodeResolver = const OfflineBarcodeResolver(),
-  }) {
+  }) : _origin = CatalogFoodOrigin.inMemory() {
     _validateSchema();
   }
+
+  @override
+  bool get supportsPreviews => true;
+
+  @override
+  Future<UnifiedFood?> hydratePreview(CatalogFoodPreview preview) async =>
+      preview.origin == _origin ? findById(preview.id) : null;
 
   Map<String, String> get metadata {
     _ensureOpen();
@@ -96,26 +119,140 @@ class MobileCatalogFoodRepository implements UnifiedFoodRepository {
     String query, {
     int limit = 50,
   }) async {
+    final ranked = _searchRows(query, limit: limit, columns: 'f.bil_food_id');
+    return List<FoodSearchHit>.unmodifiable(
+      ranked.rows.map(
+        (row) => FoodSearchHit(
+          food: _readFood(row['bil_food_id'] as String),
+          score: ranked.baseScore - ((row['rank'] as num?)?.toDouble() ?? 0),
+          reasons: ranked.reasons,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Future<List<CatalogFoodPreview>> searchPreviews(
+    String query, {
+    int limit = 50,
+  }) async {
+    final ranked = _searchRows(
+      query,
+      limit: limit,
+      columns:
+          'f.bil_food_id, f.name_en, f.name_ar, f.food_kind, f.quality_score',
+    );
+    final previews = <CatalogFoodPreview>[];
+    const batchSize = 250;
+    for (var offset = 0; offset < ranked.rows.length; offset += batchSize) {
+      final batch = ranked.rows.skip(offset).take(batchSize).toList();
+      final ids = batch.map((row) => row['bil_food_id']).toList();
+      final slots = List.filled(ids.length, '?').join(', ');
+      final aliases = <String, List<Row>>{};
+      for (final alias in _database.select(
+        'SELECT bil_food_id, language, name, name_type FROM alias '
+        'WHERE bil_food_id IN ($slots) ORDER BY alias_id',
+        ids,
+      )) {
+        (aliases[alias['bil_food_id'] as String] ??= []).add(alias);
+      }
+      final barcodes = <String, String?>{
+        for (final row in _database.select(
+          'SELECT f.bil_food_id, '
+          '(SELECT b.normalized_gtin FROM barcode b WHERE b.bil_food_id = f.bil_food_id '
+          'ORDER BY b.confidence DESC, b.normalized_gtin LIMIT 1) AS barcode '
+          'FROM food f WHERE f.bil_food_id IN ($slots)',
+          ids,
+        ))
+          row['bil_food_id'] as String: row['barcode'] as String?,
+      };
+
+      // Filter with the same ID rules as full hydration, including old pack
+      // spelling variants. Optional micronutrient rows stay in SQLite.
+      _registerPreviewNutrientFilter();
+      final coreByFood = <String, Map<FoodNutrient, double>>{};
+      for (final row in _database.select(
+        'SELECT bil_food_id, bil_nutrient_id, amount FROM nutrient '
+        "WHERE basis = 'per_100g' AND bil_food_id IN ($slots) "
+        'AND bil_is_preview_nutrient(bil_nutrient_id)',
+        ids,
+      )) {
+        final core = coreByFood[row['bil_food_id'] as String] ??= {};
+        core[_mapNutrient(row['bil_nutrient_id'] as String)!] =
+            (row['amount'] as num).toDouble();
+      }
+      for (final row in batch) {
+        final id = row['bil_food_id'] as String;
+        final display = _readDisplay(row, aliases[id] ?? const []);
+        final core = coreByFood[id];
+        previews.add(
+          CatalogFoodPreview(
+            id: id,
+            origin: _origin,
+            name: display.name,
+            arabicName: display.arabicName,
+            category: display.category,
+            keywords: display.keywords,
+            barcode: barcodes[id],
+            serving: _serving,
+            calories: core?[FoodNutrient.calories],
+            protein: core?[FoodNutrient.protein],
+            carbohydrates: core?[FoodNutrient.carbohydrates],
+            fat: core?[FoodNutrient.fat],
+            source: display.source,
+            sourceLabel: 'bil-mobile-catalog',
+            verified: display.verified,
+            score: ranked.baseScore - ((row['rank'] as num?)?.toDouble() ?? 0),
+            reasons: ranked.reasons,
+          ),
+        );
+      }
+    }
+    return List<CatalogFoodPreview>.unmodifiable(previews);
+  }
+
+  void _registerPreviewNutrientFilter() {
+    if (_hasPreviewNutrientFilter) return;
+    _database.createFunction(
+      functionName: 'bil_is_preview_nutrient',
+      argumentCount: const AllowedArgumentCount(1),
+      deterministic: true,
+      function: (args) => switch (_mapNutrient(args[0] as String)) {
+        FoodNutrient.calories ||
+        FoodNutrient.protein ||
+        FoodNutrient.carbohydrates ||
+        FoodNutrient.fat => 1,
+        _ => 0,
+      },
+    );
+    _hasPreviewNutrientFilter = true;
+  }
+
+  ({List<Row> rows, double baseScore, List<String> reasons}) _searchRows(
+    String query, {
+    required int limit,
+    required String columns,
+  }) {
     _ensureOpen();
-    if (limit <= 0) return const <FoodSearchHit>[];
+    const empty = (rows: <Row>[], baseScore: 0.0, reasons: <String>[]);
+    if (limit <= 0) return empty;
     final normalized = FoodSearchNormalizer.normalize(query);
     if (normalized.isEmpty) {
-      final ids = _database.select(
-        'SELECT bil_food_id FROM food ORDER BY quality_score DESC, bil_food_id LIMIT ?',
+      final rows = _database.select(
+        'SELECT $columns, 0.0 AS rank FROM food f '
+        'ORDER BY f.quality_score DESC, f.bil_food_id LIMIT ?',
         <Object?>[limit],
       );
-      return List<FoodSearchHit>.unmodifiable(
-        ids.map(
-          (row) => FoodSearchHit(
-            food: _readFood(row['bil_food_id'] as String),
-            score: 1,
-            reasons: const ['catalog-order'],
-          ),
-        ),
-      );
+      return (rows: rows, baseScore: 1.0, reasons: const ['catalog-order']);
     }
-    final ftsQuery = _searchAssistance
-        .expand(query)
+
+    // Installed packs can contain Arabic names in their source spelling.
+    // Keep the typed spelling alongside the folded aliases for FTS retrieval.
+    final terms = {
+      ..._searchAssistance.expand(query),
+      if (RegExp(r'[؀-ۿ]').hasMatch(query)) query.trim(),
+    };
+    final ftsQuery = terms
         .map(
           (term) => term
               .split(RegExp(r'\s+'))
@@ -126,22 +263,14 @@ class MobileCatalogFoodRepository implements UnifiedFoodRepository {
         .where((term) => term.isNotEmpty)
         .map((term) => '($term)')
         .join(' OR ');
-    if (ftsQuery.isEmpty) return const <FoodSearchHit>[];
-    final ids = _database.select(
-      'SELECT f.bil_food_id, bm25(food_fts) AS rank '
+    if (ftsQuery.isEmpty) return empty;
+    final rows = _database.select(
+      'SELECT $columns, bm25(food_fts) AS rank '
       'FROM food_fts JOIN food f ON f.bil_food_id = food_fts.bil_food_id '
       'WHERE food_fts MATCH ? ORDER BY rank ASC, f.quality_score DESC LIMIT ?',
       <Object?>[ftsQuery, limit],
     );
-    return List<FoodSearchHit>.unmodifiable(
-      ids.map(
-        (row) => FoodSearchHit(
-          food: _readFood(row['bil_food_id'] as String),
-          score: 1000 - ((row['rank'] as num?)?.toDouble() ?? 0),
-          reasons: const ['sqlite-fts'],
-        ),
-      ),
-    );
+    return (rows: rows, baseScore: 1000.0, reasons: const ['sqlite-fts']);
   }
 
   @override
@@ -241,7 +370,7 @@ class MobileCatalogFoodRepository implements UnifiedFoodRepository {
       <Object?>[id],
     ).single;
     final aliases = _database.select(
-      'SELECT language, name FROM alias WHERE bil_food_id = ? ORDER BY alias_id',
+      'SELECT language, name, name_type FROM alias WHERE bil_food_id = ? ORDER BY alias_id',
       <Object?>[id],
     );
     final nutrients = _database.select(
@@ -254,17 +383,7 @@ class MobileCatalogFoodRepository implements UnifiedFoodRepository {
       <Object?>[id],
     );
 
-    final nameEn = food['name_en'] as String?;
-    final nameAr = food['name_ar'] as String?;
-    final fallbackAlias = aliases
-        .where((row) => row['language'] == 'en')
-        .firstOrNull;
-    final resolvedName = (nameEn?.trim().isNotEmpty ?? false)
-        ? nameEn!.trim()
-        : (fallbackAlias?['name'] as String? ?? id);
-    // The selected nutrient evidence is per 100 g, independent of optional
-    // cup/count metadata. Unknown per-serving evidence is never mixed into it.
-    const serving = FoodServing(amount: 100, unit: 'g', grams: 100);
+    final display = _readDisplay(food, aliases);
     final nutrientMap = <FoodNutrient, NutrientAmount>{};
     for (final row in nutrients) {
       final nutrient = _mapNutrient(row['bil_nutrient_id'] as String);
@@ -274,29 +393,68 @@ class MobileCatalogFoodRepository implements UnifiedFoodRepository {
         );
       }
     }
-    final kind = (food['food_kind'] as String).toLowerCase();
-    final source = kind == 'branded'
-        ? FoodDataSource.branded
-        : FoodDataSource.foundation;
     return UnifiedFood(
       id: id,
-      name: resolvedName,
+      name: display.name,
+      arabicName: display.arabicName,
+      category: display.category,
+      keywords: display.keywords,
+      barcode: barcodes.isEmpty
+          ? null
+          : barcodes.single['normalized_gtin'] as String,
+      // The selected nutrient evidence uses a single per-100 g basis.
+      serving: _serving,
+      nutrients: Map<FoodNutrient, NutrientAmount>.unmodifiable(nutrientMap),
+      source: display.source,
+      sourceLabel: 'bil-mobile-catalog',
+      verified: display.verified,
+      isCustom: false,
+      updatedAt: DateTime.tryParse(food['updated_at'] as String),
+    );
+  }
+
+  ({
+    String name,
+    String? arabicName,
+    String category,
+    List<String> keywords,
+    FoodDataSource source,
+    bool verified,
+  })
+  _readDisplay(Row food, List<Row> aliases) {
+    final nameEn = food['name_en'] as String?;
+    final nameAr = food['name_ar'] as String?;
+    final englishAlias = aliases
+        .where((row) => row['language'] == 'en' && row['name_type'] != 'brand')
+        .firstOrNull;
+    final sourceAliases = aliases.where((row) => row['name_type'] == 'source');
+    final sourceAlias =
+        sourceAliases.where((row) => row['language'] == 'und').firstOrNull ??
+        sourceAliases.firstOrNull;
+    final name =
+        _nonEmptyText(nameEn) ??
+        _nonEmptyText(englishAlias?['name'] as String?) ??
+        _nonEmptyText(sourceAlias?['name'] as String?) ??
+        _nonEmptyText(nameAr) ??
+        (food['bil_food_id'] as String);
+    final kind = (food['food_kind'] as String).toLowerCase();
+    return (
+      name: name,
       arabicName: nameAr,
       category: kind,
       keywords: aliases
           .map((row) => row['name'] as String)
           .toList(growable: false),
-      barcode: barcodes.isEmpty
-          ? null
-          : barcodes.single['normalized_gtin'] as String,
-      serving: serving,
-      nutrients: Map<FoodNutrient, NutrientAmount>.unmodifiable(nutrientMap),
-      source: source,
-      sourceLabel: 'bil-mobile-catalog',
+      source: kind == 'branded'
+          ? FoodDataSource.branded
+          : FoodDataSource.foundation,
       verified: (food['quality_score'] as num).toDouble() >= 75,
-      isCustom: false,
-      updatedAt: DateTime.tryParse(food['updated_at'] as String),
     );
+  }
+
+  String? _nonEmptyText(String? raw) {
+    final text = raw?.trim();
+    return text == null || text.isEmpty ? null : text;
   }
 
   FoodNutrient? _mapNutrient(String id) {

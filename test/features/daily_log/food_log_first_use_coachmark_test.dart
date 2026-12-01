@@ -24,7 +24,8 @@ void main() {
       'experience.dashboard_food_guide.v1.owner-a',
       'started',
     );
-    final foodId = await FoodRepository(database).addFood(
+    final foods = FoodRepository(database);
+    final foodId = await foods.addFood(
       name: 'First apple',
       category: 'fruit',
       calories: 52,
@@ -34,6 +35,7 @@ void main() {
       servingSize: 100,
       servingUnit: 'g',
     );
+    await foods.recordRecent(foodId);
 
     await tester.pumpWidget(
       ProviderScope(
@@ -112,20 +114,23 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // The first-use glass tip makes the food row legitimately lazy. Find
-    // the Food Log list's own Scrollable (not nested EditableText scrollables).
+    // Sliver cache can build a food row before its add button is on screen.
     final listScrollable = find
         .descendant(
           of: find.byKey(const Key('food-log-reference-page')),
-          matching: find.byType(Scrollable),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          ),
         )
         .first;
-    await tester.scrollUntilVisible(
-      find.byKey(Key('food-log-add-$foodId')),
-      150,
-      scrollable: listScrollable,
-    );
-    await tester.tap(find.byKey(Key('food-log-add-$foodId')));
+    final addFood = find.byKey(Key('food-log-add-$foodId')).hitTestable();
+    await tester.scrollUntilVisible(addFood, 100, scrollable: listScrollable);
+    await tester.pumpAndSettle();
+    expect(addFood, findsOneWidget);
+    expect(tester.widget<IconButton>(addFood).onPressed, isNotNull);
+    await tester.tap(addFood);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('food-log-quantity-guide')), findsOneWidget);
     expect(

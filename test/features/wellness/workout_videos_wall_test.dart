@@ -1,7 +1,13 @@
 import 'dart:io';
 
+import '../../visual_closure/closure_surface_capture.dart';
+import '../../visual_closure/visual_evidence_font.dart';
+
 import 'package:body_intelligence_log/app/localization/app_localizations.dart';
+import 'package:body_intelligence_log/app/theme/bil_flagship_theme.dart';
+import 'package:body_intelligence_log/features/commerce/domain/commerce_plan.dart';
 import 'package:body_intelligence_log/features/commerce/domain/free_plan.dart';
+import 'package:body_intelligence_log/features/commerce/domain/subscription_state.dart';
 import 'package:body_intelligence_log/features/commerce/presentation/premium_collection_item_gate.dart';
 import 'package:body_intelligence_log/features/commerce/presentation/premium_label_badge.dart';
 import 'package:body_intelligence_log/features/commerce/providers/commerce_providers.dart';
@@ -18,6 +24,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -107,6 +114,13 @@ void main() {
       for (final textScale in const [1.0, 1.3]) {
         testWidgets('workout section edges respect ${locale.languageCode} '
             '${size.width.toInt()}px at $textScale text scale', (tester) async {
+          final capturing =
+              Platform.environment['BIL_CLOSURE_FRAME_DIR'] != null &&
+              size.width == 390 &&
+              textScale == 1.0;
+          if (capturing) {
+            await tester.runAsync(loadVisualEvidenceFont);
+          }
           await tester.binding.setSurfaceSize(size);
           addTearDown(() => tester.binding.setSurfaceSize(null));
           await tester.pumpWidget(
@@ -116,9 +130,31 @@ void main() {
               _NoTransferMediaCache(),
               locale: locale,
               textScale: textScale,
+              captureVisual: capturing,
             ),
           );
           await tester.pumpAndSettle();
+          if (capturing) {
+            await tester.runAsync(() async {
+              final images = find.byType(Image).evaluate().take(4).toList();
+              await Future.wait([
+                for (final entry in images)
+                  precacheImage(
+                    (entry.widget as Image).image,
+                    entry,
+                    onError: (_, _) {},
+                  ),
+              ]);
+            });
+            await tester.pumpAndSettle();
+            await captureClosureFrames(
+              tester,
+              find.byKey(const ValueKey('workout-browse-capture')),
+              'workouts-${locale.languageCode}',
+              step: 'explore',
+              frames: 1,
+            );
+          }
 
           final viewport = Offset.zero & size;
           final rtl = locale.languageCode == 'ar';
@@ -127,10 +163,14 @@ void main() {
           double trailingMargin(Rect bounds) =>
               rtl ? bounds.left - viewport.left : viewport.right - bounds.right;
 
-          // Videos and Gym exercise the two library section surfaces.
-          for (final tabIndex in const [0, 1]) {
-            if (tabIndex != 0) {
-              await tester.tap(find.byType(Tab).at(tabIndex));
+          // Explore and the gym filter exercise both library section surfaces.
+          for (final scope in const ['all', 'gym']) {
+            if (scope == 'gym') {
+              await tester.tap(
+                find.byKey(const ValueKey('workout-library-filter')),
+              );
+              await tester.pumpAndSettle();
+              await tester.tap(find.byKey(const ValueKey('workout-scope-gym')));
               await tester.pumpAndSettle();
             }
             final sectionLists = tester
@@ -171,7 +211,7 @@ void main() {
             final cardBounds = tester.getRect(cardFinder);
             final reason =
                 '${locale.languageCode}, $size, '
-                'scale $textScale, tab $tabIndex';
+                'scale $textScale, scope $scope';
             expect(
               leadingMargin(titleBounds),
               closeTo(20, 0.1),
@@ -193,28 +233,33 @@ void main() {
     }
   }
 
-  testWidgets('Videos is first and visible unique sections stay safely gated', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(430, 1050));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final cache = _NoTransferMediaCache();
+  testWidgets(
+    'Explore is first and visible unique sections stay safely gated',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 1050));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final cache = _NoTransferMediaCache();
 
-    await tester.pumpWidget(_app(discovery, plan, cache));
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(_app(discovery, plan, cache));
+      await tester.pumpAndSettle();
 
-    final tabs = tester.widgetList<Tab>(find.byType(Tab)).toList();
-    expect(tabs.map((tab) => tab.text), ['Videos', 'Gym', 'Home', 'My plans']);
-    expect(find.byKey(const ValueKey('workout-videos-wall')), findsOneWidget);
-    expect(_visibleSectionLists(tester).length, lessThan(23));
-    expect(cache.posterOnlineResolutions, inInclusiveRange(1, 15));
-    _expectSectionPreviewContract(
-      tester,
-      expectedSections: null,
-      allowNoFreePreview: true,
-    );
-    expect(cache.videoOnlineResolutions, 0);
-  });
+      final tabs = tester.widgetList<Tab>(find.byType(Tab)).toList();
+      expect(tabs.map((tab) => tab.text), ['Explore', 'My plans']);
+      expect(find.byKey(const ValueKey('workout-videos-wall')), findsOneWidget);
+      expect(find.text('Wellness programs'), findsNothing);
+      expect(find.text('Workout audience'), findsNothing);
+      final firstCard = find.byType(PremiumCollectionItemGate).first;
+      expect(tester.getTopLeft(firstCard).dy, lessThan(300));
+      expect(_visibleSectionLists(tester).length, lessThan(23));
+      expect(cache.posterOnlineResolutions, inInclusiveRange(1, 15));
+      _expectSectionPreviewContract(
+        tester,
+        expectedSections: null,
+        allowNoFreePreview: true,
+      );
+      expect(cache.videoOnlineResolutions, 0);
+    },
+  );
 
   testWidgets(
     'paid-only search remains stable and does not invent a free card',
@@ -243,6 +288,106 @@ void main() {
     },
   );
 
+  testWidgets('verified Free sees the workout film sheet before open plans', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(430, 1050));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final cache = _NoTransferMediaCache();
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => BilWorkoutRoutinesPage(
+            loader: (_) async => discovery,
+            gymPlanLoader: () async => plan,
+            mediaCache: cache,
+          ),
+        ),
+        GoRoute(
+          path: '/plans',
+          builder: (_, state) => Scaffold(
+            body: Text('Plans: ${state.uri.queryParameters['focus']}'),
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          verifiedEntitlementOwnerSeedProvider.overrideWithValue(
+            'workout-preview-test',
+          ),
+          verifiedEntitlementOwnerProvider.overrideWith(
+            (_) => Stream.value('workout-preview-test'),
+          ),
+          verifiedSubscriptionStateProvider.overrideWith(
+            (_) async => SubscriptionState(
+              plan: CommercePlan.free,
+              entitlements: FreePlan.entitlements,
+              authority: EntitlementAuthority.verifiedServer,
+              isPurchasable: true,
+              canRestorePurchases: true,
+            ),
+          ),
+          storefrontCatalogConfiguredProvider.overrideWithValue(false),
+        ],
+        child: MaterialApp.router(
+          routerConfig: router,
+          supportedLocales: const [Locale('en')],
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: child!,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final paid = canonicalWorkoutVideoPayloads(
+      discovery,
+    ).firstWhere((item) => !WorkoutFreePreviewPolicy.isPreview(item));
+    await tester.enterText(find.byType(TextField).first, paid.title);
+    await tester.pumpAndSettle();
+    final upgrade = find
+        .descendant(
+          of: find.byKey(ValueKey('workout-premium-gate-${paid.stableId}')),
+          matching: find.byKey(const ValueKey('premium-collection-upgrade')),
+        )
+        .first;
+    await tester.ensureVisible(upgrade);
+    await tester.tap(upgrade);
+    await tester.pumpAndSettle();
+    final sheet = find.byKey(
+      const ValueKey('premium-feature-upgrade-preview-sheet'),
+    );
+    expect(sheet, findsOneWidget);
+    expect(find.text('Home workouts and strength plans'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('premium-feature-upgrade-preview-film')),
+      findsOneWidget,
+    );
+    expect(find.text('Plans: subscription'), findsNothing);
+    expect(cache.videoOnlineResolutions, 0);
+
+    Navigator.of(tester.element(sheet)).pop(false);
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
+    expect(find.text('Plans: subscription'), findsNothing);
+    await tester.tap(upgrade);
+    await tester.pumpAndSettle();
+    final viewPlans = find.byKey(const ValueKey('premium-route-upgrade-cta'));
+    await tester.ensureVisible(viewPlans);
+    await tester.tap(viewPlans);
+    await tester.pumpAndSettle();
+    expect(find.text('Plans: subscription'), findsOneWidget);
+    expect(cache.videoOnlineResolutions, 0);
+  });
+
   testWidgets(
     'presenter filter may hide a section preview without crashing or unlocking paid cards',
     (tester) async {
@@ -250,6 +395,8 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       await tester.pumpWidget(_app(discovery, plan, _NoTransferMediaCache()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('workout-library-filter')));
       await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const ValueKey('workout-presenter-filter-women')),
@@ -322,6 +469,7 @@ Widget _app(
   WellnessMediaCache cache, {
   Locale locale = const Locale('en'),
   double textScale = 1,
+  bool captureVisual = false,
 }) => ProviderScope(
   overrides: [
     verifiedSubscriptionStateProvider.overrideWith(
@@ -329,6 +477,7 @@ Widget _app(
     ),
   ],
   child: MaterialApp(
+    theme: captureVisual ? _workoutEvidenceTheme(locale) : null,
     locale: locale,
     supportedLocales: AppLocalizations.supportedLocales,
     localizationsDelegates: const [
@@ -341,13 +490,41 @@ Widget _app(
       ).copyWith(textScaler: TextScaler.linear(textScale)),
       child: child!,
     ),
-    home: BilWorkoutRoutinesPage(
-      loader: (_) async => discovery,
-      gymPlanLoader: () async => plan,
-      mediaCache: cache,
+    home: RepaintBoundary(
+      key: const ValueKey('workout-browse-capture'),
+      child: BilWorkoutRoutinesPage(
+        loader: (_) async => discovery,
+        gymPlanLoader: () async => plan,
+        mediaCache: cache,
+      ),
     ),
   ),
 );
+
+ThemeData _workoutEvidenceTheme(Locale locale) {
+  final rtl = locale.languageCode == 'ar';
+  final base = BilFlagshipTheme.light(isArabic: rtl);
+  final family = rtl ? 'NotoArabicEvidence' : 'RobotoEvidence';
+  return base.copyWith(
+    textTheme: base.textTheme.apply(fontFamily: family),
+    tabBarTheme: base.tabBarTheme.copyWith(
+      labelStyle:
+          base.tabBarTheme.labelStyle?.copyWith(fontFamily: family) ??
+          TextStyle(fontFamily: family),
+      unselectedLabelStyle:
+          base.tabBarTheme.unselectedLabelStyle?.copyWith(fontFamily: family) ??
+          TextStyle(fontFamily: family),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: (base.textButtonTheme.style ?? const ButtonStyle()).copyWith(
+        textStyle: WidgetStatePropertyAll(
+          base.textTheme.labelLarge?.copyWith(fontFamily: family) ??
+              TextStyle(fontFamily: family),
+        ),
+      ),
+    ),
+  );
+}
 
 List<WorkoutReleaseCatalogItem> _approvedRelease() => [
   ...WorkoutReleaseCatalogRepository.parseBundleManifest(

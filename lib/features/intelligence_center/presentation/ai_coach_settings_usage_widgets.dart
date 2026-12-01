@@ -8,6 +8,7 @@ class _TokenHero extends StatelessWidget {
     required this.weeklyRemaining,
     required this.weeklyLimit,
     required this.paidRemaining,
+    required this.earnedGoldRemaining,
     required this.spentFraction,
     required this.active,
     required this.weekStart,
@@ -18,7 +19,8 @@ class _TokenHero extends StatelessWidget {
   final int totalRemaining;
   final int weeklyRemaining;
   final int weeklyLimit;
-  final int paidRemaining;
+  final int? paidRemaining;
+  final int? earnedGoldRemaining;
   final double spentFraction;
   final bool active;
   final String weekStart;
@@ -29,6 +31,8 @@ class _TokenHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final light = scheme.onSurfaceVariant;
+    final earned = earnedGoldRemaining;
+    final paid = paidRemaining;
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
@@ -78,6 +82,14 @@ class _TokenHero extends StatelessWidget {
                                   'COACH ACTIVO',
                                   'KOÇ AKTİF',
                                 )
+                              : earned != null
+                              ? t(
+                                  'COACH BALANCE',
+                                  'رصيد المدرب',
+                                  'SOLDE COACH',
+                                  'SALDO DEL COACH',
+                                  'KOÇ BAKİYESİ',
+                                )
                               : t(
                                   'BOOST BALANCE',
                                   'رصيد BOOST',
@@ -120,13 +132,21 @@ class _TokenHero extends StatelessWidget {
                   ),
                   const SizedBox(height: 5),
                   Text(
-                    t(
-                      'BIL AI Tokens',
-                      'توكنز BIL AI',
-                      'Jetons BIL AI',
-                      'Tokens BIL AI',
-                      'BIL AI Tokenleri',
-                    ),
+                    earned != null
+                        ? t(
+                            'Available Coach credits',
+                            'الرصيد المتاح للمدرب',
+                            'Crédits Coach disponibles',
+                            'Créditos del Coach disponibles',
+                            'Kullanılabilir Koç kredisi',
+                          )
+                        : t(
+                            'BIL AI Tokens',
+                            'توكنز BIL AI',
+                            'Jetons BIL AI',
+                            'Tokens BIL AI',
+                            'BIL AI Tokenleri',
+                          ),
                     style: TextStyle(
                       color: light,
                       fontSize: 16,
@@ -163,9 +183,21 @@ class _TokenHero extends StatelessWidget {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  if (paidRemaining > 0)
+                  if (earned != null) ...[
                     Text(
-                      '${_number(paidRemaining)} ${t('non-expiring Boost', 'Boost لا تنتهي صلاحيته', 'Boost sans expiration', 'Boost sin caducidad', 'süresiz Boost')}',
+                      '${_number(earned)} ${t('Earned BIL Gold', 'BIL Gold المكتسب', 'BIL Gold gagné', 'BIL Gold ganado', 'Kazanılan BIL Gold')}',
+                      key: const Key('ai-coach-earned-gold-balance'),
+                      style: TextStyle(color: light, fontSize: 12),
+                    ),
+                    if (paid != null)
+                      Text(
+                        '${_number(paid)} ${t('BIL AI token balance', 'رصيد توكنات BIL AI', 'Jetons BIL AI disponibles', 'Saldo de tokens BIL AI', 'BIL AI token bakiyesi')}',
+                        key: const Key('ai-coach-ai-token-balance'),
+                        style: TextStyle(color: light, fontSize: 12),
+                      ),
+                  ] else if (paid != null && paid > 0)
+                    Text(
+                      '${_number(paid)} ${t('non-expiring Boost', 'Boost لا تنتهي صلاحيته', 'Boost sans expiration', 'Boost sin caducidad', 'süresiz Boost')}',
                       style: TextStyle(color: light, fontSize: 12),
                     ),
                   Text(

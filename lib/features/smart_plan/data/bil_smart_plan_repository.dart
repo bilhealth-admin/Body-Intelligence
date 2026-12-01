@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import '../../../data/repositories/preferences_repository.dart';
+import '../../meal_planner/domain/meal_plan.dart';
 import '../domain/bil_smart_plan.dart';
 part 'bil_smart_plan_draft_repository.dart';
 
@@ -20,6 +21,25 @@ final class BilSmartPlanRepository {
 
   String storageKey(String owner) => _keyFor(owner);
   String deletionKey(String owner) => 'bil.smart-plan.deleted.$owner.v1';
+  String _recipeStyleKey(BilSmartPlan plan) =>
+      'bil.smart-plan.recipe-style.${plan.ownerId}.${plan.id}.v1';
+
+  MealPlanDiet? _storedRecipeStyle(String? raw) {
+    if (raw == null) return null;
+    final style = MealPlanDiet.values.asNameMap()[raw];
+    if (style == null) throw StateError('smart_plan_invalid_recipe_style');
+    return style;
+  }
+
+  Future<BilSmartPlan> _withStoredRecipeStyle(BilSmartPlan plan) async {
+    _requireOwner(plan.ownerId);
+    final raw = await preferences.get(_recipeStyleKey(plan));
+    _requireOwner(plan.ownerId);
+    final style = _storedRecipeStyle(raw);
+    return style == null
+        ? plan
+        : BilSmartPlan.decode(plan.encode(), recipeStyle: style);
+  }
 
   /// Used only after the three-way cloud conflict/consent checks. A concurrent
   /// local edit, auth change, or foreign owner aborts the SQLite transaction.
@@ -67,7 +87,7 @@ final class BilSmartPlanRepository {
     if (plan.ownerId != owner) {
       throw StateError('smart_plan_foreign_owner');
     }
-    return plan;
+    return _withStoredRecipeStyle(plan);
   }
 
   /// Atomic compare-and-swap. Conflicting writers must reload; never overwrite.
@@ -80,35 +100,47 @@ final class BilSmartPlanRepository {
     // Validate encoding/size before entering the write transaction. A failed
     // readback must never leave an oversized, unreadable schedule on disk.
     final encoded = next.encode();
-    await preferences.update(
-      _keyFor(owner),
-      (current) {
-        _requireOwner(owner);
-        final previous = current == null || current.isEmpty
-            ? null
-            : BilSmartPlan.decode(current);
-        if (previous != null && previous.ownerId != owner) {
-          throw StateError('smart_plan_foreign_owner');
-        }
-        if ((previous?.revision ?? 0) != expectedRevision ||
-            next.revision != expectedRevision + 1) {
-          throw StateError('smart_plan_revision_conflict');
-        }
-        if (previous != null && previous.id != next.id) {
-          // A plan replacement needs an explicit archive/replace journey.
-          throw StateError('smart_plan_existing_plan');
-        }
-        return encoded;
+    final planKey = _keyFor(owner);
+    final styleKey = _recipeStyleKey(next);
+    final current = await preferences.get(planKey);
+    final styleRaw = await preferences.get(styleKey);
+    _requireOwner(owner);
+    final previous = current == null || current.isEmpty
+        ? null
+        : BilSmartPlan.decode(current);
+    if (previous != null && previous.ownerId != owner) {
+      throw StateError('smart_plan_foreign_owner');
+    }
+    if ((previous?.revision ?? 0) != expectedRevision ||
+        next.revision != expectedRevision + 1) {
+      throw StateError('smart_plan_revision_conflict');
+    }
+    if (previous != null && previous.id != next.id) {
+      throw StateError('smart_plan_existing_plan');
+    }
+    if (previous == null
+        ? styleRaw != null
+        : next.recipeStyle != _storedRecipeStyle(styleRaw)) {
+      throw StateError('smart_plan_recipe_style_conflict');
+    }
+    final committed = await preferences.mutateIfUnchanged(
+      expected: {planKey: current, styleKey: styleRaw},
+      set: {
+        planKey: encoded,
+        if (previous == null && next.recipeStyle != null)
+          styleKey: next.recipeStyle!.name,
       },
       isCurrent: () =>
           currentOwnerId() == owner && preferences.localOwnerId == owner,
     );
     _requireOwner(owner);
+    if (!committed) throw StateError('smart_plan_revision_conflict');
     final readback = await readFor(owner);
     if (readback == null ||
         readback.revision != next.revision ||
         readback.id != next.id ||
-        readback.encode() != next.encode()) {
+        readback.encode() != encoded ||
+        readback.recipeStyle != next.recipeStyle) {
       throw StateError('smart_plan_save_unverified');
     }
     return readback;
@@ -161,6 +193,7 @@ final class BilSmartPlanRepository {
         }),
       },
       remove: [
+        _recipeStyleKey(current),
         for (final day in current.days)
           'bil.smart-plan.workout.${current.id}.${day.date}',
       ],

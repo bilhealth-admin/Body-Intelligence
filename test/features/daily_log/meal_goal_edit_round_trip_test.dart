@@ -399,7 +399,18 @@ void main() {
           if (legacy) {
             await tester.enterText(fields.first, '800');
           } else {
-            for (final entry in ['600', '75', '30', '20'].indexed) {
+            final percent = language == 'ar';
+            if (percent) {
+              final choice = find.byKey(const Key('schedule-percent'));
+              await tester.ensureVisible(choice);
+              await tester.tap(choice);
+              await tester.pumpAndSettle();
+              expect(tester.widget<ChoiceChip>(choice).selected, isTrue);
+            }
+            final entered = percent
+                ? ['٦٠٠', '٥٠', '٢٠', '٣٠']
+                : ['600', '75', '30', '20'];
+            for (final entry in entered.indexed) {
               await tester.enterText(fields.at(entry.$1), entry.$2);
             }
           }
@@ -412,6 +423,11 @@ void main() {
                 .last,
           );
           await tester.pumpAndSettle();
+          expect(
+            find.bySubtype<AlertDialog>(),
+            findsNothing,
+            reason: 'An explicit and valid meal target should close the editor',
+          );
           final updated = legacy ? 800 : 600;
           await _waitFor(
             tester,

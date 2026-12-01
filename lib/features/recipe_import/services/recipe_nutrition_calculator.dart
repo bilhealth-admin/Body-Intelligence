@@ -4,6 +4,19 @@ import '../domain/trusted_recipe.dart';
 import 'trusted_recipe_ingredient_reconciler.dart';
 
 abstract final class RecipeNutritionCalculator {
+  static const _mass = {'g': 1.0, 'kg': 1000.0, 'mg': .001, 'oz': 28.349523125};
+  static const _volume = {'ml': 1.0, 'l': 1000.0};
+
+  static bool needsDocumentedWeight(String inputUnit, String basisUnit) =>
+      const {
+        'ml',
+        'l',
+        'cup',
+        'tbsp',
+        'tsp',
+      }.contains(inputUnit.trim().toLowerCase()) &&
+      _mass.containsKey(basisUnit.trim().toLowerCase());
+
   /// Units are dimension-aware. No implied density, cup weight, cooked/raw
   /// conversion, or zero for missing evidence. Results are PER SERVING.
   static double? portionFactor(
@@ -21,9 +34,7 @@ abstract final class RecipeNutritionCalculator {
     final input = inputUnit.trim().toLowerCase(),
         basis = basisUnit.trim().toLowerCase();
     if (input == basis) return quantity / basisQuantity;
-    const mass = {'g': 1.0, 'kg': 1000.0, 'mg': .001, 'oz': 28.349523125};
-    const volume = {'ml': 1.0, 'l': 1000.0};
-    for (final units in [mass, volume]) {
+    for (final units in [_mass, _volume]) {
       if (units.containsKey(input) && units.containsKey(basis)) {
         return quantity * units[input]! / (basisQuantity * units[basis]!);
       }

@@ -149,6 +149,13 @@ abstract final class RuntimeCopyPrimary {
       'es': 'Añadir rápido',
       'tr': 'Hızlı ekle',
     },
+    'Copy previous meal': {
+      'ar': 'مراجعة الوجبة السابقة',
+      'en': 'Copy previous meal',
+      'fr': 'Revoir le repas précédent',
+      'es': 'Revisar la comida anterior',
+      'tr': 'Önceki öğünü incele',
+    },
     'Quick Add navigation': {
       'ar': 'إضافة',
       'en': 'Add',

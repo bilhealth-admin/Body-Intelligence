@@ -1,6 +1,6 @@
 import '../../data/repositories/water_repository.dart';
 
-enum WaterMutationOutcome { success, failure, alreadyBusy }
+enum WaterMutationOutcome { success, failure, alreadyBusy, skipped }
 
 /// Serializes water mutations shared by the diary controls.
 ///
@@ -19,20 +19,28 @@ final class WaterMutationCoordinator {
     required WaterRepository repository,
     required DateTime occurredAt,
     required int amountMl,
-  }) => _run(() async {
+    Future<bool> Function()? canWrite,
+  }) => _run(canWrite, () async {
     await repository.add(occurredAt: occurredAt, amountMl: amountMl);
   });
 
   Future<WaterMutationOutcome> delete({
     required WaterRepository repository,
     required int id,
-  }) => _run(() => repository.delete(id));
+    Future<bool> Function()? canWrite,
+  }) => _run(canWrite, () => repository.delete(id));
 
-  Future<WaterMutationOutcome> _run(Future<void> Function() operation) async {
+  Future<WaterMutationOutcome> _run(
+    Future<bool> Function()? canWrite,
+    Future<void> Function() operation,
+  ) async {
     if (_busy) return WaterMutationOutcome.alreadyBusy;
     _busy = true;
     onBusyChanged(true);
     try {
+      if (canWrite != null && !await canWrite()) {
+        return WaterMutationOutcome.skipped;
+      }
       await operation();
       return WaterMutationOutcome.success;
     } on Object {

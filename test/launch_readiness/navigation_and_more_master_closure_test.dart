@@ -91,13 +91,25 @@ void main() {
     expect(source, isNot(contains('aiCoachAdminAccessProvider')));
     expect(source, isNot(contains("'/admin/ai-coach'")));
     expect(source, contains('cloudManualSyncStatusProvider'));
+    expect(source, contains('cloudManualSyncInlineStatus('));
+    final syncStatus =
+        File('lib/features/settings/cloud_sync_status_presentation.dart')
+            .readAsStringSync()
+            .split('Widget cloudManualSyncInlineStatus(')
+            .last
+            .split('String cloudManualSyncOutcomeText(')
+            .first;
+    expect(syncStatus, contains('TimeOfDay.fromDateTime(latest.toLocal())'));
+    expect(syncStatus, isNot(contains('formatMediumDate')));
     expect(
       RegExp(r"copy\('Apps & Devices'\)").allMatches(source).length,
       1,
       reason: 'More must expose one canonical Apps & Devices destination',
     );
     expect(source, contains("Key('settings-connected-health-entry')"));
-    expect(source, contains('Directionality.of(context) == TextDirection.rtl'));
+    // The Material chevron mirrors with inherited writing direction.
+    expect(source, contains('Icons.chevron_right_rounded'));
+    expect(source, isNot(contains('Icons.chevron_left_rounded')));
     expect(source, isNot(contains("Key('more-devices-sync-card')")));
     // Owner-approved More uses a 34dp flat tile and 20dp SF/Material glyph;
     // the obsolete raised 44dp badge must not return.
@@ -115,7 +127,11 @@ void main() {
     expect(source, contains('ReferenceSettingsCopy.of(context)'));
     expect(
       source,
-      contains('isRetry ? Icons.refresh_rounded : directionalIcon'),
+      matches(
+        RegExp(
+          r'isRetry\s*\? Icons\.refresh_rounded\s*:\s*Icons\.chevron_right_rounded',
+        ),
+      ),
     );
     expect(source, contains("onTap: () => context.push('/plans')"));
     expect(source, isNot(contains('PremiumCrownEmblem')));

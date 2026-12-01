@@ -45,6 +45,133 @@ const _remoteNotificationDeliveryUnavailable =
 // Reviewed exceptions where the generic translator preserved an English UI
 // label even though the locale has a clearer native equivalent.
 const _reviewedOverrides = <(String, String), String>{
+  ("ar", "Loading recipes"): "جارٍ تحميل الوصفات",
+  ("ar", "Could not load recipes."): "تعذّر تحميل الوصفات.",
+  ("ar", "Search compatible recipes"): "ابحث في الوصفات المتوافقة",
+  ("ar", "Browse recipes"): "تصفّح الوصفات",
+  ("fr", "Loading recipes"): "Chargement des recettes",
+  ("fr", "Could not load recipes."): "Impossible de charger les recettes.",
+  ("fr", "Search compatible recipes"): "Rechercher des recettes compatibles",
+  ("fr", "Browse recipes"): "Parcourir les recettes",
+  ("es", "Loading recipes"): "Cargando recetas",
+  ("es", "Could not load recipes."): "No se pudieron cargar las recetas.",
+  ("es", "Search compatible recipes"): "Buscar recetas compatibles",
+  ("es", "Browse recipes"): "Explorar recetas",
+  ("tr", "Loading recipes"): "Tarifler yükleniyor",
+  ("tr", "Could not load recipes."): "Tarifler yüklenemedi.",
+  ("tr", "Search compatible recipes"): "Uygun tarifleri ara",
+  ("tr", "Browse recipes"): "Tariflere göz at",
+  ("de", "Loading recipes"): "Rezepte werden geladen",
+  ("de", "Could not load recipes."): "Rezepte konnten nicht geladen werden.",
+  ("de", "Search compatible recipes"): "Passende Rezepte suchen",
+  ("de", "Browse recipes"): "Rezepte durchsuchen",
+  ("it", "Loading recipes"): "Caricamento delle ricette",
+  ("it", "Could not load recipes."): "Impossibile caricare le ricette.",
+  ("it", "Search compatible recipes"): "Cerca ricette compatibili",
+  ("it", "Browse recipes"): "Sfoglia le ricette",
+  ("pt-BR", "Loading recipes"): "Carregando receitas",
+  ("pt-BR", "Could not load recipes."):
+      "Não foi possível carregar as receitas.",
+  ("pt-BR", "Search compatible recipes"): "Buscar receitas compatíveis",
+  ("pt-BR", "Browse recipes"): "Explorar receitas",
+  ("pt-PT", "Loading recipes"): "A carregar receitas",
+  ("pt-PT", "Could not load recipes."):
+      "Não foi possível carregar as receitas.",
+  ("pt-PT", "Search compatible recipes"): "Pesquisar receitas compatíveis",
+  ("pt-PT", "Browse recipes"): "Explorar receitas",
+  ("ur", "Loading recipes"): "ترکیبیں لوڈ ہو رہی ہیں",
+  ("ur", "Could not load recipes."): "ترکیبیں لوڈ نہیں ہو سکیں۔",
+  ("ur", "Search compatible recipes"): "موزوں ترکیبیں تلاش کریں",
+  ("ur", "Browse recipes"): "ترکیبیں دیکھیں",
+  ("fa", "Loading recipes"): "در حال بارگذاری دستورها",
+  ("fa", "Could not load recipes."): "بارگذاری دستورها ممکن نشد.",
+  ("fa", "Search compatible recipes"): "دستورهای سازگار را جست‌وجو کنید",
+  ("fa", "Browse recipes"): "مرور دستورها",
+  ("hi", "Loading recipes"): "रेसिपी लोड हो रही हैं",
+  ("hi", "Could not load recipes."): "रेसिपी लोड नहीं हो सकीं।",
+  ("hi", "Search compatible recipes"): "अनुकूल रेसिपी खोजें",
+  ("hi", "Browse recipes"): "रेसिपी देखें",
+  ("id", "Loading recipes"): "Memuat resep",
+  ("id", "Could not load recipes."): "Resep tidak dapat dimuat.",
+  ("id", "Search compatible recipes"): "Cari resep yang sesuai",
+  ("id", "Browse recipes"): "Jelajahi resep",
+  ("ms", "Loading recipes"): "Memuatkan resipi",
+  ("ms", "Could not load recipes."): "Resipi tidak dapat dimuatkan.",
+  ("ms", "Search compatible recipes"): "Cari resipi yang sesuai",
+  ("ms", "Browse recipes"): "Layari resipi",
+  ("ja", "Loading recipes"): "レシピを読み込み中",
+  ("ja", "Could not load recipes."): "レシピを読み込めませんでした。",
+  ("ja", "Search compatible recipes"): "条件に合うレシピを検索",
+  ("ja", "Browse recipes"): "レシピを見る",
+  ("ko", "Loading recipes"): "레시피를 불러오는 중",
+  ("ko", "Could not load recipes."): "레시피를 불러올 수 없습니다.",
+  ("ko", "Search compatible recipes"): "조건에 맞는 레시피 검색",
+  ("ko", "Browse recipes"): "레시피 둘러보기",
+  ("zh-Hans", "Loading recipes"): "正在加载食谱",
+  ("zh-Hans", "Could not load recipes."): "无法加载食谱。",
+  ("zh-Hans", "Search compatible recipes"): "搜索符合条件的食谱",
+  ("zh-Hans", "Browse recipes"): "浏览食谱",
+  ("zh-Hant", "Loading recipes"): "正在載入食譜",
+  ("zh-Hant", "Could not load recipes."): "無法載入食譜。",
+  ("zh-Hant", "Search compatible recipes"): "搜尋符合條件的食譜",
+  ("zh-Hant", "Browse recipes"): "瀏覽食譜",
+  ("ru", "Loading recipes"): "Загрузка рецептов",
+  ("ru", "Could not load recipes."): "Не удалось загрузить рецепты.",
+  ("ru", "Search compatible recipes"): "Поиск подходящих рецептов",
+  ("ru", "Browse recipes"): "Просмотреть рецепты",
+  ("bn", "Loading recipes"): "রেসিপি লোড হচ্ছে",
+  ("bn", "Could not load recipes."): "রেসিপি লোড করা যায়নি।",
+  ("bn", "Search compatible recipes"): "উপযুক্ত রেসিপি খুঁজুন",
+  ("bn", "Browse recipes"): "রেসিপি দেখুন",
+  ("vi", "Loading recipes"): "Đang tải công thức nấu ăn",
+  ("vi", "Could not load recipes."): "Không thể tải công thức nấu ăn.",
+  ("vi", "Search compatible recipes"): "Tìm công thức phù hợp",
+  ("vi", "Browse recipes"): "Xem các công thức",
+  ("th", "Loading recipes"): "กำลังโหลดสูตรอาหาร",
+  ("th", "Could not load recipes."): "ไม่สามารถโหลดสูตรอาหารได้",
+  ("th", "Search compatible recipes"): "ค้นหาสูตรอาหารที่ตรงเงื่อนไข",
+  ("th", "Browse recipes"): "ดูสูตรอาหาร",
+  ("pl", "Loading recipes"): "Wczytywanie przepisów",
+  ("pl", "Could not load recipes."): "Nie udało się wczytać przepisów.",
+  ("pl", "Search compatible recipes"): "Szukaj pasujących przepisów",
+  ("pl", "Browse recipes"): "Przeglądaj przepisy",
+  ("nl", "Loading recipes"): "Recepten worden geladen",
+  ("nl", "Could not load recipes."): "Recepten konden niet worden geladen.",
+  ("nl", "Search compatible recipes"): "Zoek passende recepten",
+  ("nl", "Browse recipes"): "Bekijk recepten",
+  ("uk", "Loading recipes"): "Завантаження рецептів",
+  ("uk", "Could not load recipes."): "Не вдалося завантажити рецепти.",
+  ("uk", "Search compatible recipes"): "Пошук відповідних рецептів",
+  ("uk", "Browse recipes"): "Переглянути рецепти",
+  ("de", "Share of daily nutrition goals"):
+      "Anteil der täglichen Nährstoffziele",
+  ("it", "Share of daily nutrition goals"):
+      "Quota degli obiettivi nutrizionali giornalieri",
+  ("pt-BR", "Share of daily nutrition goals"):
+      "Percentual das metas nutricionais diárias",
+  ("pt-PT", "Share of daily nutrition goals"):
+      "Percentagem das metas nutricionais diárias",
+  ("ur", "Share of daily nutrition goals"): "روزانہ غذائی اہداف کا حصہ",
+  ("fa", "Share of daily nutrition goals"): "سهم از اهداف تغذیه‌ای روزانه",
+  ("hi", "Share of daily nutrition goals"): "दैनिक पोषण लक्ष्यों का हिस्सा",
+  ("id", "Share of daily nutrition goals"):
+      "Persentase dari target gizi harian",
+  ("ms", "Share of daily nutrition goals"): "Peratus sasaran pemakanan harian",
+  ("ja", "Share of daily nutrition goals"): "1日の栄養目標に対する割合",
+  ("ko", "Share of daily nutrition goals"): "일일 영양 목표 대비 비율",
+  ("zh-Hans", "Share of daily nutrition goals"): "占每日营养目标的比例",
+  ("zh-Hant", "Share of daily nutrition goals"): "占每日營養目標的比例",
+  ("ru", "Share of daily nutrition goals"): "Доля от суточных целей по питанию",
+  ("bn", "Share of daily nutrition goals"): "দৈনিক পুষ্টির লক্ষ্যমাত্রার অংশ",
+  ("vi", "Share of daily nutrition goals"):
+      "Tỷ lệ so với mục tiêu dinh dưỡng hằng ngày",
+  ("th", "Share of daily nutrition goals"): "สัดส่วนของเป้าหมายโภชนาการรายวัน",
+  ("pl", "Share of daily nutrition goals"):
+      "Udział w dziennych celach żywieniowych",
+  ("nl", "Share of daily nutrition goals"):
+      "Aandeel van de dagelijkse voedingsdoelen",
+  ("uk", "Share of daily nutrition goals"):
+      "Частка від добових цілей харчування",
   ("de", "Preparing your reply…"): "Deine Antwort wird vorbereitet…",
   ("de", "Working on your question…"): "Deine Frage wird bearbeitet…",
   ("de", "Thanks for waiting…"): "Danke fürs Warten…",
@@ -2202,9 +2329,12 @@ Future<Set<String>> _accountDeletionEnglishValues() async {
 }
 
 Future<Set<String>> _advertisingPrivacyEnglishValues() async {
-  final source = await File(
-    'lib/features/ads/advertising_privacy_page.dart',
-  ).readAsString();
+  final source = await Future.wait(
+    [
+      'lib/features/ads/advertising_privacy_page.dart',
+      'lib/features/ads/advertising_privacy_page_copy.dart',
+    ].map((path) => File(path).readAsString()),
+  ).then((parts) => parts.join('\n'));
   final values = <String>{};
 
   void addEnglishBlock(
@@ -2213,8 +2343,10 @@ Future<Set<String>> _advertisingPrivacyEnglishValues() async {
     String arabicMarker,
   ) {
     final container = source.indexOf(containerMarker);
-    final start = source.indexOf(englishMarker, container);
-    final end = source.indexOf(arabicMarker, start + englishMarker.length);
+    final start = container < 0 ? -1 : source.indexOf(englishMarker, container);
+    final end = start < 0
+        ? -1
+        : source.indexOf(arabicMarker, start + englishMarker.length);
     if (container < 0 || start < 0 || end < 0) {
       throw StateError('Advertising copy block not found: $containerMarker');
     }

@@ -21,6 +21,23 @@ class MealWithItems {
   });
 }
 
+/// Receipt for the items inserted by one confirmed copy from My Meals.
+final class HistoricalMealCopyReceipt {
+  HistoricalMealCopyReceipt._(
+    this._repository,
+    Iterable<DateTime> dates,
+    Iterable<MealItem> items,
+  ) : dates = List.unmodifiable(dates),
+      _items = List.unmodifiable(items);
+
+  static const maximumDates = 30;
+
+  final List<DateTime> dates;
+  final MealRepository _repository;
+  final List<MealItem> _items;
+  Future<void>? _undo;
+}
+
 class UsualMealCandidate {
   const UsualMealCandidate({required this.source, required this.occurrences});
 

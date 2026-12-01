@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'visual_closure/closure_surface_capture.dart';
 import 'package:body_intelligence_log/app/theme/bil_navigation_press_style.dart';
 import 'package:body_intelligence_log/shared/widgets/bil_crystal_arrow.dart';
 import 'package:body_intelligence_log/shared/widgets/secondary_page_app_bar.dart';
@@ -352,16 +353,117 @@ void main() {
       );
       expect(glyph, findsOneWidget);
       expect(tester.widget<Icon>(glyph).icon, Icons.chevron_left_rounded);
+      expect(tester.widget<Icon>(glyph).size, 26);
       expect(tester.widget<Icon>(glyph).icon!.matchTextDirection, isTrue);
       expect(
         Directionality.of(tester.element(glyph)),
         rtl ? TextDirection.rtl : TextDirection.ltr,
       );
       expect(find.byKey(_bubble), findsOneWidget);
-      expect(tester.getSize(find.byKey(_bubble)), const Size(48, 48));
+      expect(tester.getSize(find.byKey(_bubble)), const Size(44, 44));
       expect(tester.takeException(), isNull);
     });
   }
+
+  for (final dark in [false, true]) {
+    testWidgets(
+      'automatic back uses explicit ink and preserves disabled alpha dark=$dark',
+      (tester) async {
+        const capture = Key('back-ink-capture');
+        var taps = 0;
+        final ink = dark ? Colors.white : Colors.black;
+        for (final enabled in [true, false]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: ThemeData(
+                brightness: dark ? Brightness.dark : Brightness.light,
+                actionIconTheme: const ActionIconThemeData(
+                  backButtonIconBuilder: BilNavigationPressStyle.backIcon,
+                ),
+              ),
+              home: Scaffold(
+                body: Center(
+                  child: RepaintBoundary(
+                    key: capture,
+                    child: IconButton(
+                      // Progress uses this secondary ink for other header glyphs.
+                      color: const Color(0xFF4F6274),
+                      disabledColor: const Color(0x614F6274),
+                      onPressed: enabled ? () => taps++ : null,
+                      icon: const BackButtonIcon(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final glyph = find.byIcon(Icons.chevron_left_rounded);
+          final painted = tester
+              .widget<RichText>(
+                find.descendant(of: glyph, matching: find.byType(RichText)),
+              )
+              .text
+              .style!
+              .color!;
+          expect(
+            painted.toARGB32(),
+            ink.withAlpha(enabled ? 255 : 97).toARGB32(),
+          );
+          expect(tester.getSize(glyph), const Size.square(26));
+          expect(find.byKey(_bubble), findsOneWidget);
+          expect(tester.getSize(find.byKey(_bubble)), const Size.square(44));
+          final target = tester.getRect(find.byType(IconButton));
+          expect(target.width, greaterThanOrEqualTo(48));
+          expect(target.height, greaterThanOrEqualTo(48));
+          await captureClosureSurface(
+            tester,
+            find.byKey(capture),
+            'back-ink-${dark ? 'dark' : 'light'}-${enabled ? 'enabled' : 'disabled'}',
+          );
+          await tester.tapAt(Offset(target.left + 1, target.center.dy));
+          expect(taps, 1);
+        }
+      },
+    );
+  }
+
+  testWidgets(
+    'wrapped system back draws a compact crystal with a full tap area',
+    (tester) async {
+      const key = Key('compact-system-back');
+      var pops = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            actionIconTheme: const ActionIconThemeData(
+              backButtonIconBuilder: BilNavigationPressStyle.backIcon,
+            ),
+          ),
+          home: Scaffold(
+            body: Center(
+              child: Builder(
+                builder: (context) => IconButton(
+                  key: key,
+                  onPressed: () => pops++,
+                  style: BilNavigationPressStyle.crystalButton(context),
+                  icon: const BilCrystalArrow(child: BackButtonIcon()),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byKey(_bubble), findsOneWidget);
+      expect(tester.getSize(find.byKey(_bubble)), const Size(44, 44));
+      final target = tester.getRect(find.byKey(key));
+      expect(target.width, greaterThanOrEqualTo(48));
+      expect(target.height, greaterThanOrEqualTo(48));
+      await tester.tapAt(Offset(target.left + 1, target.center.dy));
+      expect(pops, 1);
+    },
+  );
 
   // Isolated component matrix: these checks do not claim that every feature
   // route has already migrated to BilCrystalArrow.
@@ -580,9 +682,9 @@ void main() {
             expect(button, findsOneWidget);
             expect(crystal, findsOneWidget);
             expect(glyph, findsOneWidget);
-            expect(tester.getSize(crystal), const Size(48, 48));
-            expect(tester.getSize(button).width, greaterThanOrEqualTo(44));
-            expect(tester.getSize(button).height, greaterThanOrEqualTo(44));
+            expect(tester.getSize(crystal), const Size(44, 44));
+            expect(tester.getSize(button).width, greaterThanOrEqualTo(48));
+            expect(tester.getSize(button).height, greaterThanOrEqualTo(48));
             expect(tester.widget<IconButton>(button).tooltip, 'Back');
             expect(
               Directionality.of(tester.element(glyph)),

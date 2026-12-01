@@ -25,6 +25,7 @@ import '../../commerce/domain/subscription_state.dart';
 import '../../commerce/domain/commerce_plan.dart';
 import '../../commerce/presentation/premium_collection_item_gate.dart';
 import '../../commerce/presentation/premium_label_badge.dart';
+import '../../commerce/presentation/premium_route_glass_gate.dart';
 import '../../commerce/providers/commerce_providers.dart';
 import '../../daily_log/providers/daily_log_provider.dart';
 import '../domain/static_workout_artwork.dart';
@@ -43,6 +44,7 @@ import 'workout_video_group_copy.dart';
 import '../../visual_2026/bil_calm_visual_scope.dart';
 
 part 'bil_workout_routines_list.dart';
+part 'bil_workout_offline_banner.dart';
 part 'bil_workout_routine_details.dart';
 part 'bil_workout_routine_media.dart';
 part 'bil_workout_fullscreen_copy.dart';
@@ -55,6 +57,10 @@ part 'bil_custom_workout_routines.dart';
 part 'bil_workout_routines_states.dart';
 part 'bil_workout_routines_library.dart';
 part 'bil_workout_videos_wall.dart';
+
+enum _WorkoutLibraryScope { all, gym, home }
+
+enum _WorkoutLibraryAction { programs, downloads }
 
 typedef WorkoutLibraryLoader =
     Future<List<WellnessContentItem>> Function(String locale);
@@ -141,6 +147,7 @@ class _BilWorkoutRoutinesPageState extends ConsumerState<BilWorkoutRoutinesPage>
   String? _loadedLocale;
   String _query = '';
   String? _category;
+  _WorkoutLibraryScope _scope = _WorkoutLibraryScope.all;
   _WorkoutPresenterFilter _presenterFilter = _WorkoutPresenterFilter.all;
   Set<String> _routineIds = const {};
   List<_CustomWorkoutRoutine> _customRoutines = const [];
@@ -155,7 +162,7 @@ class _BilWorkoutRoutinesPageState extends ConsumerState<BilWorkoutRoutinesPage>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 4, vsync: this)..addListener(_onTabChanged);
+    _tabs = TabController(length: 2, vsync: this)..addListener(_onTabChanged);
     _loadRoutineIds();
   }
 
@@ -377,7 +384,7 @@ class _BilWorkoutRoutinesPageState extends ConsumerState<BilWorkoutRoutinesPage>
     // library immediately if the verified server snapshot changes.
     ref.watch(verifiedSubscriptionAccessProvider);
     final future = _items;
-    final pageTitle = wellnessWorkoutVideosAndRoutinesTitle(context);
+    final pageTitle = _workoutHubCopy(context, 'Workouts');
     final titleStyle = bilPageHeadingStyle(context);
     final titleMeasure =
         TextPainter(
@@ -390,7 +397,7 @@ class _BilWorkoutRoutinesPageState extends ConsumerState<BilWorkoutRoutinesPage>
               (MediaQuery.sizeOf(context).width -
                       MediaQuery.paddingOf(context).horizontal -
                       56 -
-                      96 -
+                      48 -
                       32)
                   .clamp(1.0, double.infinity),
         );
@@ -420,35 +427,36 @@ class _BilWorkoutRoutinesPageState extends ConsumerState<BilWorkoutRoutinesPage>
             style: titleStyle,
           ),
           actions: [
-            IconButton(
-              key: const ValueKey('workout-programs-action'),
-              tooltip: _copy(
-                context,
-                '10 training categories',
-                '10 فئات تدريب',
-              ),
-              onPressed: () => context.push('/wellness/workouts/log'),
-              icon: const Icon(Icons.playlist_add_check_circle_outlined),
-            ),
-            IconButton(
-              key: const ValueKey('workout-packs-action'),
-              tooltip: _copy(
-                context,
-                'Manage verified packs',
-                'إدارة الحزم الموثقة',
-              ),
-              onPressed: () => context.push('/wellness/content-packs'),
-              icon: const BilNavigationFeedback(
-                child: Icon(Icons.download_for_offline_outlined),
-              ),
+            bilPearlPopupMenuButton<_WorkoutLibraryAction>(
+              key: const ValueKey('workout-library-options'),
+              tooltip: MaterialLocalizations.of(context).moreButtonTooltip,
+              icon: const Icon(Icons.more_horiz_rounded),
+              onSelected: (action) => context.push(switch (action) {
+                _WorkoutLibraryAction.programs => '/wellness/workouts/log',
+                _WorkoutLibraryAction.downloads => '/wellness/content-packs',
+              }),
+              itemBuilder: (context) => [
+                PopupMenuItem(
+                  key: const ValueKey('workout-programs-action'),
+                  value: _WorkoutLibraryAction.programs,
+                  child: Text(
+                    _copy(context, 'Wellness programs', 'برامج العافية'),
+                  ),
+                ),
+                PopupMenuItem(
+                  key: const ValueKey('workout-packs-action'),
+                  value: _WorkoutLibraryAction.downloads,
+                  child: Text(
+                    WorkoutRoutinesStateCopy.of(context).manageReviewedPacks,
+                  ),
+                ),
+              ],
             ),
           ],
           bottom: TabBar(
             controller: _tabs,
             tabs: [
-              Tab(text: _workoutHubCopy(context, 'Videos')),
-              Tab(text: _workoutHubCopy(context, 'Gym')),
-              Tab(text: _workoutHubCopy(context, 'Home')),
+              Tab(text: _copy(context, 'Explore', 'استكشف')),
               Tab(text: _workoutHubCopy(context, 'My plans')),
             ],
           ),

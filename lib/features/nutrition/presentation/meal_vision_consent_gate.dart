@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../app/localization/runtime_copy.dart';
 import '../../../shared/widgets/bil_pearl_alert_dialog.dart';
+import '../../../shared/widgets/bil_permission_content.dart';
 import '../../community/services/community_owner_operation.dart';
 
 const mealVisionConsentPurpose = 'meal_vision_ai';
@@ -32,61 +33,62 @@ Future<bool?> showMealVisionConsentDisclosure(
 ) => showDialog<bool>(
   context: context,
   barrierDismissible: false,
-  builder: (dialogContext) => BilPearlAlertDialog(
-    title: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(
-          Icons.image_search_rounded,
-          color: Theme.of(dialogContext).colorScheme.primary,
-          size: 24,
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            mealVisionConsentText(
-              dialogContext,
-              'Send this meal photo to Google Gemini?',
+  builder: (dialogContext) {
+    final largeText = MediaQuery.textScalerOf(dialogContext).scale(14) >= 28;
+    final disclosure = Text(
+      mealVisionConsentText(
+        dialogContext,
+        'If you agree, BIL sends the photo you select, your app language, and necessary technical request metadata to Google Gemini, a third-party AI service operated by Google. It is used to suggest foods and portions for your review. BIL adds food to your diary only after you confirm the suggestions.\n\nYou can decline and continue with manual food entry. You can withdraw consent later in Privacy settings.',
+      ),
+    );
+    return BilPearlAlertDialog(
+      showScrollBar: largeText,
+      title: Text(
+        largeText
+            ? 'Google Gemini'
+            : mealVisionConsentText(
+                dialogContext,
+                'Allow meal photo uploads to Google Gemini?',
+              ),
+        key: const Key('meal-vision-consent-recipient'),
+      ),
+      content: largeText
+          ? disclosure
+          : BilPermissionContent(
+              icon: Icons.image_search_rounded,
+              child: disclosure,
+            ),
+      actions: [
+        BilDialogDecisionActions(
+          stackVertically: largeText,
+          secondaryAction: OutlinedButton(
+            key: const Key('meal-vision-consent-decline'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            ),
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(
+              mealVisionConsentText(dialogContext, "Don't Allow"),
+              textAlign: TextAlign.center,
+            ),
+          ),
+          primaryAction: FilledButton(
+            key: const Key('meal-vision-consent-accept'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(
+              mealVisionConsentText(dialogContext, 'Allow photo uploads'),
+              textAlign: TextAlign.center,
             ),
           ),
         ),
       ],
-    ),
-    content: Text(
-      mealVisionConsentText(
-        dialogContext,
-        'If you agree, BIL sends the photo you select, your app language, and necessary technical request metadata to Google Gemini, a third-party AI service operated by Google. It is used to suggest foods and portions for your review. Nothing is logged until you confirm the results.\n\nYou can decline and continue with manual food entry. You can withdraw consent later in Privacy settings.',
-      ),
-    ),
-    actions: [
-      BilDialogDecisionActions(
-        secondaryAction: OutlinedButton(
-          key: const Key('meal-vision-consent-decline'),
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(0, 48),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          ),
-          onPressed: () => Navigator.pop(dialogContext, false),
-          child: Text(
-            mealVisionConsentText(dialogContext, "Don't Allow"),
-            textAlign: TextAlign.center,
-          ),
-        ),
-        primaryAction: FilledButton(
-          key: const Key('meal-vision-consent-accept'),
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(0, 48),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          ),
-          onPressed: () => Navigator.pop(dialogContext, true),
-          child: Text(
-            mealVisionConsentText(dialogContext, 'Allow & Continue'),
-            textAlign: TextAlign.center,
-          ),
-        ),
-      ),
-    ],
-  ),
+    );
+  },
 );
 
 Future<bool> loadMealVisionConsent() async {

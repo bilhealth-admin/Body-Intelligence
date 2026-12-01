@@ -19,6 +19,15 @@ void main() {
     expect(source, isNot(contains('session.bootstrap')));
   });
 
+  test('the application entry point does not await platform window setup', () {
+    final source = File('lib/main.dart').readAsStringSync();
+    final mainStart = source.indexOf('Future<void> main() async');
+    final firstFrame = source.indexOf('runApp(', mainStart);
+
+    expect(firstFrame, greaterThan(mainStart));
+    expect(source.substring(mainStart, firstFrame), isNot(contains('await ')));
+  });
+
   test('cloud plugins start only after the first Flutter frame', () {
     final source = File('lib/main.dart').readAsStringSync();
     final initStart = source.indexOf('void initState()');

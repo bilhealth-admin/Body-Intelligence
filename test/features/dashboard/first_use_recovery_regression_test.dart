@@ -283,6 +283,9 @@ void main() {
         find.byKey(const Key('food-log-serving-quantity-field')),
         '80',
       );
+      final confirm = find.byKey(const Key('food-log-serving-confirm'));
+      expect(confirm, findsOneWidget);
+      final staleConfirm = tester.widget<FilledButton>(confirm).onPressed!;
       container.updateOverrides([
         databaseProvider.overrideWithValue(b),
         seedCatalogProvider.overrideWith((ref) async {}),
@@ -294,7 +297,8 @@ void main() {
         ),
       ]);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('food-log-serving-confirm')));
+      expect(confirm, findsNothing);
+      staleConfirm();
       await tester.pumpAndSettle();
       expect(await a.select(a.mealItems).get(), isEmpty);
       expect(await b.select(b.mealItems).get(), isEmpty);
@@ -320,6 +324,9 @@ void main() {
           ),
         ),
       ]);
+      await tester.pumpAndSettle();
+      expect(confirm, findsNothing);
+      staleConfirm();
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('food-log-search')), 'TEST');
       await tester.pumpAndSettle();

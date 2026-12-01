@@ -6,6 +6,23 @@ import path from 'node:path';
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'bil-ios-plus8-runtime-'));
 process.env.BIL_QA_STATE_PATH = path.join(temporary, 'state.json');
 process.env.BIL_EVIDENCE_DIR = path.join(temporary, 'evidence');
+const originalDirectory = process.cwd();
+const configDir = path.join(temporary, 'lib', 'app', 'environment');
+const mockHost = 'canary-fixture.example.invalid';
+const mockKey = 'sb_publishable_local_fixture';
+fs.mkdirSync(configDir, { recursive: true });
+fs.writeFileSync(path.join(configDir, 'app_environment.dart'), `
+  static const String supabaseUrl = String.fromEnvironment(
+    'SUPABASE_URL',
+    defaultValue: _explicitCloudOnly ? '' : 'https://$productionSupabaseHost',
+  );
+  static const productionSupabaseHost = '${mockHost}';
+  static const String supabaseAnonKey = String.fromEnvironment(
+    'SUPABASE_ANON_KEY',
+    defaultValue: _explicitCloudOnly ? '' : '${mockKey}',
+  );
+`);
+process.chdir(temporary);
 
 let captured;
 const originalFetch = globalThis.fetch;
@@ -27,6 +44,8 @@ try {
   const result = await runtime.request({ route: '/rest/v1/runtime_probe' });
   assert.equal(result.status, 200);
   assert.deepEqual(result.data, { ok: true });
+  assert.equal(runtime.supabaseConfig.anon, mockKey);
+  assert.equal(runtime.supabaseConfig.url, `https://${mockHost}`);
   assert.equal(captured.options.headers.apikey, runtime.supabaseConfig.anon);
   assert.ok(captured.options.headers.apikey.startsWith('sb_publishable_'));
   assert.equal(
@@ -59,5 +78,6 @@ try {
 } finally {
   delete process.env.BIL_SUPABASE_SERVICE_ROLE_KEY;
   globalThis.fetch = originalFetch;
+  process.chdir(originalDirectory);
   fs.rmSync(temporary, { recursive: true, force: true });
 }

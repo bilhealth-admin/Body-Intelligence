@@ -89,7 +89,7 @@ class _ConnectedSourcesView extends StatelessWidget {
           (value.deviceVerified ||
               value.lastSyncAt != null ||
               value.signals.isNotEmpty);
-      final listed = active || paused;
+      final listed = _hasHealthSourceReadAccess(value) && (active || paused);
       final statusColor = active
           ? const Color(0xFF178A4B)
           : paused

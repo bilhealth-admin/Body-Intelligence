@@ -14,6 +14,7 @@ class CommunityGoldBalanceAction extends StatefulWidget {
     this.compact = false,
     this.showEarn = true,
     this.showBalance = true,
+    this.iconOnly = false,
     this.repository,
     this.client,
     super.key,
@@ -22,6 +23,7 @@ class CommunityGoldBalanceAction extends StatefulWidget {
   final bool compact;
   final bool showEarn;
   final bool showBalance;
+  final bool iconOnly;
   final CommunityRepository? repository;
   final SupabaseClient? client;
 
@@ -53,6 +55,8 @@ class _CommunityGoldBalanceActionState
         !identical(oldWidget.client, widget.client)) {
       _visit?.dispose();
       _bind();
+    } else if (oldWidget.iconOnly != widget.iconOnly) {
+      _balance = _load();
     }
   }
 
@@ -94,6 +98,7 @@ class _CommunityGoldBalanceActionState
 
   Future<CommunityGoldBalance?> _load() async {
     final generation = ++_loadGeneration;
+    if (widget.iconOnly) return null;
     final repository = _repository;
     final ticket = _visit?.capture();
     if (repository == null || ticket == null) return null;
@@ -196,6 +201,17 @@ class _CommunityGoldBalanceActionState
 
   @override
   Widget build(BuildContext context) {
+    if (widget.iconOnly) {
+      return SizedBox.square(
+        dimension: 48,
+        child: IconButton(
+          key: const Key('ai-coach-bil-gold'),
+          tooltip: 'BIL Gold',
+          onPressed: _opening ? null : _openRewards,
+          icon: const BilGoldCoin(size: 20),
+        ),
+      );
+    }
     if (!widget.showBalance) {
       return widget.showEarn ? _earnAction(context) : const SizedBox.shrink();
     }

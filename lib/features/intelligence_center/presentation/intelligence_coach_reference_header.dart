@@ -82,9 +82,7 @@ class _CoachHero extends StatelessWidget {
                   ),
                   icon: BilNavigationFeedback(
                     child: Icon(
-                      Directionality.of(context) == TextDirection.rtl
-                          ? Icons.chevron_right_rounded
-                          : Icons.chevron_left_rounded,
+                      Icons.chevron_left_rounded,
                       color: scheme.onSurfaceVariant,
                       size: 24,
                     ),
@@ -109,11 +107,7 @@ class _CoachHero extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 4),
-              const CommunityGoldBalanceAction(
-                compact: true,
-                showBalance: true,
-                showEarn: false,
-              ),
+              const CommunityGoldBalanceAction(iconOnly: true),
               compactActions,
             ],
           ),

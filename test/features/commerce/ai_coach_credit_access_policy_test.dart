@@ -12,7 +12,135 @@ Map<String, Object?> usage(String plan, Object? totalRemaining) => {
   'credits': <String, Object?>{'total_remaining': totalRemaining},
 };
 
+Map<String, Object?> coachFunding({
+  required int earned,
+  int paid = 0,
+  int included = 0,
+}) => {
+  'plan': 'free',
+  'credits': <String, Object?>{
+    'total_remaining': paid + included,
+    'paid_remaining': paid,
+    'included_remaining': included,
+    'coach_funding_version': 1,
+    'earned_gold_remaining': earned,
+    'coach_total_remaining': earned + paid + included,
+    'coach_reserve_minimum': 100,
+    'coach_can_reserve': earned + paid + included >= 100,
+  },
+};
+
 void main() {
+  test('Gold admission uses the verified Coach reservation threshold', () {
+    expect(
+      verifiedAiCoachAccessFromUsageStatus(coachFunding(earned: 99)),
+      isFalse,
+    );
+    expect(
+      verifiedAiCoachAccessFromUsageStatus(coachFunding(earned: 100)),
+      isTrue,
+    );
+    expect(
+      verifiedAiCoachAccessFromUsageStatus(coachFunding(earned: 20, paid: 79)),
+      isFalse,
+    );
+    expect(
+      verifiedAiCoachAccessFromUsageStatus(coachFunding(earned: 20, paid: 80)),
+      isTrue,
+    );
+    expect(verifiedAiCoachAccessFromUsageStatus(usage('free', 5)), isTrue);
+  });
+
+  test('Funding keys are validated as a versioned set', () {
+    final corrections = <(String, Object?)>[
+      ('coach_funding_version', 2),
+      ('coach_reserve_minimum', 0),
+      ('coach_reserve_minimum', 99.5),
+      ('earned_gold_remaining', -1),
+      ('earned_gold_remaining', 100.5),
+      ('earned_gold_remaining', double.nan),
+      ('coach_total_remaining', 101),
+      ('coach_can_reserve', false),
+      ('coach_can_reserve', 'true'),
+    ];
+    for (final (key, invalid) in corrections) {
+      final raw = coachFunding(earned: 100);
+      final credits = raw['credits']! as Map<String, Object?>;
+      credits[key] = invalid;
+      expect(verifiedAiCoachAccessFromUsageStatus(raw), isNull, reason: key);
+    }
+    final raw = coachFunding(earned: 100);
+    final credits = raw['credits']! as Map<String, Object?>;
+    for (final key in [
+      'coach_funding_version',
+      'coach_reserve_minimum',
+      'earned_gold_remaining',
+      'coach_total_remaining',
+      'coach_can_reserve',
+    ]) {
+      final copy = Map<String, Object?>.from(credits)..remove(key);
+      expect(
+        verifiedAiCoachAccessFromUsageStatus({'credits': copy}),
+        isNull,
+        reason: key,
+      );
+    }
+  });
+
+  test('Gold-only prepaid proof remains owner, visit and time bound', () {
+    final requestedAt = DateTime.utc(2026, 11, 29);
+    VerifiedPrepaidAiCredit? proof(Map<String, Object?> response) =>
+        VerifiedPrepaidAiCredit.fromUsageStatus(
+          response,
+          ownerId: 'owner-a',
+          ownerVisit: 3,
+          generation: 2,
+          requestedAt: requestedAt,
+        );
+    expect(proof(coachFunding(earned: 99)), isNull);
+    expect(proof(coachFunding(earned: 100, included: 1)), isNull);
+    final funded = proof(coachFunding(earned: 100))!;
+    bool current(String owner, int visit, int generation, int seconds) =>
+        funded.current(
+          ownerId: owner,
+          ownerVisit: visit,
+          generation: generation,
+          now: requestedAt.add(Duration(seconds: seconds)),
+        );
+    expect(current('owner-a', 3, 2, 29), isTrue);
+    expect(current('owner-a', 3, 2, 30), isFalse);
+    expect(current('owner-a', 3, 3, 0), isFalse);
+    expect(current('owner-a', 4, 2, 0), isFalse);
+    expect(current('owner-b', 3, 2, 0), isFalse);
+  });
+
+  test('A malformed Gold refresh clears previously verified access', () async {
+    var value = coachFunding(earned: 100);
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        verifiedEntitlementOwnerIdProvider.overrideWithValue('owner-a'),
+        aiCoachUsageStatusLoaderProvider.overrideWithValue(() async => value),
+      ],
+    );
+    addTearDown(container.dispose);
+    final listener = container.listen(aiCoachCreditAccessProvider, (_, _) {});
+    addTearDown(listener.close);
+    expect(await container.read(aiCoachCreditAccessProvider.future), isTrue);
+    final snapshot = container.read(aiCoachAccessSnapshotStoreProvider);
+    expect(snapshot.verifiedEarnedGoldRemaining, 100);
+    value = coachFunding(earned: 100);
+    (value['credits']! as Map<String, Object?>).remove('coach_can_reserve');
+    container.invalidate(aiCoachCreditAccessProvider);
+    await expectLater(
+      container.read(aiCoachCreditAccessProvider.future),
+      throwsA(isA<InvalidAiCoachFunding>()),
+    );
+    expect(snapshot.verifiedAccess, isNull);
+    expect(snapshot.verifiedEarnedGoldRemaining, isNull);
+    expect(snapshot.prepaidProof, isNull);
+  });
+
   test(
     'owner refresh keeps prior identity and authoritative sign-out clears it',
     () async {

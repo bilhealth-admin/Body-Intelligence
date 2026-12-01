@@ -61,19 +61,23 @@ Future<TrustedVisionFoodSelection?> showEditableTrustedVisionFoodMatchDialog(
   required String reviewedUnit,
   String? imagePath,
   String? evidenceOwnerKey,
+  MealVisionReviewLifetime? lifetime,
 }) {
   if (foods.isEmpty) return Future.value(null);
   return showDialog<TrustedVisionFoodSelection>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _PremiumTrustedMatchDialog(
-      recognizedName: recognizedName,
-      foods: foods,
-      reviewedAmount: reviewedAmount,
-      reviewedUnit: reviewedUnit,
-      imagePath: imagePath,
-      editable: true,
-      evidenceOwnerKey: evidenceOwnerKey,
+    builder: (_) => guardMealVisionReview(
+      lifetime: lifetime,
+      child: _PremiumTrustedMatchDialog(
+        recognizedName: recognizedName,
+        foods: foods,
+        reviewedAmount: reviewedAmount,
+        reviewedUnit: reviewedUnit,
+        imagePath: imagePath,
+        editable: true,
+        evidenceOwnerKey: evidenceOwnerKey,
+      ),
     ),
   );
 }

@@ -87,6 +87,25 @@ void main() {
             expect(find.byType(AlertDialog), findsOneWidget);
             expect(find.textContaining('Google Gemini'), findsNWidgets(2));
             expect(
+              find.descendant(
+                of: allow,
+                matching: find.text(
+                  language == 'ar'
+                      ? 'السماح بإرسال الصور'
+                      : 'Allow photo uploads',
+                ),
+              ),
+              findsOneWidget,
+            );
+            expect(
+              find.textContaining(
+                language == 'ar'
+                    ? 'لا يضيف BIL الطعام إلى يومياتك إلا بعد تأكيد الاقتراحات.'
+                    : 'BIL adds food to your diary only after you confirm the suggestions.',
+              ),
+              findsOneWidget,
+            );
+            expect(
               Directionality.of(tester.element(allow)),
               language == 'ar' ? TextDirection.rtl : TextDirection.ltr,
             );
@@ -101,17 +120,32 @@ void main() {
             }
             final allowRect = tester.getRect(allow);
             final declineRect = tester.getRect(decline);
-            expect(
-              allowRect.center.dy,
-              closeTo(declineRect.center.dy, .5),
-              reason:
-                  'Both decisions remain side by side at the device text scale.',
-            );
+            if (scale >= 2) {
+              expect(declineRect.bottom, lessThan(allowRect.top));
+              final recipient = find.byKey(
+                const Key('meal-vision-consent-recipient'),
+              );
+              expect(tester.widget<Text>(recipient).data, 'Google Gemini');
+              final disclosureScroll = find
+                  .ancestor(
+                    of: recipient,
+                    matching: find.byType(SingleChildScrollView),
+                  )
+                  .first;
+              expect(
+                tester.getRect(recipient).bottom,
+                lessThanOrEqualTo(tester.getRect(disclosureScroll).bottom),
+                reason:
+                    'The provider name must be fully visible before consent.',
+              );
+            } else {
+              expect(allowRect.center.dy, closeTo(declineRect.center.dy, .5));
+            }
             expect(allowRect.width, closeTo(declineRect.width, .5));
             expect(allowRect.overlaps(declineRect), isFalse);
             expect(tester.takeException(), isNull);
             if (!decision &&
-                scale == 1 &&
+                (scale == 1 || scale == 2.5) &&
                 platform == TargetPlatform.iOS &&
                 const bool.fromEnvironment('BIL_CAPTURE_CONSENT_REVIEW')) {
               final boundary = tester.renderObject<RenderRepaintBoundary>(
@@ -123,7 +157,7 @@ void main() {
                   format: ui.ImageByteFormat.png,
                 );
                 final file = File(
-                  'build/consent-layout-review/meal-photo-$language.png',
+                  'build/consent-layout-review/meal-photo-$language-${scale}x.png',
                 );
                 await file.parent.create(recursive: true);
                 await file.writeAsBytes(bytes!.buffer.asUint8List());

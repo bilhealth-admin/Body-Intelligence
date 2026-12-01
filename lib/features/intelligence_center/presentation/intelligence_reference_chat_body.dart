@@ -1,6 +1,7 @@
 part of 'intelligence_center_page.dart';
 
 const _coachComposerActionInk = Color(0xFF14243A);
+const _coachConversationMaxWidth = 760.0;
 
 extension _IntelligenceReferenceChatBody on _IntelligenceCenterPageState {
   Widget _buildReferenceChat(BuildContext context) {
@@ -58,14 +59,18 @@ extension _IntelligenceReferenceChatBody on _IntelligenceCenterPageState {
               alignment: Alignment.topCenter,
               child: Container(
                 width: double.infinity,
-                constraints: const BoxConstraints(maxWidth: 920),
+                constraints: const BoxConstraints(
+                  maxWidth: _coachConversationMaxWidth,
+                ),
                 clipBehavior: Clip.antiAlias,
                 decoration: const BoxDecoration(),
                 child: Column(
                   children: [
                     Center(
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 760),
+                        constraints: const BoxConstraints(
+                          maxWidth: _coachConversationMaxWidth,
+                        ),
                         child: SizedBox(
                           width: double.infinity,
                           child: _CoachHero(
@@ -150,7 +155,9 @@ extension _IntelligenceReferenceChatBody on _IntelligenceCenterPageState {
                     ),
                     Center(
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 760),
+                        constraints: const BoxConstraints(
+                          maxWidth: _coachConversationMaxWidth,
+                        ),
                         child: SizedBox(
                           width: double.infinity,
                           child: SafeArea(

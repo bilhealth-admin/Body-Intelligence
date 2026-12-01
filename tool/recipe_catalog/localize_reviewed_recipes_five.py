@@ -274,6 +274,30 @@ CORRECTED_INGREDIENTS_EN = {
 # follow translations already used by the surrounding reviewed corpus; no
 # network translation or nutrition data is involved.
 EXACT_ENGLISH_COPY_REPAIRS = {
+    ("ful-medames-tahini", "ar", "ingredients"): [
+        "500 غ فول",
+        "60 غ طحينة",
+        "150 غ طماطم",
+        "45 غ عصير ليمون",
+        "30 غ زيت زيتون",
+    ],
+    ("ful-medames-tahini", "ar", "steps"): [
+        "زِن المكونات وجهّزها: الفول والطحينة والطماطم وعصير الليمون وزيت الزيتون.",
+        "اطهِ المكونات على نار هادئة حتى تلين وتمتزج النكهات.",
+        "قسّم الوصفة إلى الحصص المذكورة وقدّمها.",
+    ],
+    ("jareesh-chicken", "ar", "steps"): [
+        "زِن المكونات وجهّزها: القمح وصدر الدجاج والزبادي والبصل.",
+        "اطهِ المكونات على نار هادئة حتى تلين وتمتزج النكهات.",
+        "قسّم الوصفة إلى الحصص المذكورة وقدّمها.",
+    ],
+    ("chicken-kabsa", "ar", "ingredients"): [
+        "420 غ أرز",
+        "900 غ صدر دجاج",
+        "250 غ طماطم",
+        "200 غ بصل",
+        "180 غ جزر",
+    ],
     ("jareesh-chicken", "ar", "ingredients"): [
         "420 جرام قمح",
         "700 جرام صدر دجاج",
@@ -698,35 +722,56 @@ def exact_english_copy_violations(
     return sorted(violations)
 
 
+# Some original text predates English localization and uses different spelling.
+# Bind those repairs to the exact older strings as well as the current English.
+LEGACY_ENGLISH_REPAIR_SOURCES = {
+    ("ful-medames-tahini", "ar", "ingredients"): [
+        "500 g fava beans", "60 g tahini", "150 g tomato", "45 g lemon juice", "30 g olive oil",
+    ],
+    ("ful-medames-tahini", "ar", "steps"): [
+        "Measure and prepare: fava beans, tahini, tomato, lemon juice, olive oil.",
+        "Simmer gently until the ingredients are tender and the flavours combine.",
+        "Divide into the stated servings and serve.",
+    ],
+    ("jareesh-chicken", "ar", "steps"): [
+        "Measure and prepare: wheat, chicken breast, yogurt, onion.",
+        "Simmer gently until the ingredients are tender and the flavours combine.",
+        "Divide into the stated servings and serve.",
+    ],
+    ("chicken-kabsa", "ar", "ingredients"): [
+        "420 g rice", "900 g chicken breast", "250 g tomato", "200 g onion", "180 g carrot",
+    ],
+}
+
+
+def repair_english_recipe_copy(record: dict, locale: str, field: str) -> bool:
+    recipe_id = record["canonicalId"]
+    key = (recipe_id, locale, field)
+    replacement = EXACT_ENGLISH_COPY_REPAIRS[key]
+    english = record["localizations"]["en"][field]
+    localization = record["localizations"].get(locale)
+    if localization is None:
+        raise RuntimeError(f"localization repair locale missing: {recipe_id}/{locale}")
+    current = localization[field]
+    changed = current != replacement
+    if changed:
+        if current != english and current != LEGACY_ENGLISH_REPAIR_SOURCES.get(key):
+            raise RuntimeError(f"localization repair source changed unexpectedly: {recipe_id}/{locale}/{field}")
+        if len(replacement) != len(current):
+            raise RuntimeError(f"localization repair array length mismatch: {recipe_id}/{locale}/{field}")
+        localization[field] = replacement
+    localization["translationStatus"] = "deterministic-localized"
+    return changed
+
+
 def repair_exact_english_copies(records: list[dict]) -> int:
     by_id = {record["canonicalId"]: record for record in records}
     repaired = 0
-    for key, replacement in EXACT_ENGLISH_COPY_REPAIRS.items():
-        recipe_id, locale, field = key
+    for recipe_id, locale, field in EXACT_ENGLISH_COPY_REPAIRS:
         record = by_id.get(recipe_id)
         if record is None:
             raise RuntimeError(f"localization repair recipe missing: {recipe_id}")
-        english = record["localizations"]["en"][field]
-        localization = record["localizations"].get(locale)
-        if localization is None:
-            raise RuntimeError(
-                f"localization repair locale missing: {recipe_id}/{locale}"
-            )
-        current = localization[field]
-        if current != replacement:
-            if current != english:
-                raise RuntimeError(
-                    "localization repair source changed unexpectedly: "
-                    f"{recipe_id}/{locale}/{field}"
-                )
-            if len(replacement) != len(current):
-                raise RuntimeError(
-                    "localization repair array length mismatch: "
-                    f"{recipe_id}/{locale}/{field}"
-                )
-            localization[field] = replacement
-            repaired += 1
-        localization["translationStatus"] = "deterministic-localized"
+        repaired += repair_english_recipe_copy(record, locale, field)
 
     violations = exact_english_copy_violations(records)
     if violations:

@@ -131,6 +131,83 @@ class CloudSyncStatusLine extends StatelessWidget {
   }
 }
 
+/// A single description of the current action for the compact More row.
+Widget cloudManualSyncInlineStatus(
+  BuildContext context,
+  CloudManualSyncStatus status, {
+  required bool recentlyCompleted,
+}) {
+  String tr(String en, String ar) => connectedHealthText(context, en, ar);
+  final latest = status.lastSuccessfulSyncAt;
+  final (String? text, Key? key) = switch (status) {
+    CloudManualSyncStatus(phase: CloudManualSyncPhase.syncing) => (
+      tr('Syncing…', 'تتم المزامنة…'),
+      null,
+    ),
+    CloudManualSyncStatus(phase: CloudManualSyncPhase.loading) => (
+      tr('Checking…', 'جارٍ التحقق…'),
+      null,
+    ),
+    CloudManualSyncStatus(reason: 'consentMissing') => (
+      tr('Enable cloud sync', 'فعّل المزامنة السحابية'),
+      null,
+    ),
+    CloudManualSyncStatus(reason: 'offline') => (
+      tr('Offline', 'غير متصل'),
+      null,
+    ),
+    CloudManualSyncStatus(reason: 'notAuthenticated') => (
+      tr('Sign in again', 'سجّل الدخول مجددًا'),
+      null,
+    ),
+    CloudManualSyncStatus(reason: 'localOwnerMismatch') => (
+      tr('Check account', 'تحقّق من الحساب'),
+      null,
+    ),
+    CloudManualSyncStatus(reason: 'entitlementMissing') => (
+      tr('Subscription required', 'الاشتراك مطلوب'),
+      null,
+    ),
+    CloudManualSyncStatus(reason: 'conflict_review_required') => (
+      tr('Review conflicts', 'راجع التعارضات'),
+      null,
+    ),
+    CloudManualSyncStatus(reason: 'progress_conflict_unresolved') => (
+      tr('Verification needed', 'يلزم التحقق'),
+      null,
+    ),
+    CloudManualSyncStatus(
+      reason: 'server_unsupported' || 'server_or_consent_unavailable',
+    ) =>
+      (tr('Restore unavailable', 'الاستعادة غير متاحة'), null),
+    CloudManualSyncStatus(phase: CloudManualSyncPhase.unavailable) => (
+      context.strings.text('Unavailable'),
+      null,
+    ),
+    _ when status.reason != null => (
+      tr('Partial sync · Retry', 'مزامنة جزئية · أعد المحاولة'),
+      null,
+    ),
+    _ when recentlyCompleted => (tr('Synced', 'تمت المزامنة'), null),
+    _ when latest != null => (
+      '${tr('Last synced', 'آخر مزامنة')}: ${TimeOfDay.fromDateTime(latest.toLocal()).format(context)}',
+      const Key('cloud-last-successful-sync-value'),
+    ),
+    _ => (null, null),
+  };
+  if (text == null) return const SizedBox.shrink();
+  return Semantics(
+    liveRegion: true,
+    child: Text(
+      text,
+      key: key ?? const Key('more-inline-cloud-sync-status'),
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+        color: Theme.of(context).colorScheme.onSurface,
+      ),
+    ),
+  );
+}
+
 /// Same truthful result message across More and Sharing & Privacy.
 /// This maps known *outcome categories*, never echoes a server exception or
 /// a health record. A failed/partial run never claims completed backup.

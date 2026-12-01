@@ -1,4 +1,3 @@
-import '../../../shared/widgets/bil_pearl_material.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -6,9 +5,13 @@ import 'package:flutter/foundation.dart';
 
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/localization/runtime_copy_check_in.dart';
+import '../../../app/localization/runtime_copy_meal_voice.dart';
 import '../../../app/localization/runtime_copy_voice_status.dart';
 import '../../../app/services/runtime_permission_policy.dart';
 import '../../../core/units/measurement_units.dart';
+import '../../../shared/widgets/bil_permission_content.dart';
+import '../../../shared/widgets/bil_pearl_alert_dialog.dart';
+import '../../../shared/widgets/bil_permission_recovery_dialog.dart';
 import '../../nutrition/services/bil_speech_to_text.dart';
 import '../../nutrition/services/meal_voice_session.dart';
 import '../../nutrition/presentation/bil_meal_voice_session_panel.dart';
@@ -16,6 +19,8 @@ import '../../nutrition/presentation/bil_meal_voice_capture_dialog.dart';
 import 'spoken_weight_parser.dart';
 
 export 'spoken_weight_parser.dart';
+
+enum _WeightInputAction { listen, type, settings }
 
 typedef WeightVoicePermissionGate = Future<bool> Function(BuildContext context);
 
@@ -69,10 +74,14 @@ final class WeightVoiceInputService {
       }
       if (!context.mounted) return null;
       final gate = permissionGate;
-      final permissionGranted = gate == null
-          ? await _ensurePermission(context)
-          : await gate(context);
-      if (!permissionGranted || !context.mounted) return null;
+      if (gate == null) {
+        final action = await _ensurePermission(context);
+        if (!context.mounted || action == null) return null;
+        if (action == _WeightInputAction.type)
+          return await _typeWeight(context, fallbackSystem);
+      } else if (!await gate(context) || !context.mounted) {
+        return null;
+      }
       var reviewUnit = fallbackSystem == MeasurementSystem.metric
           ? SpokenWeightUnit.kilograms
           : SpokenWeightUnit.pounds;
@@ -151,7 +160,7 @@ final class WeightVoiceInputService {
               ),
               unitLabel: reviewUnit == SpokenWeightUnit.kilograms ? 'kg' : 'lb',
               error: model.failure != null
-                  ? context.strings.text('Voice input unavailable')
+                  ? '${MealVoiceRuntimeCopy.resolve(MealVoiceCopyKey.unavailable, Localizations.localeOf(context).toLanguageTag())}. ${_checkInLabel(context, 'Enter weight')}'
                   : model.phase == MealVoicePhase.review && candidate == null
                   ? _invalidWeightText(context)
                   : null,
@@ -190,7 +199,12 @@ final class WeightVoiceInputService {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(context.strings.text('Voice input unavailable')),
+            content: Text(
+              MealVoiceRuntimeCopy.resolve(
+                MealVoiceCopyKey.unavailable,
+                Localizations.localeOf(context).toLanguageTag(),
+              ),
+            ),
           ),
         );
       }
@@ -319,107 +333,144 @@ final class WeightVoiceInputService {
     'uk': 'ua',
   };
 
-  Future<bool> _ensurePermission(BuildContext context) async {
+  static String _checkInLabel(BuildContext context, String source) =>
+      CheckInRuntimeCopy.resolve(
+        source,
+        Localizations.localeOf(context).toLanguageTag(),
+      ) ??
+      context.strings.text(source);
+
+  Future<SpokenWeightCandidate?> _typeWeight(
+    BuildContext context,
+    MeasurementSystem system,
+  ) {
+    var draft = '';
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    return showDialog<SpokenWeightCandidate>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setState) {
+          final candidate = SpokenWeightParser.parse(
+            draft,
+            fallbackSystem: system,
+            localeTag: locale,
+          );
+          return BilPearlAlertDialog(
+            title: Text(_checkInLabel(context, 'Enter weight')),
+            content: TextField(
+              key: const Key('typed-weight-review-field'),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText: context.strings.text('Weight'),
+                suffixText: system == MeasurementSystem.metric ? 'kg' : 'lb',
+                errorText: draft.trim().isNotEmpty && candidate == null
+                    ? _invalidWeightText(context)
+                    : null,
+              ),
+              onChanged: (value) => setState(() => draft = value),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: Text(context.strings.text('Cancel')),
+              ),
+              FilledButton(
+                onPressed: candidate == null
+                    ? null
+                    : () => Navigator.pop(dialogContext, candidate),
+                child: Text(_checkInLabel(context, 'Apply')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<_WeightInputAction?> _ensurePermission(BuildContext context) async {
     const policy = BilRuntimePermissionPolicy();
-    final microphoneState = await policy.status(
+    final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
+    for (final capability in [
       BilRuntimeCapability.microphone,
-    );
-    BilRuntimePermissionState? speechRecognitionState;
-    if (defaultTargetPlatform == TargetPlatform.iOS &&
-        microphoneState == BilRuntimePermissionState.granted) {
-      speechRecognitionState = await policy.status(
-        BilRuntimeCapability.speechRecognition,
-      );
-    }
-    final decision = weightVoiceEffectivePermission(
-      platform: defaultTargetPlatform,
-      microphoneState: microphoneState,
-      speechRecognitionState: speechRecognitionState,
-    );
-    final capability = decision.capability;
-    final current = decision.state;
-    if (current == BilRuntimePermissionState.granted) return true;
-    if (!context.mounted) return false;
-    if (current == BilRuntimePermissionState.permanentlyDenied ||
-        current == BilRuntimePermissionState.restricted) {
-      if (defaultTargetPlatform == TargetPlatform.iOS) {
-        await policy.openSettings();
-        return false;
+      if (isIOS) BilRuntimeCapability.speechRecognition,
+    ]) {
+      var state = await policy.status(capability);
+      if (!context.mounted) return null;
+      if (state == BilRuntimePermissionState.granted) continue;
+      final speech = capability == BilRuntimeCapability.speechRecognition;
+      final icon = speech
+          ? Icons.record_voice_over_outlined
+          : Icons.mic_none_rounded;
+      if (state == BilRuntimePermissionState.denied) {
+        if (!isIOS) {
+          final proceed = await showBilPearlPermissionDecision(
+            context,
+            illustrationIcon: icon,
+            title: context.strings.text('Allow voice input for this action?'),
+            description: context.strings.text(
+              'BIL starts listening only after you choose voice weight entry. Review the recognized value before saving.',
+            ),
+            cancelLabel: context.strings.text('Not now'),
+            confirmLabel: context.strings.text('Continue'),
+          );
+          if (!proceed || !context.mounted) return null;
+        }
+        state = await policy.request(capability);
+        if (!context.mounted) return null;
+        if (state == BilRuntimePermissionState.granted) continue;
       }
-      final open = await showDialog<bool>(
+      final restricted = state == BilRuntimePermissionState.restricted;
+      final arabic = Localizations.localeOf(context).languageCode == 'ar';
+      final title = arabic
+          ? (speech ? 'التعرّف على الكلام' : 'الميكروفون')
+          : context.strings.text(speech ? 'Speech recognition' : 'Microphone');
+      final description = restricted
+          ? (arabic
+                ? 'مقيّد من النظام'
+                : context.strings.text('Restricted by the system'))
+          : arabic
+          ? (speech
+                ? 'إذن التعرّف على الكلام متوقف. يمكنك فتح الإعدادات لتفعيله أو كتابة وزنك هنا.'
+                : 'إذن الميكروفون متوقف. يمكنك فتح الإعدادات لتفعيله أو كتابة وزنك هنا.')
+          : context.strings.text(weightVoiceSettingsRecoverySource(capability));
+      final action = await showDialog<_WeightInputAction>(
         context: context,
-        builder: (dialogContext) => BilPearlMaterialAlertDialog(
-          title: Text(context.strings.text('Voice input unavailable')),
-          content: Text(
-            context.strings.text(weightVoiceSettingsRecoverySource(capability)),
-          ),
+        builder: (dialogContext) => BilPearlAlertDialog(
+          title: Text(title),
+          content: BilPermissionContent(icon: icon, child: Text(description)),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: Text(context.strings.text('Not now')),
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(context.strings.text('Cancel')),
             ),
+            if (!restricted)
+              TextButton(
+                onPressed: () =>
+                    Navigator.pop(dialogContext, _WeightInputAction.settings),
+                child: Text(
+                  MealVoiceRuntimeCopy.resolve(
+                    MealVoiceCopyKey.openSettings,
+                    Localizations.localeOf(context).toLanguageTag(),
+                  ),
+                ),
+              ),
             FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(context.strings.text('Open system settings')),
+              onPressed: () =>
+                  Navigator.pop(dialogContext, _WeightInputAction.type),
+              child: Text(_checkInLabel(context, 'Enter weight')),
             ),
           ],
         ),
       );
-      if (open == true) await policy.openSettings();
-      return false;
-    }
-
-    // The voice button is already the user's contextual action on iOS. Ask
-    // Apple's native permission sheet immediately; an in-app rationale in
-    // front of it is treated as a pre-permission prompt during review.
-    if (defaultTargetPlatform == TargetPlatform.iOS) {
-      final granted =
-          await policy.request(capability) == BilRuntimePermissionState.granted;
-      if (!granted || capability != BilRuntimeCapability.microphone) {
-        return granted;
+      if (!context.mounted) return null;
+      if (action == _WeightInputAction.settings) {
+        await policy.openSettings();
+        return null;
       }
-      // iOS requests speech recognition separately after microphone access.
-      if (!context.mounted) return false;
-      return await _ensurePermission(context);
+      return action;
     }
-
-    final proceed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => BilPearlMaterialAlertDialog(
-        title: Text(
-          context.strings.text(
-            capability == BilRuntimeCapability.speechRecognition
-                ? 'Allow speech recognition for this action?'
-                : 'Allow voice input for this action?',
-          ),
-        ),
-        content: Text(
-          context.strings.text(
-            capability == BilRuntimeCapability.speechRecognition
-                ? 'BIL uses speech recognition only after you choose voice weight entry. Review the recognized value before saving.'
-                : 'BIL starts listening only after you choose voice weight entry. Review the recognized value before saving.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(context.strings.text('Not now')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(context.strings.text('Continue')),
-          ),
-        ],
-      ),
-    );
-    if (proceed != true) return false;
-    final granted =
-        await policy.request(capability) == BilRuntimePermissionState.granted;
-    if (!granted || capability != BilRuntimeCapability.microphone) {
-      return granted;
-    }
-    if (defaultTargetPlatform != TargetPlatform.iOS) return true;
-    if (!context.mounted) return false;
-    return await _ensurePermission(context);
+    return _WeightInputAction.listen;
   }
 }

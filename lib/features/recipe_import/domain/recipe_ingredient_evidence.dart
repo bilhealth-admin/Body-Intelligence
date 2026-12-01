@@ -1,3 +1,5 @@
+import '../../nutrition/services/food_search_normalizer.dart';
+
 /// A conservative rejection check, not nutritional verification. A source ID
 /// that exists can still refer to a different food/preparation.
 abstract final class RecipeIngredientEvidence {
@@ -74,6 +76,50 @@ abstract final class RecipeIngredientEvidence {
     if (name.contains(' raw ') && description.contains(' cooked ')) return true;
     if (name.contains(' cooked ') && description.contains(' raw ')) return true;
     return false;
+  }
+
+  static bool hasPreparationMismatch(
+    String ingredient,
+    String source, {
+    String? localizedSource,
+  }) {
+    final requested = _preparation(ingredient);
+    final documented =
+        _preparation(source) ?? _preparation(localizedSource ?? '');
+    return requested != null && documented != null && requested != documented;
+  }
+
+  static bool? _preparation(String description) {
+    final normalized = FoodSearchNormalizer.normalize(description);
+    if (' $normalized '.contains(' not cooked ') ||
+        RegExp(r'(?:^| )غير (?:ال)?مطبوخه?(?: |$)').hasMatch(normalized)) {
+      return false;
+    }
+    final tokens = normalized
+        .split(' ')
+        .map((token) => token.startsWith('ال') ? token.substring(2) : token);
+    const raw = {'raw', 'uncooked', 'ني', 'نيه', 'نيي', 'نييه', 'نيء'};
+    const cooked = {
+      'cooked',
+      'boiled',
+      'roasted',
+      'baked',
+      'grilled',
+      'fried',
+      'مطبوخ',
+      'مطبوخه',
+      'مطهو',
+      'مطهوه',
+      'مسلوق',
+      'مسلوقه',
+      'مشوي',
+      'مشويه',
+      'مقلي',
+      'مقليه',
+    };
+    final hasRaw = tokens.any(raw.contains);
+    final hasCooked = tokens.any(cooked.contains);
+    return hasRaw == hasCooked ? null : hasCooked;
   }
 
   static bool ingredientNeedsReview(Map value) {

@@ -323,7 +323,27 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(gateway.loadCalls, 1);
-      await tester.tap(find.text('Open system settings'));
+      final reviewAccess = find.byKey(
+        const Key('connected-health-review-access'),
+      );
+      await tester.scrollUntilVisible(
+        reviewAccess,
+        120,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView).first,
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(
+        find.descendant(
+          of: reviewAccess,
+          matching: find.text('Open Health Connect settings'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(reviewAccess);
       await tester.pump();
       expect(gateway.openSettingsCalls, 1);
 
@@ -337,6 +357,7 @@ void main() {
       observer.didChangeAppLifecycleState(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
       expect(gateway.loadCalls, 2);
+      expect(gateway.permissionCalls, 0);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 1));
@@ -649,6 +670,7 @@ final class _DelayedRefreshGateway implements ConnectedHealthGateway {
 final class _SettingsGateway implements ConnectedHealthGateway {
   int loadCalls = 0;
   int openSettingsCalls = 0;
+  int permissionCalls = 0;
 
   @override
   Future<ConnectedHealthSnapshot> load() async {
@@ -662,8 +684,10 @@ final class _SettingsGateway implements ConnectedHealthGateway {
   }
 
   @override
-  Future<ConnectedHealthSnapshot> requestPermissions() async =>
-      _permissionDeniedSnapshot;
+  Future<ConnectedHealthSnapshot> requestPermissions() async {
+    permissionCalls += 1;
+    return _permissionDeniedSnapshot;
+  }
 
   @override
   Future<ConnectedHealthSnapshot> requestWeightWritePermission() async =>

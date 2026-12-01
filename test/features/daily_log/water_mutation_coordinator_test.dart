@@ -30,6 +30,36 @@ void main() {
 
   tearDown(() => database.close());
 
+  test(
+    'the visit check holds the mutation slot and a rejected visit writes nothing',
+    () async {
+      final repository = WaterRepository(database);
+      final date = DateTime(2026, 8, 14, 10);
+      final check = Completer<bool>();
+      final coordinator = WaterMutationCoordinator(onBusyChanged: (_) {});
+      final first = coordinator.add(
+        repository: repository,
+        occurredAt: date,
+        amountMl: 237,
+        canWrite: () => check.future,
+      );
+
+      expect(coordinator.busy, isTrue);
+      expect(
+        await coordinator.add(
+          repository: repository,
+          occurredAt: date,
+          amountMl: 237,
+        ),
+        WaterMutationOutcome.alreadyBusy,
+      );
+      check.complete(false);
+      expect(await first, WaterMutationOutcome.skipped);
+      expect(coordinator.busy, isFalse);
+      expect(await repository.totalForDay(date), 0);
+    },
+  );
+
   test('pending mutation is single-flight and unlocks after failure', () async {
     final repository = _ControlledWaterRepository(database);
     final busyStates = <bool>[];

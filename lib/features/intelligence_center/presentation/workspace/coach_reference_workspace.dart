@@ -52,8 +52,9 @@ class CoachReferenceWorkspace extends ConsumerWidget {
     String t(String en, String arabic) => intelligenceText(context, en, arabic);
     final paidPlan = ref.watch(coachOverviewPaidLabelProvider);
     // Same server-authoritative quota decision as the existing Coach gate.
-    // Verified paid Boost can grant Coach access without a subscription.
+    // Independent verified credit can fund Coach without a subscription.
     final unlocked = ref.watch(coachOverviewCreditAccessProvider);
+    final usesEarnedGold = ref.watch(coachOverviewEarnedGoldAccessProvider);
     final paidLabel = paidPlan != null;
     final name = snapshot?.minimalIdentity['displayName']?.toString();
     final date =
@@ -139,6 +140,7 @@ class CoachReferenceWorkspace extends ConsumerWidget {
               name: name,
               paidLabel: paidLabel,
               unlocked: unlocked,
+              usesEarnedGold: usesEarnedGold,
               paidPlan: paidPlan,
               onExit: onExit,
               onChat: onChat,

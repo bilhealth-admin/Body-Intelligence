@@ -11,7 +11,7 @@ void main() {
     expect(
       source,
       contains(
-        'showDialog<double>(\n'
+        'showDialog<String>(\n'
         '      context: context,\n'
         '      builder: (dialogContext) => BilPearlMaterialAlertDialog(',
       ),
@@ -21,11 +21,7 @@ void main() {
 
     expect(
       source,
-      contains(
-        'onPressed: () => Navigator.pop(\n'
-        '              dialogContext,\n'
-        "              double.tryParse(controller.text.replaceAll(',', '.')),",
-      ),
+      contains('onPressed: () => Navigator.pop(dialogContext, quantityText)'),
     );
   });
 

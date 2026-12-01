@@ -88,10 +88,12 @@ extension _FastingTimerActions on _FastingTimerPageState {
     final current = session;
     if (current == null) return;
     _updateState(() => busy = true);
+    final endedAt = DateTime.now();
     final entry = FastingHistoryEntry(
       startedAt: current.startedAt,
-      endedAt: DateTime.now(),
+      endedAt: endedAt,
       targetHours: current.targetHours,
+      endedDayKey: dayKeyFor(endedAt),
     );
     final nextHistory = FastingHistoryCodec.prepend(entry, history);
     final prefs = ref.read(preferencesRepositoryProvider);

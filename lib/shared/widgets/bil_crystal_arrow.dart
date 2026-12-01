@@ -17,6 +17,7 @@ class BilCrystalArrow extends StatelessWidget {
   }) : assert(extent > 0);
 
   static const double diameter = 48;
+  static const double backDiameter = 44;
 
   final Widget child;
   final double extent;
@@ -35,6 +36,9 @@ class BilCrystalArrow extends StatelessWidget {
     }
     final theme = Theme.of(context);
     final media = MediaQuery.maybeOf(context);
+    final visualExtent = child is BackButtonIcon && extent == diameter
+        ? backDiameter
+        : extent;
     // Pearl composer controls deliberately use the same navy ink in both
     // themes. Keep that existing ink and its light crystal surface, instead
     // of recoloring a protected composer glyph when the surrounding page is dark.
@@ -112,7 +116,7 @@ class BilCrystalArrow extends StatelessWidget {
     );
 
     final bubble = SizedBox.square(
-      dimension: extent,
+      dimension: visualExtent,
       child: DecoratedBox(
         decoration: BoxDecoration(
           shape: BoxShape.circle,
@@ -146,10 +150,10 @@ class BilCrystalArrow extends StatelessWidget {
             child: IgnorePointer(
               child: Center(
                 child: OverflowBox(
-                  minWidth: extent,
-                  maxWidth: extent,
-                  minHeight: extent,
-                  maxHeight: extent,
+                  minWidth: visualExtent,
+                  maxWidth: visualExtent,
+                  minHeight: visualExtent,
+                  maxHeight: visualExtent,
                   child: bubble,
                 ),
               ),
@@ -166,7 +170,7 @@ class BilCrystalArrow extends StatelessWidget {
     );
     return reserveSpace
         ? SizedBox.square(
-            dimension: extent,
+            dimension: visualExtent,
             child: Center(child: surface),
           )
         : surface;

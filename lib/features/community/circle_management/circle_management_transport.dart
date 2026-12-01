@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/community_repository.dart';
+import '../services/community_owner_operation.dart';
 import 'circle_management_models.dart';
 
 class CircleOwnerIdentity {
@@ -52,8 +53,13 @@ class RepositoryCircleManagementTransport implements CircleManagementTransport {
   );
 
   @override
-  Stream<CircleOwnerIdentity> get ownerEvents =>
-      _client.auth.onAuthStateChange.map((state) => _identity(state.session));
+  Stream<CircleOwnerIdentity> get ownerEvents {
+    final auth = _client.auth;
+    return auth.onAuthStateChange.map(
+      (state) =>
+          _identity(communityOwnerEventSession(state, auth.currentSession)),
+    );
+  }
 
   @override
   Future<T> runForOwner<T>({

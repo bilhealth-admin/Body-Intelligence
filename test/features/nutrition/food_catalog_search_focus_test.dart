@@ -231,6 +231,60 @@ void main() {
     await _typeOneCharacterAtATime(tester, editor, '\u063a\u0630\u0627\u0621');
   });
 
+  for (final scenario in const [
+    (
+      language: 'en',
+      tab: 'Favorites',
+      query: 'zzmissingfood',
+      noMatch: 'No local food matches this search',
+    ),
+    (
+      language: 'en',
+      tab: 'Recent',
+      query: 'zzmissingfood',
+      noMatch: 'No local food matches this search',
+    ),
+    (
+      language: 'ar',
+      tab: 'المفضلة',
+      query: 'صنف غير موجود',
+      noMatch: 'لا يوجد طعام محلي يطابق هذا البحث',
+    ),
+    (
+      language: 'ar',
+      tab: 'الأخيرة',
+      query: 'صنف غير موجود',
+      noMatch: 'لا يوجد طعام محلي يطابق هذا البحث',
+    ),
+  ]) {
+    testWidgets(
+      '${scenario.language} no-match search after opening ${scenario.tab}',
+      (tester) async {
+        final authority = await _mountCatalog(
+          tester,
+          locale: Locale(scenario.language),
+        );
+        final tab = find.text(scenario.tab);
+        await tester.ensureVisible(tab);
+        await tester.tap(tab);
+        await tester.pumpAndSettle();
+        expect(find.text(scenario.noMatch), findsNothing);
+
+        final editor = await _focusOnce(tester);
+        await _typeOneCharacterAtATime(tester, editor, scenario.query);
+        await tester.pumpAndSettle();
+        expect(authority.queries.last, scenario.query);
+        expect(find.byKey(const Key('food-browse-filters')), findsNothing);
+        expect(find.text(scenario.noMatch), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('food-search-clear')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('food-browse-filters')), findsOneWidget);
+        expect(find.text(scenario.noMatch), findsNothing);
+      },
+    );
+  }
+
   testWidgets('small large-text catalog keeps editing through hero changes', (
     tester,
   ) async {

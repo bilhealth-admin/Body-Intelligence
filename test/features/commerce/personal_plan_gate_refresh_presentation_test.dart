@@ -38,9 +38,9 @@ void main() {
             expect(find.byKey(_ctaKey), findsNothing);
             expect(find.byKey(_protectedKey), findsNothing);
             fixture.requests.single.complete(_free());
-            await tester.pump();
-            await tester.pump();
-            await tester.pump(const Duration(milliseconds: 200));
+            // Capture the settled public gate. Otherwise the 30s refresh
+            // pump also completes its initial bottom-to-top entrance.
+            await tester.pumpAndSettle();
             final originalElement = tester.element(find.byKey(_ctaKey));
             final originalRect = tester.getRect(find.byKey(_ctaKey));
             final originalLabel = tester

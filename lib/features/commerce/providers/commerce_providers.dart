@@ -418,9 +418,18 @@ final aiCoachCreditAccessProvider = FutureProvider<bool>((ref) async {
         .read(aiCoachUsageStatusLoaderProvider)()
         .timeout(const Duration(seconds: 10));
     if (!current()) throw StateError('ai_usage_status_superseded');
-    final access = verifiedAiCoachAccessFromUsageStatus(value);
-    if (access == null) throw StateError('ai_usage_status_unavailable');
+    final amounts = AiCoachUsageCredits.fromStatus(value);
+    if (amounts == null) {
+      if (AiCoachUsageCredits.hasFundingFields(value)) {
+        snapshot.verifiedAccess = null;
+        snapshot.verifiedEarnedGoldRemaining = null;
+        throw InvalidAiCoachFunding();
+      }
+      throw StateError('ai_usage_status_unavailable');
+    }
+    final access = amounts.canReserve;
     snapshot.verifiedAccess = access;
+    snapshot.verifiedEarnedGoldRemaining = amounts.earnedGoldRemaining;
     snapshot.prepaidProof = VerifiedPrepaidAiCredit.fromUsageStatus(
       value,
       ownerId: ownerId,

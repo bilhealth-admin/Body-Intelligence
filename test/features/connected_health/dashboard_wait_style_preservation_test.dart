@@ -106,6 +106,8 @@ Widget _subject(
   _NoNativeBle ble, {
   required bool dashboardCompact,
   bool reducedMotion = false,
+  Locale locale = const Locale('en'),
+  double textScale = 1,
 }) => ProviderScope(
   overrides: [
     connectedHealthProvider.overrideWith((ref) => controller),
@@ -114,10 +116,13 @@ Widget _subject(
   ],
   child: MaterialApp(
     builder: (context, child) => MediaQuery(
-      data: MediaQuery.of(context).copyWith(disableAnimations: reducedMotion),
+      data: MediaQuery.of(context).copyWith(
+        disableAnimations: reducedMotion,
+        textScaler: TextScaler.linear(textScale),
+      ),
       child: child!,
     ),
-    locale: const Locale('en'),
+    locale: locale,
     supportedLocales: AppLocalizations.supportedLocales,
     localizationsDelegates: const [
       AppLocalizations.delegate,
@@ -129,7 +134,7 @@ Widget _subject(
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: ConnectedHealthCard(
-          languageCode: 'en',
+          languageCode: locale.languageCode,
           compact: dashboardCompact,
           dashboardCompact: dashboardCompact,
         ),
@@ -165,6 +170,72 @@ void _expectNeutralWait(WidgetTester tester, Finder parent, double size) {
 }
 
 void main() {
+  test(
+    'verified scale batch retains its sync time without adding watch readings',
+    () {
+      final deniedHealth = _snapshot.copyWith(
+        status: ConnectedHealthStatus.permissionDenied,
+        androidReadPermissionGranted: false,
+      );
+      final receivedAt = _now.toUtc().add(const Duration(minutes: 5));
+      for (final (kind, value, unit) in [
+        ('weight', 79, 'kg'),
+        ('body_fat', 23, '%'),
+      ]) {
+        final projected = dashboardWatchSnapshot(
+          deniedHealth,
+          FitnessDeviceSnapshot(
+            status: FitnessDeviceConnectionStatus.connected,
+            connectedDeviceId: 'fixture-scale',
+            measurements: [
+              {
+                'kind': kind,
+                'value': value,
+                'unit': unit,
+                'observedAt': _now.toUtc().toIso8601String(),
+              },
+            ],
+            lastMeasurementAt: receivedAt,
+          ),
+        );
+        expect(liveHealthWatchCanShowMetrics(projected), isTrue);
+        expect(projected.lastSyncAt, receivedAt);
+        expect(projected.signals, isEmpty);
+      }
+    },
+  );
+
+  test(
+    'invalid or disconnected scale data cannot replace a Health sync time',
+    () {
+      final deviceAt = _now.toUtc().add(const Duration(minutes: 5));
+      for (final (status, unit, failure) in [
+        (FitnessDeviceConnectionStatus.connected, 'lb', null),
+        (FitnessDeviceConnectionStatus.failed, 'kg', null),
+        (FitnessDeviceConnectionStatus.connected, 'kg', 'fixture-read-failed'),
+      ]) {
+        final projected = dashboardWatchSnapshot(
+          _snapshot,
+          FitnessDeviceSnapshot(
+            status: status,
+            connectedDeviceId: 'fixture-scale',
+            failureCode: failure,
+            measurements: [
+              {
+                'kind': 'weight',
+                'value': 79,
+                'unit': unit,
+                'observedAt': deviceAt.toIso8601String(),
+              },
+            ],
+            lastMeasurementAt: deviceAt,
+          ),
+        );
+        expect(projected.lastSyncAt, _snapshot.lastSyncAt);
+      }
+    },
+  );
+
   for (final width in [360.0, 1024.0]) {
     testWidgets(
       'Dashboard health loading uses a neutral pending read at width $width',
@@ -262,6 +333,131 @@ void main() {
           }
         },
       );
+    }
+  }
+
+  for (final locale in const [Locale('en'), Locale('ar')]) {
+    final isAr = locale.languageCode == 'ar';
+    final later = _now.add(const Duration(minutes: 1));
+    final replies = <(String, ConnectedHealthSnapshot, String)>[
+      (
+        'completed',
+        _snapshot.copyWith(lastSyncAt: later, deviceVerified: true),
+        isAr ? 'تمت المزامنة' : 'Synced',
+      ),
+      (
+        'no records',
+        ConnectedHealthSnapshot(
+          status: ConnectedHealthStatus.authorizationRequested,
+          platformSource: 'Apple Health',
+          availableSources: const ['Apple Health'],
+          signals: const [],
+          importedCount: 0,
+          lastSyncAt: later,
+          failureCode: null,
+        ),
+        isAr ? 'لا توجد سجلات' : 'No records',
+      ),
+      (
+        'cached empty',
+        _snapshot.copyWith(
+          status: ConnectedHealthStatus.degraded,
+          failureCode: 'health_sync_empty_result_cache_preserved',
+        ),
+        isAr ? 'لا توجد سجلات جديدة' : 'No new records',
+      ),
+      (
+        'access missing',
+        _snapshot.copyWith(
+          status: ConnectedHealthStatus.permissionDenied,
+          androidReadPermissionGranted: false,
+        ),
+        isAr ? 'يلزم إذن الوصول' : 'Access needed',
+      ),
+      (
+        'partial',
+        _snapshot.copyWith(
+          status: ConnectedHealthStatus.degraded,
+          failureCode: 'health_history_sync_incomplete',
+        ),
+        isAr ? 'مزامنة جزئية · أعد المحاولة' : 'Partial sync · Retry',
+      ),
+      (
+        'failure',
+        _snapshot.copyWith(
+          status: ConnectedHealthStatus.degraded,
+          failureCode: 'health_sync_timed_out',
+        ),
+        isAr ? 'تعذرت المزامنة · أعد المحاولة' : 'Sync failed · Retry',
+      ),
+    ];
+    for (final (name, reply, label) in replies) {
+      testWidgets('${locale.languageCode} watch shows inline $name at 200%', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(390, 950);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final gateway = _Gateway();
+        final controller = ConnectedHealthController(gateway);
+        final ble = _NoNativeBle();
+        await controller.refresh();
+        try {
+          await tester.pumpWidget(
+            _subject(
+              controller,
+              ble,
+              dashboardCompact: true,
+              locale: locale,
+              textScale: 2,
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 80));
+          final action = find.byKey(const Key('dashboard-fitness-last-sync'));
+          await tester.ensureVisible(action);
+          await tester.tap(action);
+          await tester.pump(const Duration(milliseconds: 80));
+          expect(
+            find.text(isAr ? 'تتم المزامنة…' : 'Synchronizing…'),
+            findsOneWidget,
+          );
+          gateway.pendingSync.complete(reply);
+          await tester.pump(const Duration(milliseconds: 80));
+          expect(
+            find.descendant(of: action, matching: find.text(label)),
+            findsOneWidget,
+          );
+          expect(find.byType(SnackBar), findsNothing);
+          expect(gateway.syncs, 1);
+          expect(gateway.permissionActions, 0);
+          expect(ble.calls, 0);
+          expect(tester.takeException(), isNull);
+          if (name == 'cached empty') {
+            expect(controller.state.value?.lastSyncAt, _now);
+            expect(controller.state.value?.signals, _snapshot.signals);
+          }
+          if (name == 'completed') {
+            await tester.pump(const Duration(seconds: 4));
+            expect(find.text(label), findsNothing);
+            final time = TimeOfDay.fromDateTime(
+              later.toLocal(),
+            ).format(tester.element(action));
+            expect(
+              find.descendant(
+                of: action,
+                matching: find.text(
+                  '${isAr ? 'آخر مزامنة' : 'Last sync'}  $time',
+                ),
+              ),
+              findsOneWidget,
+            );
+          }
+        } finally {
+          gateway.finishPending();
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+        }
+      });
     }
   }
 

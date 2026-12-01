@@ -20,8 +20,12 @@ void main() {
     final source = _librarySource('lib/features/daily_log/daily_log_page.dart');
 
     expect(source, contains('today.year + 1'));
-    expect(source, contains('date.subtract('));
-    expect(source, contains('date.add('));
+    final controls = File(
+      'lib/features/daily_log/presentation/diary_calendar_navigation.dart',
+    ).readAsStringSync();
+    expect(controls, contains('DateUtils.addDaysToDate(day, delta)'));
+    expect(controls, contains('step(-1)'));
+    expect(controls, contains('step(1)'));
     expect(source, contains('lastDate: latestPlannableDate'));
 
     final mutations = File(
@@ -70,9 +74,7 @@ void main() {
   test(
     'meal logging opens a focused meal page without duplicate capture UI',
     () {
-      final page = File(
-        'lib/features/daily_log/daily_log_page.dart',
-      ).readAsStringSync();
+      final page = _librarySource('lib/features/daily_log/daily_log_page.dart');
       final entry = File(
         'lib/features/daily_log/daily_log_meal_entry.dart',
       ).readAsStringSync();
@@ -117,28 +119,44 @@ void main() {
     expect(checkIn, contains('showCheckmark: false'));
   });
 
-  test('workout library exposes verified inventory and programs together', () {
-    final source = File(
+  test('workout library exposes catalog videos and a programs action', () {
+    final page = File(
+      'lib/features/wellness/presentation/bil_workout_routines_page.dart',
+    ).readAsStringSync();
+    final library = File(
       'lib/features/wellness/presentation/bil_workout_routines_library.dart',
     ).readAsStringSync();
+    final wall = File(
+      'lib/features/wellness/presentation/bil_workout_videos_wall.dart',
+    ).readAsStringSync();
 
+    expect(library, contains("ValueKey('workout-video-library-header')"));
+    expect(library, contains("'Search verified workouts'"));
     expect(
-      RegExp(
-        r'wellnessVerifiedWorkoutVideoCount\s*\(\s*context\s*,\s*verifiedVideoCount\s*,?\s*\)',
-      ).allMatches(source),
-      hasLength(1),
+      library,
+      contains(
+        RegExp(r"ValueKey\(\s*'workout-video-pack-not-installed'\s*,?\s*\)"),
+      ),
     );
+    expect(library, contains('catalogItems: items'));
+    expect(library, contains('visibleItems: visible'));
+    expect(wall, contains('canonicalWorkoutVideoPayloads('));
+    expect(wall, contains('totalCount: section.items.length'));
     expect(
       RegExp(
         r'''["'][^"'\r\n]*\$(?:\{[A-Za-z_]\w*\}|[A-Za-z_]\w*)[^"'\r\n]*\bvideos?\b[^"'\r\n]*["']|["'][^"'\r\n]*\bvideos?\b[^"'\r\n]*\$(?:\{[A-Za-z_]\w*\}|[A-Za-z_]\w*)[^"'\r\n]*["']''',
         caseSensitive: false,
-      ).allMatches(source),
+      ).allMatches('$page\n$library'),
       isEmpty,
     );
-    expect(source, contains("'Verified workout video library'"));
-    expect(source, isNot(contains("'300+ home workout videos'")));
-    expect(source, contains("ValueKey('workout-programs-inline-action')"));
-    expect(source, contains("context.push('/wellness/workouts/log')"));
+    expect(library, isNot(contains("'300+ home workout videos'")));
+    expect(page, contains("ValueKey('workout-library-options')"));
+    expect(page, contains("ValueKey('workout-programs-action')"));
+    expect(page, contains('value: _WorkoutLibraryAction.programs'));
+    expect(
+      page,
+      contains("_WorkoutLibraryAction.programs => '/wellness/workouts/log'"),
+    );
   });
 
   test('dashboard uses shared value locks without repeated Premium badges', () {

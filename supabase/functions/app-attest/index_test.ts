@@ -335,6 +335,8 @@ Deno.test("legacy assertion fixtures require an explicit compatibility opt-in", 
 
 Deno.test("App Attest issue limiting rejects before challenge persistence", async () => {
   const environmentNames = [
+    "SUPABASE_URL",
+    "BIL_APP_ATTEST_ALLOW_LEGACY",
     "BIL_APP_ATTEST_APP_ID",
     "BIL_APP_ATTEST_ENVIRONMENTS",
     "BIL_APP_ATTEST_BUNDLE_VERSIONS",
@@ -342,7 +344,9 @@ Deno.test("App Attest issue limiting rejects before challenge persistence", asyn
   const previous = new Map(
     environmentNames.map((name) => [name, Deno.env.get(name)]),
   );
-  Deno.env.set("BIL_APP_ATTEST_APP_ID", "1234567890.com.example.bodylog");
+  Deno.env.set("SUPABASE_URL", "https://tgmanzhqulksykhslrzb.supabase.co");
+  Deno.env.set("BIL_APP_ATTEST_ALLOW_LEGACY", "false");
+  Deno.env.set("BIL_APP_ATTEST_APP_ID", "1234567890.com.bilhealth.bodyintelligencelog");
   Deno.env.set("BIL_APP_ATTEST_ENVIRONMENTS", "production");
   Deno.env.set("BIL_APP_ATTEST_BUNDLE_VERSIONS", "42");
 

@@ -1,6 +1,17 @@
 part of 'meal_repository.dart';
 
 extension MealRepositoryQueries on MealRepository {
+  Future<List<MealItem>> getMealItems(int mealId) =>
+      (_database.select(_database.mealItems)
+            ..where(
+              (item) => item.mealId.equals(mealId) & item.deletedAt.isNull(),
+            )
+            ..orderBy([
+              (item) => OrderingTerm.asc(item.position),
+              (item) => OrderingTerm.asc(item.id),
+            ]))
+          .get();
+
   Stream<List<MealWithItems>> watchMealsForDate(DateTime date) {
     final key = dayKeyFor(date);
     final invalidations = _database.customSelect(
@@ -14,17 +25,7 @@ extension MealRepositoryQueries on MealRepository {
       )..where((tbl) => tbl.dayKey.equals(key) & tbl.deletedAt.isNull())).get();
       final rows = <MealWithItems>[];
       for (final meal in meals) {
-        final items =
-            await (_database.select(_database.mealItems)
-                  ..where(
-                    (tbl) =>
-                        tbl.mealId.equals(meal.id) & tbl.deletedAt.isNull(),
-                  )
-                  ..orderBy([
-                    (item) => OrderingTerm.asc(item.position),
-                    (item) => OrderingTerm.asc(item.id),
-                  ]))
-                .get();
+        final items = await getMealItems(meal.id);
         rows.add(
           MealWithItems(
             meal: meal,
@@ -35,6 +36,48 @@ extension MealRepositoryQueries on MealRepository {
         );
       }
       return rows;
+    });
+  }
+
+  /// Newest nonempty standard meal per type in the 60 preceding calendar days.
+  ///
+  /// The selected day itself is excluded, including when viewing an older
+  /// diary day. Only the winning meals' items and foods are hydrated.
+  Stream<List<MealWithItems>> watchRecentMealsBefore(DateTime destination) {
+    const lookbackDays = 60;
+    final start = dayKeyFor(
+      DateTime(
+        destination.year,
+        destination.month,
+        destination.day - lookbackDays,
+      ),
+    );
+    final end = dayKeyFor(destination);
+    final meal = _database.meals;
+    final item = _database.mealItems;
+    final matchingItems = _database.selectOnly(item)
+      ..addColumns([item.id])
+      ..where(item.mealId.equalsExp(meal.id) & item.deletedAt.isNull());
+    final candidates = _database.select(meal)
+      ..where(
+        (row) =>
+            row.dayKey.isBiggerOrEqualValue(start) &
+            row.dayKey.isSmallerThanValue(end) &
+            row.type.isIn(const ['breakfast', 'lunch', 'dinner', 'snack']) &
+            row.deletedAt.isNull() &
+            existsQuery(matchingItems),
+      )
+      ..orderBy([
+        (row) => OrderingTerm.desc(row.dayKey),
+        (row) => OrderingTerm.desc(row.date),
+        (row) => OrderingTerm.desc(row.id),
+      ]);
+    return candidates.watch().asyncMap((meals) {
+      final seen = <String>{};
+      return _loadMealsWithItems([
+        for (final meal in meals)
+          if (seen.add(meal.type)) meal,
+      ]);
     });
   }
 
@@ -49,44 +92,44 @@ extension MealRepositoryQueries on MealRepository {
                 ..where((row) => row.deletedAt.isNull())
                 ..orderBy([(row) => OrderingTerm.asc(row.date)]))
               .get();
-      if (meals.isEmpty) return const <MealWithItems>[];
-
-      // The dashboard and analytics pages subscribe to this stream together.
-      // The old implementation issued two extra queries per meal (items then
-      // foods), which made a large diary block the UI while the first frame
-      // was being assembled. Fetch the same data in three bounded queries and
-      // rebuild the exact model shape in memory.
-      final mealIds = meals.map((meal) => meal.id).toList(growable: false);
-      final items =
-          await (_database.select(_database.mealItems)
-                ..where(
-                  (row) => row.mealId.isIn(mealIds) & row.deletedAt.isNull(),
-                )
-                ..orderBy([
-                  (item) => OrderingTerm.asc(item.mealId),
-                  (item) => OrderingTerm.asc(item.position),
-                  (item) => OrderingTerm.asc(item.id),
-                ]))
-              .get();
-      final foodsById = await _foodsForItems(items);
-      final itemsByMeal = <int, List<MealItem>>{};
-      for (final item in items) {
-        itemsByMeal.putIfAbsent(item.mealId, () => <MealItem>[]).add(item);
-      }
-      return [
-        for (final meal in meals)
-          MealWithItems(
-            meal: meal,
-            ownerKey: _coachOwnerKey,
-            items: itemsByMeal[meal.id] ?? const <MealItem>[],
-            foodsById: {
-              for (final item in itemsByMeal[meal.id] ?? const <MealItem>[])
-                if (foodsById.containsKey(item.foodId))
-                  item.foodId: foodsById[item.foodId]!,
-            },
-          ),
-      ];
+      return _loadMealsWithItems(meals);
     });
+  }
+
+  Future<List<MealWithItems>> _loadMealsWithItems(List<Meal> meals) async {
+    if (meals.isEmpty) return const <MealWithItems>[];
+
+    // Hydrate the supplied meals in one item read and one food read.
+    final mealIds = meals.map((meal) => meal.id).toList(growable: false);
+    final items =
+        await (_database.select(_database.mealItems)
+              ..where(
+                (row) => row.mealId.isIn(mealIds) & row.deletedAt.isNull(),
+              )
+              ..orderBy([
+                (item) => OrderingTerm.asc(item.mealId),
+                (item) => OrderingTerm.asc(item.position),
+                (item) => OrderingTerm.asc(item.id),
+              ]))
+            .get();
+    final foodsById = await _foodsForItems(items);
+    final itemsByMeal = <int, List<MealItem>>{};
+    for (final item in items) {
+      itemsByMeal.putIfAbsent(item.mealId, () => <MealItem>[]).add(item);
+    }
+    return [
+      for (final meal in meals)
+        MealWithItems(
+          meal: meal,
+          ownerKey: _coachOwnerKey,
+          items: itemsByMeal[meal.id] ?? const <MealItem>[],
+          foodsById: {
+            for (final item in itemsByMeal[meal.id] ?? const <MealItem>[])
+              if (foodsById.containsKey(item.foodId))
+                item.foodId: foodsById[item.foodId]!,
+          },
+        ),
+    ];
   }
 
   Future<List<UsualMealCandidate>> usualMeals({
@@ -243,6 +286,19 @@ extension MealRepositoryQueries on MealRepository {
     required DateTime date,
     bool appendToExisting = false,
     String? destinationMealType,
+  }) => _instantiateTemplate(
+    template: template,
+    date: date,
+    appendToExisting: appendToExisting,
+    destinationMealType: destinationMealType,
+  );
+
+  Future<int> _instantiateTemplate({
+    required MealTemplate template,
+    required DateTime date,
+    required bool appendToExisting,
+    required String? destinationMealType,
+    List<MealItem>? copiedItems,
   }) async {
     if (template.ownerKey != null && template.ownerKey != _coachOwnerKey) {
       throw const CoachMealConflict(CoachMealConflictReason.ownerChanged);
@@ -301,14 +357,13 @@ extension MealRepositoryQueries on MealRepository {
                 servingUnitSnapshot: Value(item.servingUnitSnapshot),
               ),
             );
-        if (!MealFoodEvidence.read(
-          await _mealItem(itemId),
-          ownerKey: _coachOwnerKey,
-        ).isValid) {
+        final copied = await _mealItem(itemId);
+        if (!MealFoodEvidence.read(copied, ownerKey: _coachOwnerKey).isValid) {
           throw const CoachMealConflict(
             CoachMealConflictReason.invalidEvidence,
           );
         }
+        copiedItems?.add(copied);
       }
       await _firstFoodMilestoneAfterInsert(firstFood);
       return mealId;

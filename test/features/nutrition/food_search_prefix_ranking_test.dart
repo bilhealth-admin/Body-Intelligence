@@ -92,6 +92,29 @@ void main() {
     }
   });
 
+  test('banana pepper only matches a request for the pepper', () {
+    const pepper = 'Pepper, banana, raw';
+    const arabicPepper = 'فلفل موز نيّئ';
+    for (final query in const ['م', 'مو', 'موز', 'banana', 'bananas']) {
+      expect(
+        matcher
+            .match(query: query, primaryName: pepper, arabicName: arabicPepper)
+            .matches,
+        isFalse,
+        reason: query,
+      );
+    }
+    for (final query in const ['pepper banana', 'فلفل موز']) {
+      expect(
+        matcher
+            .match(query: query, primaryName: pepper, arabicName: arabicPepper)
+            .matches,
+        isTrue,
+        reason: query,
+      );
+    }
+  });
+
   test('non-Latin search preserves every Cyrillic prefix', () {
     final apple = _food(id: 'apple-ru', name: 'яблоко');
     for (final query in const ['я', 'яб', 'ябл', 'ябло', 'яблок', 'яблоко']) {

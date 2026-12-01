@@ -8,6 +8,7 @@ void main() {
       'lib/features/daily_log/daily_log_meal_entry.dart',
       'lib/features/daily_log/daily_log_meal_entry_components.dart',
       'lib/features/daily_log/daily_log_meal_search.dart',
+      'lib/features/daily_log/daily_log_meal_search_copy.dart',
       'lib/features/daily_log/presentation/daily_log_meals_list.dart',
       'lib/app/localization/app_localizations_arabic_runtime.dart',
     ].map((path) => File(path).readAsStringSync()).join('\n');

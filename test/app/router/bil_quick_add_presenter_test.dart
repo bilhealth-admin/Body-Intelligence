@@ -1,8 +1,12 @@
 import 'package:body_intelligence_log/app/localization/app_localizations.dart';
 import 'package:body_intelligence_log/app/router/bil_quick_add_presenter.dart';
 import 'package:body_intelligence_log/app/router/bil_quick_add_sheet.dart';
+import 'package:body_intelligence_log/data/database/app_database.dart';
+import 'package:body_intelligence_log/data/database/database_provider.dart';
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
@@ -161,7 +165,14 @@ void main() {
       addTearDown(tester.view.reset);
       final router = _router(initial: '/community', origin: '/community');
       addTearDown(router.dispose);
-      await tester.pumpWidget(_app(router));
+      final database = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(database.close);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(database)],
+          child: _app(router),
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('open-quick-add')));
       await tester.pumpAndSettle();

@@ -144,12 +144,13 @@ void main() {
       );
     }
     expect(find.text('More insights. No ads.'), findsOneWidget);
-    final heroTitle = tester.widget<Text>(
-      find.text('Know your body. Go further.'),
-    );
-    expect(heroTitle.style?.fontFamily, 'BILDisplay');
-    expect(heroTitle.style?.fontFamilyFallback, contains('BILArabic'));
-    expect(heroTitle.maxLines, 3);
+    final hero = find.text('Know your body. Go further.');
+    final heroTitle = tester.widget<Text>(hero);
+    final headline = Theme.of(tester.element(hero)).textTheme.headlineSmall;
+    expect(heroTitle.style?.fontFamily, headline?.fontFamily);
+    expect(heroTitle.style?.fontFamilyFallback, headline?.fontFamilyFallback);
+    expect(heroTitle.style?.fontSize, headline?.fontSize);
+    expect(heroTitle.maxLines, isNull);
 
     final featuresToggle = find.byKey(
       const ValueKey('store-benefits-toggle-premiumSubscription'),
@@ -669,6 +670,56 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+    'Jordan comparison identifies JOD and keeps the store price verbatim',
+    (tester) async {
+      const monthly = BilStoreOfferMetadata(
+        productId: 'coach.jordan.monthly',
+        kind: BilStoreProductKind.premiumAiCoachSubscription,
+        localizedTitle: 'Monthly',
+        localizedPrice: '٤٫٢٥٠ د.أ.',
+        currencyCode: 'JOD',
+        priceMicros: 4250000,
+        storeCountryCode: 'JO',
+        billingPeriodIso8601: 'P1M',
+      );
+      const annual = BilStoreOfferMetadata(
+        productId: 'coach.jordan.annual',
+        kind: BilStoreProductKind.premiumAiCoachSubscription,
+        localizedTitle: 'Annual',
+        localizedPrice: '٣٥٫٣٥٠ د.أ.',
+        currencyCode: 'JOD',
+        priceMicros: 35350000,
+        storeCountryCode: 'JO',
+        billingPeriodIso8601: 'P1Y',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BilDynamicStoreOffers(
+            locale: 'en',
+            offers: const [monthly, annual],
+            onPurchaseRequested: (_) {},
+            onRestore: () {},
+            onManage: () {},
+          ),
+        ),
+      );
+
+      expect(find.text('JOD\u00a051.000'), findsOneWidget);
+      expect(find.textContaining('JOD\u00a02.946'), findsOneWidget);
+      expect(find.text(annual.localizedPrice), findsOneWidget);
+      expect(find.textContaining('din51.000'), findsNothing);
+      final monthlyOffer = find.byKey(
+        const ValueKey('store-offer-coach.jordan.monthly'),
+      );
+      await tester.ensureVisible(monthlyOffer);
+      await tester.tap(monthlyOffer);
+      await tester.pumpAndSettle();
+      expect(find.textContaining(monthly.localizedPrice), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('annual comparison fails closed without a monthly store offer', (
     tester,

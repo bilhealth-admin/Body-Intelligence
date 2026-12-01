@@ -106,7 +106,8 @@ class CommunityGoldLedgerEntry {
   final int? reversesEntryId;
   final DateTime createdAt;
 
-  bool get earned => delta > 0;
+  // Releasing a Coach hold returns existing Gold to the balance.
+  bool get earned => delta > 0 && sourceKind != 'coach_gold_release';
   bool get used => delta < 0;
 
   factory CommunityGoldLedgerEntry.fromJson(Map<String, dynamic> json) {

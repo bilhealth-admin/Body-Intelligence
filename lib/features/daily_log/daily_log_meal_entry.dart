@@ -7,7 +7,7 @@ extension _DailyLogMealEntryPresentation on _DailyLogPageState {
     return dailyLogMealCopyForLocale(key, _mealLocale);
   }
 
-  Widget _buildMealEntry() {
+  Widget _buildMealEntry(NutritionGoalTarget? dailyGoal) {
     return Offstage(
       offstage: selectedFood == null && !mealSearchActive,
       child: PremiumSurface(
@@ -18,10 +18,8 @@ extension _DailyLogMealEntryPresentation on _DailyLogPageState {
               offstage: selectedFood != null,
               child: SearchAnchor(
                 searchController: foodSearch,
-                viewBuilder: (suggestions) => ListView(
-                  padding: EdgeInsets.zero,
-                  children: suggestions.toList(growable: false),
-                ),
+                viewBuilder: (suggestions) =>
+                    suggestions.firstOrNull ?? const SizedBox.shrink(),
                 viewHintText: _mealCopy('searchDetail'),
                 builder: (context, controller) => SearchBar(
                   key: const Key('daily-meal-food-search-bar'),
@@ -54,7 +52,9 @@ extension _DailyLogMealEntryPresentation on _DailyLogPageState {
                   final locale = _mealLocale;
                   final query = controller.text.trim();
                   if (query.isEmpty) {
-                    return const <Widget>[];
+                    _mealSearchVisible = const [];
+                    _mealResultsAuthority = null;
+                    return [_mealSearchLanding(controller, locale)];
                   }
                   return _mealQuerySuggestions(controller, query, locale);
                 },
@@ -129,7 +129,7 @@ extension _DailyLogMealEntryPresentation on _DailyLogPageState {
                 ),
               ),
             if (selectedFood != null) ...[
-              _selectedFoodNutritionPreview(selectedFood!),
+              _selectedFoodNutritionPreview(selectedFood!, dailyGoal),
               const SizedBox(height: PremiumDesignTokens.spaceSm),
               FilledButton.tonalIcon(
                 key: const Key('daily-log-save-meal-action'),
@@ -146,37 +146,59 @@ extension _DailyLogMealEntryPresentation on _DailyLogPageState {
     );
   }
 
-  Widget _selectedFoodNutritionPreview(Food food) {
-    final enteredAmount = double.tryParse(quantity.text.trim());
-    final amount = enteredAmount != null && enteredAmount > 0
-        ? enteredAmount
-        : food.servingSize;
-    final servingGrams = dailyLogAmountInGrams(
-      amount: food.servingSize,
-      unit: food.servingUnit,
-    );
-    final amountGrams = dailyLogAmountInGrams(
-      amount: amount,
-      unit: mealQuantityUnit,
-    );
-    final scale =
-        servingGrams != null &&
-            servingGrams > 0 &&
-            amountGrams != null &&
-            amountGrams.isFinite
-        ? amountGrams / servingGrams
-        : 1.0;
-    final calories = food.calories * scale;
-    final protein = food.protein * scale;
-    final carbs = food.carbs * scale;
-    final fat = food.fats * scale;
+  Widget _selectedFoodNutritionPreview(
+    Food food,
+    NutritionGoalTarget? dailyGoal,
+  ) {
+    final portion = _reviewFoodPortion(food, _parseDiaryPortion(quantity.text));
+    final countServing = selectedFoodCountServing;
+    final scale = portion?.servingFactor ?? 0.0;
     final locale = BilLocalePolicy.canonicalTag(
       Localizations.localeOf(context),
     );
     final scheme = Theme.of(context).colorScheme;
+    final labelPortion = _reviewFoodPortion(
+      food,
+      food.servingSize,
+      unit: food.servingUnit,
+    );
+    final usesMass = labelPortion?.quantityInGrams ?? false;
+    final basisAmount = intl.NumberFormat.decimalPattern(
+      locale,
+    ).format(food.servingSize);
+    final basisLabel = FoodPresentationLocalizer.servingText(
+      amount: basisAmount,
+      unit: food.servingUnit,
+      localeTag: locale,
+    );
     bool available(TrackedNutrient nutrient, double value) =>
         value != 0 ||
         NutrientEvidenceMask.contains(food.nutrientEvidenceMask, nutrient);
+    double? knownPortion(TrackedNutrient nutrient, double value) =>
+        available(nutrient, value) ? value * scale : null;
+    final calories = knownPortion(TrackedNutrient.calories, food.calories);
+    final protein = knownPortion(TrackedNutrient.protein, food.protein);
+    final carbs = knownPortion(TrackedNutrient.carbohydrates, food.carbs);
+    final fat = knownPortion(TrackedNutrient.fat, food.fats);
+    const carbColor = Color(0xFF0A8F88);
+    const fatColor = Color(0xFF6F1096);
+    const proteinColor = Color(0xFFC56A00);
+    final portionGoals = [
+      ('Calories', calories, dailyGoal?.calories, scheme.primary),
+      ('Carbohydrates', carbs, dailyGoal?.carbsGrams, carbColor),
+      ('Fat', fat, dailyGoal?.fatGrams, fatColor),
+      ('Protein', protein, dailyGoal?.proteinGrams, proteinColor),
+    ];
+    final goalShares = [
+      for (final (label, amount, target, color) in portionGoals)
+        if (amount != null &&
+            target != null &&
+            amount >= 0 &&
+            target.isFinite &&
+            target > 0 &&
+            (amount / target).isFinite)
+          (label, amount / target, color),
+    ];
     final nutritionFacts = <({String label, double value, String unit})>[
       if (available(TrackedNutrient.fiber, food.fiber))
         (label: 'Fiber', value: food.fiber * scale, unit: 'g'),
@@ -209,6 +231,14 @@ extension _DailyLogMealEntryPresentation on _DailyLogPageState {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Text(
+            '${_mealCopy('servingSize')}: $basisLabel',
+            key: const Key('daily-log-label-serving-basis'),
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             key: const Key('daily-log-meal-type-field'),
             initialValue: mealType,
@@ -274,23 +304,35 @@ extension _DailyLogMealEntryPresentation on _DailyLogPageState {
                   decimal: true,
                 ),
                 inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                  FilteringTextInputFormatter.allow(
+                    RegExp(r'[0-9٠-٩۰-۹.,٫٬/½¼¾ -]'),
+                  ),
                 ],
                 decoration: InputDecoration(
-                  labelText: _mealCopy('servingSize'),
+                  labelText: context.strings.text('Quantity'),
                   prefixIcon: const Icon(Icons.scale_outlined),
                 ),
                 onChanged: (_) => _updateState(() {}),
               );
+              final countSelected =
+                  usesMass && countServing?.measure.unit == mealQuantityUnit;
               final unitField = DropdownButtonFormField<String>(
                 key: const Key('daily-log-serving-unit-field'),
                 initialValue: mealQuantityUnit,
                 isExpanded: true,
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.straighten_rounded),
+                isDense: !countSelected,
+                itemHeight: countServing == null
+                    ? kMinInteractiveDimension
+                    : null,
+                decoration: InputDecoration(
+                  labelText: context.strings.text('Unit'),
+                  prefixIcon: const Icon(Icons.straighten_rounded),
                 ),
                 items: [
-                  for (final unit in const ['g', 'oz', 'kg', 'lb'])
+                  for (final unit
+                      in usesMass
+                          ? const ['g', 'oz', 'kg', 'lb']
+                          : [food.servingUnit])
                     DropdownMenuItem(
                       value: unit,
                       child: Text(
@@ -299,8 +341,15 @@ extension _DailyLogMealEntryPresentation on _DailyLogPageState {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                  if (usesMass && countServing != null)
+                    DropdownMenuItem(
+                      value: countServing.measure.unit,
+                      child: Text(
+                        documentedCountServingLabel(context, countServing),
+                      ),
+                    ),
                 ],
-                onChanged: mealSaving
+                onChanged: mealSaving || !usesMass
                     ? null
                     : (value) {
                         if (value == null || value == mealQuantityUnit) {
@@ -316,7 +365,7 @@ extension _DailyLogMealEntryPresentation on _DailyLogPageState {
               );
               final largeText =
                   MediaQuery.textScalerOf(context).scale(1) >= 1.35;
-              if (largeText || constraints.maxWidth < 330) {
+              if (countSelected || largeText || constraints.maxWidth < 330) {
                 return Column(
                   children: [
                     amountField,
@@ -336,199 +385,265 @@ extension _DailyLogMealEntryPresentation on _DailyLogPageState {
             },
           ),
           const SizedBox(height: 18),
-          Center(
-            child: DailyLogCalorieMacroRing(
-              calories: calories,
-              calorieGoal: null,
-              carbs: carbs,
-              fat: fat,
-              protein: protein,
+          if (portion == null)
+            Text(
+              _tr('Enter a valid quantity.', 'أدخل كمية صالحة.'),
+              style: Theme.of(context).textTheme.bodyMedium,
+            )
+          else ...[
+            Center(
+              child: DailyLogCalorieMacroRing(
+                calories: calories,
+                calorieGoal: null,
+                carbs: carbs,
+                fat: fat,
+                protein: protein,
+              ),
             ),
-          ),
-          const SizedBox(height: 16),
-          PremiumNutritionFieldsGroup(
-            key: const Key('daily-log-food-premium-group'),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _FoodMacroValue(
-                          label: _mealCopy('carbs'),
-                          value: carbs,
-                          color: const Color(0xFF0A8F88),
-                        ),
-                      ),
-                      Expanded(
-                        child: _FoodMacroValue(
-                          label: _mealCopy('fat'),
-                          value: fat,
-                          color: const Color(0xFF6F1096),
-                        ),
-                      ),
-                      Expanded(
-                        child: _FoodMacroValue(
-                          label: _mealCopy('protein'),
-                          value: protein,
-                          color: const Color(0xFFC56A00),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Divider(height: 1, color: scheme.outlineVariant),
-                Semantics(
-                  button: true,
-                  expanded: nutritionFactsExpanded,
-                  label: FoodPresentationLocalizer.label(
-                    'nutritionFacts',
-                    locale,
-                  ),
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: ListTile(
-                      key: const Key('daily-log-nutrition-facts'),
-                      minTileHeight: 56,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                      ),
-                      leading: const BilSemanticIconBadge(
-                        kind: BilSemanticIconKind.verifiedFood,
-                      ),
-                      title: Text(
-                        FoodPresentationLocalizer.label(
-                          'nutritionFacts',
-                          locale,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      subtitle: nutritionFacts.isEmpty
-                          ? Text(
-                              FoodPresentationLocalizer.label(
-                                'noAdditionalNutrients',
-                                locale,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            )
-                          : null,
-                      trailing: BilNavigationFeedback(
-                        child: Icon(
-                          nutritionFactsExpanded
-                              ? Icons.keyboard_arrow_up_rounded
-                              : Icons.keyboard_arrow_down_rounded,
-                        ),
-                      ),
-                      onTap: nutritionFacts.isEmpty
-                          ? null
-                          : () => _updateState(() {
-                              expandedNutritionFactsFoodId =
-                                  nutritionFactsExpanded ? null : food.id;
-                            }),
-                    ),
-                  ),
-                ),
-                if (nutritionFactsExpanded && nutritionFacts.isNotEmpty) ...[
-                  Divider(height: 1, color: scheme.outlineVariant),
+            const SizedBox(height: 16),
+            PremiumNutritionFieldsGroup(
+              key: const Key('daily-log-food-premium-group'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
                     child: LayoutBuilder(
                       builder: (context, constraints) {
-                        final largeText =
-                            MediaQuery.textScalerOf(context).scale(1) >= 1.35;
-                        final factWidth = largeText
-                            ? constraints.maxWidth
-                            : (constraints.maxWidth - 12) / 2;
-                        return Wrap(
-                          key: const Key('daily-log-nutrition-facts-expanded'),
-                          spacing: 12,
-                          runSpacing: 8,
-                          children: [
-                            for (final fact in nutritionFacts)
-                              SizedBox(
-                                width: factWidth,
-                                child: _NutritionFactRow(
-                                  label: context.strings.text(fact.label),
-                                  value: fact.value,
-                                  unit: fact.unit,
-                                ),
-                              ),
-                          ],
-                        );
+                        final useFullRows =
+                            constraints.maxWidth < 235 ||
+                            MediaQuery.textScalerOf(context).scale(14) >= 21;
+                        final macros = [
+                          ('carbs', carbs, carbColor),
+                          ('fat', fat, fatColor),
+                          ('protein', protein, proteinColor),
+                        ];
+                        final values = macros
+                            .map((macro) {
+                              final (id, amount, color) = macro;
+                              return _FoodMacroValue(
+                                id: id,
+                                label: _mealCopy(id),
+                                value: amount,
+                                color: color,
+                                useFullRow: useFullRows,
+                              );
+                            })
+                            .toList(growable: false);
+                        return useFullRows
+                            ? Column(children: values)
+                            : Row(
+                                children: [
+                                  for (final value in values)
+                                    Expanded(child: value),
+                                ],
+                              );
                       },
                     ),
                   ),
+                  if (goalShares.isNotEmpty) ...[
+                    Divider(height: 1, color: scheme.outlineVariant),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Column(
+                        key: const Key('daily-log-food-daily-goal-share'),
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            context.strings.text(
+                              'Share of daily nutrition goals',
+                            ),
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                          const SizedBox(height: 8),
+                          LayoutBuilder(
+                            builder: (context, constraints) {
+                              final wideLabels =
+                                  MediaQuery.textScalerOf(context).scale(1) >=
+                                      1.35 ||
+                                  constraints.maxWidth < 220;
+                              final width = wideLabels
+                                  ? constraints.maxWidth
+                                  : (constraints.maxWidth - 12) / 2;
+                              final format = intl.NumberFormat.percentPattern(
+                                locale,
+                              );
+                              return Wrap(
+                                spacing: 12,
+                                runSpacing: 8,
+                                children: [
+                                  for (final (label, ratio, color)
+                                      in goalShares)
+                                    SizedBox(
+                                      width: width,
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            context.strings.text(label),
+                                            style: Theme.of(
+                                              context,
+                                            ).textTheme.labelMedium,
+                                          ),
+                                          const SizedBox(height: 4),
+                                          PremiumNutritionGlass(
+                                            compact: true,
+                                            showLabel: false,
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.stretch,
+                                              children: [
+                                                Text(format.format(ratio)),
+                                                const SizedBox(height: 4),
+                                                ExcludeSemantics(
+                                                  child: LinearProgressIndicator(
+                                                    value: ratio
+                                                        .clamp(0.0, 1.0)
+                                                        .toDouble(),
+                                                    color: color,
+                                                    backgroundColor: scheme
+                                                        .surfaceContainerHighest,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          4,
+                                                        ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                ],
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  Divider(height: 1, color: scheme.outlineVariant),
+                  _NutritionFactsToggle(
+                    locale: locale,
+                    expanded: nutritionFactsExpanded,
+                    onPressed: nutritionFacts.isEmpty
+                        ? null
+                        : () => _updateState(() {
+                            expandedNutritionFactsFoodId =
+                                nutritionFactsExpanded ? null : food.id;
+                          }),
+                  ),
+                  if (nutritionFactsExpanded && nutritionFacts.isNotEmpty) ...[
+                    Divider(height: 1, color: scheme.outlineVariant),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final largeText =
+                              MediaQuery.textScalerOf(context).scale(1) >= 1.35;
+                          final factWidth = largeText
+                              ? constraints.maxWidth
+                              : (constraints.maxWidth - 12) / 2;
+                          return Wrap(
+                            key: const Key(
+                              'daily-log-nutrition-facts-expanded',
+                            ),
+                            spacing: 12,
+                            runSpacing: 8,
+                            children: [
+                              for (final fact in nutritionFacts)
+                                SizedBox(
+                                  width: factWidth,
+                                  child: _NutritionFactRow(
+                                    label: context.strings.text(fact.label),
+                                    value: fact.value,
+                                    unit: fact.unit,
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
   }
 
   void _changeMealQuantityUnit(String nextUnit) {
-    final current = double.tryParse(quantity.text.trim().replaceAll(',', '.'));
-    final grams = current == null
-        ? null
-        : dailyLogAmountInGrams(amount: current, unit: mealQuantityUnit);
+    final food = selectedFood;
+    if (food == null) return;
+    final portion = _reviewFoodPortion(food, _parseDiaryPortion(quantity.text));
+    final countServing = selectedFoodCountServing;
     _updateState(() {
       mealQuantityUnit = nextUnit;
-      if (grams != null && grams.isFinite && grams > 0) {
-        final converted = dailyLogAmountFromGrams(grams: grams, unit: nextUnit);
-        quantity.text = converted.toStringAsFixed(
-          converted >= 100 || converted == converted.roundToDouble() ? 0 : 2,
-        );
+      if (portion?.quantityInGrams == true) {
+        final grams = portion!.quantity;
+        final amount = nextUnit == countServing?.measure.unit
+            ? grams / countServing!.measure.grams
+            : dailyLogAmountFromGrams(grams: grams, unit: nextUnit);
+        quantity.text = _foodPortionInputText(amount);
       }
     });
   }
-}
 
-class _NutritionFactRow extends StatelessWidget {
-  const _NutritionFactRow({
-    required this.label,
-    required this.value,
-    required this.unit,
-  });
-
-  final String label;
-  final double value;
-  final String unit;
-
-  @override
-  Widget build(BuildContext context) {
-    final decimals = value.abs() >= 100 ? 0 : 1;
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodyMedium,
-          ),
-        ),
-        const SizedBox(width: 8),
-        PremiumNutritionGlass(
-          compact: true,
-          showLabel: false,
-          child: Text(
-            value.toStringAsFixed(decimals),
-            textDirection: TextDirection.ltr,
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
-          ),
-        ),
-        Text(unit),
-      ],
+  MealImageReviewedQuantity? _reviewFoodPortion(
+    Food food,
+    double? amount, {
+    String? unit,
+  }) {
+    if (amount == null) return null;
+    final selectedUnit = unit ?? mealQuantityUnit;
+    final countServing = selectedFoodCountServing;
+    if (countServing != null && selectedUnit == countServing.measure.unit) {
+      if (amount < .001 || amount > 100000) return null;
+      return mealImageReviewedQuantity(
+        amount: amount * countServing.measure.grams,
+        unit: 'g',
+        servingSize: food.servingSize,
+        servingUnit: food.servingUnit,
+      );
+    }
+    return mealImageReviewedQuantity(
+      amount: amount,
+      unit: selectedUnit,
+      servingSize: food.servingSize,
+      servingUnit: food.servingUnit,
     );
   }
 }
+
+double? _parseDiaryPortion(String raw) {
+  final normalized = canonicalNutritionNumberInput(raw);
+  final simpleFraction = switch (normalized) {
+    '½' => 0.5,
+    '¼' => 0.25,
+    '¾' => 0.75,
+    _ => null,
+  };
+  if (simpleFraction != null) return simpleFraction;
+  final fraction = RegExp(
+    r'^(?:(\d+) +)?(\d+) */ *(\d+)$',
+  ).firstMatch(normalized);
+  if (fraction == null) return parseNutritionNumber(normalized);
+  final whole = double.tryParse(fraction[1] ?? '0');
+  final numerator = double.tryParse(fraction[2]!);
+  final denominator = double.tryParse(fraction[3]!);
+  if (whole == null ||
+      numerator == null ||
+      denominator == null ||
+      denominator == 0) {
+    return null;
+  }
+  return whole + numerator / denominator;
+}
+
+String _foodPortionInputText(double amount) =>
+    intl.NumberFormat('0.##########', 'en').format(amount);

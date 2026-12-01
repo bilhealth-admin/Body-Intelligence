@@ -12,10 +12,12 @@ class CoachCloudRequest {
   CoachCloudRequest({
     required this.requestId,
     this._isCurrent,
+    this.usesEarnedGold = false,
     this.statusTimeout = const Duration(seconds: 8),
   });
 
   final String requestId;
+  final bool usesEarnedGold;
   final Duration statusTimeout;
   final bool Function()? _isCurrent;
   bool _submitted = false;
@@ -50,9 +52,24 @@ class CoachCloudRequest {
           raw['capability'] != 'text') {
         return CoachCloudRequestState.unknown;
       }
-      // An expired timestamp or an absent row does not prove that a delayed
-      // invocation cannot still reserve/settle. Only terminal server state can.
-      if (raw['state'] == 'reserved') return CoachCloudRequestState.pending;
+      final goldFunding = raw['coach_gold_funding_v1'];
+      final gold = raw['credit_gold_actual'];
+      if ((goldFunding != null && goldFunding is! bool) ||
+          (goldFunding != true && gold != null)) {
+        return CoachCloudRequestState.unknown;
+      }
+      // Reserved rows only hold funds; their final Gold allocation is unset.
+      // Only a terminal receipt can prove that another attempt is safe.
+      if (raw['state'] == 'reserved') {
+        return gold == null
+            ? CoachCloudRequestState.pending
+            : CoachCloudRequestState.unknown;
+      }
+      var goldCredits = 0;
+      if (goldFunding == true) {
+        if (gold is! int || gold < 0) return CoachCloudRequestState.unknown;
+        goldCredits = gold;
+      }
       final completed = raw['completed_at'];
       final actual = raw['credit_actual'];
       final included = raw['credit_included_actual'];
@@ -64,13 +81,13 @@ class CoachCloudRequest {
           actual < 0) {
         return CoachCloudRequestState.unknown;
       }
-      // The expiry settlement writes actual=0 and a terminal timestamp, but
-      // leaves the two allocation fields null. A terminal event cannot settle
-      // again; nonzero or malformed allocations still fail closed.
+      // An expiry refund can leave the legacy allocations null. A
+      // Gold-funded terminal refund must include an explicit zero for Gold.
       bool released(Object? value) =>
           value == null || (value is num && value == 0);
       if (raw['state'] == 'refunded' &&
           actual == 0 &&
+          goldCredits == 0 &&
           released(included) &&
           released(paid)) {
         return CoachCloudRequestState.refunded;
@@ -81,7 +98,7 @@ class CoachCloudRequest {
           paid is! num ||
           !paid.isFinite ||
           paid < 0 ||
-          actual != included + paid) {
+          actual != included + paid + goldCredits) {
         return CoachCloudRequestState.unknown;
       }
       if (raw['state'] == 'succeeded') return CoachCloudRequestState.settled;

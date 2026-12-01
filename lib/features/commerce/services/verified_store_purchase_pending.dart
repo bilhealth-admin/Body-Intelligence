@@ -1,6 +1,16 @@
 part of 'verified_store_purchase_service.dart';
 
 extension VerifiedStorePurchasePending on VerifiedStorePurchaseService {
+  bool get canContinueVerification =>
+      !_disposed &&
+      !busy &&
+      (hasPendingVerifiedFinish ||
+          (messageCode == 'purchase_status_unknown' &&
+              (defaultTargetPlatform != TargetPlatform.iOS ||
+                  InAppPurchaseStoreKitPlatform.isStoreKit2Enabled)) ||
+          (messageCode == 'store_finish_pending' &&
+              defaultTargetPlatform != TargetPlatform.iOS));
+
   Future<void> continueVerification() {
     if (_disposed) return Future<void>.value();
     final running = _verifiedFinishRetry;
@@ -24,7 +34,16 @@ extension VerifiedStorePurchasePending on VerifiedStorePurchaseService {
     if (_pendingVerifiedFinishes.isEmpty) {
       final uncertain = messageCode == 'purchase_status_unknown';
       final visit = _storeVisit.capture();
-      await restore();
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        // With StoreKit 2, enumeration reads Transaction.currentEntitlements.
+        // AppStore.sync and the StoreKit 1 restore path belong to explicit Restore.
+        if (!uncertain || !InAppPurchaseStoreKitPlatform.isStoreKit2Enabled) {
+          return;
+        }
+        await _restore(requestAppleSync: false);
+      } else {
+        await restore();
+      }
       if (uncertain &&
           _storeVisit.isCurrent(visit) &&
           messageCode == 'no_restorable_purchases') {

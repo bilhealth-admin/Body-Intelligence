@@ -8,6 +8,7 @@ import 'package:body_intelligence_log/features/commerce/domain/store_catalog_con
 import 'package:body_intelligence_log/features/commerce/domain/subscription_state.dart';
 import 'package:body_intelligence_log/features/commerce/presentation/bil_store_plans_page.dart';
 import 'package:body_intelligence_log/features/commerce/presentation/bil_store_copy.dart';
+import 'package:body_intelligence_log/features/commerce/presentation/bil_store_terminal_copy.dart';
 import 'package:body_intelligence_log/app/localization/app_localizations.dart';
 import 'package:body_intelligence_log/app/localization/runtime_copy.dart';
 import 'package:body_intelligence_log/features/commerce/services/verified_store_purchase_service.dart';
@@ -19,7 +20,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 void main() {
   testWidgets(
-    'completed history check has one acknowledgement and no stuck status',
+    'restore without verification shows one unconfirmed status and no success',
     (tester) async {
       final catalog = _RecordingCatalog(const [_monthlyOffer]);
       await tester.pumpWidget(
@@ -36,14 +37,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(restore);
       await tester.pumpAndSettle();
-      final acknowledgement = find.text(
-        BilStoreCopy.text('en', 'restore_checked'),
-      );
-      expect(acknowledgement, findsOneWidget);
       expect(
-        find.descendant(of: find.byType(SnackBar), matching: acknowledgement),
+        find.text(BilStoreTerminalCopy.text('en', 'restore_unconfirmed')!),
         findsOneWidget,
       );
+      expect(
+        find.text(BilStoreCopy.text('en', 'restore_checked')),
+        findsNothing,
+      );
+      expect(find.byType(SnackBar), findsNothing);
       expect(
         find.text(BilStoreCopy.text('en', 'restore_checking')),
         findsNothing,
@@ -858,7 +860,10 @@ void main() {
       'lib/features/commerce/presentation/bil_store_plans_page.dart',
     ).readAsStringSync();
     expect(routeSource, isNot(contains('glass_store_offer.dart')));
-    expect(routeSource, contains('BilDynamicStoreOffers'));
+    final renderSource = File(
+      'lib/features/commerce/presentation/bil_store_plans_render.dart',
+    ).readAsStringSync();
+    expect(renderSource, contains('BilDynamicStoreOffers'));
   });
 
   testWidgets('unavailable price is tappable and reloads the store catalog', (

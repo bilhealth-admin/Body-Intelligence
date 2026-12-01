@@ -22,8 +22,14 @@ MealItem modernDiaryItem({
   Map<FoodNutrient, double?> values = basisNutrients,
   CoachFoodSourceKind kind = CoachFoodSourceKind.label,
   String? ownerKey,
+  double basisGrams = 40,
 }) {
-  final food = basisSnapshot(values: values, kind: kind, ownerKey: ownerKey);
+  final food = basisSnapshot(
+    values: values,
+    kind: kind,
+    ownerKey: ownerKey,
+    basisGrams: basisGrams,
+  );
   final portion = CoachFoodPortion(
     food: food,
     quantity: CoachFoodQuantity(
@@ -66,6 +72,16 @@ MealItem modernDiaryItem({
     syncStatus: 'local',
   );
 }
+
+MealItem diaryMacroGoalItem() => modernDiaryItem(
+  basisGrams: 240,
+  values: const {
+    FoodNutrient.calories: 1400,
+    FoodNutrient.carbohydrates: 60,
+    FoodNutrient.fat: 110,
+    FoodNutrient.protein: 50,
+  },
+);
 
 MealItem calorieOnlyDiaryItem() => modernDiaryItem(values: const {}).copyWith(
   quantity: 1,
@@ -111,6 +127,7 @@ Future<void> pumpDiaryEvidence(
   double width = 390,
   ThemeData? theme,
   GlobalKey? repaintKey,
+  AsyncValue<SubscriptionState>? subscription,
 }) async {
   tester.view.physicalSize = Size(width, 900);
   tester.view.devicePixelRatio = 1;
@@ -119,15 +136,18 @@ Future<void> pumpDiaryEvidence(
     ProviderScope(
       overrides: [
         verifiedSubscriptionAccessProvider.overrideWithValue(
-          AsyncData(
-            SubscriptionState(
-              plan: CommercePlan.premium,
-              entitlements: const {CommerceEntitlement.advancedIntelligence},
-              authority: EntitlementAuthority.verifiedServer,
-              isPurchasable: false,
-              canRestorePurchases: false,
-            ),
-          ),
+          subscription ??
+              AsyncData(
+                SubscriptionState(
+                  plan: CommercePlan.premium,
+                  entitlements: const {
+                    CommerceEntitlement.advancedIntelligence,
+                  },
+                  authority: EntitlementAuthority.verifiedServer,
+                  isPurchasable: false,
+                  canRestorePurchases: false,
+                ),
+              ),
         ),
         diaryMealNamesProvider.overrideWithValue(
           const AsyncData([null, null, null, null]),

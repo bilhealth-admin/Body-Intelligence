@@ -11,10 +11,10 @@ class BundledCoreCatalogInstaller {
 
   final AssetBundle? bundle;
   static const assetPath = 'assets/catalogs/bil_food_core.sqlite';
-  static const catalogVersion = 'usda-core-2026-04-v2-magnesium';
-  static const expectedSizeBytes = 32010240;
+  static const catalogVersion = 'usda-core-2026-04-v3-fndds';
+  static const expectedSizeBytes = 32296960;
   static const expectedSha256 =
-      '2801A24BC8E53BC5724BA9A73A1A9262410C71A1E4128C7F59902D8E4D4EBA83';
+      'EE3CD89CEB450D8CCCCD2579A4ABC51DEED68E0EAA879C49F927FC5D15BB3341';
 
   // A verified immutable bundled catalog can be reused while its file identity
   // stays unchanged. Owner rows/results are never held in this shared cache.

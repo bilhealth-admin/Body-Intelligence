@@ -19,3 +19,23 @@ class ServingMeasure {
   FoodServing get serving =>
       FoodServing(amount: amount, unit: unit, grams: grams);
 }
+
+/// A measured household serving for one specific food and source record.
+bool isDocumentedUsdaCupReference(String reference) =>
+    _documentedUsdaCupReference.hasMatch(reference);
+
+final _documentedUsdaCupReference = RegExp(r'^usda:\d+:cup:\d+$');
+
+/// The measured serving is tied to its original catalog record.
+typedef DocumentedFoodCountServing = ({
+  String foodId,
+  String foodName,
+  String foodSource,
+  String catalogVersion,
+  ServingMeasure measure,
+});
+
+typedef DocumentedFoodCountSelection = ({
+  DocumentedFoodCountServing serving,
+  double count,
+});

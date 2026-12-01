@@ -74,15 +74,34 @@ List<RouteBase> _wellnessRoutes() => <RouteBase>[
   ),
   GoRoute(
     path: '/wellness/recipes',
-    pageBuilder: (_, state) => bilNoTransitionPage(
-      state: state,
-      child: BilFeatureEntrySplashGate(
-        kind: BilFeatureEntryKind.recipes,
-        child: RecipeLibraryPage(
-          initialRecipeId: state.uri.queryParameters['recipe'],
+    pageBuilder: (_, state) {
+      final entry = state.extra;
+      return bilNoTransitionPage(
+        state: state,
+        child: BilFeatureEntrySplashGate(
+          kind: BilFeatureEntryKind.recipes,
+          child: RecipeLibraryPage(
+            diaryEntry: entry is DiaryRecipeLibraryEntry ? entry : null,
+            initialRecipeId: state.uri.queryParameters['recipe'],
+            initialDiaryDate: DateTime.tryParse(
+              state.uri.queryParameters['date'] ?? '',
+            ),
+            initialDiaryMealType: state.uri.queryParameters['meal'],
+          ),
         ),
-      ),
-    ),
+      );
+    },
+  ),
+  GoRoute(
+    path: RecipeShareLink.pagePath,
+    builder: (_, state) {
+      final link = state.extra;
+      if (RecipeShareConfiguration.current == null ||
+          link is! RecipeShareLink) {
+        return const InvalidRoutePage();
+      }
+      return RecipeSharePreviewPage(key: ObjectKey(link), link: link);
+    },
   ),
   GoRoute(
     path: '/nutrition/recipes/import',
@@ -108,3 +127,19 @@ List<RouteBase> _wellnessRoutes() => <RouteBase>[
     ),
   ),
 ];
+
+void _openWaitingRecipeShare() {
+  final navigation = AppRouter.router.routerDelegate;
+  final configuration = navigation.currentConfiguration;
+  if (configuration.matches.isEmpty || configuration.uri.path == '/startup') {
+    return;
+  }
+  navigation.removeListener(_openWaitingRecipeShare);
+  final link = AppRouter._waitingRecipeShare;
+  AppRouter._waitingRecipeShare = null;
+  if (link != null) {
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => AppRouter.openRecipeShare(link),
+    );
+  }
+}

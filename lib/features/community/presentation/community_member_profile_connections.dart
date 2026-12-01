@@ -159,13 +159,7 @@ class _CommunityProfileConnectionsSheetState
                                 : communityText(context, 'Follow', 'متابعة'),
                           ),
                   ),
-                BilNavigationFeedback(
-                  child: Icon(
-                    Directionality.of(context) == TextDirection.rtl
-                        ? Icons.chevron_left_rounded
-                        : Icons.chevron_right_rounded,
-                  ),
-                ),
+                BilNavigationFeedback(child: Icon(Icons.chevron_right_rounded)),
               ],
             ),
             onTap: () {

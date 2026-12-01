@@ -1,7 +1,8 @@
-import '../../../shared/widgets/bil_pearl_material.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/localization/bil_locale_policy.dart';
+import '../../../shared/widgets/bil_pearl_alert_dialog.dart';
+import '../../../shared/widgets/bil_permission_content.dart';
 import '../connected_health_copy.dart';
 
 /// A permission decision cannot be reopened by repeating requestAuthorization.
@@ -12,13 +13,12 @@ Future<void> showAppleHealthPermissionReview(
 }) async {
   final openSettings = await showDialog<bool>(
     context: context,
-    builder: (dialogContext) => BilPearlMaterialAlertDialog(
+    builder: (dialogContext) => BilPearlAlertDialog(
       key: const Key('apple-health-permission-review'),
       title: const Text('Apple Health'),
-      content: SingleChildScrollView(
-        child: Text(
-          appleHealthPermissionReviewText(Localizations.localeOf(context)),
-        ),
+      content: BilPermissionContent(
+        icon: Icons.monitor_heart_outlined,
+        child: const _AppleHealthReviewInstructions(),
       ),
       actions: [
         TextButton(
@@ -31,8 +31,8 @@ Future<void> showAppleHealthPermissionReview(
           child: Text(
             connectedHealthText(
               context,
-              'Open system settings',
-              'فتح إعدادات النظام',
+              'Open BIL app settings',
+              'فتح إعدادات تطبيق BIL',
             ),
           ),
         ),
@@ -41,6 +41,76 @@ Future<void> showAppleHealthPermissionReview(
   );
   if (openSettings == true && context.mounted) await onOpenSettings();
 }
+
+class _AppleHealthReviewInstructions extends StatelessWidget {
+  const _AppleHealthReviewInstructions();
+
+  @override
+  Widget build(BuildContext context) {
+    final locale = Localizations.localeOf(context);
+    final illustrated =
+        _illustratedReviewCopy[BilLocalePolicy.canonicalTag(locale)];
+    if (illustrated == null) {
+      return Text(appleHealthPermissionReviewText(locale));
+    }
+    const icons = [
+      Icons.favorite_outline,
+      Icons.account_circle_outlined,
+      Icons.apps_rounded,
+      Icons.tune_rounded,
+    ];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (index, label) in illustrated.steps.indexed)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ExcludeSemantics(
+                  child: Icon(
+                    icons[index],
+                    size: 21,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: Text(label)),
+              ],
+            ),
+          ),
+        const SizedBox(height: 4),
+        Text(illustrated.disclosure),
+      ],
+    );
+  }
+}
+
+// English and Arabic have individually illustrated steps. Every supported
+// locale has translated instructions and the same disclosure below.
+const _illustratedReviewCopy =
+    <String, ({List<String> steps, String disclosure})>{
+      'en': (
+        steps: [
+          'Open the Health app.',
+          'Tap your profile.',
+          'Choose Apps and Services (or Apps).',
+          'Select Body Intelligence Log and review each data type.',
+        ],
+        disclosure: 'iOS does not tell BIL which read permissions you allowed.',
+      ),
+      'ar': (
+        steps: [
+          'افتح تطبيق «الصحة».',
+          'اضغط على ملفك الشخصي.',
+          'اختر «التطبيقات والخدمات» (أو «التطبيقات»).',
+          'اختر Body Intelligence Log وراجع إذن كل نوع من البيانات.',
+        ],
+        disclosure: 'لا يُطلع iOS تطبيق BIL على أذونات القراءة التي سمحت بها.',
+      ),
+    };
 
 String appleHealthPermissionReviewText(Locale locale) =>
     appleHealthPermissionReviewCopy[BilLocalePolicy.canonicalTag(locale)] ??

@@ -46,6 +46,13 @@ import UserNotifications
     let adPrivacyChannel = FlutterMethodChannel(name: "bil/ads_privacy", binaryMessenger: adPrivacyRegistrar.messenger())
     adPrivacyStatusChannel = adPrivacyChannel
     adPrivacyChannel.setMethodCallHandler { call, result in
+      if call.method == "adMobQaIdentity" {
+        result([
+          "packageName": Bundle.main.bundleIdentifier,
+          "appId": Bundle.main.object(forInfoDictionaryKey: "GADApplicationIdentifier") as? String,
+        ].compactMapValues { $0 })
+        return
+      }
       guard call.method == "iosAdPrivacyStatus" else {
         result(FlutterMethodNotImplemented); return
       }

@@ -64,6 +64,10 @@ import 'runtime_copy_smart_plan_visual.dart';
 /// sentence instead of a typed key. Every entry is complete in the five
 /// production languages; missing entries fail debug and release audits.
 abstract final class RuntimeCopy {
+  static const sodium = 'Sodium';
+  static const potassium = 'Potassium';
+  static const magnesium = 'Magnesium';
+
   static const supported = <String>{
     'ar',
     'en',
@@ -84,6 +88,13 @@ abstract final class RuntimeCopy {
     ...RuntimeCopyCuisines.values,
     ...DietRuntimeCopy.values,
     ...CorePagesRuntimeCopy.values,
+    'Nutrition': {
+      'ar': 'التغذية',
+      'en': 'Nutrition',
+      'fr': 'Nutrition',
+      'es': 'Nutrición',
+      'tr': 'Beslenme',
+    },
     'Could not save changes.': {
       'ar': 'تعذر حفظ التغييرات.',
       'en': 'Could not save changes.',
@@ -203,6 +214,11 @@ abstract final class RuntimeCopy {
     if (releaseAction != null) return releaseAction;
     final foodAction = FoodActionRuntimeCopy.resolve(english, localeTag);
     if (foodAction != null) return foodAction;
+    final foodCameraPermission = FoodCameraPermissionRuntimeCopy.resolve(
+      english,
+      localeTag,
+    );
+    if (foodCameraPermission != null) return foodCameraPermission;
     final dailyLogAction = DailyLogActionRuntimeCopy.resolve(
       english,
       localeTag,
@@ -305,6 +321,7 @@ abstract final class RuntimeCopy {
         ReleasePolishRuntimeCopy.balanced &&
         ReleaseActionRuntimeCopy.balanced &&
         FoodActionRuntimeCopy.balanced &&
+        FoodCameraPermissionRuntimeCopy.balanced &&
         DailyLogActionRuntimeCopy.balanced &&
         FitnessWatchRuntimeCopy.balanced &&
         PlatformConversationRuntimeCopy.balanced &&

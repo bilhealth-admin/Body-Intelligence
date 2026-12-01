@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:body_intelligence_log/app/environment/app_environment.dart';
 import 'package:body_intelligence_log/features/auth/supabase_auth_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -80,17 +81,39 @@ void main() {
   });
 
   test('ordinary emulator builds cannot silently disable production auth', () {
-    final environment = File(
-      'lib/app/environment/app_environment.dart',
-    ).readAsStringSync();
-    expect(
-      environment,
-      contains("defaultValue: 'https://tgmanzhqulksykhslrzb.supabase.co'"),
+    const profile = String.fromEnvironment(
+      'BIL_ENVIRONMENT',
+      defaultValue: 'development',
     );
-    expect(environment, contains("defaultValue: 'sb_publishable_"));
+    final isolated = const {'testing', 'staging', 'qa'}.contains(profile);
     expect(
-      environment,
-      contains("'BIL_USE_SUPABASE',\n    defaultValue: true"),
+      AppEnvironment.useSupabase,
+      const bool.fromEnvironment('BIL_USE_SUPABASE', defaultValue: true),
+    );
+    if (!const bool.hasEnvironment('SUPABASE_URL')) {
+      expect(
+        AppEnvironment.supabaseUrl,
+        isolated ? '' : 'https://${AppEnvironment.productionSupabaseHost}',
+      );
+    }
+    if (!const bool.hasEnvironment('SUPABASE_ANON_KEY')) {
+      final key = AppEnvironment.supabaseAnonKey;
+      expect(
+        isolated ? key.isEmpty : key.startsWith('sb_publishable_'),
+        isTrue,
+      );
+    }
+
+    final disablesProductionAuth = RegExp(
+      r'''--dart-define(?:=|\s+)["']?(?:'''
+      r'''BIL_USE_SUPABASE\s*=\s*["']?false|'''
+      r'''BIL_ENVIRONMENT\s*=\s*["']?(?:testing|staging|qa))\b''',
+    );
+    final ordinaryBuild = File('.github/workflows/android_debug_build.yml');
+    expect(
+      ordinaryBuild.readAsStringSync(),
+      isNot(contains(disablesProductionAuth)),
+      reason: 'The ordinary Android debug build must keep auth available',
     );
   });
 

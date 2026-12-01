@@ -1,5 +1,6 @@
 import 'package:http/http.dart' as http;
 
+import '../../nutrition/services/food_search_request_scope.dart';
 import 'community_owner_operation.dart';
 
 /// Installed below Supabase's AuthHttpClient, where token resolution has
@@ -19,7 +20,7 @@ class CommunityOwnerHttpClient extends http.BaseClient {
     final validation = CommunityOwnerOperation.checkBeforeDataSend();
     if (validation != null) return _sendValidated(request, validation);
     // No await between the owner check and handing off the immutable request.
-    return _inner.send(request);
+    return _inner.send(FoodSearchRequestScope.bind(request));
   }
 
   Future<http.StreamedResponse> _sendValidated(
@@ -30,7 +31,7 @@ class CommunityOwnerHttpClient extends http.BaseClient {
     CommunityOwnerOperation.checkCurrent();
     // The local snapshot was checked after token resolution, and the final
     // owner check remains adjacent to the actual transport handoff.
-    return _inner.send(request);
+    return _inner.send(FoodSearchRequestScope.bind(request));
   }
 
   @override

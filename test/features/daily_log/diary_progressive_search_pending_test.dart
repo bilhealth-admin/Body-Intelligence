@@ -32,14 +32,19 @@ final class _PhasedSearch extends FoodRuntimeSearchAuthority {
   final visits = <({String query, StreamController<List<Food>> events})>[];
 
   @override
-  Stream<List<Food>> searchProgressively(
+  Stream<FoodRuntimeSearchResult> searchResultsProgressively(
     String query, {
     int limit = 50,
     Duration remoteDebounce = const Duration(milliseconds: 180),
   }) {
     final events = StreamController<List<Food>>();
     visits.add((query: query, events: events));
-    return events.stream;
+    return events.stream.map(
+      (foods) => FoodRuntimeSearchResult(
+        foods: foods,
+        source: FoodRuntimeSearchSource.localOnly,
+      ),
+    );
   }
 }
 
@@ -150,7 +155,11 @@ _openSearch(WidgetTester tester, Locale locale) async {
   );
   await tester.pumpAndSettle();
   final meal = find.byKey(const Key('daily-meal-log-breakfast'));
-  await tester.ensureVisible(meal);
+  for (var i = 0; i < 12 && meal.hitTestable().evaluate().isEmpty; i++) {
+    await tester.dragFrom(const Offset(195, 600), const Offset(0, -240));
+    await tester.pumpAndSettle();
+  }
+  expect(meal.hitTestable(), findsOneWidget);
   await tester.tap(meal);
   await tester.pump(const Duration(milliseconds: 600));
   final entry = find.byKey(const Key('daily-meal-food-search-bar'));
@@ -198,13 +207,29 @@ void main() {
         events.add([fixture.food]);
         await tester.pump();
         expect(find.text('بامية'), findsOneWidget);
-        expect(find.byKey(const Key('daily-search-pending')), findsNothing);
+        expect(find.byKey(const Key('daily-search-pending')), findsOneWidget);
         // A usable local hit is already selectable while enrichment is pending.
         expect(events.isClosed, isFalse);
         expect(find.textContaining('On-device results'), findsNothing);
         unawaited(events.close());
         await tester.pump();
         expect(find.text('بامية'), findsOneWidget);
+        expect(find.byKey(const Key('daily-search-pending')), findsNothing);
+        await _query(tester, 'missing');
+        final failed = fixture.authority.visits.last.events;
+        failed.addError(StateError('controlled enrichment failure'));
+        unawaited(failed.close());
+        await tester.pumpAndSettle();
+        final notice = find.byKey(const Key('diary-search-incomplete'));
+        final text = tester
+            .widget<Text>(
+              find.descendant(of: notice, matching: find.byType(Text)),
+            )
+            .data!;
+        expect(
+          text.startsWith('Some search results'),
+          locale.languageCode == 'en',
+        );
         expect(tester.takeException(), isNull);
       },
     );
@@ -252,8 +277,96 @@ void main() {
     events.add([fixture.food]);
     await tester.pump();
     expect(find.text('بامية'), findsOneWidget);
-    expect(find.byKey(const Key('daily-search-pending')), findsNothing);
+    expect(find.byKey(const Key('daily-search-pending')), findsOneWidget);
   });
+
+  testWidgets(
+    'a late failure preserves focused diary rows without reporting a complete empty search',
+    (tester) async {
+      final fixture = await _openSearch(tester, const Locale('ar'));
+      for (final withRows in [false, true]) {
+        await _query(tester, withRows ? 'بامية' : 'بام');
+        final events = fixture.authority.visits.last.events;
+        events.add(withRows ? [fixture.food] : []);
+        events.addError(StateError('unavailable'));
+        unawaited(events.close());
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('diary-search-incomplete')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('daily-search-pending')), findsNothing);
+        expect(
+          find.byKey(const Key('daily-search-open-food-catalog')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('daily-search-add-food-action')),
+          withRows ? findsOneWidget : findsNothing,
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    'back from portion review restores the scrolled result and exact query',
+    (tester) async {
+      final fixture = await _openSearch(tester, const Locale('en'));
+      await _query(tester, 'results');
+      final rows = [
+        for (var i = 1; i <= 18; i++)
+          fixture.food.copyWith(
+            id: i,
+            uuid: 'test-$i',
+            name: 'Result specimen $i',
+            arabicName: Value('بامية $i'),
+          ),
+      ];
+      Future<void> completeVisit() async {
+        final events = fixture.authority.visits.last.events;
+        events.add(rows);
+        unawaited(events.close());
+        await tester.pumpAndSettle();
+      }
+
+      double offset() => tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byKey(const Key('daily-meal-search-results')),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position
+          .pixels;
+      await completeVisit();
+      final target = find.text('Result specimen 14');
+      for (var i = 0; i < 12 && target.hitTestable().evaluate().isEmpty; i++) {
+        await tester.dragFrom(const Offset(195, 600), const Offset(0, -240));
+        await tester.pumpAndSettle();
+      }
+      expect(target.hitTestable(), findsOneWidget);
+      final before = offset();
+      expect(before, greaterThan(300));
+      await tester.tap(target);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(
+        find.byKey(const Key('daily-log-focused-food-detail')),
+        findsOneWidget,
+      );
+      await tester.binding.handlePopRoute();
+      for (var i = 0; i < 30 && fixture.authority.visits.length < 2; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(fixture.authority.visits.length, greaterThanOrEqualTo(2));
+      expect(fixture.authority.visits.last.query, 'results');
+      await completeVisit();
+      expect(offset(), closeTo(before, 1));
+      expect(target.hitTestable(), findsOneWidget);
+    },
+  );
 
   testWidgets('A to B to A cannot reuse the retired A stream', (tester) async {
     final fixture = await _openSearch(tester, const Locale('en'));

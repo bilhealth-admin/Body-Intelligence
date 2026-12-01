@@ -7,12 +7,14 @@ final class DailyStructuredExerciseEntry {
     required this.encodedLine,
     required this.displayName,
     this.recordedAt,
+    this.importedDetails,
   });
 
   final int sourceLineIndex;
   final String encodedLine;
   final String displayName;
   final DateTime? recordedAt;
+  final Map<String, double>? importedDetails;
 }
 
 final class DailyExerciseNotesView {
@@ -109,6 +111,7 @@ abstract final class DailyExerciseNotesCodec {
               recordedAt: recordedAt is String
                   ? DateTime.tryParse(recordedAt)
                   : null,
+              importedDetails: _importedDetails(decoded),
             ),
           );
         }
@@ -141,6 +144,27 @@ abstract final class DailyExerciseNotesCodec {
     } on Object {
       return null;
     }
+  }
+
+  static Map<String, double>? _importedDetails(Map<String, Object?> value) {
+    if (value['schema'] != 'bil.progress.workout.v1' ||
+        value['source'] != 'myfitnesspal_csv' ||
+        value['values'] is! Map<String, Object?>) {
+      return null;
+    }
+    final details = value['values']! as Map<String, Object?>;
+    return Map.unmodifiable({
+      for (final key in const [
+        'durationMinutes',
+        'energyKcal',
+        'sets',
+        'repsPerSet',
+        'weightKg',
+      ])
+        if (details[key] case final num number
+            when number.isFinite && number >= 0)
+          key: number.toDouble(),
+    });
   }
 
   static String? _displayName(Map<String, Object?> value) {

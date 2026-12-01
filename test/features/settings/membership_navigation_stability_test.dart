@@ -228,12 +228,11 @@ void main() {
             harness.setAccess(AsyncData(_free()));
             await _frames(tester);
             expect(
-              tester.widget<ListTile>(entry).trailing,
-              isA<Icon>().having(
-                (icon) => icon.icon,
-                'Free crown',
-                Icons.workspace_premium_rounded,
+              find.descendant(
+                of: entry,
+                matching: find.byIcon(Icons.lock_outline_rounded),
               ),
+              findsOneWidget,
             );
             expect(tester.getRect(entry), before);
             await tester.tap(entry);
@@ -253,12 +252,11 @@ void main() {
             // A verified Free decoration remains stable during this reread.
             // The pending raw access below must still block feature entry.
             expect(
-              tester.widget<ListTile>(entry).trailing,
-              isA<Icon>().having(
-                (icon) => icon.icon,
-                'retained Free crown',
-                Icons.workspace_premium_rounded,
+              find.descendant(
+                of: entry,
+                matching: find.byIcon(Icons.lock_outline_rounded),
               ),
+              findsOneWidget,
             );
             expect(tester.getRect(entry), before);
             await tester.tap(entry);
@@ -266,6 +264,13 @@ void main() {
             expect(find.byType(BottomSheet), findsNothing);
             harness.setAccess(AsyncData(_paid()));
             await _frames(tester);
+            expect(
+              find.descendant(
+                of: entry,
+                matching: find.byIcon(Icons.lock_open_rounded),
+              ),
+              findsOneWidget,
+            );
             expect(tester.getRect(entry), before);
             await tester.tap(entry);
             await _frames(tester);

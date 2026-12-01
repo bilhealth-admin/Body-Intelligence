@@ -36,6 +36,7 @@ import 'package:uuid/uuid.dart';
 import '../../../shared/widgets/bil_pearl_material.dart';
 import '../../../app/theme/bil_pearl_finish.dart';
 import '../../meal_planner/domain/meal_plan.dart';
+import '../../nutrition/services/food_search_normalizer.dart';
 import '../../profile/providers/user_profile_provider.dart';
 import '../data/bil_smart_plan_repository.dart';
 import '../domain/bil_smart_plan.dart';
@@ -48,6 +49,7 @@ import 'bil_smart_plan_sources.dart';
 import 'bil_smart_plan_load_failure.dart';
 import '../services/bil_smart_plan_phase_copy.dart';
 import '../../wellness/domain/wellness_content_pack.dart';
+import '../../wellness/repositories/recipe_release_repository.dart';
 import '../../wellness/services/wellness_content_pack_manager.dart';
 
 part 'bil_smart_plan_actions.dart';

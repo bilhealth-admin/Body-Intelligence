@@ -5,7 +5,7 @@ import '../../nutrition/services/food_search_normalizer.dart';
 import '../domain/trusted_recipe.dart';
 import '../domain/recipe_ingredient_evidence.dart';
 
-enum IngredientMatchStatus { exact, ambiguous, missing }
+enum IngredientMatchStatus { exact, ambiguous, missing, preparationMismatch }
 
 final class TrustedIngredientMatch {
   const TrustedIngredientMatch({
@@ -14,12 +14,14 @@ final class TrustedIngredientMatch {
     this.foodId,
     this.foodName,
     this.food,
+    this.reviewableCup,
   });
   final TrustedRecipeIngredient ingredient;
   final IngredientMatchStatus status;
   final int? foodId;
   final String? foodName;
   final Food? food;
+  final ReviewedRecipeCup? reviewableCup;
 }
 
 final class TrustedRecipeIngredientReconciler {
@@ -30,11 +32,52 @@ final class TrustedRecipeIngredientReconciler {
   final String localeTag;
   final FoodRuntimeSearchAuthority _search;
 
-  Future<List<TrustedIngredientMatch>> reconcile(
-    TrustedRecipeDraft recipe,
+  Future<ReviewedRecipeCup?> documentedCupFor(
+    TrustedRecipeIngredient ingredient,
+    Food food,
   ) async {
+    if (ingredient.unit != 'cup' || ingredient.sourceRecordId != food.uuid) {
+      return null;
+    }
+    final localizedName = FoodPresentationLocalizer.foodName(
+      name: food.name,
+      arabicName: food.arabicName,
+      localeTag: localeTag,
+      isCustom: food.isCustom,
+      source: food.source,
+    );
+    final requestedName = FoodSearchNormalizer.normalize(ingredient.name);
+    final names = [food.name, food.arabicName, localizedName];
+    if (!names.nonNulls.any(
+          (name) => FoodSearchNormalizer.normalize(name) == requestedName,
+        ) ||
+        RecipeIngredientEvidence.hasPreparationMismatch(
+          ingredient.name,
+          food.name,
+          localizedSource: food.arabicName,
+        )) {
+      return null;
+    }
+    final serving = await _search.documentedCupServingFor(food);
+    if (serving == null) return null;
+    final cup = (
+      portionId: serving.measure.id,
+      catalogVersion: serving.catalogVersion,
+      definition: serving.measure.label,
+      cups: ingredient.quantity,
+      gramsPerCup: serving.measure.grams,
+    );
+    return cup.grams.isFinite && cup.grams >= .001 && cup.grams <= 100000
+        ? cup
+        : null;
+  }
+
+  Future<List<TrustedIngredientMatch>> reconcile(
+    TrustedRecipeDraft recipe, {
+    Set<int> requireExplicitSources = const {},
+  }) async {
     final output = <TrustedIngredientMatch>[];
-    for (final ingredient in recipe.ingredients) {
+    for (final (index, ingredient) in recipe.ingredients.indexed) {
       final sourceRecordId = ingredient.sourceRecordId;
       if (sourceRecordId != null) {
         final exactFood = await _search.findExact(
@@ -42,6 +85,20 @@ final class TrustedRecipeIngredientReconciler {
               ? sourceRecordId.substring(6)
               : sourceRecordId,
         );
+        if (exactFood != null &&
+            RecipeIngredientEvidence.hasPreparationMismatch(
+              ingredient.name,
+              exactFood.name,
+              localizedSource: exactFood.arabicName,
+            )) {
+          output.add(
+            TrustedIngredientMatch(
+              ingredient: ingredient,
+              status: IngredientMatchStatus.preparationMismatch,
+            ),
+          );
+          continue;
+        }
         if (exactFood != null &&
             (ingredient.name ==
                     FoodPresentationLocalizer.foodName(
@@ -62,10 +119,20 @@ final class TrustedRecipeIngredientReconciler {
               foodId: exactFood.id,
               foodName: exactFood.name,
               food: exactFood,
+              reviewableCup: await documentedCupFor(ingredient, exactFood),
             ),
           );
           continue;
         }
+      }
+      if (requireExplicitSources.contains(index)) {
+        output.add(
+          TrustedIngredientMatch(
+            ingredient: ingredient,
+            status: IngredientMatchStatus.missing,
+          ),
+        );
+        continue;
       }
       final normalized = FoodSearchNormalizer.normalize(ingredient.name);
       final localExact = await _search.findExactLocalNameCandidates(

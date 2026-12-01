@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/repositories/daily_log_repository.dart';
 import 'package:body_intelligence_log/data/repositories/preferences_repository.dart';
+import 'package:body_intelligence_log/features/meal_planner/domain/meal_plan.dart';
 import 'package:body_intelligence_log/features/smart_plan/data/bil_smart_plan_repository.dart';
 import 'package:body_intelligence_log/features/smart_plan/domain/bil_smart_plan.dart';
 import 'package:body_intelligence_log/features/smart_plan/domain/bil_smart_plan_engine.dart';
@@ -58,6 +59,77 @@ void main() {
     expect((await Future.wait([save(), save()])).where((v) => v).length, 1);
     expect((await plans.readFor(owner!))!.revision, 2);
   });
+
+  test(
+    'recipe style survives local revisions without changing v1 snapshots',
+    () async {
+      final plain = draft();
+      final wire = plain.encode();
+      final withStyle = BilSmartPlan.decode(
+        wire,
+        recipeStyle: MealPlanDiet.vegetarian,
+      );
+      expect(withStyle.encode(), wire);
+      expect(BilSmartPlan.decode(wire).recipeStyle, isNull);
+      final saved = await plans.save(withStyle, expectedRevision: 0);
+      expect(saved.recipeStyle, MealPlanDiet.vegetarian);
+      expect(await prefs.get(plans.storageKey(owner!)), wire);
+      final reopened = BilSmartPlanRepository(
+        preferences: prefs,
+        currentOwnerId: () => owner,
+      );
+      final active = (await reopened.readFor(
+        owner!,
+      ))!.withStatus(BilPlanStatus.active, now);
+      final committed = await reopened.save(active, expectedRevision: 1);
+      expect(committed.recipeStyle, MealPlanDiet.vegetarian);
+      expect(committed.previousVersion()!.recipeStyle, MealPlanDiet.vegetarian);
+
+      final synced = BilSmartPlan.decode(
+        committed.encode(),
+      ).withStatus(BilPlanStatus.paused, now.add(const Duration(minutes: 1)));
+      await reopened.restoreSnapshot(
+        owner: owner!,
+        expected: committed.encode(),
+        next: synced.encode(),
+      );
+      expect(
+        (await reopened.readFor(owner!))!.recipeStyle,
+        MealPlanDiet.vegetarian,
+      );
+      owner = null;
+      await expectLater(reopened.readFor('owner-123'), throwsStateError);
+    },
+  );
+
+  test(
+    'draft acceptance and history retain separate styles by plan identity',
+    () async {
+      final original = BilSmartPlan.decode(
+        draft().encode(),
+        recipeStyle: MealPlanDiet.vegetarian,
+      );
+      final approved = await plans.save(original, expectedRevision: 0);
+      final replacement = BilSmartPlan.decode(
+        jsonEncode(original.toJson()..['id'] = 'different-draft'),
+        recipeStyle: MealPlanDiet.highProtein,
+      );
+      final staged = await plans.stageDraft(replacement, approved: approved);
+      expect(staged.recipeStyle, MealPlanDiet.highProtein);
+      expect(
+        (await plans.readFor(owner!))!.recipeStyle,
+        MealPlanDiet.vegetarian,
+      );
+      final active = await plans.activateDraft(
+        staged.withStatus(BilPlanStatus.active, now),
+      );
+      expect(active.recipeStyle, MealPlanDiet.highProtein);
+      expect(
+        (await plans.readArchives(owner!)).single.recipeStyle,
+        MealPlanDiet.vegetarian,
+      );
+    },
+  );
   test('foreign owner snapshot and signed-out access fail closed', () async {
     final data = draft().toJson()..['ownerId'] = 'another-owner';
     await prefs.set(plans.storageKey(owner!), jsonEncode(data));

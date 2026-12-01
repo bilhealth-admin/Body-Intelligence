@@ -26,6 +26,7 @@ class _SleepTrackerPageState extends ConsumerState<SleepTrackerPage>
   int insightsRevision = 0;
   Stream<List<DailyLog>>? insightsStream;
   late final DateTime recordDate;
+  DateTime? foodDiaryDate;
   late final TabController tabController;
 
   @override
@@ -95,8 +96,10 @@ class _SleepTrackerPageState extends ConsumerState<SleepTrackerPage>
   }
 
   Widget _recordTab(DateTime today) {
-    final connected = ref.watch(connectedHealthProvider).value;
-    final connectedSleep = _connectedSleepEvidence(connected);
+    final health = ref.watch(connectedHealthProvider);
+    final connectedSleep = _connectedSleepEvidence(
+      health.isLoading || health.hasError ? null : health.value,
+    );
     return ListView(
       key: const Key('sleep-log-tab'),
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 120),
@@ -234,28 +237,18 @@ class _SleepTrackerPageState extends ConsumerState<SleepTrackerPage>
   _ConnectedSleepEvidence? _connectedSleepEvidence(
     ConnectedHealthSnapshot? snapshot,
   ) {
-    if (snapshot == null || !snapshot.deviceVerified) return null;
+    if (snapshot == null || !hasVerifiedSleepConnection(snapshot)) return null;
+    final now = ref.read(sleepNowProvider)();
     ConnectedHealthSignalView? latest;
     for (final signal in snapshot.signals) {
-      if (signal.key != 'sleep' ||
-          !signal.value.isFinite ||
-          signal.value <= 0 ||
-          signal.value > 24) {
-        continue;
-      }
+      if (verifiedNativeSleepNight(signal, now) == null) continue;
       if (latest == null || signal.observedAt.isAfter(latest.observedAt)) {
         latest = signal;
       }
     }
     final sync = snapshot.lastSyncAt;
     if (latest == null || sync == null) return null;
-    if (ref
-            .read(sleepNowProvider)()
-            .difference(latest.observedAt.toLocal())
-            .inHours >
-        36) {
-      return null;
-    }
+    if (now.difference(latest.observedAt).inHours > 36) return null;
     return _ConnectedSleepEvidence(signal: latest, lastSyncAt: sync);
   }
 
@@ -357,6 +350,13 @@ class _SleepTrackerPageState extends ConsumerState<SleepTrackerPage>
         final recorded = projection.nights;
         final average = projection.average;
         final latest = projection.latest;
+        final lastFoodDay = DateUtils.dateOnly(
+          ref.read(sleepNowProvider)().toLocal(),
+        );
+        final foodDay = diaryCalendarClamp(
+          foodDiaryDate ?? (latest?.date ?? recordDate).toLocal(),
+          lastFoodDay,
+        );
         final latestMinutes = ((latest?.sleepHours ?? 0) * 60).round();
         return ListView(
           key: const Key('sleep-insights-tab'),
@@ -468,7 +468,11 @@ class _SleepTrackerPageState extends ConsumerState<SleepTrackerPage>
                       // shell on top of the wellness page; this avoids the
                       // blank child/white shell seen after returning via the
                       // bottom navigation.
-                      onTap: () => context.go('/daily-log'),
+                      onTap: () {
+                        ref.read(selectedLogDateProvider.notifier).state =
+                            foodDay;
+                        context.go('/daily-log');
+                      },
                       trailing: const BilNavigationFeedback(
                         child: Icon(Icons.chevron_right_rounded),
                       ),
@@ -476,6 +480,12 @@ class _SleepTrackerPageState extends ConsumerState<SleepTrackerPage>
                   ],
                 ),
               ),
+            ),
+            const SizedBox(height: 18),
+            _SleepFoodDiary(
+              date: foodDay,
+              lastDate: lastFoodDay,
+              onDayChanged: (day) => setState(() => foodDiaryDate = day),
             ),
             const SizedBox(height: 18),
             if (recorded.isEmpty)

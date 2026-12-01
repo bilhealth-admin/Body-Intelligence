@@ -48,23 +48,29 @@ class _PremiumRoutePageFrame extends StatelessWidget {
             padding: const EdgeInsets.all(12),
             child: Row(
               children: [
-                IconButton(
-                  key: backKey,
-                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                  onPressed: () => _handlePremiumRouteBack(
-                    context,
-                    returnToDashboard: returnToDashboard,
+                SizedBox.square(
+                  dimension: 48,
+                  child: IconButton(
+                    key: backKey,
+                    tooltip: MaterialLocalizations.of(
+                      context,
+                    ).backButtonTooltip,
+                    onPressed: () => _handlePremiumRouteBack(
+                      context,
+                      returnToDashboard: returnToDashboard,
+                    ),
+                    icon: const BilCrystalArrow(child: BackButtonIcon()),
                   ),
-                  icon: const BilCrystalArrow(child: BackButtonIcon()),
                 ),
-                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     title,
                     key: const Key('premium-route-public-title'),
+                    textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
+                const SizedBox(width: 48),
               ],
             ),
           ),
@@ -75,34 +81,30 @@ class _PremiumRoutePageFrame extends StatelessWidget {
   );
 }
 
-class _BenefitPill extends StatelessWidget {
-  const _BenefitPill({required this.label, required this.isDark});
+class _PremiumFeatureBenefit extends StatelessWidget {
+  const _PremiumFeatureBenefit({
+    required this.label,
+    required this.ink,
+    required this.accent,
+  });
   final String label;
-  final bool isDark;
+  final Color ink;
+  final Color accent;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(99),
-      border: Border.all(color: const Color(0x20FFFFFF)),
-    ),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 5),
     child: Row(
       mainAxisSize: MainAxisSize.max,
       children: [
-        Icon(
-          Icons.check_rounded,
-          size: 15,
-          color: Theme.of(context).colorScheme.primary,
-        ),
-        const SizedBox(width: 5),
+        Icon(Icons.check_rounded, size: 15, color: accent),
+        const SizedBox(width: 8),
         Flexible(
           child: Text(
             label,
             softWrap: true,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: isDark ? const Color(0xFFF1F1F1) : const Color(0xFF272117),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: ink,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -112,8 +114,8 @@ class _BenefitPill extends StatelessWidget {
   );
 }
 
-class _GoldActionButton extends StatelessWidget {
-  const _GoldActionButton({
+class _PremiumFeatureAction extends StatelessWidget {
+  const _PremiumFeatureAction({
     required this.label,
     required this.loading,
     required this.onPressed,
@@ -128,6 +130,8 @@ class _GoldActionButton extends StatelessWidget {
     key: const ValueKey('premium-route-upgrade-cta'),
     onPressed: loading ? null : onPressed,
     style: FilledButton.styleFrom(
+      backgroundColor: const Color(0xFF075D9E),
+      foregroundColor: Colors.white,
       minimumSize: const Size.fromHeight(54),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),

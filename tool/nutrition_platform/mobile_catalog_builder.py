@@ -2,14 +2,34 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 import time
+import unicodedata
 from contextlib import closing
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 PROFILE_VERSION = "bil-mobile-catalog-v1"
+
+_ARABIC_SCRIPT = re.compile(r"[\u0600-\u06ff]")
+_ARABIC_DIACRITICS = re.compile(r"[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed]")
+_ARABIC_SEARCH_FOLD = str.maketrans(
+    "أإآٱىؤئة٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹",
+    "اااايويه01234567890123456789",
+)
+
+
+def _fold_arabic_search_text(text: str) -> str:
+    # Match FoodSearchNormalizer for Arabic text coming from the mobile query.
+    text = _ARABIC_DIACRITICS.sub("", text.lower().replace("\u0640", ""))
+    text = text.translate(_ARABIC_SEARCH_FOLD)
+    text = "".join(
+        character if unicodedata.category(character)[0] in "LMN" else " "
+        for character in text
+    )
+    return " ".join(text.split())
 
 
 def utc_now() -> str:
@@ -292,8 +312,28 @@ def build_mobile_catalog(master_path: Path, output_path: Path, profile: CatalogP
                             (barcode[0], bil_food_id, barcode[1], barcode[2]),
                         )
 
-                alias_text = " ".join(str(value) for (value,) in out.execute("SELECT name FROM alias WHERE bil_food_id=? ORDER BY alias_id", (bil_food_id,)))
-                out.execute("INSERT INTO food_fts(bil_food_id,name_en,name_ar,aliases) VALUES(?,?,?,?)", (bil_food_id, row["canonical_name_en"] or "", row["canonical_name_ar"] or "", alias_text))
+                name_en = row["canonical_name_en"] or ""
+                name_ar = row["canonical_name_ar"] or ""
+                aliases = [
+                    value
+                    for (value,) in out.execute(
+                        "SELECT name FROM alias WHERE bil_food_id=? ORDER BY alias_id",
+                        (bil_food_id,),
+                    )
+                ]
+                search_text = [name_en, name_ar, *aliases]
+                seen = set(search_text)
+                for text in search_text:
+                    if not _ARABIC_SCRIPT.search(text):
+                        continue
+                    folded = _fold_arabic_search_text(text)
+                    if folded and folded not in seen:
+                        aliases.append(folded)
+                        seen.add(folded)
+                out.execute(
+                    "INSERT INTO food_fts(bil_food_id,name_en,name_ar,aliases) VALUES(?,?,?,?)",
+                    (bil_food_id, name_en, name_ar, " ".join(aliases)),
+                )
 
             metadata = {
                 "profile": asdict(profile),

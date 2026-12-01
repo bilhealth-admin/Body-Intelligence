@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('AI Coach exposes BIL Gold and Earn without owning reward authority', () {
+  test('Coach links to the Gold and Boost routes without owning either ledger', () {
     final page = File(
       'lib/features/intelligence_center/presentation/intelligence_center_page.dart',
     ).readAsStringSync();
@@ -19,7 +19,9 @@ void main() {
     ).readAsStringSync();
 
     expect(page, contains('community_gold_balance_action.dart'));
-    expect(widgets, contains('CommunityGoldBalanceAction'));
+    expect(widgets, contains('CommunityGoldBalanceAction(iconOnly: true)'));
+    expect(rewards, contains("/plans?focus=boost"));
+    expect(rewards, isNot(contains('CommunityAiRewardNotice')));
     expect(action, contains("context.push('/community/rewards')"));
     expect(action, contains('loadGoldBalance'));
     expect(rewards, contains('claimCommunityQuest'));

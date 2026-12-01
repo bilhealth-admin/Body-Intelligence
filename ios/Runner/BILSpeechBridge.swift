@@ -11,6 +11,7 @@ final class BILSpeechBridge: NSObject, FlutterStreamHandler {
   private var recognitionTask: SFSpeechRecognitionTask?
   private var inputTapInstalled = false
   private var startInFlight = false
+  private var startGeneration: UInt64 = 0
   private var pendingStartResult: FlutterResult?
 
   init(messenger: FlutterBinaryMessenger) {
@@ -35,7 +36,15 @@ final class BILSpeechBridge: NSObject, FlutterStreamHandler {
         result(false)
       }
     case "locales":
-      result(SFSpeechRecognizer.supportedLocales().map(\.identifier).sorted())
+      // supportedLocales includes recognition that needs Apple's servers.
+      // The Flutter locale resolver must choose from on-device models only.
+      let localIdentifiers: [String] = SFSpeechRecognizer.supportedLocales().compactMap { locale in
+        guard let recognizer = SFSpeechRecognizer(locale: locale),
+              recognizer.supportsOnDeviceRecognition,
+              matchesLocale(recognizer.locale, locale) else { return nil }
+        return locale.identifier
+      }
+      result(localIdentifiers.sorted())
     case "listen":
       guard !startInFlight else {
         result(FlutterError(code: "speech_start_in_progress", message: nil, details: nil))
@@ -46,11 +55,12 @@ final class BILSpeechBridge: NSObject, FlutterStreamHandler {
         return
       }
       startInFlight = true
+      startGeneration &+= 1
       pendingStartResult = result
       let arguments = call.arguments as? [String: Any]
       authorizeAndStart(
         localeId: arguments?["localeId"] as? String,
-        result: result
+        generation: startGeneration
       )
     case "stop":
       // A permission prompt can outlive the Flutter route. Mark the pending
@@ -68,25 +78,35 @@ final class BILSpeechBridge: NSObject, FlutterStreamHandler {
     }
   }
 
-  private func authorizeAndStart(localeId: String?, result: @escaping FlutterResult) {
+  private func authorizeAndStart(localeId: String?, generation: UInt64) {
     SFSpeechRecognizer.requestAuthorization { [weak self] speechStatus in
-      guard let self, self.startInFlight else { return }
-      guard speechStatus == .authorized else {
-        self.fail("speech_permission_denied", result: result)
-        return
-      }
-      self.requestMicrophonePermission { [weak self] granted in
-        guard let self, self.startInFlight else { return }
-        guard granted else {
-          self.fail("microphone_permission_denied", result: result)
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.isCurrentStart(generation) else { return }
+        guard speechStatus == .authorized else {
+          self.fail("speech_permission_denied", generation: generation)
           return
         }
-        DispatchQueue.main.async {
-          guard self.startInFlight else { return }
-          self.start(localeId: localeId, result: result)
+        self.requestMicrophonePermission { [weak self] granted in
+          DispatchQueue.main.async { [weak self] in
+            guard let self, self.isCurrentStart(generation) else { return }
+            guard granted else {
+              self.fail("microphone_permission_denied", generation: generation)
+              return
+            }
+            self.start(localeId: localeId, generation: generation)
+          }
         }
       }
     }
+  }
+
+  private func isCurrentStart(_ generation: UInt64) -> Bool {
+    startInFlight && startGeneration == generation
+  }
+
+  private func matchesLocale(_ actual: Locale, _ requested: Locale) -> Bool {
+    Locale.canonicalIdentifier(from: actual.identifier) ==
+      Locale.canonicalIdentifier(from: requested.identifier)
   }
 
   private func requestMicrophonePermission(
@@ -99,16 +119,21 @@ final class BILSpeechBridge: NSObject, FlutterStreamHandler {
     }
   }
 
-  private func start(localeId: String?, result: @escaping FlutterResult) {
+  private func start(localeId: String?, generation: UInt64) {
+    guard isCurrentStart(generation) else { return }
     stop(cancel: true)
     let requestedLocale = localeId.flatMap(Locale.init(identifier:))
     let locale = requestedLocale ?? .current
     guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else {
-      fail("speech_unavailable", result: result)
+      fail("speech_unavailable", generation: generation)
+      return
+    }
+    if let requestedLocale, !matchesLocale(recognizer.locale, requestedLocale) {
+      fail("speech_locale_unavailable", generation: generation)
       return
     }
     guard recognizer.supportsOnDeviceRecognition else {
-      fail("speech_on_device_unavailable", result: result)
+      fail("speech_on_device_unavailable", generation: generation)
       return
     }
 
@@ -132,7 +157,7 @@ final class BILSpeechBridge: NSObject, FlutterStreamHandler {
       try session.setActive(true, options: .notifyOthersOnDeactivation)
     } catch {
       stop(cancel: true)
-      fail("audio_session_unavailable", result: result)
+      fail("audio_session_unavailable", generation: generation)
       return
     }
 
@@ -145,7 +170,7 @@ final class BILSpeechBridge: NSObject, FlutterStreamHandler {
           session.isInputAvailable,
           session.inputNumberOfChannels > 0 else {
       stop(cancel: true)
-      fail("audio_input_unavailable", result: result)
+      fail("audio_input_unavailable", generation: generation)
       return
     }
 
@@ -159,7 +184,7 @@ final class BILSpeechBridge: NSObject, FlutterStreamHandler {
           format.sampleRate > 0,
           format.channelCount > 0 else {
       stop(cancel: true)
-      fail("audio_input_unavailable", result: result)
+      fail("audio_input_unavailable", generation: generation)
       return
     }
     // Passing nil lets AVAudioEngine use the active hardware format. Passing
@@ -173,7 +198,7 @@ final class BILSpeechBridge: NSObject, FlutterStreamHandler {
     }
     guard tapInstalled else {
       stop(cancel: true)
-      fail("audio_input_unavailable", result: result)
+      fail("audio_input_unavailable", generation: generation)
       return
     }
     inputTapInstalled = true
@@ -189,7 +214,7 @@ final class BILSpeechBridge: NSObject, FlutterStreamHandler {
     }
     if !engineStarted || engineStartError != nil {
       stop(cancel: true)
-      fail("audio_session_unavailable", result: result)
+      fail("audio_session_unavailable", generation: generation)
       return
     }
 
@@ -231,14 +256,11 @@ final class BILSpeechBridge: NSObject, FlutterStreamHandler {
     finishPendingStart(nil)
   }
 
-  private func fail(_ code: String, result: @escaping FlutterResult) {
-    DispatchQueue.main.async { [weak self] in
-      guard let self, self.pendingStartResult != nil else { return }
-      self.eventSink?(["type": "error", "code": code])
-      self.finishPendingStart(
-        FlutterError(code: code, message: nil, details: nil)
-      )
-    }
+  private func fail(_ code: String, generation: UInt64) {
+    guard isCurrentStart(generation) else { return }
+    // Before an engine starts, only the pending method reports this failure.
+    // Stream errors belong to a running recognizer.
+    finishPendingStart(FlutterError(code: code, message: nil, details: nil))
   }
 
   /// Completes the asynchronous `listen` method exactly once. In particular,

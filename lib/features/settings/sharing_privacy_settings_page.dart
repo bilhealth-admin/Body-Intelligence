@@ -12,9 +12,11 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../app/analytics/bil_local_launch_preview_runtime.dart';
 import '../../app/localization/app_localizations.dart';
 import '../../app/localization/runtime_copy.dart';
 import '../../app/localization/runtime_copy_cloud_sync.dart';
+import '../../app/router/bil_safe_return_button.dart';
 import '../../app/theme/bil_semantic_icons.dart';
 import '../../shared/widgets/bil_premium_trust_surface.dart';
 import '../cloud_platform/presentation/cloud_sync_consent_summary.dart';
@@ -25,8 +27,10 @@ import '../cloud_platform/providers/cloud_sync_providers.dart';
 import '../cloud_platform/services/cloud_manual_sync_service.dart';
 import '../cloud_platform/services/cloud_sync_consent_repository.dart';
 import '../profile/providers/user_profile_provider.dart';
+import '../specialist/specialist_share_settings_tile.dart';
 import '../nutrition/presentation/meal_vision_consent_gate.dart';
 import 'cloud_sync_status_presentation.dart';
+import 'device_permission_status_section.dart';
 import 'reference_settings_copy.dart';
 import '../visual_2026/bil_calm_visual_scope.dart';
 
@@ -305,6 +309,7 @@ class SharingPrivacySettingsPage extends ConsumerWidget {
       builder: (context) => Scaffold(
         appBar: AppBar(
           centerTitle: true,
+          leading: const BilSafeReturnButton(fallbackLocation: '/settings'),
           title: Text(copy('Sharing & Privacy')),
         ),
         body: ListView(
@@ -327,9 +332,16 @@ class SharingPrivacySettingsPage extends ConsumerWidget {
               ),
               onTap: () => context.push('/settings/diary/sharing'),
             ),
+            const SpecialistShareSettingsTile(),
+            if (bilLocalLaunchPreviewSupported)
+              const BilLocalLaunchPreviewTile(),
             const _CloudSyncConsentTile(),
             const CloudRestoreScopeControls(),
             const CloudRestoreConflictControls(),
+            if (DevicePermissionStatusSection.isSupported)
+              DevicePermissionStatusSection(
+                onManageHealth: () => context.push('/connected-health'),
+              ),
             const _MealVisionConsentTile(),
             if (const bool.fromEnvironment('BIL_GEMINI_PHOTO_ESTIMATES_V2'))
               const _MealVisionConsentTile(estimates: true),
@@ -440,6 +452,22 @@ class SharingPrivacySettingsPage extends ConsumerWidget {
                 child: Icon(Icons.chevron_right_rounded),
               ),
               onTap: () => context.push('/settings/local-export'),
+            ),
+            ListTile(
+              leading: const BilSemanticIconBadge(
+                kind: BilSemanticIconKind.export,
+              ),
+              title: Text(
+                Localizations.localeOf(context).languageCode == 'ar'
+                    ? 'استيراد وتصدير سجل التقدّم'
+                    : context.strings.text(
+                        'Import and export progress history',
+                      ),
+              ),
+              trailing: const BilNavigationFeedback(
+                child: Icon(Icons.chevron_right_rounded),
+              ),
+              onTap: () => context.push('/settings/progress-history-transfer'),
             ),
             ListTile(
               key: const Key('privacy-saved-plan-data'),

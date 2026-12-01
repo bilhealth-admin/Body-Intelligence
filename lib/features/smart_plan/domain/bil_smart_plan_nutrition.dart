@@ -54,10 +54,20 @@ Map<BilPlanMealSlot, BilVerifiedRecipe> selectSmartPlanMeals({
   Map<BilPlanMealSlot, BilVerifiedRecipe>? selected;
   BilPlanNutrients? selectedNutrients;
   var selectedDistinct = 0;
-  // The adapter supplies at most twelve source-verified choices per slot.
-  for (final breakfast in choices[BilPlanMealSlot.breakfast]!.take(12)) {
-    for (final lunch in choices[BilPlanMealSlot.lunch]!.take(12)) {
-      for (final dinner in choices[BilPlanMealSlot.dinner]!.take(12)) {
+  // Rotate the bounded scoring window through the verified pool. Keep the
+  // cubic work per day stable without discarding the later catalog choices.
+  for (final breakfast in _rotatedChoices(
+    choices[BilPlanMealSlot.breakfast]!,
+    rotation,
+  )) {
+    for (final lunch in _rotatedChoices(
+      choices[BilPlanMealSlot.lunch]!,
+      rotation,
+    )) {
+      for (final dinner in _rotatedChoices(
+        choices[BilPlanMealSlot.dinner]!,
+        rotation,
+      )) {
         final recipes = [breakfast, lunch, dinner];
         final total = BilPlanNutrients.total(
           recipes.map((recipe) => recipe.nutrition),
@@ -109,22 +119,24 @@ Map<BilPlanMealSlot, BilVerifiedRecipe> _diverseMealFallback(
   Map<BilPlanMealSlot, List<BilVerifiedRecipe>> choices,
   int rotation,
 ) {
-  Iterable<BilVerifiedRecipe> rotated(BilPlanMealSlot slot) sync* {
-    final rows = choices[slot]!;
-    for (var offset = 0; offset < rows.length && offset < 12; offset++) {
-      yield rows[(rotation + offset) % rows.length];
-    }
-  }
-
   var selected = {
     for (final slot in BilPlanMealSlot.values)
       slot: choices[slot]![rotation % choices[slot]!.length],
   };
   var distinct = selected.values.map((recipe) => recipe.id).toSet().length;
   if (distinct == BilPlanMealSlot.values.length) return selected;
-  for (final breakfast in rotated(BilPlanMealSlot.breakfast)) {
-    for (final lunch in rotated(BilPlanMealSlot.lunch)) {
-      for (final dinner in rotated(BilPlanMealSlot.dinner)) {
+  for (final breakfast in _rotatedChoices(
+    choices[BilPlanMealSlot.breakfast]!,
+    rotation,
+  )) {
+    for (final lunch in _rotatedChoices(
+      choices[BilPlanMealSlot.lunch]!,
+      rotation,
+    )) {
+      for (final dinner in _rotatedChoices(
+        choices[BilPlanMealSlot.dinner]!,
+        rotation,
+      )) {
         final count = {breakfast.id, lunch.id, dinner.id}.length;
         if (count <= distinct) continue;
         distinct = count;
@@ -138,4 +150,13 @@ Map<BilPlanMealSlot, BilVerifiedRecipe> _diverseMealFallback(
     }
   }
   return selected;
+}
+
+Iterable<BilVerifiedRecipe> _rotatedChoices(
+  List<BilVerifiedRecipe> rows,
+  int rotation,
+) sync* {
+  for (var offset = 0; offset < rows.length && offset < 12; offset++) {
+    yield rows[(rotation + offset) % rows.length];
+  }
 }

@@ -57,7 +57,7 @@ void main() {
       });
     }
     testWidgets(
-      'Daily Water semantic badge keeps a 12 px title gap in ${direction.name}',
+      'Daily Water artwork keeps a 12 px title gap in ${direction.name}',
       (tester) async {
         _setPhoneSurface(tester);
         await tester.pumpWidget(
@@ -71,9 +71,9 @@ void main() {
         await tester.pumpAndSettle();
 
         final shortcut = find.byKey(const Key('daily-log-water-shortcut'));
-        final badge = find.descendant(
+        final artwork = find.descendant(
           of: shortcut,
-          matching: find.byType(BilSemanticIconBadge),
+          matching: find.byKey(const Key('daily-water-shortcut-art')),
         );
         final title = find.descendant(
           of: shortcut,
@@ -84,14 +84,14 @@ void main() {
           matching: find.byType(ListTile),
         );
 
-        expect(badge, findsOneWidget);
+        expect(artwork, findsOneWidget);
         expect(title, findsOneWidget);
         expect(tester.widget<ListTile>(tile).horizontalTitleGap, 12);
         expect(Directionality.of(tester.element(tile)), direction);
         expect(
           _directionalGap(
             direction: direction,
-            leading: tester.getRect(badge),
+            leading: tester.getRect(artwork),
             title: tester.getRect(title),
           ),
           greaterThanOrEqualTo(12),
@@ -142,7 +142,7 @@ void main() {
         expect(badge, findsNothing);
         expect(tester.widget<ListTile>(tile).leading, isNull);
         expect(tester.getSize(tile).height, greaterThanOrEqualTo(48));
-        expect(tester.widget<Text>(title).style?.fontSize, 15.5);
+        expect(tester.widget<Text>(title).style?.fontSize, 17);
         expect(tester.widget<Text>(title).style?.fontWeight, FontWeight.w400);
         expect(Directionality.of(tester.element(tile)), direction);
 

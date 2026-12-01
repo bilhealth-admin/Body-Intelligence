@@ -1,15 +1,17 @@
-import 'package:body_intelligence_log/shared/widgets/calendar/bil_crystal_date_picker.dart';
-import 'package:body_intelligence_log/shared/widgets/bil_crystal_arrow.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/localization/app_localizations.dart';
 import '../../data/repositories/daily_log_repository.dart';
+import '../../data/repositories/water_repository.dart';
+import '../nutrition/presentation/nutrition_entry_fields.dart';
 import 'presentation/daily_log_input_sections.dart';
-import 'presentation/daily_log_summary_widgets.dart';
+import 'presentation/daily_log_secondary_arrow.dart';
+import 'presentation/diary_calendar_navigation.dart';
 import 'providers/daily_log_provider.dart';
 import 'water_mutation_coordinator.dart';
+import 'water_volume_unit.dart';
 
 class DailyWaterPage extends ConsumerStatefulWidget {
   const DailyWaterPage({super.key, this.returnPath});
@@ -23,6 +25,8 @@ class DailyWaterPage extends ConsumerStatefulWidget {
 class _DailyWaterPageState extends ConsumerState<DailyWaterPage> {
   final amountController = TextEditingController(text: '250');
   late final WaterMutationCoordinator mutations;
+  WaterVolumeUnit _unit = WaterVolumeUnit.milliliters;
+  Object? _emptyEntryVisit;
 
   bool get saving => mutations.busy;
 
@@ -63,26 +67,55 @@ class _DailyWaterPageState extends ConsumerState<DailyWaterPage> {
     ).showSnackBar(SnackBar(content: Text(context.strings.text(value))));
   }
 
-  Future<bool> ensureDiaryOpen() async {
-    final ledger = await ref
-        .read(dailyLogRepositoryProvider)
-        .readLedger(ref.read(selectedLogDateProvider));
+  bool _visitIsCurrent(DateTime day, WaterRepository repository) =>
+      mounted &&
+      ref.read(selectedLogDateProvider) == day &&
+      identical(ref.read(waterRepositoryProvider), repository);
+
+  Future<bool> ensureDiaryOpen(DateTime day, WaterRepository repository) async {
+    if (DateUtils.dateOnly(day).isAfter(DateUtils.dateOnly(DateTime.now()))) {
+      final arabic = Localizations.localeOf(context).languageCode == 'ar';
+      message(
+        arabic
+            ? 'اختر اليوم أو تاريخًا سابقًا لتسجيل الماء.'
+            : 'Choose today or an earlier date to log water.',
+      );
+      return false;
+    }
+    final ledger = await ref.read(dailyLogRepositoryProvider).readLedger(day);
+    if (!_visitIsCurrent(day, repository)) return false;
     if (ledger.state != DayLifecycleState.closed) return true;
     message('Reopen the completed diary before making changes.');
     return false;
   }
 
+  void changeUnit(WaterVolumeUnit next) {
+    if (next == _unit || saving) return;
+    final amount = _unit.toMilliliters(
+      parseNutritionNumber(amountController.text),
+    );
+    setState(() {
+      _unit = next;
+      amountController.text = amount == null
+          ? ''
+          : next.formatMilliliters(amount, 'en');
+    });
+  }
+
   Future<void> addWater([int? quickAmount]) async {
-    if (saving || !await ensureDiaryOpen()) return;
-    final amount = quickAmount ?? int.tryParse(amountController.text.trim());
-    if (amount == null || amount <= 0 || amount > 5000) {
+    if (saving) return;
+    final amount =
+        quickAmount ??
+        _unit.toMilliliters(parseNutritionNumber(amountController.text));
+    if (amount == null) {
       message('Enter a water amount from 1 to 5000 ml.');
       return;
     }
     final date = ref.read(selectedLogDateProvider);
+    final repository = ref.read(waterRepositoryProvider);
     final now = DateTime.now();
     final outcome = await mutations.add(
-      repository: ref.read(waterRepositoryProvider),
+      repository: repository,
       occurredAt: DateTime(
         date.year,
         date.month,
@@ -91,9 +124,12 @@ class _DailyWaterPageState extends ConsumerState<DailyWaterPage> {
         now.minute,
       ),
       amountMl: amount,
+      canWrite: () => ensureDiaryOpen(date, repository),
     );
+    if (!_visitIsCurrent(date, repository)) return;
     if (outcome == WaterMutationOutcome.success) {
       amountController.clear();
+      _emptyEntryVisit = null;
       ref.invalidate(dailyWaterProvider);
       ref.invalidate(selectedDailyLedgerProvider);
     } else if (outcome == WaterMutationOutcome.failure) {
@@ -102,11 +138,16 @@ class _DailyWaterPageState extends ConsumerState<DailyWaterPage> {
   }
 
   Future<void> deleteWater(int id) async {
+    final date = ref.read(selectedLogDateProvider);
+    final repository = ref.read(waterRepositoryProvider);
     final outcome = await mutations.delete(
-      repository: ref.read(waterRepositoryProvider),
+      repository: repository,
       id: id,
+      canWrite: () => ensureDiaryOpen(date, repository),
     );
+    if (!_visitIsCurrent(date, repository)) return;
     if (outcome == WaterMutationOutcome.success) {
+      _emptyEntryVisit = null;
       ref.invalidate(dailyWaterProvider);
       ref.invalidate(selectedDailyLedgerProvider);
     } else if (outcome == WaterMutationOutcome.failure) {
@@ -122,11 +163,22 @@ class _DailyWaterPageState extends ConsumerState<DailyWaterPage> {
         : const Color(0xFFF5F5F8);
     final date = ref.watch(selectedLogDateProvider);
     final entries = ref.watch(dailyWaterProvider);
+    final visit = ref.watch(diaryDateVisitProvider);
+    final showEmptyState =
+        !identical(_emptyEntryVisit, visit) &&
+        !entries.isLoading &&
+        entries.asData?.value.isEmpty == true;
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final arabic = Localizations.localeOf(context).languageCode == 'ar';
     final routerCanPop = GoRouter.maybeOf(context)?.canPop() ?? false;
     final navigatorCanPop = Navigator.maybeOf(context)?.canPop() ?? false;
+    final calendar = DiaryCalendarNavigation(
+      date: date,
+      lastDate: today,
+      arabic: arabic,
+      busy: saving,
+    );
     return PopScope(
       canPop: !saving && (routerCanPop || navigatorCanPop),
       onPopInvokedWithResult: (didPop, _) {
@@ -138,55 +190,54 @@ class _DailyWaterPageState extends ConsumerState<DailyWaterPage> {
         appBar: AppBar(
           backgroundColor: canvas,
           surfaceTintColor: Colors.transparent,
-          leading: BilCrystalArrow(
-            child: BackButton(onPressed: saving ? null : leave),
+          leading: dailyLogSecondaryBackButton(
+            onPressed: saving ? null : leave,
           ),
           title: Text(
             context.strings.text('Water'),
             style: const TextStyle(fontWeight: FontWeight.w800),
           ),
         ),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 148),
-          children: [
-            DiaryDateNavigator(
-              date: date,
-              arabic: arabic,
-              onPrevious: saving
-                  ? null
-                  : () => ref.read(selectedLogDateProvider.notifier).state =
-                        date.subtract(const Duration(days: 1)),
-              onNext: date.isBefore(today) && !saving
-                  ? () => ref.read(selectedLogDateProvider.notifier).state =
-                        date.add(const Duration(days: 1))
-                  : null,
-              onPick: saving
-                  ? null
-                  : () async {
-                      final picked = await showBilCrystalDatePicker(
-                        context: context,
-                        initialDate: date,
-                        firstDate: DateTime(2000),
-                        lastDate: today,
-                      );
-                      if (picked != null) {
-                        ref.read(selectedLogDateProvider.notifier).state =
-                            picked;
-                      }
-                    },
-            ),
-            const SizedBox(height: 8),
-            DailyWaterSection(
-              arabic: arabic,
-              controller: amountController,
-              entries: entries,
-              saving: saving,
-              onAdd: addWater,
-              onDelete: deleteWater,
-              onRetry: () => ref.invalidate(dailyWaterProvider),
-            ),
-          ],
-        ),
+        body: showEmptyState
+            ? CustomScrollView(
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                    sliver: SliverToBoxAdapter(child: calendar),
+                  ),
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: SafeArea(
+                      top: false,
+                      child: DailyWaterEmptyState(
+                        onAdd: saving
+                            ? null
+                            : () => setState(() {
+                                _emptyEntryVisit = visit;
+                              }),
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            : ListView(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 148),
+                children: [
+                  calendar,
+                  const SizedBox(height: 8),
+                  DailyWaterSection(
+                    arabic: arabic,
+                    controller: amountController,
+                    entries: entries,
+                    saving: saving,
+                    unit: _unit,
+                    onUnitChanged: changeUnit,
+                    onAdd: addWater,
+                    onDelete: deleteWater,
+                    onRetry: () => ref.invalidate(dailyWaterProvider),
+                  ),
+                ],
+              ),
       ),
     );
   }

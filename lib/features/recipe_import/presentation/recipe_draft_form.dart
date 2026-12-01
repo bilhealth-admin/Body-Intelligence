@@ -4,17 +4,29 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../../../app/localization/bil_locale_policy.dart';
+import '../../../shared/widgets/bil_pearl_material.dart';
 import '../../nutrition/services/food_presentation_localizer.dart';
 import '../domain/trusted_recipe.dart';
+import '../domain/recipe_ingredient_evidence.dart';
 import '../../nutrition/presentation/nutrition_food_picker.dart';
 import '../services/trusted_recipe_parser.dart';
 import 'recipe_editor_copy.dart';
 
 /// A human-facing editor. Serialization and validation stay internal.
 class RecipeDraftForm extends StatefulWidget {
-  const RecipeDraftForm({required this.onReview, this.initial, super.key});
+  const RecipeDraftForm({
+    required this.onReview,
+    this.initial,
+    this.initialPastedLines = const {},
+    super.key,
+  });
   final TrustedRecipeDraft? initial;
-  final Future<void> Function(TrustedRecipeDraft) onReview;
+  final Map<int, String> initialPastedLines;
+  final Future<void> Function(
+    TrustedRecipeDraft, {
+    required Map<int, String> pastedLines,
+  })
+  onReview;
 
   @override
   State<RecipeDraftForm> createState() => _RecipeDraftFormState();
@@ -35,17 +47,32 @@ class _RecipeDraftFormState extends State<RecipeDraftForm> {
     text: widget.initial?.steps.join('\n'),
   );
   late final _ingredients = [
-    for (final value
-        in widget.initial?.ingredients ?? const <TrustedRecipeIngredient>[])
-      _IngredientFields(value),
-    if (widget.initial == null) _IngredientFields(null),
+    for (final (index, value)
+        in (widget.initial?.ingredients ?? const <TrustedRecipeIngredient>[])
+            .indexed)
+      _IngredientFields(value, originalLine: widget.initialPastedLines[index]),
+    if (widget.initial == null) _IngredientFields(null, isStarter: true),
   ];
   bool _busy = false;
+  late final _cookedWeight = TextEditingController(
+    text: widget.initial?.cookedWeightGrams?.toString(),
+  );
+  final _emptyVessel = TextEditingController();
   bool _invalid = false;
+  bool _invalidWeight = false;
+  bool _invalidPastedMeasure = false;
 
   @override
   void dispose() {
-    for (final controller in [_name, _servings, _prep, _cook, _steps]) {
+    for (final controller in [
+      _name,
+      _servings,
+      _prep,
+      _cook,
+      _steps,
+      _cookedWeight,
+      _emptyVessel,
+    ]) {
       controller.dispose();
     }
     for (final row in _ingredients) {
@@ -68,22 +95,137 @@ class _RecipeDraftFormState extends State<RecipeDraftForm> {
     return num.tryParse(normalized);
   }
 
+  bool get _emptyStarter =>
+      widget.initial == null &&
+      _ingredients.length == 1 &&
+      _ingredients.single.isStarter &&
+      _ingredients.single.name.text.trim().isEmpty &&
+      _ingredients.single.quantity.text.trim().isEmpty;
+
+  bool _needsMeasure(_IngredientFields row) {
+    final amount = _number(row.quantity.text);
+    return row.unit == null ||
+        amount == null ||
+        !amount.isFinite ||
+        amount <= 0 ||
+        amount > 100000;
+  }
+
+  Future<void> _pasteIngredients() async {
+    var input = '';
+    String? error;
+    final available =
+        TrustedRecipeParser.ingredientLimit -
+        (_emptyStarter ? 0 : _ingredients.length);
+    final pasted = await showDialog<List<PastedRecipeIngredient>>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) {
+          String t(String text) => recipeEditorText(context, text);
+          return BilPearlMaterialAlertDialog(
+            scrollable: true,
+            title: Text(t('Paste ingredients')),
+            content: TextField(
+              key: const Key('recipe-pasted-ingredients-text'),
+              minLines: 3,
+              maxLines: 6,
+              keyboardType: TextInputType.multiline,
+              onChanged: (value) {
+                input = value;
+                if (error != null) update(() => error = null);
+              },
+              decoration: InputDecoration(
+                labelText: t('One ingredient per line'),
+                hintText: t('150 g chicken'),
+                errorText: error == null ? null : t(error!),
+                errorMaxLines: 3,
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(t('Cancel')),
+              ),
+              FilledButton(
+                key: const Key('recipe-apply-pasted-ingredients'),
+                onPressed: () {
+                  try {
+                    final rows = TrustedRecipeParser.pasteIngredientLines(
+                      input,
+                      availableRows: available,
+                    );
+                    if (rows.isEmpty) {
+                      update(() => error = 'Enter at least one ingredient.');
+                      return;
+                    }
+                    Navigator.pop(context, rows);
+                  } on TrustedRecipeParseException {
+                    update(
+                      () => error = 'A recipe can have up to 100 ingredients.',
+                    );
+                  }
+                },
+                child: Text(t('Add ingredients')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (!mounted || pasted == null) return;
+    final replaced = _emptyStarter ? _ingredients.single : null;
+    setState(() {
+      if (replaced != null) _ingredients.clear();
+      _ingredients.addAll([
+        for (final row in pasted) _IngredientFields(null, pasted: row),
+      ]);
+    });
+    if (replaced != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => replaced.dispose());
+    }
+  }
+
   Future<void> _review() async {
     if (_busy) return;
     setState(() {
       _busy = true;
       _invalid = false;
+      _invalidWeight = false;
+      _invalidPastedMeasure = false;
     });
     try {
+      if (_ingredients.any(
+        (row) => row.pastedLine != null && _needsMeasure(row),
+      )) {
+        setState(() => _invalidPastedMeasure = true);
+        return;
+      }
+      final weighed = _number(_cookedWeight.text);
+      final tare = _emptyVessel.text.trim().isEmpty
+          ? 0
+          : _number(_emptyVessel.text);
+      if ((_cookedWeight.text.trim().isNotEmpty ||
+              _emptyVessel.text.trim().isNotEmpty) &&
+          (weighed == null ||
+              !weighed.isFinite ||
+              tare == null ||
+              !tare.isFinite ||
+              tare < 0 ||
+              weighed - tare < .001 ||
+              weighed - tare > 100000)) {
+        setState(() => _invalidWeight = true);
+        return;
+      }
       final ingredients = [
         for (final row in _ingredients)
           {
             'name': row.name.text.trim(),
             'quantity': _number(row.quantity.text),
             'unit': row.unit,
-            if (row.original?.sourceRecordId != null &&
-                row.name.text.trim() == row.original!.name)
-              'sourceRecordId': row.original!.sourceRecordId,
+            'sourceRecordId': ?row.sourceRecordId,
+            'reviewedCup': ?row
+                .reviewedCupFor(_number(row.quantity.text))
+                ?.toJson(),
           },
       ];
       // Source-backed nutrition is only retained when quantities and servings
@@ -104,6 +246,7 @@ class _RecipeDraftFormState extends State<RecipeDraftForm> {
         jsonEncode({
           'name': _name.text.trim(),
           'servings': _number(_servings.text),
+          if (weighed != null) 'cookedWeightGrams': weighed - tare!,
           'prepMinutes': _number(_prep.text),
           'cookMinutes': _number(_cook.text),
           'ingredients': ingredients,
@@ -112,13 +255,17 @@ class _RecipeDraftFormState extends State<RecipeDraftForm> {
               .map((v) => v.trim())
               .where((v) => v.isNotEmpty)
               .toList(),
-          if (widget.initial?.sourceUrl != null)
-            'sourceUrl': widget.initial!.sourceUrl.toString(),
-          if (unchanged && widget.initial?.nutrition != null)
-            'nutrition': widget.initial!.nutrition!.toJson(),
+          'sourceUrl': ?widget.initial?.sourceUrl?.toString(),
+          if (unchanged) 'nutrition': ?widget.initial?.nutrition?.toJson(),
         }),
       );
-      await widget.onReview(draft);
+      await widget.onReview(
+        draft,
+        pastedLines: {
+          for (final (index, row) in _ingredients.indexed)
+            index: ?row.pastedLine,
+        },
+      );
     } on Object {
       if (mounted) setState(() => _invalid = true);
     } finally {
@@ -162,6 +309,20 @@ class _RecipeDraftFormState extends State<RecipeDraftForm> {
         const SizedBox(height: 12),
         field('recipe-servings', 'Servings', _servings, number: true),
         const SizedBox(height: 12),
+        field(
+          'recipe-cooked-weight',
+          'Cooked weight on scale (g, optional)',
+          _cookedWeight,
+          number: true,
+        ),
+        const SizedBox(height: 12),
+        field(
+          'recipe-vessel-weight',
+          'Empty vessel (g, if included on scale)',
+          _emptyVessel,
+          number: true,
+        ),
+        const SizedBox(height: 12),
         Row(
           children: [
             Expanded(
@@ -190,8 +351,24 @@ class _RecipeDraftFormState extends State<RecipeDraftForm> {
               ? 'اختر كل مكوّن من سجل الطعام وحدد كميته وحالته بدقة. تُحسب القيم لكل حصة من المكونات المرتبطة؛ كتابة الاسم وحده لا تكفي.'
               : 'Link each ingredient to its food record and specify its amount and preparation. Nutrition is calculated per serving; a typed name alone is not nutritional evidence.',
         ),
+        TextButton.icon(
+          key: const Key('recipe-paste-ingredients'),
+          onPressed:
+              _busy ||
+                  _ingredients.length >= TrustedRecipeParser.ingredientLimit
+              ? null
+              : _pasteIngredients,
+          icon: const Icon(Icons.content_paste_outlined),
+          label: Text(t('Paste ingredients')),
+        ),
         for (var i = 0; i < _ingredients.length; i++) ...[
           const SizedBox(height: 12),
+          if (_ingredients[i].pastedLine case final line?)
+            Text(
+              line,
+              key: ValueKey('recipe-pasted-original-$i'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           field('recipe-ingredient-name-$i', 'Name', _ingredients[i].name),
           TextButton.icon(
             key: ValueKey('recipe-link-ingredient-$i'),
@@ -205,7 +382,20 @@ class _RecipeDraftFormState extends State<RecipeDraftForm> {
                     );
                     if (!mounted ||
                         food == null ||
+                        _busy ||
                         !_ingredients.contains(row)) {
+                      return;
+                    }
+                    if (RecipeIngredientEvidence.hasPreparationMismatch(
+                      row.name.text,
+                      food.name,
+                      localizedSource: food.arabicName,
+                    )) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(t(recipePreparationMismatchText)),
+                        ),
+                      );
                       return;
                     }
                     final label = FoodPresentationLocalizer.foodName(
@@ -215,27 +405,14 @@ class _RecipeDraftFormState extends State<RecipeDraftForm> {
                       isCustom: food.isCustom,
                       source: food.source,
                     );
-                    setState(() {
-                      row.name.text = label;
-                      row.unit =
-                          TrustedRecipeParser.allowedUnits.contains(
-                            food.servingUnit,
-                          )
-                          ? food.servingUnit
-                          : 'g';
-                      row.quantity.text = food.servingUnit == row.unit
-                          ? food.servingSize.toString()
-                          : '100';
-                      row.original = TrustedRecipeIngredient(
-                        name: label,
-                        quantity: double.parse(row.quantity.text),
-                        unit: row.unit,
-                        sourceRecordId:
-                            RegExp(r'^usda:\d+$').hasMatch(food.uuid)
+                    setState(
+                      () => row.link(
+                        label,
+                        RegExp(r'^usda:\d+$').hasMatch(food.uuid)
                             ? food.uuid
                             : 'local:${food.uuid}',
-                      );
-                    });
+                      ),
+                    );
                   },
             icon: const Icon(Icons.link, size: 19),
             label: Text(
@@ -261,6 +438,7 @@ class _RecipeDraftFormState extends State<RecipeDraftForm> {
                   key: ValueKey((_ingredients[i], _ingredients[i].unit)),
                   initialValue: _ingredients[i].unit,
                   isExpanded: true,
+                  hint: Text(t('Choose a unit')),
                   decoration: const InputDecoration(
                     border: OutlineInputBorder(),
                   ),
@@ -306,7 +484,9 @@ class _RecipeDraftFormState extends State<RecipeDraftForm> {
           ),
         ],
         TextButton.icon(
-          onPressed: _busy || _ingredients.length >= 100
+          onPressed:
+              _busy ||
+                  _ingredients.length >= TrustedRecipeParser.ingredientLimit
               ? null
               : () => setState(() => _ingredients.add(_IngredientFields(null))),
           icon: const Icon(Icons.add),
@@ -314,6 +494,19 @@ class _RecipeDraftFormState extends State<RecipeDraftForm> {
         ),
         const SizedBox(height: 12),
         field('recipe-method', 'Method', _steps, lines: 4),
+        if (_invalidPastedMeasure)
+          Text(
+            t('Check the quantity and unit for the pasted ingredients.'),
+            key: const Key('recipe-pasted-ingredient-measure-error'),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        if (_invalidWeight)
+          Text(
+            t(
+              'Check the cooked and vessel weights, or leave both empty to use servings.',
+            ),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
         if (_invalid)
           Padding(
             padding: const EdgeInsets.only(top: 12),
@@ -336,14 +529,51 @@ class _RecipeDraftFormState extends State<RecipeDraftForm> {
 }
 
 class _IngredientFields {
-  _IngredientFields(this.original)
-    : name = TextEditingController(text: original?.name),
-      quantity = TextEditingController(text: '${original?.quantity ?? 100}'),
-      unit = original?.unit ?? 'g';
-  TrustedRecipeIngredient? original;
+  _IngredientFields(
+    TrustedRecipeIngredient? initial, {
+    PastedRecipeIngredient? pasted,
+    String? originalLine,
+    this.isStarter = false,
+  }) : name = TextEditingController(text: initial?.name ?? pasted?.name),
+       quantity = TextEditingController(
+         text: (initial?.quantity ?? pasted?.quantity)?.toString(),
+       ),
+       unit = initial?.unit ?? (pasted == null ? 'g' : pasted.unit),
+       pastedLine = originalLine ?? pasted?.original,
+       _linkedName = initial?.name,
+       _sourceRecordId = initial?.sourceRecordId,
+       _initialIngredient = initial;
+
   final TextEditingController name;
   final TextEditingController quantity;
-  String unit;
+  final String? pastedLine;
+  final bool isStarter;
+  String? unit;
+  String? _linkedName;
+  String? _sourceRecordId;
+  final TrustedRecipeIngredient? _initialIngredient;
+
+  ReviewedRecipeCup? reviewedCupFor(num? quantity) {
+    final original = _initialIngredient;
+    if (original == null ||
+        original.name != name.text.trim() ||
+        original.quantity != quantity ||
+        original.unit != unit ||
+        original.sourceRecordId != sourceRecordId) {
+      return null;
+    }
+    return original.reviewedCup;
+  }
+
+  String? get sourceRecordId =>
+      name.text.trim() == _linkedName ? _sourceRecordId : null;
+
+  void link(String label, String recordId) {
+    name.text = label;
+    _linkedName = label;
+    _sourceRecordId = recordId;
+  }
+
   void dispose() {
     name.dispose();
     quantity.dispose();

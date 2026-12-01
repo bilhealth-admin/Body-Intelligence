@@ -30,7 +30,9 @@ part 'widgets/history_page_components.dart';
 part 'widgets/weight_history_entry_dialog.dart';
 
 class HistoryPage extends ConsumerWidget {
-  const HistoryPage({super.key});
+  const HistoryPage({super.key, this.initialEntryDate});
+
+  final DateTime? initialEntryDate;
 
   Future<void> _edit(
     BuildContext context,
@@ -48,7 +50,17 @@ class HistoryPage extends ConsumerWidget {
       entry?.weight ?? currentWeight ?? 60,
       system,
     );
-    var selectedDate = entry?.date ?? DateTime.now();
+    final now = DateTime.now();
+    final firstDate = DateTime(2000);
+    final lastDate = DateUtils.dateOnly(now);
+    final requestedDate = initialEntryDate;
+    var selectedDate = entry?.date ?? now;
+    if (entry == null &&
+        requestedDate != null &&
+        !requestedDate.isBefore(firstDate) &&
+        !requestedDate.isAfter(lastDate)) {
+      selectedDate = requestedDate;
+    }
     var measurementContext = entry?.measurementContext ?? 'differentConditions';
     final value =
         await showDialog<
@@ -138,8 +150,8 @@ class HistoryPage extends ConsumerWidget {
                           final picked = await showBilCrystalDatePicker(
                             context: dialogContext,
                             initialDate: selectedDate,
-                            firstDate: DateTime(2000),
-                            lastDate: DateTime.now(),
+                            firstDate: firstDate,
+                            lastDate: lastDate,
                           );
                           if (picked != null) {
                             setDialogState(() => selectedDate = picked);

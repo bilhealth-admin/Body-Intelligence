@@ -122,6 +122,59 @@ void main() {
     expect(speech.listens, 0);
     expect(speech.disposals, 1);
   });
+  for (final language in ['ar', 'en']) {
+    testWidgets('meal microphone stops before reviewed search in $language', (
+      tester,
+    ) async {
+      final context = await mount(tester, language: language);
+      final speech = ControlledMealSpeech();
+      final result = MealVoiceInputService(
+        speech,
+        permissionGate: (_) async => true,
+      ).capture(context: context, localeId: language, arabic: language == 'ar');
+      var returned = false;
+      unawaited(result.then((_) => returned = true));
+      await acceptSystemSpeechDisclosure(tester);
+      final stop = find.byKey(const Key('stop-voice-food-candidate'));
+      final use = find.byKey(const Key('accept-reviewed-voice-candidate'));
+      final editor = find.byKey(const Key('editable-voice-food-candidate'));
+
+      expect(speech.listening, isTrue);
+      expect(stop.hitTestable(), findsOneWidget);
+      expect(
+        tester.getBottomLeft(stop).dy,
+        lessThan(tester.getTopLeft(editor).dy),
+      );
+      expect(use, findsNothing);
+      await captureClosureSurface(
+        tester,
+        find.byType(Dialog),
+        'meal-voice-listening-$language',
+      );
+
+      final phrase = language == 'ar' ? '150 غرام دجاج' : '150 grams chicken';
+      speech.emit(phrase);
+      await tester.pumpAndSettle();
+      await tester.tap(stop);
+      await tester.pumpAndSettle();
+      expect(speech.listening, isFalse);
+      expect(returned, isFalse);
+      expect(tester.widget<TextField>(editor).controller!.text, phrase);
+      expect(stop, findsNothing);
+      await tester.ensureVisible(use);
+      expect(tester.widget<FilledButton>(use).onPressed, isNotNull);
+      await captureClosureSurface(
+        tester,
+        find.byType(Dialog),
+        'meal-voice-review-$language',
+      );
+      await tester.tap(use);
+      await tester.pumpAndSettle();
+      expect((await result)?.originalTranscript, phrase);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('system back and background stop microphone without confirming', (
     tester,
   ) async {

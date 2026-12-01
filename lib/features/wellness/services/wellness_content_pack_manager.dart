@@ -17,6 +17,8 @@ import 'wellness_access_token.dart';
 import 'wellness_media_cache.dart';
 import 'workout_release_verifier.dart';
 
+part 'wellness_content_pack_response.dart';
+
 typedef WellnessEntitlementLoader = Future<SubscriptionState> Function();
 typedef WorkoutReleaseCatalogLoader =
     Future<List<WorkoutReleaseCatalogItem>> Function();
@@ -37,7 +39,9 @@ class WellnessContentPackManager {
     WorkoutDiscoveryCatalogLoader? workoutDiscoveryLoader,
     WorkoutDiscoveryLocalizerLoader? workoutDiscoveryLocalizerLoader,
     WellnessAccessTokenLoader? accessTokenLoader,
+    String catalogManifestUrl = manifestUrl,
   }) : _client = client ?? HttpClient(),
+       _catalogManifestUrl = catalogManifestUrl,
        _mediaCache = mediaCache ?? WellnessMediaCache(),
        _injectedPacksDirectory = packsDirectory,
        _entitlementLoader =
@@ -52,6 +56,11 @@ class WellnessContentPackManager {
     'BIL_WELLNESS_MANIFEST_URL',
   );
   static const _maximumManifestBytes = 2 * 1024 * 1024;
+  static const _workoutManifestHost = 'workouts.bilhealth.com';
+  static final _workoutManifestPath = RegExp(
+    r'^/v2/manifest/wellness-workouts-v2-([a-f0-9]{64})\.json$',
+  );
+  final String _catalogManifestUrl;
   final HttpClient _client;
   final WellnessMediaCache _mediaCache;
   final Directory? _injectedPacksDirectory;
@@ -68,21 +77,30 @@ class WellnessContentPackManager {
       WorkoutReleaseVerifier(_workoutReleaseLoader);
 
   Future<List<WellnessContentPack>> fetchCatalog() async {
-    if (manifestUrl.trim().isEmpty) return const [];
-    final manifestUri = Uri.tryParse(manifestUrl.trim());
+    final source = _catalogManifestUrl.trim();
+    if (wellnessLocalMediaOnly || source.isEmpty) return const [];
+    final manifestUri = Uri.tryParse(source);
     if (manifestUri == null ||
         manifestUri.scheme != 'https' ||
         manifestUri.host.isEmpty) {
       throw const FormatException('Wellness catalog URL must use HTTPS.');
     }
-    final response = await (await _client.getUrl(manifestUri)).close();
+    final expectedDigest = _workoutManifestDigest(source, manifestUri);
+    final request = await _client.getUrl(manifestUri);
+    if (expectedDigest != null) request.followRedirects = false;
+    final response = await request.close();
     _requireHttpsRedirects(response);
     if (response.statusCode != HttpStatus.ok) {
       throw HttpException('Catalog returned ${response.statusCode}.');
     }
-    final data = jsonDecode(
-      await _readUtf8Response(response, maximumBytes: _maximumManifestBytes),
-    );
+    final bytes = await _readManifestBytes(response);
+    if (expectedDigest != null &&
+        sha256.convert(bytes).toString() != expectedDigest) {
+      throw const FormatException(
+        'Wellness catalog does not match its SHA-256 pin.',
+      );
+    }
+    final data = jsonDecode(utf8.decode(bytes));
     if (data is! Map<String, dynamic> ||
         (data['schema_version'] != 1 && data['schema_version'] != 2) ||
         data['packs'] is! List) {
@@ -112,6 +130,9 @@ class WellnessContentPackManager {
   }
 
   Future<InstalledWellnessContentPack> install(WellnessContentPack pack) async {
+    if (wellnessLocalMediaOnly) {
+      throw StateError('Remote wellness packs are unavailable in private QA.');
+    }
     await _requireAccess(pack.minimumAccess);
     final directory = await _packsDirectory();
     final target = File(
@@ -622,55 +643,31 @@ class WellnessContentPackManager {
     await temporary.rename(file.path);
   }
 
-  static Future<String> _readUtf8Response(
-    HttpClientResponse response, {
-    required int maximumBytes,
-  }) async {
-    if (response.contentLength > maximumBytes) {
+  static String? _workoutManifestDigest(String source, Uri uri) {
+    if (uri.host != _workoutManifestHost &&
+        uri.host != '$_workoutManifestHost.') {
+      return null;
+    }
+    final match = _workoutManifestPath.firstMatch(uri.path);
+    if (match == null || source != 'https://$_workoutManifestHost${uri.path}') {
+      throw const FormatException('Invalid pinned workout catalog URL.');
+    }
+    return match.group(1);
+  }
+
+  static Future<List<int>> _readManifestBytes(
+    HttpClientResponse response,
+  ) async {
+    if (response.contentLength > _maximumManifestBytes) {
       throw const FormatException('Wellness catalog is too large.');
     }
     final bytes = <int>[];
     await for (final chunk in response) {
-      if (bytes.length + chunk.length > maximumBytes) {
+      if (bytes.length + chunk.length > _maximumManifestBytes) {
         throw const FormatException('Wellness catalog is too large.');
       }
       bytes.addAll(chunk);
     }
-    return utf8.decode(bytes, allowMalformed: false);
-  }
-
-  static void _requireHttpsRedirects(HttpClientResponse response) {
-    for (final redirect in response.redirects) {
-      if (redirect.location.scheme != 'https') {
-        throw const FormatException(
-          'Wellness content redirect must preserve HTTPS.',
-        );
-      }
-    }
-  }
-
-  static Future<void> _writeExactResponse(
-    HttpClientResponse response,
-    File target,
-    int expectedBytes,
-  ) async {
-    final sink = target.openWrite(mode: FileMode.writeOnly);
-    var received = 0;
-    try {
-      await for (final chunk in response) {
-        received += chunk.length;
-        if (received > expectedBytes) {
-          throw const FormatException('Wellness pack exceeds declared size.');
-        }
-        sink.add(chunk);
-      }
-      await sink.flush();
-    } finally {
-      await sink.close();
-    }
-    if (received != expectedBytes) {
-      if (await target.exists()) await target.delete();
-      throw const FormatException('Wellness pack size does not match catalog.');
-    }
+    return bytes;
   }
 }

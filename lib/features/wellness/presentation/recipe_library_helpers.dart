@@ -1,21 +1,61 @@
 part of 'recipe_library_page.dart';
 
-double _recipeCardExtent(BuildContext context, {bool needsValueMasks = false}) {
-  final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 3.0);
-  // Give text-enlarged cards adequate room for labels and nutrition facts.
-  // Public labels, independent paid-value regions and the separate 48px
-  // collection action need their own room. Retain the preview height when
-  // moving that action out of its former overlay.
-  // Increase layout height; never shrink the user's text or touch target.
-  return 306 + ((scale - 1) * 140) + (needsValueMasks ? 114 : 0);
+const _recipeCardGap = 12.0;
+const _recipeCardOriginFontSize = 12.0;
+const _recipeCardOriginLineHeight = 1.2;
+const _recipeCardOriginGap = 3.0;
+
+({String dish, String? origin}) _recipeCardTitleParts(
+  RecipeCatalogSummary recipe,
+  String title,
+) {
+  // The authored generated titles use the same separator in every localized
+  // title. Put the dish first so the repeated origin cannot hide the variant.
+  const separator = ' — ';
+  final split = title.indexOf(separator);
+  if (!recipe.id.startsWith('bil-') ||
+      split <= 0 ||
+      split >= title.length - separator.length) {
+    return (dish: title, origin: null);
+  }
+  return (
+    dish: title.substring(split + separator.length),
+    origin: title.substring(0, split),
+  );
 }
 
-double _recipePreviewWidth(BuildContext context) =>
-    (MediaQuery.sizeOf(context).width * .62).clamp(212.0, 252.0);
+double _recipeCardImageExtent(double width) => (width * .64).clamp(86.0, 142.0);
 
-int _recipeColumnCount(double crossAxisExtent) {
-  if (crossAxisExtent < 340) return 1;
-  return ((crossAxisExtent + 12) / 232).floor().clamp(2, 6);
+double _recipeCardExtent(
+  BuildContext context,
+  double width, {
+  required bool locked,
+  required bool hasOrigin,
+}) {
+  final scale = MediaQuery.textScalerOf(context);
+  final titleHeight = scale.scale(14) * 2.5;
+  final originHeight = hasOrigin
+      ? scale.scale(_recipeCardOriginFontSize) * _recipeCardOriginLineHeight +
+            _recipeCardOriginGap
+      : 0;
+  final caloriesHeight = locked ? 0 : scale.scale(12) * 2.5 + 4;
+  return _recipeCardImageExtent(width) +
+      20 +
+      titleHeight +
+      originHeight +
+      caloriesHeight +
+      (locked ? 48 : 0);
+}
+
+double _recipePreviewWidth(double area) =>
+    math.min((area - _recipeCardGap) / 2, 224.0);
+
+int _recipeColumnCount(BuildContext context, double extent) {
+  if (extent < 280 ||
+      (extent < 320 && MediaQuery.textScalerOf(context).scale(14) > 23.8)) {
+    return 1;
+  }
+  return ((extent + _recipeCardGap) / 232).floor().clamp(2, 6);
 }
 
 String _recipeCategoryLabel(BuildContext context, String category) {
@@ -49,17 +89,6 @@ String _recipeServingsLabel(BuildContext context) {
     'tr' => 'Porsiyon',
     'en' => 'Servings',
     _ => context.strings.text('Servings'),
-  };
-}
-
-String _recipeTimeLabel(BuildContext context) {
-  return switch (Localizations.localeOf(context).languageCode) {
-    'ar' => 'الوقت',
-    'fr' => 'Durée',
-    'es' => 'Tiempo',
-    'tr' => 'Süre',
-    'en' => 'Time',
-    _ => context.strings.text('Time'),
   };
 }
 
@@ -103,6 +132,10 @@ class _RecipeDiscoveryHeader extends StatelessWidget {
         ? wellnessCopy(context, 'Saved recipes', 'الوصفات المحفوظة')
         : _recipeCategoryLabel(context, category);
     const categories = ['all', 'regional', 'quick', 'plant', 'saved'];
+    final isFiltered =
+        cuisine != 'all' ||
+        category != 'all' ||
+        searchController.text.trim().isNotEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -178,42 +211,35 @@ class _RecipeDiscoveryHeader extends StatelessWidget {
               ),
           ],
         ),
-        const SizedBox(height: 16),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: Text(
-                heading,
-                key: const Key('recipe-cuisine-heading'),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -.25,
+        if (isFiltered || showPremiumMarker) ...[
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: isFiltered
+                    ? Text(
+                        _recipeCountLabel(context, visibleCount, totalCount),
+                        key: const Key('recipe-cuisine-heading'),
+                        semanticsLabel:
+                            '$heading. ${_recipeCountLabel(context, visibleCount, totalCount)}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurface,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+              if (showPremiumMarker)
+                PremiumLabelBadge(
+                  key: const Key('recipe-premium-page-label'),
+                  semanticLabel: premiumSemanticLabel,
+                  onTap: onUpgrade,
                 ),
-              ),
-            ),
-            if (showPremiumMarker) ...[
-              const SizedBox(width: 8),
-              PremiumLabelBadge(
-                key: const Key('recipe-premium-page-label'),
-                semanticLabel: premiumSemanticLabel,
-                onTap: onUpgrade,
-              ),
             ],
-          ],
-        ),
-        const SizedBox(height: 3),
-        Text(
-          _recipeCountLabel(context, visibleCount, totalCount),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: scheme.onSurfaceVariant,
-            fontWeight: FontWeight.w700,
           ),
-        ),
+        ],
       ],
     );
   }
@@ -286,26 +312,6 @@ String _localeForText(String value, String declaredLocale) {
   return _directionForText(value) == declaredDirection ? declaredLocale : 'en';
 }
 
-String _nutritionLine(BuildContext context, Map<String, Object?> nutrients) {
-  String value(String key, {String? fallbackKey}) {
-    final raw =
-        nutrients[key] ?? (fallbackKey == null ? null : nutrients[fallbackKey]);
-    if (raw is! num || !raw.isFinite) return '—';
-    return raw == raw.roundToDouble()
-        ? raw.toInt().toString()
-        : raw.toStringAsFixed(1);
-  }
-
-  final locale = BilLocalePolicy.canonicalTag(Localizations.localeOf(context));
-  final gram = FoodPresentationLocalizer.servingUnit('g', locale);
-  final kcal = FoodPresentationLocalizer.servingUnit('kcal', locale);
-  String t(String text) => context.strings.text(text);
-  return '${value('kcal')} $kcal · '
-      '${value('proteinG')} $gram ${t('Protein')} · '
-      '${value('carbsG', fallbackKey: 'carbohydrateG')} $gram ${t('Carbs')} · '
-      '${value('fatG')} $gram ${t('Fat')}';
-}
-
 class _CatalogUnavailable extends StatelessWidget {
   const _CatalogUnavailable({required this.onRetry});
 
@@ -343,11 +349,12 @@ class _CatalogUnavailable extends StatelessWidget {
 
 extension _RecipePremiumOffer on _RecipeLibraryPageState {
   /// Only a server-verified Free result may start a purchase journey.
-  void _openRecipePremiumOffer(
-    AsyncValue<SubscriptionState> rights,
-    bool verifiedRights,
-  ) {
-    if (!verifiedRights) {
+  Future<void> _openRecipePremiumOffer(String tier) async {
+    final rights = ref.read(verifiedSubscriptionAccessProvider);
+    final subscription = rights.asData?.value;
+    if (rights.isLoading ||
+        rights.hasError ||
+        subscription?.authority != EntitlementAuthority.verifiedServer) {
       if (!rights.isLoading) {
         ref.invalidate(verifiedSubscriptionStateProvider);
       }
@@ -364,8 +371,16 @@ extension _RecipePremiumOffer on _RecipeLibraryPageState {
       );
       return;
     }
-    // A library membership lock needs a subscription. A token top-up does not
-    // unlock the library, including in the Premium AI Coach storefront market.
-    context.push('/plans?focus=subscription');
+    if (subscription?.plan != CommercePlan.free) return;
+    await showVerifiedFreeFeatureUpgradePreview(
+      context,
+      ref,
+      feature: PremiumGateFeature.recipeLibrary,
+      tier: tier,
+      onVerifiedConfirm: () async {
+        // A token top-up does not unlock the recipe library.
+        await context.push<void>('/plans?focus=subscription');
+      },
+    );
   }
 }

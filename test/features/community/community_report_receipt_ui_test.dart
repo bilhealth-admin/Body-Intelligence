@@ -19,6 +19,7 @@ void main() {
           .toSet();
       expect(tags, hasLength(25));
       expect(CommunityReportReceiptCopy.values.keys.toSet(), tags);
+      expect(CommunityReportReceiptCopy.recorded.keys.toSet(), tags);
       for (final tag in tags) {
         final text = communityTextForLanguage(
           tag,
@@ -26,6 +27,21 @@ void main() {
           CommunityReportReceiptCopy.values['ar']!,
         );
         expect(text, CommunityReportReceiptCopy.values[tag]);
+        final (receipt, notice) = CommunityReportReceiptCopy.recorded[tag]!;
+        expect(
+          CommunityReportReceiptCopy.resolve(
+            CommunityReportReceiptCopy.onFile,
+            tag,
+          ),
+          receipt,
+        );
+        expect(
+          CommunityReportReceiptCopy.resolve(
+            CommunityReportReceiptCopy.retainedNote,
+            tag,
+          ),
+          notice,
+        );
         if (tag != 'en') {
           expect(text, isNot(CommunityReportReceiptCopy.alreadyReported));
         }

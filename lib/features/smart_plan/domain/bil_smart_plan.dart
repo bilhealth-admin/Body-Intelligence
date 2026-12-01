@@ -1,4 +1,7 @@
 import 'dart:convert';
+
+import '../../meal_planner/domain/meal_plan.dart';
+
 part 'bil_smart_plan_setup.dart';
 part 'bil_smart_plan_change.dart';
 part 'bil_smart_plan_adaptation.dart';
@@ -268,6 +271,7 @@ final class BilSmartPlan {
     required Iterable<BilPlanDay> days,
     Iterable<BilPlanChange> changes = const [],
     this.setup,
+    this.recipeStyle,
   }) : days = List.unmodifiable(days),
        changes = List.unmodifiable(changes) {
     _safePlanId(id);
@@ -277,6 +281,9 @@ final class BilSmartPlan {
     }
     if (updatedAt.isBefore(createdAt)) {
       throw const FormatException('smart_plan_invalid_timestamps');
+    }
+    if (focus == BilPlanFocus.training && recipeStyle != null) {
+      throw const FormatException('smart_plan_unrequested_recipe_style');
     }
     final start = BilPlanDate.parse(startDate);
     if (this.changes.length > 32) {
@@ -348,6 +355,10 @@ final class BilSmartPlan {
   final List<BilPlanDay> days;
   final List<BilPlanChange> changes;
   final BilPlanSetup? setup;
+
+  /// Stored separately on-device so synced v1 snapshots remain readable by
+  /// older clients and the deployed cloud validator.
+  final MealPlanDiet? recipeStyle;
 
   BilPlanDay? onDate(DateTime date) {
     final iso = BilPlanDate.iso(date);
@@ -544,6 +555,7 @@ final class BilSmartPlan {
       ),
       changes: changes.skip(1),
       setup: setup,
+      recipeStyle: recipeStyle,
     );
   }
 
@@ -564,6 +576,7 @@ final class BilSmartPlan {
     updatedAt: now.toUtc(),
     days: days,
     setup: setup,
+    recipeStyle: recipeStyle,
     changes: [
       BilPlanChange(
         revision: revision + 1,
@@ -621,7 +634,7 @@ final class BilSmartPlan {
     return raw;
   }
 
-  factory BilSmartPlan.decode(String raw) {
+  factory BilSmartPlan.decode(String raw, {MealPlanDiet? recipeStyle}) {
     if (utf8.encode(raw).length > 250000) {
       throw const FormatException('smart_plan_too_large');
     }
@@ -679,6 +692,7 @@ final class BilSmartPlan {
           : BilPlanSetup.fromJson(
               Map<String, dynamic>.from(data['setup'] as Map),
             ),
+      recipeStyle: recipeStyle,
     );
   }
 }

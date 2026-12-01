@@ -11,12 +11,11 @@ mixin _FoodRepositoryReadStreams {
               _database.favorites.foodId.equalsExp(_database.foods.id),
             ),
           ])
-          ..where(_database.foods.deletedAt.isNull())
+          ..where(_discoverableFood(_database.foods))
           ..orderBy([OrderingTerm.asc(_database.foods.name)]);
     List<Food> decode(List<TypedResult> rows) =>
         rows.map((row) => row.readTable(_database.foods)).toList();
-    yield decode(await query.get());
-    yield* query.watch().map(decode).skip(1);
+    yield* query.watch().map(decode);
   }
 
   Stream<List<Food>> watchRecent({int limit = 20}) async* {
@@ -27,12 +26,11 @@ mixin _FoodRepositoryReadStreams {
               _database.recentFoods.foodId.equalsExp(_database.foods.id),
             ),
           ])
-          ..where(_database.foods.deletedAt.isNull())
+          ..where(_discoverableFood(_database.foods))
           ..orderBy([OrderingTerm.desc(_database.recentFoods.lastUsedAt)])
           ..limit(limit);
     List<Food> decode(List<TypedResult> rows) =>
         rows.map((row) => row.readTable(_database.foods)).toList();
-    yield decode(await query.get());
-    yield* query.watch().map(decode).skip(1);
+    yield* query.watch().map(decode);
   }
 }

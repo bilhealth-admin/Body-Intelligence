@@ -1,7 +1,12 @@
 part of 'progress_page.dart';
 
 extension _ProgressPageSeries on _ProgressPageState {
-  Widget _series(_ProgressCopy copy, List<_Point> points, String unit) {
+  Widget _series(
+    _ProgressCopy copy,
+    List<_Point> points,
+    String unit,
+    DateTime now,
+  ) {
     if (points.isEmpty) {
       final canAdd = metric != ProgressMetric.steps;
       return _ProgressEmptyState(
@@ -20,6 +25,11 @@ extension _ProgressPageSeries on _ProgressPageState {
     }
     points.sort((a, b) => a.date.compareTo(b.date));
     final latest = points.last;
+    final start =
+        progressRangeCutoff(range, now) ??
+        DateUtils.dateOnly(points.first.date);
+    final recordedDays = _progressRecordedDays(points);
+    final coverage = _progressCoverage(context, copy, points, start, now);
     final stats = ProgressSeriesStats.fromChronologicalValues(
       points.map((point) => point.value).toList(growable: false),
     )!;
@@ -39,16 +49,20 @@ extension _ProgressPageSeries on _ProgressPageState {
           dateLabel: MaterialLocalizations.of(
             context,
           ).formatMediumDate(latest.date),
+          rangeLabel: _progressDateRange(context, start, now),
+          coverageLabel: coverage,
           semanticsLabel: copy.chartSummary(
             copy.metricLabel(metric),
             copy.rangeLabel(range),
-            points.length,
+            recordedDays,
             points.map((point) => point.value).reduce(math.min),
             points.map((point) => point.value).reduce(math.max),
             latest.value,
             unit,
           ),
           points: points,
+          start: start,
+          end: now,
           summaries: [
             _ProgressSummaryData(
               metric == ProgressMetric.steps ? copy.average : copy.start,
@@ -85,7 +99,7 @@ extension _ProgressPageSeries on _ProgressPageState {
                       ),
                     ),
                     Text(
-                      copy.recordCount(points.length),
+                      copy.recordCount(recordedDays),
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),

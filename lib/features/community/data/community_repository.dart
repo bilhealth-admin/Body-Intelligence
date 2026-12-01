@@ -1,11 +1,15 @@
+import '../../../app/environment/app_environment.dart';
 import '../../../app/services/scoped_media_file_cache.dart';
 import 'community_feed_cache.dart';
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../app/localization/bil_locale_policy.dart';
+import '../../ads/services/admob_qa_native_identity.dart';
+import '../../nutrition/domain/barcode_identity.dart';
 import '../activity_rewards/community_moderation_content_loader.dart';
 import '../domain/community_attention.dart';
 import '../domain/community_content_policy.dart';
@@ -409,6 +413,29 @@ class CommunityRepository
       draft.name,
       surface: CommunityTextSurface.foodName,
     );
+    if (usesSharedFoodQa) {
+      final barcode = draft.barcode?.trim();
+      final country = draft.countryCode?.trim().toUpperCase();
+      await _sharedFoodQaRpc(
+        'bil_shared_food_submit_v1',
+        params: {
+          'p_request_id': draft.requestId ?? const Uuid().v4(),
+          'p_food': {
+            'name': draft.name.trim(),
+            'serving_label': '${draft.servingGrams} g',
+            'serving_grams': draft.servingGrams,
+            'calories_kcal': draft.calories,
+            'protein_g': draft.protein,
+            'carbohydrate_g': draft.carbohydrate,
+            'fat_g': draft.fat,
+            if (barcode != null && barcode.isNotEmpty) 'barcode': barcode,
+            if (country != null && country.isNotEmpty)
+              'market_country': country,
+          },
+        },
+      );
+      return;
+    }
     await _client.from('bil_community_food_submissions').insert({
       'contributor_id': _user.id,
       'canonical_name': draft.name.trim(),
@@ -428,7 +455,9 @@ class CommunityRepository
     });
   }
 
-  Future<void> submitProductReview(ProductReviewDraft draft) async {
+  Future<void> submitProductReview(
+    ProductReviewDraft draft,
+  ) => _runCommunityOwnerOperation((operation) async {
     String? optional(String? value) {
       final normalized = value?.trim();
       return normalized == null || normalized.isEmpty ? null : normalized;
@@ -442,33 +471,133 @@ class CommunityRepository
       CommunityTextSurface.foodReviewNote: note,
     });
 
-    await _client.from('bil_community_food_submissions').insert({
-      'contributor_id': _user.id,
+    final contributorId = operation.ownerId;
+    if (contributorId == null) {
+      throw const AuthException('Product review requires an account');
+    }
+    String? correctionId;
+    var barcode = draft.barcode.trim();
+    var evidenceUrl = optional(draft.evidenceUrl);
+    final country = optional(draft.countryCode)?.toUpperCase();
+    final source = optional(draft.observedSource);
+    if (draft.isLabelBackedCorrection) {
+      final identity = BarcodeIdentity.parse(barcode);
+      evidenceUrl = ProductReviewDraft.publicLabelUrl(evidenceUrl);
+      if (!identity.isValid ||
+          evidenceUrl == null ||
+          source == null ||
+          note == null) {
+        throw ArgumentError(
+          'A product correction needs a barcode, label and note',
+        );
+      }
+      barcode = identity.digits;
+      correctionId = const Uuid().v5(
+        Namespace.url.value,
+        jsonEncode([
+          'bil:product-label-correction:v1',
+          contributorId,
+          barcode,
+          draft.name.trim(),
+          productKindWireValue(draft.kind),
+          brand,
+          country,
+          evidenceUrl,
+          note,
+          source,
+        ]),
+      );
+    }
+    operation.check();
+    final row = {
+      'id': ?correctionId,
+      'contributor_id': contributorId,
       'canonical_name': draft.name.trim(),
       'localized_names': <String, String>{},
-      'barcode': draft.barcode.trim(),
+      'barcode': barcode,
       'brand': brand,
       'product_kind': productKindWireValue(draft.kind),
-      'country_code': optional(draft.countryCode)?.toUpperCase(),
-      'evidence_url': optional(draft.evidenceUrl),
+      'country_code': country,
+      'evidence_url': evidenceUrl,
       'review_note': note,
       'submission_source': 'user_submission',
       'submission_confidence': 'low',
-      'observed_source': optional(draft.observedSource),
+      'observed_source': source,
       'observed_confidence': draft.observedConfidence == null
           ? null
           : productConfidenceWireValue(draft.observedConfidence!),
       'status': 'pending',
-    });
-  }
+    };
+    try {
+      await _client.from('bil_community_food_submissions').insert(row);
+      operation.check();
+    } on PostgrestException catch (error) {
+      if (correctionId == null || error.code != '23505') rethrow;
+      // An identical retry may follow a response lost after insertion. Confirm
+      // ownership without upserting or changing a moderator's review outcome.
+      operation.check();
+      final existing = await _client
+          .from('bil_community_food_submissions')
+          .select('id')
+          .eq('id', correctionId)
+          .eq('contributor_id', contributorId)
+          .maybeSingle();
+      operation.check();
+      if (existing?['id'] != correctionId) rethrow;
+    }
+  });
 
   Future<List<Map<String, dynamic>>> loadMyFoodSubmissions() async {
+    if (usesSharedFoodQa) {
+      final rows =
+          await _sharedFoodQaRpc(
+                'bil_shared_food_history_v1',
+                params: {'p_limit': 40},
+              )
+              as List<dynamic>;
+      return [
+        for (final row in rows.cast<Map<String, dynamic>>())
+          {...row, 'canonical_name': row['name']},
+      ];
+    }
     return await _client
         .from('bil_community_food_submissions')
         .select()
         .eq('contributor_id', _user.id)
         .order('created_at', ascending: false);
   }
+
+  bool get usesSharedFoodQa => const bool.fromEnvironment('BIL_SHARED_FOOD_QA');
+
+  Future<bool> withdrawSharedFood(String id) async =>
+      await _sharedFoodQaRpc(
+        'bil_shared_food_withdraw_v1',
+        params: {'p_id': id},
+      ) ==
+      true;
+
+  Future<dynamic> _sharedFoodQaRpc(
+    String function, {
+    required Map<String, dynamic> params,
+  }) => _runCommunityOwnerOperation((operation) async {
+    final qa = AppEnvironment.adMobQa;
+    if (!usesSharedFoodQa ||
+        AppEnvironment.profile != EnvironmentProfile.testing ||
+        !qa.enabled ||
+        _client.rest.url != '${qa.approvedManagedOrigin}/rest/v1' ||
+        !await verifyAdMobQaNativeIdentity()) {
+      throw const FormatException('Shared food QA endpoint unavailable');
+    }
+    operation.check();
+    if (operation.ownerId == null) {
+      throw const AuthException('Shared food contributions require an account');
+    }
+    final result = await _client
+        .rpc(function, params: params)
+        .timeout(const Duration(seconds: 10));
+    operation.check();
+    return result;
+  });
 
   Future<List<CommunityPostAuthorIdentity>> loadPostAuthorIdentities(
     List<String> userIds,

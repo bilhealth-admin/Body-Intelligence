@@ -1,10 +1,18 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart' show appFlavor;
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../../app/environment/app_environment.dart';
 
 typedef WellnessAccessTokenLoader = String? Function();
 
 const _wellnessProtectedDeliveryHost = 'workouts.bilhealth.com';
+
+/// The private build has no isolated workout delivery service. Keep the
+/// verified local library usable even when QA configuration is incomplete.
+bool get wellnessLocalMediaOnly =>
+    appFlavor?.toLowerCase() == 'admobqa' || AppEnvironment.adMobQa.requested;
 
 /// Reads the current signed-in session without making Wellness depend on
 /// Supabase being initialized in unit tests or offline startup paths.
@@ -24,7 +32,8 @@ void applyWellnessBearer(
   // Supabase sessions are credentials for BIL's protected runtime only. A
   // licensed, SHA-pinned asset may still live elsewhere, but it must never
   // receive the user's session token.
-  if (destination.scheme != 'https' ||
+  if (wellnessLocalMediaOnly ||
+      destination.scheme != 'https' ||
       destination.host.toLowerCase() != _wellnessProtectedDeliveryHost ||
       !destination.path.startsWith('/v2/objects/workouts/') ||
       destination.userInfo.isNotEmpty ||

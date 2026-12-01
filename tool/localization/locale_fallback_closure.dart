@@ -13,6 +13,8 @@ import 'package:body_intelligence_log/app/localization/runtime_copy_community_ai
 import 'package:body_intelligence_log/app/localization/runtime_copy_coach_food_cards.dart';
 import 'package:body_intelligence_log/app/localization/runtime_copy_community_circles.dart';
 import 'package:body_intelligence_log/features/community/presentation/community_chat_guard_copy.dart';
+import 'package:body_intelligence_log/features/community/presentation/community_food_correction_copy.dart';
+import 'package:body_intelligence_log/features/community/presentation/community_operational_copy.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'smart_plan_copy_sources.dart';
@@ -24,6 +26,8 @@ import 'package:body_intelligence_log/app/localization/runtime_copy_profile.dart
 import 'package:body_intelligence_log/app/localization/runtime_copy_release_polish.dart';
 import 'package:body_intelligence_log/app/localization/runtime_copy_release_actions.dart';
 import 'package:body_intelligence_log/app/localization/runtime_copy_food_actions.dart';
+import 'package:body_intelligence_log/app/localization/runtime_copy_food_log.dart';
+import 'package:body_intelligence_log/app/localization/runtime_copy_health_access_status.dart';
 import 'package:body_intelligence_log/app/localization/runtime_copy_daily_log_actions.dart';
 import 'package:body_intelligence_log/app/localization/runtime_copy_fitness_watch.dart';
 import 'package:body_intelligence_log/app/localization/runtime_copy_connected_health.dart';
@@ -135,7 +139,34 @@ Future<LocaleFallbackClosureResult> auditLocaleFallbackClosure() async {
     ).readAsString(),
     File('lib/features/auth/auth_five_locale_copy.dart').readAsString(),
   ])).join('\n');
+  const supportedLocales = {
+    'en',
+    'ar',
+    'fr',
+    'es',
+    'tr',
+    ...extendedLocaleTags,
+  };
+  Iterable<String> completeReviewedSources(
+    Iterable<String> sources,
+    String? Function(String, String) lookup,
+  ) => sources.where(
+    (source) => supportedLocales.every((tag) {
+      final localized = lookup(source, tag)?.trim();
+      return localized != null &&
+          localized.isNotEmpty &&
+          (tag == 'en' ? localized == source : localized != source);
+    }),
+  );
   final catalogKeys = <String>{
+    ...completeReviewedSources(
+      CommunityFoodCorrectionCopy.sources,
+      CommunityFoodCorrectionCopy.resolve,
+    ),
+    ...completeReviewedSources(
+      CommunityOperationalCopy.sources,
+      CommunityOperationalCopy.resolve,
+    ),
     ...CoachRecoveryRuntimeCopy.sources,
     ...CurrentReleaseRuntimeCopy.sources,
     ...NextBatchClosureRuntimeCopy.sources,
@@ -157,8 +188,26 @@ Future<LocaleFallbackClosureResult> auditLocaleFallbackClosure() async {
     ...ReleaseClosureRuntimeCopy.sources,
     ...SmartPlanRecoveryRuntimeCopy.sources,
     ...ReleasePolishRuntimeCopy.sources,
-    ...ReleaseActionRuntimeCopy.sources,
-    ...FoodActionRuntimeCopy.sources,
+    ...completeReviewedSources(
+      ReleaseActionRuntimeCopy.sources,
+      ReleaseActionRuntimeCopy.resolve,
+    ),
+    ...completeReviewedSources(
+      FoodActionRuntimeCopy.sources,
+      FoodActionRuntimeCopy.resolve,
+    ),
+    ...completeReviewedSources(
+      FoodCameraPermissionRuntimeCopy.sources,
+      FoodCameraPermissionRuntimeCopy.resolve,
+    ),
+    ...completeReviewedSources(
+      FoodLogRuntimeCopy.sources,
+      FoodLogRuntimeCopy.resolve,
+    ),
+    ...completeReviewedSources(
+      HealthAccessStatusCopy.sources,
+      HealthAccessStatusCopy.resolve,
+    ),
     ...DailyLogActionRuntimeCopy.sources,
     ...FitnessWatchRuntimeCopy.sources,
     ...ConnectedHealthRuntimeCopy.sources,
@@ -280,12 +329,8 @@ Future<Set<String>> _requiredRuntimeSources() async {
         .startsWith('lib/features/intelligence_center/presentation/')) {
       values.addAll(coachLiteralRuntimeSources(source));
     }
-    addMatches(
-      source,
-      RegExp(
-        r"(?:strings\.text|RuntimeCopy\.resolve)\(\s*'((?:\\.|[^'])*)'",
-        multiLine: true,
-      ),
+    values.addAll(
+      _literalRuntimeSources(source, r'(?:strings\.text|RuntimeCopy\.resolve)'),
     );
     addMatches(
       source,
@@ -302,6 +347,11 @@ Future<Set<String>> _requiredRuntimeSources() async {
       ),
     );
   }
+
+  final foodCamera = await File(
+    'lib/features/daily_log/presentation/food_camera_permission.dart',
+  ).readAsString();
+  values.addAll(_literalRuntimeSources(foodCamera, r'\bcopy'));
 
   // Safety-report confirmation is emitted through the page-local `tr`
   // helper rather than a widget copy helper. Keep it in the release closure
@@ -374,9 +424,13 @@ Future<Set<String>> _requiredRuntimeSources() async {
 /// Static English arguments of the Coach page's `tr` helper, including new
 /// parts, either quote style, raw strings and adjacent string literals.
 /// Interpolated arguments are runtime values, not literal catalogue keys.
-Set<String> coachLiteralRuntimeSources(String source) {
+Set<String> coachLiteralRuntimeSources(String source) =>
+    _literalRuntimeSources(source, r'\btr');
+
+Set<String> _literalRuntimeSources(String source, String callName) {
   final calls = RegExp(
-    r'''\btr\(\s*((?:(?:r?'(?:\\.|[^'\\])*'|r?"(?:\\.|[^"\\])*")\s*)+),''',
+    callName +
+        r'''\(\s*((?:(?:r?'(?:\\.|[^'\\])*'|r?"(?:\\.|[^"\\])*")\s*)+)[,)]''',
     multiLine: true,
   );
   final strings = RegExp(r'''(r?)('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")''');

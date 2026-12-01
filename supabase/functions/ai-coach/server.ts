@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { resolveBilLocale } from "../_shared/bcp47.ts";
+import { isBilIsolatedQaOrigin } from "../_shared/managed_qa_origin.ts";
 import {
   coachReasoningFor,
   independentGeminiFallback,
@@ -1149,6 +1150,7 @@ const safeAiCoachDiagnosticCodes = new Set([
   "invalid_session",
   "invalid_request_id",
   "invalid_health_citation_catalog_version",
+  "invalid_coach_gold_funding_version",
   "raw_voice_audio_not_supported",
   "context_too_large",
   "consent_check_failed",
@@ -1321,6 +1323,7 @@ export async function handler(
       ownerId,
       action: "ai_coach.request",
       body: rawBody,
+      enforcement: isBilIsolatedQaOrigin(env("SUPABASE_URL")) ? "enforce" : undefined,
     });
     const citationCatalogVersion = healthCitationCatalogVersion(
       body.health_citation_catalog_version,
@@ -1350,16 +1353,17 @@ export async function handler(
       detectedLanguageHint,
     );
     const context = boundedContext(body.context);
+    const fundingVersion = body.coach_gold_funding_version;
+    if (fundingVersion !== undefined && fundingVersion !== 1) {
+      throw new Error("invalid_coach_gold_funding_version");
+    }
     failureStage = "credit_reservation";
-    const { data: reservation, error: reserveError } = await adminClient.rpc(
-      "bil_reserve_ai_usage",
-      {
-        p_owner_id: ownerId,
-        p_request_id: requestId,
-        p_capability: "text",
-        p_units: 1,
-      },
-    );
+    const ownerRequest = { p_owner_id: ownerId, p_request_id: requestId };
+    const { data: reservation, error: reserveError } = fundingVersion === 1
+      ? await adminClient.rpc("bil_reserve_coach_gold_v1", ownerRequest)
+      : await adminClient.rpc("bil_reserve_ai_usage", {
+        ...ownerRequest, p_capability: "text", p_units: 1,
+      });
     if (reserveError) {
       const reserveCode = reserveError.message.trim();
       throw new Error(
@@ -1369,10 +1373,30 @@ export async function handler(
       );
     }
     if ((reservation as Record<string, unknown>)?.duplicate) {
+      if (fundingVersion === 1 && (reservation.duplicate !== true ||
+          !["reserved", "succeeded", "refunded"].includes(reservation.state))) {
+        throw new Error("reservation_failed");
+      }
       return json({
         error: "duplicate_request",
         state: (reservation as Record<string, unknown>).state,
       }, 409);
+    }
+    if (fundingVersion === 1) {
+      // Only an affirmative new hold may be compensated on a malformed
+      // allocation. An unknown outcome must never cancel a replayed request.
+      const hold = reservation as Record<string, unknown> | null;
+      reserved = hold?.duplicate === false && hold.state === "reserved";
+      const included = hold?.weekly_tokens_reserved;
+      const gold = hold?.gold_tokens_reserved;
+      const paid = hold?.paid_tokens_reserved;
+      const total = hold?.bil_ai_tokens_reserved;
+      const tokens = (n: unknown): n is number =>
+        typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+      if (!reserved || !tokens(included) || !tokens(gold) || !tokens(paid) ||
+          !tokens(total) || total === 0 || total !== included + gold + paid) {
+        throw new Error("reservation_failed");
+      }
     }
     reserved = true;
     const reasoning = coachReasoningFor(messages);
@@ -1442,7 +1466,7 @@ export async function handler(
         const recordCorrection = correctCoachRecordAbsence({
           reply: preliminary.reply,
           spoken_reply: preliminary.spoken_reply,
-        }, locale, messages.at(-1)?.content ?? "");
+        }, locale, messages.at(-1)?.content ?? "", context, body.context_disclosure);
         const correction = recordCorrection ?? weightCorrection;
         if (correction !== null) {
           if (!preliminary.reply.trim() || preliminary.reply.length > 8000) {
@@ -1624,6 +1648,7 @@ export async function handler(
     return json({
       ...result,
       ...(qualityRecovery == null ? {} : { quality_recovery: qualityRecovery }),
+      ...(fundingVersion === 1 ? { coach_gold_funding_version: 1 } : {}),
       response_id: requestId,
       response_locale: locale,
       provider: "gemini",

@@ -5,85 +5,48 @@ extension _FoodPageActions on _FoodPageState {
     final repository = ref.read(foodRepositoryProvider);
     bool current() =>
         mounted && identical(repository, ref.read(foodRepositoryProvider));
-    final created = await showDialog<_FoodDraft>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _CustomFoodDialog(
-        initialBarcode: initialBarcode,
-        onSave: (draft) async {
-          if (!current()) throw StateError('Food edit owner changed.');
-          await repository.addFood(
-            name: draft.name,
-            arabicName: draft.arabicName,
-            barcode: draft.barcode,
-            category: 'custom',
-            servingSize: draft.servingSize,
-            servingUnit: draft.servingUnit,
-            calories: draft.calories,
-            protein: draft.protein,
-            carbs: draft.carbs,
-            fats: draft.fats,
-            caloriesKnown: draft.caloriesKnown,
-            proteinKnown: draft.proteinKnown,
-            carbsKnown: draft.carbsKnown,
-            fatsKnown: draft.fatsKnown,
-            fiber: draft.fiber,
-            sodium: draft.sodium,
-            potassium: draft.potassium,
-            calcium: draft.calcium,
-            magnesium: draft.magnesium,
-            sugar: draft.sugar,
-            source: draft.source,
-            phosphorus: draft.phosphorus,
-            iron: draft.iron,
-            vitaminC: draft.vitaminC,
-            additionalNutrients: draft.additionalNutrients,
-            isCurrent: current,
-          );
-          if (!current()) throw StateError('Food edit owner changed.');
-        },
-      ),
+    final created = await showCreateCustomFoodDialog(
+      context,
+      repository: repository,
+      isCurrent: current,
+      initialBarcode: initialBarcode,
     );
-    if (created == null) return;
+    if (created == null || !current()) return;
     await _runSearch(search.text);
   }
 
   Future<void> _cameraBarcodeLookup() async {
-    if (!await requestPremiumBarcodeAccess(context, ref) || !mounted) return;
-    if (!await _ensureCameraPermission() || !mounted) return;
+    final repository = ref.read(foodRepositoryProvider);
+    bool sameOwner() => identical(repository, ref.read(foodRepositoryProvider));
+
+    if (!await requestPremiumBarcodeAccess(context, ref) ||
+        !mounted ||
+        !sameOwner()) {
+      return;
+    }
+    final permission = await requestFoodCameraPermission(
+      context,
+      policy: const BilRuntimePermissionPolicy(),
+      isCurrent: sameOwner,
+    );
+    if (permission != FoodCameraPermissionResult.camera ||
+        !mounted ||
+        !sameOwner()) {
+      return;
+    }
     final barcode = await Navigator.of(context).push<String>(
       MaterialPageRoute<String>(builder: (_) => const FoodBarcodeScannerPage()),
     );
-    if (barcode == null || barcode.isEmpty) return;
-    await _lookupBarcodeValue(barcode);
+    if (barcode == null || barcode.isEmpty || !mounted || !sameOwner()) return;
+    await _lookupBarcodeValue(barcode, isCurrent: sameOwner);
   }
 
-  Future<bool> _ensureCameraPermission() async {
-    const policy = BilRuntimePermissionPolicy();
-    final current = await policy.status(BilRuntimeCapability.camera);
-    if (current == BilRuntimePermissionState.granted) return true;
-    if (!mounted) return false;
-    final blocked =
-        current == BilRuntimePermissionState.permanentlyDenied ||
-        current == BilRuntimePermissionState.restricted;
-    if (blocked) {
-      final open = await showBilPearlPermissionDecision(
-        context,
-        title: context.strings.text('Camera access is off'),
-        description:
-            '${context.strings.text('Enable camera access in system settings to scan a barcode. Manual barcode entry remains available.')} '
-            '${context.strings.text('BIL opens the camera only for the barcode scan you selected and never at startup.')}',
-        cancelLabel: context.strings.text('Not now'),
-        confirmLabel: context.strings.text('Open system settings'),
-      );
-      if (open && mounted) await policy.openSettings();
-      return false;
-    }
-    final result = await policy.request(BilRuntimeCapability.camera);
-    return mounted && result == BilRuntimePermissionState.granted;
-  }
-
-  Future<void> _lookupBarcodeValue(String barcode) async {
+  Future<void> _lookupBarcodeValue(
+    String barcode, {
+    bool Function()? isCurrent,
+  }) async {
+    bool sameOwner() => isCurrent?.call() ?? true;
+    if (!mounted || !sameOwner()) return;
     final t = context.strings.text;
     final barcodeCopy = BarcodeRuntimeCopy.of(
       Localizations.localeOf(context).toLanguageTag(),
@@ -92,7 +55,7 @@ extension _FoodPageActions on _FoodPageState {
         .read(foodRuntimeSearchAuthorityProvider)
         .lookupBarcodeJourney(barcode);
 
-    if (!mounted) return;
+    if (!mounted || !sameOwner()) return;
 
     if (outcome.invalid) {
       await showDialog<void>(
@@ -112,9 +75,11 @@ extension _FoodPageActions on _FoodPageState {
     }
 
     if (outcome.found) {
+      _retireCatalogSearch();
       search.text = outcome.normalizedBarcode;
       _mutateFoodPage(() {
-        results = _foodsInScope(outcome.foods);
+        results = _savedRows(outcome.foods);
+        runtimeSearchPending = false;
         runtimeSearchState = switch (outcome.source) {
           FoodRuntimeSearchSource.catalogAndLocal =>
             _RuntimeSearchUiState.catalogAndLocal,
@@ -126,45 +91,61 @@ extension _FoodPageActions on _FoodPageState {
       return;
     }
 
-    if (outcome.product != null) {
+    if (outcome.product case final product?) {
       final arabic = Localizations.localeOf(context).languageCode == 'ar';
-      final submitReview = await showDialog<bool>(
+      final action = await showDialog<_UnverifiedBarcodeAction>(
         context: context,
         builder: (context) => BilPearlAlertDialog(
           title: Text(
             productKindLabel(
-              outcome.product!.kind,
+              product.kind,
               arabic: arabic,
               languageCode: Localizations.localeOf(context).languageCode,
             ),
           ),
           content: Text(
             productIdentityExplanation(
-              outcome.product!,
+              product,
               arabic: arabic,
               languageCode: Localizations.localeOf(context).languageCode,
             ),
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context, true),
+              onPressed: () =>
+                  Navigator.pop(context, _UnverifiedBarcodeAction.submitReview),
               child: Text(
                 nutritionText(context, 'Submit for review', 'إرسال للمراجعة'),
               ),
             ),
+            if (product.hasNutritionUse)
+              TextButton(
+                onPressed: () =>
+                    Navigator.pop(context, _UnverifiedBarcodeAction.createFood),
+                child: Text(
+                  nutritionText(
+                    context,
+                    'Enter label values',
+                    'أدخل قيم الملصق',
+                  ),
+                ),
+              ),
             FilledButton(
-              onPressed: () => Navigator.pop(context, false),
+              onPressed: () => Navigator.pop(context),
               child: Text(t('OK')),
             ),
           ],
         ),
       );
-      if (submitReview == true && mounted) {
+      if (!mounted || !sameOwner()) return;
+      if (action == _UnverifiedBarcodeAction.submitReview) {
         await showProductReviewSubmissionDialog(
           context,
           barcode: outcome.normalizedBarcode,
-          suggestedProduct: outcome.product,
+          suggestedProduct: product,
         );
+      } else if (action == _UnverifiedBarcodeAction.createFood) {
+        await _createFood(outcome.normalizedBarcode);
       }
       return;
     }
@@ -210,36 +191,42 @@ extension _FoodPageActions on _FoodPageState {
             ),
             icon: const Icon(Icons.document_scanner_rounded),
             label: Text(
-              nutritionText(context, 'Scan product label', 'امسح ملصق المنتج'),
+              nutritionText(
+                context,
+                'Analyze food photo (estimate)',
+                'حلّل صورة الطعام (تقدير)',
+              ),
             ),
           ),
           FilledButton(
             onPressed: () =>
                 Navigator.pop(context, _UnverifiedBarcodeAction.createFood),
-            child: Text(t('Create custom food')),
+            child: Text(
+              nutritionText(context, 'Enter label values', 'أدخل قيم الملصق'),
+            ),
           ),
         ],
       ),
     );
 
-    if (action == _UnverifiedBarcodeAction.submitReview && mounted) {
+    if (!mounted || !sameOwner()) return;
+    if (action == _UnverifiedBarcodeAction.submitReview) {
       await showProductReviewSubmissionDialog(
         context,
         barcode: outcome.normalizedBarcode,
       );
     } else if (action == _UnverifiedBarcodeAction.createFood) {
       await _createFood(outcome.normalizedBarcode);
-    } else if (action == _UnverifiedBarcodeAction.scanProductLabel && mounted) {
-      // Barcode entitlement was enforced upstream. This screen is the
-      // authoritative weekly AI Coach and paid AI Boost allowance gate; its
-      // capture route is review-first and never auto-logs.
+    } else if (action == _UnverifiedBarcodeAction.scanProductLabel) {
+      // An optional photo estimate is a separate Vision flow. It does not
+      // populate or verify the printed label fields in the local form.
       final accepted = await Navigator.of(context).push<bool>(
         MaterialPageRoute<bool>(
           builder: (_) => const MealImageGuidePage(),
           fullscreenDialog: true,
         ),
       );
-      if (accepted == true && mounted) {
+      if (accepted == true && mounted && sameOwner()) {
         await context.push(
           '/intelligence-center?vision=capture&barcode=${Uri.encodeQueryComponent(outcome.normalizedBarcode)}',
         );

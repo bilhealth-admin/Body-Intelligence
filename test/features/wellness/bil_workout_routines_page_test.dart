@@ -100,7 +100,7 @@ void main() {
       const ValueKey('workout-videos-routines-title'),
     );
     final title = tester.widget<Text>(titleFinder);
-    expect(title.data, 'Workout Videos & Routines');
+    expect(title.data, 'Workouts');
     expect(title.overflow, TextOverflow.visible);
     expect(title.style?.fontSize, greaterThanOrEqualTo(16));
     final canonicalStyle = Theme.of(
@@ -116,7 +116,7 @@ void main() {
     );
     expect(richTitle, findsOneWidget);
     final paragraph = tester.renderObject<RenderParagraph>(richTitle);
-    const fullTitle = 'Workout Videos & Routines';
+    const fullTitle = 'Workouts';
     expect(paragraph.text.toPlainText(), fullTitle);
     expect(paragraph.didExceedMaxLines, isFalse);
     final titleBounds = tester.getRect(richTitle);
@@ -146,12 +146,10 @@ void main() {
       }
     }
     final actionBounds = [
-      for (final key in ['workout-programs-action', 'workout-packs-action'])
+      for (final key in ['workout-library-options'])
         tester.getRect(find.byKey(ValueKey(key))),
     ];
-    // The wrapped trailing space at offset14 has logical selection width
-    // beyond the paragraph but paints nothing. Check every visible glyph
-    // against the actual AppBar/viewport and the action hit rectangles.
+    // Keep the title clear of the menu hit target on compact screens.
     for (var offset = 0; offset < fullTitle.length; offset++) {
       if (fullTitle[offset].trim().isEmpty) continue;
       final glyphs = paragraph.getBoxesForSelection(
@@ -169,7 +167,7 @@ void main() {
       }
     }
     expect(titleFinder.hitTestable(), findsOneWidget);
-    for (final key in ['workout-programs-action', 'workout-packs-action']) {
+    for (final key in ['workout-library-options']) {
       final action = find.byKey(ValueKey(key));
       expect(action.hitTestable(), findsOneWidget);
       final bounds = tester.getRect(action);
@@ -226,8 +224,22 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Gym'), findsOneWidget);
-      expect(find.text('Home'), findsOneWidget);
+      expect(find.text('Explore'), findsOneWidget);
+      expect(find.text('Gym'), findsNothing);
+      expect(find.text('Home'), findsNothing);
+      expect(find.text('Wellness programs'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('workout-library-options')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('workout-programs-action')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('workout-packs-action')),
+        findsOneWidget,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       expect(find.text('My plans'), findsOneWidget);
       expect(find.text('Foundation strength'), findsOneWidget);
       expect(find.text('25 min'), findsOneWidget);
@@ -406,7 +418,54 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Balanced foundations'), findsOneWidget);
     expect(find.text('2'), findsOneWidget);
+    expect(find.text('43 min'), findsOneWidget);
   });
+
+  for (final includeTimedMovement in [false, true]) {
+    testWidgets(
+      'preview seconds do not estimate workout duration (mixed: $includeTimedMovement)',
+      (tester) async {
+        final clip = _workoutForCategory(
+          'clip-10s',
+          'Strength',
+          releaseBundleId: 'home-training',
+          syntheticPreview: true,
+          durationMinutes: null,
+          durationSeconds: 10,
+        );
+        SharedPreferences.setMockInitialValues({
+          'bil.custom_workout_routines.v1': <String>[
+            jsonEncode({
+              'id': 'custom-preview-time',
+              'name': 'My routine',
+              'description': '',
+              'itemIds': [
+                if (includeTimedMovement) _verifiedWorkout.id,
+                clip.id,
+              ],
+            }),
+          ],
+        });
+        await tester.pumpWidget(
+          _TestApp(
+            child: BilWorkoutRoutinesPage(
+              loader: (_) async => [
+                if (includeTimedMovement) _verifiedWorkout,
+                clip,
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('My plans'));
+        await tester.pumpAndSettle();
+        final metric = tester
+            .element(find.text('Est. duration'))
+            .findAncestorWidgetOfExactType<Column>()!;
+        expect(metric.children.whereType<Text>().first.data, '—');
+      },
+    );
+  }
 
   testWidgets('failed custom routine write keeps builder input for retry', (
     tester,
@@ -512,6 +571,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
+      find.text('لا توجد تمارين مثبتة للاستخدام دون اتصال'),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        'معاينات أصلية من BIL. سجّل نشاطًا الآن، أو ثبّت حزمة مراجعة للروتينات الموجّهة. لا يتوفر فيديو من المعاينة.',
+      ),
+      findsOneWidget,
+    );
+    expect(
       find.byKey(const ValueKey('workout-metadata-preview-cardio')),
       findsOneWidget,
     );
@@ -520,9 +589,14 @@ void main() {
       findsOneWidget,
     );
     expect(find.byIcon(Icons.play_arrow_rounded), findsNothing);
+    expect(find.text('إدارة الحزم المراجعة'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('workout-verified-packs-action')).hitTestable(),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey('workout-preview-manage-packs')),
-      findsOneWidget,
+      findsNothing,
     );
     expect(
       Directionality.of(
@@ -576,72 +650,97 @@ void main() {
     expect(routine, isNot(contains('calories')));
   });
 
-  testWidgets('workout gold badge opens Plans only after verified denial', (
-    tester,
-  ) async {
-    final lookup = Completer<SubscriptionState>();
-    final mediaCache = _RecordingMediaCache();
-    addTearDown(mediaCache.dispose);
-    var plansVisits = 0;
-    final router = GoRouter(
-      initialLocation: '/routine',
-      routes: [
-        GoRoute(
-          path: '/routine',
-          builder: (_, _) => BilWorkoutRoutineDetailsPage(
-            item: _paidWorkout,
-            initiallySaved: false,
-            onToggleSaved: () async {},
-            mediaCache: mediaCache,
-            offline: true,
+  testWidgets(
+    'workout gold badge needs verified denial and explicit preview confirmation',
+    (tester) async {
+      final lookup = Completer<SubscriptionState>();
+      final mediaCache = _RecordingMediaCache();
+      addTearDown(mediaCache.dispose);
+      var plansVisits = 0;
+      final router = GoRouter(
+        initialLocation: '/routine',
+        routes: [
+          GoRoute(
+            path: '/routine',
+            builder: (_, _) => BilWorkoutRoutineDetailsPage(
+              item: _paidWorkout,
+              initiallySaved: false,
+              onToggleSaved: () async {},
+              mediaCache: mediaCache,
+              offline: true,
+            ),
+          ),
+          GoRoute(
+            path: '/plans',
+            builder: (_, _) {
+              plansVisits++;
+              return const Scaffold(body: Text('Explicit Plans destination'));
+            },
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            verifiedEntitlementOwnerSeedProvider.overrideWithValue(
+              'workout-detail-qa',
+            ),
+            verifiedEntitlementOwnerProvider.overrideWith(
+              (_) => Stream.value('workout-detail-qa'),
+            ),
+            verifiedSubscriptionStateProvider.overrideWith(
+              (_) => lookup.future,
+            ),
+          ],
+          child: MaterialApp.router(
+            routerConfig: router,
+            supportedLocales: const [Locale('en')],
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
           ),
         ),
-        GoRoute(
-          path: '/plans',
-          builder: (_, _) {
-            plansVisits++;
-            return const Scaffold(body: Text('Explicit Plans destination'));
-          },
+      );
+      await tester.pump();
+      expect(
+        tester.widget<PremiumLabelBadge>(find.byType(PremiumLabelBadge)).onTap,
+        isNull,
+      );
+      expect(plansVisits, 0);
+      expect(find.text('PRIVATE INSTRUCTION MUST STAY HIDDEN'), findsNothing);
+      lookup.complete(
+        SubscriptionState(
+          plan: CommercePlan.free,
+          entitlements: FreePlan.entitlements,
+          authority: EntitlementAuthority.verifiedServer,
+          isPurchasable: true,
+          canRestorePurchases: true,
         ),
-      ],
-    );
-    addTearDown(router.dispose);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          verifiedSubscriptionStateProvider.overrideWith((_) => lookup.future),
-        ],
-        child: MaterialApp.router(routerConfig: router),
-      ),
-    );
-    await tester.pump();
-    expect(
-      tester.widget<PremiumLabelBadge>(find.byType(PremiumLabelBadge)).onTap,
-      isNull,
-    );
-    expect(plansVisits, 0);
-    expect(find.text('PRIVATE INSTRUCTION MUST STAY HIDDEN'), findsNothing);
-    lookup.complete(
-      SubscriptionState(
-        plan: CommercePlan.free,
-        entitlements: FreePlan.entitlements,
-        authority: EntitlementAuthority.verifiedServer,
-        isPurchasable: true,
-        canRestorePurchases: true,
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      tester.widget<PremiumLabelBadge>(find.byType(PremiumLabelBadge)).onTap,
-      isNotNull,
-    );
-    await tester.tap(find.byType(PremiumLabelBadge));
-    await tester.pumpAndSettle();
-    expect(plansVisits, 1);
-    expect(find.text('Explicit Plans destination'), findsOneWidget);
-    expect(mediaCache.videoResolutions, 0);
-    expect(tester.takeException(), isNull);
-  });
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<PremiumLabelBadge>(find.byType(PremiumLabelBadge)).onTap,
+        isNotNull,
+      );
+      await tester.tap(find.byType(PremiumLabelBadge));
+      await tester.pumpAndSettle();
+      expect(plansVisits, 0);
+      expect(
+        find.byKey(const ValueKey('premium-feature-upgrade-preview-film')),
+        findsOneWidget,
+      );
+      final viewPlans = find.byKey(const ValueKey('premium-route-upgrade-cta'));
+      await tester.ensureVisible(viewPlans);
+      await tester.tap(viewPlans);
+      await tester.pumpAndSettle();
+      expect(plansVisits, 1);
+      expect(find.text('Explicit Plans destination'), findsOneWidget);
+      expect(mediaCache.videoResolutions, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'paid routine stays locked and never reveals instructions without verified access',
@@ -877,7 +976,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Gym'));
+    await _openWorkoutFilters(tester);
+    await tester.tap(find.byKey(const ValueKey('workout-scope-gym')));
     await tester.pumpAndSettle();
     expect(find.text('Push'), findsOneWidget);
     var row = tester.widget<ListView>(
@@ -891,7 +991,8 @@ void main() {
     );
     expect(row.childrenDelegate.estimatedChildCount, 11);
 
-    await tester.tap(find.text('Home'));
+    await _openWorkoutFilters(tester);
+    await tester.tap(find.byKey(const ValueKey('workout-scope-home')));
     await tester.pumpAndSettle();
     expect(find.text('Core stability'), findsOneWidget);
     expect(find.text('Push'), findsNothing);
@@ -926,6 +1027,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.text('Workout audience'), findsNothing);
+      await _openWorkoutFilters(tester);
       expect(find.text('Workout audience'), findsOneWidget);
       expect(
         find.textContaining('does not determine training'),
@@ -938,15 +1041,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Men presenter preview'), findsOneWidget);
       expect(find.text('Women presenter preview'), findsNothing);
-      expect(find.text('Adult male presenter'), findsOneWidget);
+      expect(find.text('Adult male presenter'), findsNothing);
       expect(find.text('Generated preview'), findsOneWidget);
 
+      await _openWorkoutFilters(tester);
       await tester.tap(
         find.byKey(const ValueKey('workout-presenter-filter-women')),
       );
       await tester.pumpAndSettle();
       expect(find.text('Women presenter preview'), findsOneWidget);
       expect(find.text('Men presenter preview'), findsNothing);
+      expect(find.text('Adult female presenter'), findsNothing);
+      final card = find.byKey(const ValueKey('workout-card-female-preview'));
+      await tester.ensureVisible(card);
+      await tester.tap(card);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
       expect(find.text('Adult female presenter'), findsOneWidget);
     },
   );
@@ -1000,7 +1110,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(expected.trim(), isNotEmpty, reason: localeTag);
-      expect(find.text(expected), findsOneWidget);
+      expect(find.text(expected), findsNothing);
       expect(
         find.text(
           AccessibilityWellnessRuntimeCopy.verifiedWorkoutVideoCount(
@@ -1008,10 +1118,45 @@ void main() {
             localeTag,
           ),
         ),
-        findsOneWidget,
+        findsNothing,
       );
+      await _openWorkoutFilters(tester);
+      expect(find.text(expected), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
     }
   });
+  testWidgets('Arabic filters keep the last choice above the iPhone inset', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(bottom: 34);
+    tester.view.viewPadding = const FakeViewPadding(bottom: 34);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(
+      _TestApp(
+        locale: const Locale('ar'),
+        child: BilWorkoutRoutinesPage(loader: (_) async => [_verifiedWorkout]),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _openWorkoutFilters(tester);
+    final lastChoice = find.byKey(
+      const ValueKey('workout-presenter-filter-women'),
+    );
+    await tester.ensureVisible(lastChoice);
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(lastChoice).dy, lessThanOrEqualTo(844 - 34));
+    expect(lastChoice.hitTestable(), findsOneWidget);
+    await tester.tap(lastChoice);
+    await tester.pumpAndSettle();
+    expect(find.byType(InputChip), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final outcome in ['opened', 'unavailable', 'exception']) {
     testWidgets(
       'actual source button opens public HTML without playback or diary mutation: $outcome',
@@ -1253,6 +1398,8 @@ WellnessContentItem _workoutForCategory(
   WellnessWorkoutAudience audience = WellnessWorkoutAudience.all,
   WellnessWorkoutPresenter presenter = WellnessWorkoutPresenter.neutral,
   bool syntheticPreview = false,
+  int? durationMinutes = 20,
+  int? durationSeconds,
   String? releaseBundleId,
   String? primaryPlanGroupId,
   List<String> planGroupIds = const [],
@@ -1266,7 +1413,8 @@ WellnessContentItem _workoutForCategory(
   sourceUrl: sourceUrl ?? Uri.parse('https://bilhealth.com/workouts/$id'),
   licenseName: 'BIL licensed original',
   verified: true,
-  durationMinutes: 20,
+  durationMinutes: durationMinutes,
+  durationSeconds: durationSeconds,
   difficulty: 'Beginner',
   audience: audience,
   presenter: presenter,
@@ -1310,4 +1458,9 @@ class _SourceLauncher extends UrlLauncherPlatform {
     }
     return outcome == 'opened';
   }
+}
+
+Future<void> _openWorkoutFilters(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('workout-library-filter')));
+  await tester.pumpAndSettle();
 }

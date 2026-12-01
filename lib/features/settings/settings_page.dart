@@ -1,4 +1,3 @@
-import '../../shared/widgets/bil_page_heading.dart';
 import '../commerce/providers/store_renewal_recheck_provider.dart';
 import '../../shared/widgets/bil_pearl_feature_welcome.dart';
 import '../../shared/widgets/bil_pearl_material.dart';
@@ -7,6 +6,7 @@ import '../community/presentation/community_attention_scope.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/cupertino.dart' show CupertinoColors, CupertinoTheme;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -69,13 +69,24 @@ class SettingsPage extends ConsumerWidget {
     );
     final unit = copy(UnitConverter.weightUnit(system));
 
+    final background = CupertinoColors.systemGroupedBackground.resolveFrom(
+      context,
+    );
     return Scaffold(
+      backgroundColor: background,
       appBar: AppBar(
         centerTitle: true,
-        title: Text(copy('More'), style: bilPageHeadingStyle(context)),
+        backgroundColor: background,
+        surfaceTintColor: Colors.transparent,
+        title: Text(
+          copy('More'),
+          style: _moreRowTitleStyle(
+            context,
+          ).copyWith(fontWeight: FontWeight.w700),
+        ),
       ),
       body: ColoredBox(
-        color: Theme.of(context).scaffoldBackgroundColor,
+        color: background,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 96),
           children: [
@@ -241,7 +252,7 @@ class SettingsPage extends ConsumerWidget {
                   key: const Key('settings-health-sources-entry'),
                 ),
                 _MoreRow(copy('Help'), '/help'),
-                _CloudSyncRow(label: copy('Sync now'), status: cloudSyncStatus),
+                _CloudSyncRow(label: copy('Sync'), status: cloudSyncStatus),
               ],
             ),
             // Administrative operations are web-only and never exposed
@@ -270,9 +281,6 @@ class _PremiumMembershipLink extends StatelessWidget {
     final gold = theme.brightness == Brightness.dark
         ? const Color(0xFFE2C78E)
         : const Color(0xFF8B6429);
-    final directionalIcon = Directionality.of(context) == TextDirection.rtl
-        ? Icons.chevron_left_rounded
-        : Icons.chevron_right_rounded;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -315,7 +323,9 @@ class _PremiumMembershipLink extends StatelessWidget {
                 const SizedBox(width: 12),
                 BilNavigationFeedback(
                   child: Icon(
-                    isRetry ? Icons.refresh_rounded : directionalIcon,
+                    isRetry
+                        ? Icons.refresh_rounded
+                        : Icons.chevron_right_rounded,
                     size: 18,
                     color: gold,
                   ),
@@ -329,6 +339,15 @@ class _PremiumMembershipLink extends StatelessWidget {
   }
 }
 
+TextStyle _moreRowTitleStyle(BuildContext context, {bool danger = false}) =>
+    CupertinoTheme.of(context).textTheme.textStyle.copyWith(
+      color: (danger ? CupertinoColors.systemRed : CupertinoColors.label)
+          .resolveFrom(context),
+      fontSize: 17,
+      fontWeight: FontWeight.w400,
+      letterSpacing: 0,
+    );
+
 class _MoreSection extends StatelessWidget {
   const _MoreSection({required this.title, required this.children});
 
@@ -337,7 +356,6 @@ class _MoreSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Column(
@@ -347,22 +365,22 @@ class _MoreSection extends StatelessWidget {
             padding: const EdgeInsetsDirectional.fromSTEB(4, 0, 4, 6),
             child: Text(
               title,
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontSize: 14,
+              style: _moreRowTitleStyle(context).copyWith(
+                fontSize: 13,
                 fontWeight: FontWeight.w600,
-                letterSpacing: 0,
-                color: theme.colorScheme.onSurfaceVariant,
+                color: CupertinoColors.label
+                    .resolveFrom(context)
+                    .withValues(alpha: .82),
               ),
             ),
           ),
           Material(
-            color: theme.colorScheme.surface,
+            color: CupertinoColors.secondarySystemGroupedBackground.resolveFrom(
+              context,
+            ),
             elevation: 0,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(
-                color: theme.colorScheme.outlineVariant.withValues(alpha: .55),
-              ),
+              borderRadius: BorderRadius.circular(12),
             ),
             clipBehavior: Clip.antiAlias,
             child: Column(children: children),
@@ -469,13 +487,7 @@ class _ProfileSummary extends StatelessWidget {
                     ],
                   ),
                 ),
-                BilNavigationFeedback(
-                  child: Icon(
-                    Directionality.of(context) == TextDirection.rtl
-                        ? Icons.chevron_left_rounded
-                        : Icons.chevron_right_rounded,
-                  ),
-                ),
+                BilNavigationFeedback(child: Icon(Icons.chevron_right_rounded)),
               ],
             ),
             const SizedBox(height: 12),
@@ -568,12 +580,7 @@ class _MoreRow extends StatelessWidget {
               : null,
           title: Text(
             label,
-            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-              color: _isDanger ? Theme.of(context).colorScheme.error : null,
-              fontSize: 15.5,
-              fontWeight: FontWeight.w400,
-              letterSpacing: 0,
-            ),
+            style: _moreRowTitleStyle(context, danger: _isDanger),
           ),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
@@ -592,11 +599,9 @@ class _MoreRow extends StatelessWidget {
               ],
               BilNavigationFeedback(
                 child: Icon(
-                  Directionality.of(context) == TextDirection.rtl
-                      ? Icons.chevron_left_rounded
-                      : Icons.chevron_right_rounded,
+                  Icons.chevron_right_rounded,
                   size: 22,
-                  color: const Color(0xFF61738D),
+                  color: CupertinoColors.secondaryLabel.resolveFrom(context),
                 ),
               ),
             ],
@@ -609,7 +614,7 @@ class _MoreRow extends StatelessWidget {
             thickness: .7,
             indent: showIcon ? 58 : 16,
             endIndent: 16,
-            color: Theme.of(context).dividerColor.withValues(alpha: .42),
+            color: CupertinoColors.separator.resolveFrom(context),
           ),
       ],
     );

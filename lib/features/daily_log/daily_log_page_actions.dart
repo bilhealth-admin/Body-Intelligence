@@ -7,44 +7,72 @@ extension _DailyLogPageActions on _DailyLogPageState {
     CommerceEntitlement.advancedIntelligence,
   );
 
-  Future<void> _quickAddMacros() async {
-    if (!await _requirePremiumNutrition() || !mounted) return;
-    if (!await _ensureDiaryOpen() || !mounted) return;
-    final saved = await showQuickMacroEntryDialog(
-      context: context,
-      copy: _tr,
-      mealLabel: _mealCopy(mealType),
-      onSave: (draft) async {
-        final date = ref.read(selectedLogDateProvider);
-        await ref
-            .read(mealRepositoryProvider)
-            .addQuickMacroEntry(
-              date: date,
-              mealType: mealType,
-              calories: draft.calories,
-              protein: draft.protein,
-              carbohydrates: draft.carbohydrates,
-              fat: draft.fat,
-              caloriesKnown: draft.caloriesKnown,
-              proteinKnown: draft.proteinKnown,
-              carbohydratesKnown: draft.carbohydratesKnown,
-              fatKnown: draft.fatKnown,
-              occurredAt: DateTime(
-                date.year,
-                date.month,
-                date.day,
-                draft.time.hour,
-                draft.time.minute,
-              ),
-            );
-      },
-    );
-    if (saved != true) return;
-    ref.invalidate(selectedDailyLedgerProvider);
-    if (mounted) {
-      _message(
-        _tr('Quick Add saved locally.', 'تم حفظ الإضافة السريعة محليًا.'),
+  Future<void> _quickAddMacros({String? meal, String? mealLabel}) async {
+    if (!mounted || quickMacroEntryOpen) return;
+    quickMacroEntryOpen = true;
+    try {
+      final committedDate = ref.read(selectedLogDateProvider);
+      final committedMealType = meal ?? mealType;
+      final diaryVisit = ref.read(diaryDateVisitProvider);
+      final repository = ref.read(mealRepositoryProvider);
+      bool current() =>
+          mounted && identical(diaryVisit, ref.read(diaryDateVisitProvider));
+      if (!await _requirePremiumNutrition() || !current()) return;
+      if (!await _ensureDiaryOpen() || !current()) return;
+      QuickMacroDraft? committedDraft;
+      final saved = await showQuickMacroEntryDialog(
+        context: context,
+        copy: _tr,
+        mealLabel: mealLabel ?? _mealCopy(committedMealType),
+        requireCalories: meal != null,
+        onSave: (draft) async {
+          if (!current()) throw StateError('Quick Add diary visit changed');
+          await repository.addQuickMacroEntry(
+            date: committedDate,
+            mealType: committedMealType,
+            calories: draft.calories,
+            protein: draft.protein,
+            carbohydrates: draft.carbohydrates,
+            fat: draft.fat,
+            caloriesKnown: draft.caloriesKnown,
+            proteinKnown: draft.proteinKnown,
+            carbohydratesKnown: draft.carbohydratesKnown,
+            fatKnown: draft.fatKnown,
+            occurredAt: DateTime(
+              committedDate.year,
+              committedDate.month,
+              committedDate.day,
+              draft.time.hour,
+              draft.time.minute,
+            ),
+          );
+          committedDraft = draft;
+        },
       );
+      final draft = committedDraft;
+      if (saved != true || draft == null || !current()) return;
+      ref.invalidate(selectedDailyLedgerProvider);
+      ref.invalidate(dailyMealsProvider);
+      _showSavedMealReceipt(
+        date: committedDate,
+        mealType: committedMealType,
+        items: [
+          SavedMealFoodSummary(
+            name: _tr('Quick Add', 'إضافة سريعة'),
+            portion: _tr('Manual entry', 'إدخال يدوي'),
+            detailLabel:
+                '${_tr('Time', 'الوقت')}: ${draft.time.format(context)}',
+            calories: draft.caloriesKnown ? draft.calories : null,
+            carbohydrates: draft.carbohydratesKnown
+                ? draft.carbohydrates
+                : null,
+            protein: draft.proteinKnown ? draft.protein : null,
+            fat: draft.fatKnown ? draft.fat : null,
+          ),
+        ],
+      );
+    } finally {
+      quickMacroEntryOpen = false;
     }
   }
 
@@ -75,7 +103,21 @@ extension _DailyLogPageActions on _DailyLogPageState {
     ref.invalidate(selectedDailyLogProvider);
     ref.invalidate(selectedDailyLedgerProvider);
     if (mounted) {
-      _message(_tr('Diary completed', 'اكتملت اليوميات'));
+      _message(
+        _tr('Diary completed', 'اكتملت اليوميات'),
+        action: SnackBarAction(
+          key: const Key('daily-log-completed-progress'),
+          label: context.strings.text('Progress'),
+          onPressed: () {
+            if (!mounted ||
+                ModalRoute.isCurrentOf(context) != true ||
+                !identical(repository, ref.read(dailyLogRepositoryProvider))) {
+              return;
+            }
+            context.push('/history?view=overview&date=${dayKeyFor(date)}');
+          },
+        ),
+      );
       unawaited(
         ref
             .read(storeReviewPromptServiceProvider)

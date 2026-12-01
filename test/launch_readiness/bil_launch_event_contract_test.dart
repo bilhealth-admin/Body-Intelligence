@@ -1,5 +1,5 @@
 import 'package:body_intelligence_log/app/analytics/bil_launch_event.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:test/test.dart';
 
 void main() {
   test('global launch funnel event vocabulary is complete', () {
@@ -19,6 +19,10 @@ void main() {
       'retainedDay1',
       'retainedDay7',
       'retainedDay30',
+      'firstDayOpened',
+      'firstMealCommitted',
+      'returnVisitMealCommitted',
+      'subscriptionCancellationReasonShared',
     });
   });
 

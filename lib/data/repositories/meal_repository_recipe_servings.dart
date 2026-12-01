@@ -1,5 +1,76 @@
 part of 'meal_repository.dart';
 
+extension WeighedRecipeWrites on MealRepository {
+  /// Store measured recipe portions using the existing immutable gram-based
+  /// food evidence, so diary editing and copying retain the original batch.
+  Future<void> addWeighedRecipePortion({
+    required DateTime date,
+    required String mealType,
+    required double grams,
+    required double batchGrams,
+    required String name,
+    required String fingerprint,
+    required String source,
+    required CoachFoodNutrients nutrients,
+    required bool Function() isCurrent,
+  }) async {
+    if (!const {'breakfast', 'lunch', 'dinner', 'snack'}.contains(mealType)) {
+      throw ArgumentError.value(mealType, 'mealType');
+    }
+    final scope = CoachMealOwnerScope(
+      ownerId: _database.localOwnerId,
+      isCurrent: isCurrent,
+    );
+    scope.check(_database.localOwnerId);
+    final portion = CoachFoodPortion(
+      food: CoachFoodSnapshot(
+        identity: 'trusted-recipe:$fingerprint',
+        name: name,
+        preparedState: 'weighed-cooked-recipe',
+        basisGrams: batchGrams,
+        nutrients: nutrients,
+        source: CoachFoodSourceEvidence(
+          kind: CoachFoodSourceKind.calculatedRecipe,
+          ref: source,
+          revision: fingerprint,
+          ownerKey: _coachOwnerKey,
+        ),
+      ),
+      quantity: CoachFoodQuantity(
+        grams: grams,
+        evidence: CoachFoodQuantityEvidence(
+          kind: CoachFoodQuantityKind.userDeclared,
+          description: 'Measured portion of the net cooked recipe.',
+        ),
+      ),
+    );
+    await _database.transaction(() async {
+      await _requireCoachOpenDay(dayKeyFor(date), scope);
+      final firstFood = await _firstFoodMilestoneBeforeInsert();
+      final meal = await _coachDestination(
+        date: date,
+        type: mealType,
+        scope: scope,
+        createdMeals: [],
+      );
+      final position = await _nextCoachPosition(meal.id, scope);
+      final foodId = await _insertCoachFoodBasis(portion, scope);
+      final itemId = await _database
+          .into(_database.mealItems)
+          .insert(
+            _coachFoodValues(portion).copyWith(
+              mealId: Value(meal.id),
+              foodId: Value(foodId),
+              position: Value(position),
+            ),
+          );
+      await _verifyAddedFoodEvidence(itemId);
+      await _firstFoodMilestoneAfterInsert(firstFood);
+      scope.check(_database.localOwnerId);
+    });
+  }
+}
+
 extension _MealRecipeServingWrites on MealRepository {
   /// Calculated catalog nutrition remains explicitly unverified. The caller
   /// supplies a content-addressed [foodUuid], so later recipe edits cannot
@@ -25,6 +96,7 @@ extension _MealRecipeServingWrites on MealRepository {
     double? vitaminC,
     Map<FoodNutrient, double?> additionalNutrients = const {},
     double servings = 1,
+    bool Function()? isCurrent,
   }) async {
     if (!const {'breakfast', 'lunch', 'dinner', 'snack'}.contains(mealType)) {
       throw ArgumentError.value(mealType, 'mealType', 'Unsupported meal type');
@@ -97,6 +169,11 @@ extension _MealRecipeServingWrites on MealRepository {
       }),
     );
     return _database.transaction(() async {
+      final scope = CoachMealOwnerScope(
+        ownerId: _database.localOwnerId,
+        isCurrent: isCurrent ?? () => true,
+      );
+      scope.check(_database.localOwnerId);
       await _requireOpenDayForMeals(dayKeyFor(date));
       final firstFoodMilestone = await _firstFoodMilestoneBeforeInsert();
       var food =
@@ -210,6 +287,7 @@ extension _MealRecipeServingWrites on MealRepository {
             ),
           );
       await _firstFoodMilestoneAfterInsert(firstFoodMilestone);
+      scope.check(_database.localOwnerId);
       return mealId;
     });
   }

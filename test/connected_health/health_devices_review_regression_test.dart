@@ -116,6 +116,10 @@ ConnectedHealthSnapshot _snapshot(
   lastSyncAt: _now.subtract(const Duration(minutes: 16)),
   failureCode: null,
   deviceVerified: true,
+  bilReadRequestRecorded: true,
+  androidReadPermissionGranted: platform == TargetPlatform.android
+      ? true
+      : null,
 );
 
 class _Gateway implements ConnectedHealthGateway {

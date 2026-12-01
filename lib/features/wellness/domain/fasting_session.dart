@@ -50,10 +50,15 @@ class FastingHistoryEntry {
     required this.startedAt,
     required this.endedAt,
     required this.targetHours,
+    this.endedDayKey,
   });
   final DateTime startedAt;
   final DateTime endedAt;
   final int targetHours;
+
+  /// Local diary day when the fast ended. UTC instants remain authoritative for
+  /// elapsed time; this preserves the user's event-day bucket after travel.
+  final String? endedDayKey;
 
   Duration get duration {
     final value = endedAt.toUtc().difference(startedAt.toUtc());
@@ -65,6 +70,7 @@ class FastingHistoryEntry {
     'startedAtUtc': startedAt.toUtc().toIso8601String(),
     'endedAtUtc': endedAt.toUtc().toIso8601String(),
     'targetHours': targetHours,
+    if (endedDayKey != null) 'endedDayKey': endedDayKey!,
   };
 
   static FastingHistoryEntry? fromJson(Map<String, dynamic> value) {
@@ -79,10 +85,22 @@ class FastingHistoryEntry {
         startedAt: start,
         endedAt: end,
         targetHours: hours,
+        endedDayKey: _parseDayKey(value['endedDayKey']),
       );
     } on Object {
       return null;
     }
+  }
+
+  static String? _parseDayKey(Object? value) {
+    if (value is! String || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) {
+      return null;
+    }
+    final date = DateTime.tryParse(value);
+    if (date == null || date.toIso8601String().substring(0, 10) != value) {
+      return null;
+    }
+    return value;
   }
 }
 

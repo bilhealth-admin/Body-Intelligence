@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:body_intelligence_log/app/localization/app_localizations.dart';
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/database/database_provider.dart';
 import 'package:body_intelligence_log/data/repositories/daily_log_repository.dart';
+import 'package:body_intelligence_log/data/repositories/food_repository.dart';
 import 'package:body_intelligence_log/data/repositories/meal_repository.dart';
 import 'package:body_intelligence_log/data/repositories/nutrition_goal_schedule_repository.dart';
 import 'package:body_intelligence_log/features/commerce/domain/free_plan.dart';
@@ -100,6 +102,7 @@ Future<ProviderContainer> _mount(
   WidgetTester tester,
   AppDatabase database, {
   String locale = 'en',
+  bool loadMeals = false,
 }) async {
   tester.view.physicalSize = const Size(1000, 1200);
   tester.view.devicePixelRatio = 1;
@@ -121,7 +124,8 @@ Future<ProviderContainer> _mount(
         verifiedSubscriptionStateProvider.overrideWithValue(
           AsyncData(FreePlan.createState()),
         ),
-        dailyMealsProvider.overrideWithValue(const AsyncData([])),
+        if (!loadMeals)
+          dailyMealsProvider.overrideWithValue(const AsyncData([])),
         dailyWaterProvider.overrideWithValue(const AsyncData([])),
         selectedDailyLogProvider.overrideWithValue(const AsyncData(null)),
         diaryMealNamesProvider.overrideWithValue(
@@ -206,6 +210,139 @@ void _copyTest(String name, Future<void> Function(WidgetTester) body) {
 }
 
 void main() {
+  _copyTest(
+    'yesterday breakfast keeps the recorded egg unit and edits only the copied count',
+    (tester) async {
+      final directory = Directory.systemTemp.createTempSync(
+        'bil-breakfast-copy-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File('${directory.path}/diary.sqlite');
+      final sourceDate = _day(_chosenDay, -1);
+      final destinationDate = _day(_chosenDay, 0);
+      late final MealItem original;
+      late final MealItem revised;
+      final database = AppDatabase.forTesting(NativeDatabase(file));
+
+      try {
+        final repository = MealRepository(database);
+        original = (await tester.runAsync(() async {
+          final egg = await FoodRepository(database).addFood(
+            name: 'Egg',
+            category: 'Breakfast',
+            calories: 70,
+            protein: 6,
+            carbs: 1,
+            fats: 4,
+            servingSize: 1,
+            servingUnit: 'piece',
+            isCustom: true,
+          );
+          final breakfast = await repository.createMeal(
+            date: sourceDate,
+            name: 'breakfast',
+            type: 'breakfast',
+          );
+          await repository.addMealItem(
+            mealId: breakfast,
+            foodId: egg,
+            quantity: 2,
+          );
+          final saved = (await repository.getMealItems(breakfast)).single;
+          // Simulate refreshed catalog metadata. The recorded item keeps pieces.
+          await (database.update(
+            database.foods,
+          )..where((item) => item.id.equals(egg))).write(
+            const FoodsCompanion(
+              servingSize: Value(100),
+              servingUnit: Value('g'),
+            ),
+          );
+          return saved;
+        }))!;
+        expect(original.quantity, 2);
+        expect(original.servingUnitSnapshot, 'piece');
+        expect(original.calories, 140);
+
+        final container = await _mount(tester, database, loadMeals: true);
+        await _openConfirm(tester, multiple: false);
+        await _confirm(tester);
+        final copied = (await tester.runAsync(
+          () => repository.watchMealsForDate(destinationDate).first,
+        ))!.single;
+        expect(copied.meal.type, 'breakfast');
+        final egg = copied.items.single;
+        expect(egg.id, isNot(original.id));
+        expect(egg.quantity, 2);
+        expect(egg.calories, 140);
+        expect(egg.servingUnitSnapshot, 'piece');
+
+        final breakfast = find.byKey(const Key('daily-meal-log-breakfast'));
+        await tester.ensureVisible(breakfast);
+        await tester.tap(breakfast);
+        await _drain(tester);
+        final row = find.byKey(Key('daily-food-row-${egg.id}'));
+        expect(row, findsOneWidget);
+        await tester.ensureVisible(row);
+        await tester.tap(row);
+        await _drain(tester);
+
+        final editor = find.bySubtype<AlertDialog>();
+        final field = find.descendant(
+          of: editor,
+          matching: find.byType(TextField),
+        );
+        expect(
+          tester.widget<TextField>(field).decoration?.labelText,
+          'Quantity (piece)',
+        );
+        await tester.enterText(field, '3');
+        await tester.tap(
+          find.descendant(of: editor, matching: find.text('Update')),
+        );
+        await _drain(tester);
+        expect(editor, findsNothing);
+        expect(
+          _day(container.read(selectedLogDateProvider), 0),
+          destinationDate,
+        );
+        revised = (await tester.runAsync(
+          () => repository.getMealItem(egg.id),
+        ))!;
+        expect(revised.quantity, 3);
+        expect(revised.servingUnitSnapshot, 'piece');
+        expect(revised.calories, 210);
+        expect(revised.protein, 18);
+        expect(revised.revision, egg.revision + 1);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await _drain(tester);
+        await tester.runAsync(database.close);
+      }
+
+      final reopened = AppDatabase.forTesting(NativeDatabase(file));
+      try {
+        await tester.runAsync(() async {
+          final repository = MealRepository(reopened);
+          final source =
+              (await repository.watchMealsForDate(sourceDate).first).single;
+          final destination =
+              (await repository.watchMealsForDate(destinationDate).first)
+                  .single;
+          expect(source.meal.type, 'breakfast');
+          expect(source.items, [original]);
+          expect(destination.meal.type, 'breakfast');
+          expect(destination.items, [revised]);
+          expect(await reopened.select(reopened.meals).get(), hasLength(2));
+          expect(await reopened.select(reopened.mealItems).get(), hasLength(2));
+        });
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.runAsync(reopened.close);
+      }
+    },
+  );
+
   for (final locale in _closedCopy.keys) {
     _copyTest('Copy from shows real closed-day refusal in $locale', (
       tester,

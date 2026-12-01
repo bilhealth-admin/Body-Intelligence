@@ -1,5 +1,9 @@
 import 'package:body_intelligence_log/app/localization/app_localizations.dart';
-import 'package:body_intelligence_log/app/theme/bil_semantic_icons.dart';
+import 'package:body_intelligence_log/features/commerce/domain/commerce_entitlement.dart';
+import 'package:body_intelligence_log/features/commerce/domain/commerce_plan.dart';
+import 'package:body_intelligence_log/features/commerce/domain/subscription_state.dart';
+import 'package:body_intelligence_log/features/commerce/providers/commerce_providers.dart';
+import 'package:body_intelligence_log/features/profile/providers/profile_auth_identity_provider.dart';
 import 'package:body_intelligence_log/app/theme/bil_flagship_theme.dart';
 import 'package:body_intelligence_log/features/nutrition_plans/domain/pathways/carb_cycling.dart';
 import 'package:body_intelligence_log/features/nutrition_plans/domain/pathways/smart_fat_loss.dart';
@@ -10,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 void main() {
   testWidgets('pathway hero fits bundled Arabic fonts at large text sizes', (
@@ -140,7 +145,8 @@ void main() {
           matching: find.byType(Icon),
         );
         final premiumIcon = tester.widget<Icon>(premiumIconFinder);
-        expect(premiumIcon.icon, BilSemanticIcons.subscription);
+        expect(premiumIcon.icon, Icons.lock_outline_rounded);
+        expect(premiumIcon.color, const Color(0xFF614409));
         expect(premiumIcon.icon, isNot(Icons.circle));
         expect(premiumIcon.semanticLabel, premiumLabel);
         // Flutter merges the icon into the card's tappable semantics node.
@@ -201,7 +207,7 @@ void main() {
         );
         expect(
           tester.widget<Icon>(compactPremiumIcon).icon,
-          BilSemanticIcons.subscription,
+          Icons.lock_outline_rounded,
         );
         expect(
           tester.widget<Icon>(compactPremiumIcon).semanticLabel,
@@ -221,4 +227,114 @@ void main() {
     },
     semanticsEnabled: true,
   );
+
+  testWidgets('pathways distinguish verified Free, paid, and unresolved', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final paidPlanId = smartFatLossPathway.id;
+    final offer = find.byKey(
+      const Key('nutrition-pathways-premium-page-label'),
+    );
+    final paidHero = find.byKey(
+      Key('nutrition-pathway-access-hero-$paidPlanId'),
+    );
+
+    for (final plan in [CommercePlan.free, CommercePlan.premium, null]) {
+      final router = GoRouter(
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => const NutritionPathwaysPage()),
+          GoRoute(
+            path: '/plans',
+            builder: (_, _) => const Scaffold(body: Text('plans target')),
+          ),
+          GoRoute(
+            path: '/nutrition-plans/:id',
+            builder: (_, _) => const Scaffold(body: Text('comparison target')),
+          ),
+        ],
+      );
+      final access = plan == null
+          ? const AsyncLoading<SubscriptionState>()
+          : AsyncData(
+              SubscriptionState(
+                plan: plan,
+                entitlements: {
+                  if (plan == CommercePlan.premium)
+                    CommerceEntitlement.premiumPrograms,
+                },
+                authority: EntitlementAuthority.verifiedServer,
+                canRestorePurchases: true,
+                isPurchasable: true,
+              ),
+            );
+      await tester.pumpWidget(
+        ProviderScope(
+          key: ValueKey(plan),
+          overrides: [
+            activeNutritionPathwayProvider.overrideWithValue(
+              const AsyncData(null),
+            ),
+            profileAuthIdentityProvider.overrideWith(
+              (_) => Stream.value(
+                const ProfileAuthIdentity(ownerId: 'test-owner', email: null),
+              ),
+            ),
+            verifiedSubscriptionAccessProvider.overrideWithValue(access),
+          ],
+          child: MaterialApp.router(
+            routerConfig: router,
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      if (plan == CommercePlan.free) {
+        expect(offer, findsOneWidget);
+        expect(
+          find.descendant(
+            of: paidHero,
+            matching: find.byIcon(Icons.lock_outline_rounded),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(offer);
+        await tester.pumpAndSettle();
+        expect(find.text('plans target'), findsOneWidget);
+        router.pop();
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(paidHero);
+        await tester.pumpAndSettle();
+        await tester.tap(paidHero);
+        await tester.pumpAndSettle();
+        expect(find.text('comparison target'), findsOneWidget);
+      } else if (plan == CommercePlan.premium) {
+        expect(offer, findsNothing);
+        final icon = tester.widget<Icon>(
+          find.descendant(
+            of: paidHero,
+            matching: find.byIcon(Icons.lock_open_rounded),
+          ),
+        );
+        expect(icon.color, const Color(0xFF354654));
+        expect(icon.semanticLabel, 'Premium, Active');
+        await tester.ensureVisible(paidHero);
+        await tester.pumpAndSettle();
+        await tester.tap(paidHero);
+        await tester.pumpAndSettle();
+        expect(find.text('comparison target'), findsOneWidget);
+      } else {
+        expect(offer, findsNothing);
+        expect(paidHero, findsNothing);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      router.dispose();
+    }
+  });
 }

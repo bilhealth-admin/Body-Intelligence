@@ -5,10 +5,73 @@ extension _MealFoodPortionWrites on MealRepository {
     Food food,
     double quantity, {
     required bool quantityInGrams,
+    DocumentedFoodCountSelection? documentedCount,
   }) {
     final basis = FoodBasisEvidence.read(food, ownerKey: _coachOwnerKey);
     if (!basis.isValid) {
       throw const CoachMealConflict(CoachMealConflictReason.invalidEvidence);
+    }
+    if (documentedCount case final reviewed?) {
+      final serving = reviewed.serving;
+      final measure = serving.measure;
+      final documentedCup =
+          measure.unit == 'cup' &&
+          food.servingSize == 100 &&
+          isDocumentedUsdaCupReference(measure.id) &&
+          measure.id.startsWith('${food.uuid}:cup:');
+      final documentedPiece =
+          measure.unit == 'item' &&
+          measure.id.startsWith('${food.uuid}:portion:');
+      if (!quantityInGrams ||
+          food.isCustom ||
+          food.uuid != serving.foodId ||
+          food.name != serving.foodName ||
+          food.source != serving.foodSource ||
+          food.servingUnit != 'g' ||
+          measure.amount != 1 ||
+          !(documentedCup || documentedPiece)) {
+        throw const CoachMealConflict(CoachMealConflictReason.invalidEvidence);
+      }
+      final conversion = CoachFoodQuantityConversion(
+        inputAmount: reviewed.count,
+        // Keep the existing count wire format. The source reference
+        // identifies the exact cup or piece so older clients can read grams.
+        inputUnit: 'item',
+        gramsPerUnit: measure.grams,
+        source: CoachFoodSourceEvidence(
+          kind: CoachFoodSourceKind.reference,
+          ref: measure.id,
+          revision: serving.catalogVersion,
+        ),
+      );
+      final snapshot =
+          basis.snapshot ??
+          CatalogNutrientEvidence(
+            food,
+            CoachFoodNutrients({
+              for (final n in FoodNutrient.values) n: basis.value(n),
+            }),
+            null,
+          ).snapshot!;
+      final description = documentedCup
+          ? 'User confirmed a cup with its documented catalog weight.'
+          : 'User selected a count with a documented catalog serving weight.';
+      return _coachFoodValues(
+        CoachFoodPortion(
+          food: snapshot,
+          quantity: CoachFoodQuantity(
+            grams: quantity,
+            evidence: CoachFoodQuantityEvidence(
+              kind: CoachFoodQuantityKind.userDeclared,
+              description: CatalogNutrientEvidence.hasUsdaSugarDiscrepancy(food)
+                  ? '$description USDA reports sugar above total carbohydrate, '
+                        'so sugar is unknown for this meal.'
+                  : description,
+              conversion: conversion,
+            ),
+          ),
+        ),
+      );
     }
     if (basis.vision case final vision?) {
       if (quantityInGrams != (vision.basisUnit == 'g')) {

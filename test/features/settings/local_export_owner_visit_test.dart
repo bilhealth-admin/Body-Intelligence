@@ -42,9 +42,7 @@ void main() {
       }
     });
     await fixture.pump(tester);
-    await tester.ensureVisible(find.text('Create CSV export'));
-    await tester.tap(find.text('Create CSV export'));
-    await tester.pump();
+    await _startPrepare(tester);
     expect(fixture.data.calls, 1);
     await fixture.signIn(tester, _ownerB);
     await fixture.signIn(tester, _ownerA);
@@ -64,8 +62,7 @@ void main() {
     await _prepare(tester);
     await fixture.signIn(tester, _ownerA);
     expect(find.text('Share prepared export'), findsOneWidget);
-    await tester.ensureVisible(find.text('Share prepared export'));
-    await tester.tap(find.text('Share prepared export'));
+    await tester.tap(await _reachExportButton(tester, 'Share prepared export'));
     await tester.pumpAndSettle();
     expect(fixture.share.calls, 1);
     expect(fixture.share.lastFiles, _Data.files);
@@ -90,9 +87,7 @@ void main() {
       final from = DateTime(2026, 9, 1);
       final to = DateTime(2026, 9, 2);
       await fixture.pump(tester, from: from, to: to);
-      await tester.ensureVisible(find.text('Create CSV export'));
-      await tester.tap(find.text('Create CSV export'));
-      await tester.pump();
+      await _startPrepare(tester);
       await _reachAllDates(tester);
       final allDates = find.ancestor(
         of: find.text('All dates'),
@@ -106,15 +101,9 @@ void main() {
       // Let the genuine preparation snackbar leave the share hit target.
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.text('Share prepared export'),
-        200,
-        scrollable: find.descendant(
-          of: find.byType(ListView),
-          matching: find.byType(Scrollable),
-        ),
+      await tester.tap(
+        await _reachExportButton(tester, 'Share prepared export'),
       );
-      await tester.tap(find.text('Share prepared export'));
       await tester.pump();
       expect(fixture.share.calls, 1);
       await _reachAllDates(tester);
@@ -141,30 +130,44 @@ void main() {
   );
 }
 
+Finder _exportScroll() => find.descendant(
+  of: find.byType(ListView),
+  matching: find.byType(Scrollable),
+);
+
+Future<Finder> _reachExportButton(WidgetTester tester, String label) async {
+  final button = find.ancestor(
+    of: find.text(label),
+    matching: find.byWidgetPredicate((widget) => widget is FilledButton),
+  );
+  await tester.scrollUntilVisible(button, 200, scrollable: _exportScroll());
+  await tester.pump();
+  expect(button.hitTestable(), findsOneWidget);
+  expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+  return button;
+}
+
 Future<void> _reachAllDates(WidgetTester tester) async {
   await tester.scrollUntilVisible(
     find.text('All dates'),
     -200,
-    scrollable: find.descendant(
-      of: find.byType(ListView),
-      matching: find.byType(Scrollable),
-    ),
+    scrollable: _exportScroll(),
   );
   await tester.pump();
 }
 
+Future<void> _startPrepare(WidgetTester tester) async {
+  await tester.tap(await _reachExportButton(tester, 'Create CSV export'));
+  await tester.pump();
+}
+
 Future<void> _prepare(WidgetTester tester) async {
-  await tester.ensureVisible(find.text('Create CSV export'));
-  await tester.tap(find.text('Create CSV export'));
+  await _startPrepare(tester);
   await tester.pumpAndSettle();
-  await tester.scrollUntilVisible(
-    find.text('Share prepared export'),
-    200,
-    scrollable: find.descendant(
-      of: find.byType(ListView),
-      matching: find.byType(Scrollable),
-    ),
-  );
+  // Advance the genuine preparation snackbar before interacting with Share.
+  await tester.pump(const Duration(seconds: 5));
+  await tester.pumpAndSettle();
+  await _reachExportButton(tester, 'Share prepared export');
 }
 
 class _Fixture {

@@ -137,6 +137,22 @@ extension _IntelligenceQueryFlow on _IntelligenceCenterPageState {
         return;
       }
       const actionPresentation = CoachActionPresentationPolicy();
+      if (!readOnlyTurn && actionPresentation.isExplicitDiaryOpen(text)) {
+        localHealthHandled = true;
+        await _executeAction(
+          IntelligenceAction(
+            id: 'open-daily-log',
+            type: IntelligenceActionType.openDailyLog,
+            label: intelligenceTextFor(
+              questionLocale,
+              'Open daily log',
+              'افتح تسجيل اليوم',
+            ),
+            requiresConfirmation: false,
+          ),
+        );
+        return;
+      }
       if (actionPresentation.isContextualOpenFollowUp(text)) {
         final contextualNavigation = _latestSafeNavigationAction();
         if (contextualNavigation != null) {
@@ -146,6 +162,19 @@ extension _IntelligenceQueryFlow on _IntelligenceCenterPageState {
       }
       final pendingAction = _latestPendingAction();
       final pendingDecision = coachPendingActionDecision(text);
+      if (pendingAction == null &&
+          pendingDecision == CoachPendingActionDecision.cancel) {
+        localHealthHandled = true;
+        _appendToolReceipt(
+          intelligenceTextFor(
+            questionLocale,
+            'There is no pending action to cancel.',
+            'لا يوجد إجراء معلّق لإلغائه.',
+          ),
+          verifiedResult: false,
+        );
+        return;
+      }
       if (pendingAction != null &&
           pendingDecision != CoachPendingActionDecision.none) {
         if (pendingDecision == CoachPendingActionDecision.confirm) {

@@ -22,6 +22,15 @@ class ActiveMobileCatalogResolver {
     this._installer = const BundledCoreCatalogInstaller(),
   }) : _rootResolver = rootResolver ?? getProtectedApplicationSupportDirectory;
 
+  /// Prepare the shipped index while the search landing screen is visible.
+  Future<void> prepareBundledCore() async {
+    try {
+      await _installer.ensureInstalled(await _rootResolver());
+    } on Object {
+      // Lookup independently reports the existing local fallback if needed.
+    }
+  }
+
   Future<UnifiedFoodRepository?> openIfAvailable() async {
     try {
       final root = await _rootResolver();

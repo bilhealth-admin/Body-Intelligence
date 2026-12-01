@@ -175,7 +175,10 @@ void main() {
               (ref) => Future.error(StateError('private database detail')),
             ),
           ],
-          child: const MaterialApp(home: WeeklyReportPage()),
+          child: const MaterialApp(
+            localizationsDelegates: [AppLocalizations.delegate],
+            home: WeeklyReportPage(),
+          ),
         ),
       );
       await tester.pumpAndSettle();

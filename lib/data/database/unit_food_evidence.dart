@@ -46,6 +46,12 @@ final class UnitFoodEvidence {
     unicode: true,
   );
   static const schema = 'bil.food.unit.v1', sourcePrefix = 'unit_food_v1:';
+  static const importedMealSummarySource = 'myfitnesspal_meal_summary';
+  static const portableMealSummarySource = 'bil_portable_meal_summary';
+  static const importedMealSummarySources = {
+    importedMealSummarySource,
+    portableMealSummarySource,
+  };
   final String identity, name, source, ownerKey, unit;
   final double basisQuantity, quantity;
   final CoachFoodNutrients nutrients;

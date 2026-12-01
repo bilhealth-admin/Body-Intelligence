@@ -128,3 +128,43 @@ Deno.test("AI Coach fails closed at its integrity guard before any coach work", 
     assertEquals(providerCalls, 0, failure.name);
   }
 });
+
+Deno.test("managed QA Coach requires integrity before consent and reservation under every rollout setting", async () => {
+  const originalUrl = Deno.env.get("SUPABASE_URL");
+  const originalMode = Deno.env.get("BIL_MOBILE_INTEGRITY_ENFORCEMENT");
+  const restore = (key: string, value: string | undefined) =>
+    value === undefined ? Deno.env.delete(key) : Deno.env.set(key, value);
+  try {
+    for (const mode of ["", "off", "canary", "enforce", "misspelled"]) {
+      Deno.env.set("SUPABASE_URL", "https://tkwtnoycdelthnxwtpdo.supabase.co");
+      Deno.env.set("BIL_MOBILE_INTEGRITY_ENFORCEMENT", mode);
+      const calls: string[] = [];
+      const response = await handler(request({}), {
+        clients: (() => ({
+          auth: {
+            auth: {
+              getUser: () => ({ data: { user: { id: ownerId } }, error: null }),
+            },
+          },
+          admin: {
+            rpc: (name: string) => {
+              calls.push(name);
+              return { data: false, error: null };
+            },
+          },
+        })) as never,
+        geminiCall: () => {
+          throw new Error("unexpected provider");
+        },
+      });
+      assertEquals([response.status, (await response.json()).error, calls], [
+        403,
+        "mobile_integrity_grant_required",
+        [],
+      ], mode);
+    }
+  } finally {
+    restore("SUPABASE_URL", originalUrl);
+    restore("BIL_MOBILE_INTEGRITY_ENFORCEMENT", originalMode);
+  }
+});

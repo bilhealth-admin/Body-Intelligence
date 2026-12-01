@@ -10,26 +10,6 @@ import 'bil_splash_capsule_progress.dart';
 /// for an asset, network request, authorization or first data page to finish.
 const bilFeatureEntryDuration = Duration(milliseconds: 2200);
 
-/// Matches the established Coach welcome title family. Other scripts retain
-/// their platform fallback instead of being forced into a Latin-only font.
-String? bilFeatureWelcomeDisplayFontFamily(Locale locale) =>
-    switch (locale.languageCode.toLowerCase()) {
-      'ar' || 'fa' || 'ur' => 'BILArabic',
-      'en' ||
-      'fr' ||
-      'es' ||
-      'tr' ||
-      'de' ||
-      'it' ||
-      'pt' ||
-      'id' ||
-      'ms' ||
-      'vi' ||
-      'pl' ||
-      'nl' => 'BILDisplay',
-      _ => null,
-    };
-
 /// Opaque silver/pearl canvas: no destination pixels or text leak through.
 /// Artwork is decorative; the actual feature title remains readable and
 /// accessible in both themes. No pricing, entitlement or consent ownership.
@@ -55,6 +35,8 @@ class BilPearlFeatureWelcome extends StatelessWidget {
   final bool featherArtwork;
   final String? statusLabel;
   final Widget? leading;
+
+  /// Optional lettering for an explicitly branded entry title.
   final String? displayFontFamily;
 
   @override
@@ -143,11 +125,7 @@ class BilPearlFeatureWelcome extends StatelessWidget {
                               textAlign: TextAlign.center,
                               style: Theme.of(context).textTheme.headlineMedium
                                   ?.copyWith(
-                                    fontFamily:
-                                        displayFontFamily ??
-                                        bilFeatureWelcomeDisplayFontFamily(
-                                          Localizations.localeOf(context),
-                                        ),
+                                    fontFamily: displayFontFamily,
                                     color: ink,
                                     fontWeight: FontWeight.w700,
                                     height: 1.25,

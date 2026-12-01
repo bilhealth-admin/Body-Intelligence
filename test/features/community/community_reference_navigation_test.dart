@@ -276,6 +276,11 @@ Future<GoRouter> _mount(
         child: CommunityNotificationsPage(repository: repository),
       ),
     ),
+    GoRoute(
+      path: '/community/profile/:userId',
+      builder: (_, state) =>
+          Scaffold(body: Text(state.uri.path, key: const Key('destination'))),
+    ),
     for (final route in [
       '/dashboard',
       '/intelligence-center',
@@ -744,7 +749,7 @@ void main() {
         ..cachedAuthorName = 'Old member name'
         ..cachedAuthorHandle = 'member_old'
         ..authorIdentity = identity;
-      await _mount(tester, repository);
+      final router = await _mount(tester, repository);
       await tester.pump(const Duration(milliseconds: 200));
       repository.failCachedRefresh!();
       await tester.pumpAndSettle();
@@ -765,10 +770,8 @@ void main() {
       expect(find.text('Old member name'), findsNothing);
       expect(find.text('@member_old'), findsNothing);
       expect(find.text('Updated public name'), findsWidgets);
-      expect(find.text('@updated_handle'), findsWidgets);
-      final post = find.byKey(
-        ValueKey(repository.page(CommunityFeedMode.explore).posts.first.id),
-      );
+      final postId = repository.page(CommunityFeedMode.explore).posts.first.id;
+      final post = find.byKey(ValueKey(postId));
       expect(post, findsOneWidget);
       expect(
         find.descendant(of: post, matching: find.text('Updated public name')),
@@ -776,7 +779,7 @@ void main() {
       );
       expect(
         find.descendant(of: post, matching: find.text('@updated_handle')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.byKey(
@@ -791,6 +794,21 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('explore server item 0'), findsOneWidget);
+      for (final key in [
+        'community-post-author-name',
+        'community-post-author-avatar',
+      ]) {
+        final authorAction = find.byKey(ValueKey('$key-$postId'));
+        await tester.ensureVisible(authorAction);
+        await tester.tap(authorAction);
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<Text>(find.byKey(const Key('destination'))).data,
+          '/community/profile/$author',
+        );
+        router.pop();
+        await tester.pumpAndSettle();
+      }
       expect(tester.takeException(), isNull);
     },
   );

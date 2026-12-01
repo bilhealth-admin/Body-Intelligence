@@ -84,46 +84,86 @@ extension _DailyLogMutationActions on _DailyLogPageState {
   Future<void> _saveMeal() async {
     if (mealSaving) return;
     final food = selectedFood;
-    if (food == null) return;
-    final quantityValue = _parsePositiveQuantity(quantity.text);
-    if (quantityValue == null) {
-      _message('Enter a quantity from 0.1 to 100000.');
+    final diaryVisit = selectedFoodVisit;
+    if (food == null ||
+        !identical(diaryVisit, ref.read(diaryDateVisitProvider))) {
       return;
     }
-
-    final quantityGrams = dailyLogAmountInGrams(
-      amount: quantityValue,
-      unit: mealQuantityUnit,
-    );
-    if (quantityGrams == null ||
-        !quantityGrams.isFinite ||
-        quantityGrams > 100000) {
-      _message('Enter a quantity from 0.1 to 100000.');
+    final amount = _parseDiaryPortion(quantity.text);
+    final portion = _reviewFoodPortion(food, amount);
+    if (portion == null) {
+      _message(_tr('Enter a valid quantity.', 'أدخل كمية صالحة.'));
       return;
     }
     final committedMealType = mealType;
     final committedDate = ref.read(selectedLogDateProvider);
+    final meals = ref.read(mealRepositoryProvider);
+    final foods = ref.read(foodRepositoryProvider);
+    final voiceRevision = selectedVoiceDraftRevision;
+    final countServing = selectedFoodCountServing;
+    final documentedCount =
+        countServing != null && mealQuantityUnit == countServing.measure.unit
+        ? (serving: countServing, count: amount!)
+        : null;
+    if (voiceRevision != null && !voiceDraft.isCurrent(voiceRevision)) return;
+    bool currentOwner() =>
+        mounted && identical(meals, ref.read(mealRepositoryProvider));
+    bool currentDiary() =>
+        currentOwner() &&
+        identical(diaryVisit, ref.read(diaryDateVisitProvider)) &&
+        DateUtils.isSameDay(committedDate, ref.read(selectedLogDateProvider)) &&
+        committedMealType == mealType;
     _updateState(() => mealSaving = true);
     try {
-      if (!await _ensureDiaryOpen()) return;
-      final mealId = await ref
-          .read(mealRepositoryProvider)
-          .addReviewedMealItemsAtomically(
-            date: committedDate,
-            mealType: committedMealType,
-            items: [(foodId: food.id, quantity: quantityGrams)],
-          );
+      if (!await _ensureDiaryOpen() ||
+          !currentDiary() ||
+          (voiceRevision != null && !voiceDraft.isCurrent(voiceRevision))) {
+        return;
+      }
+      final mealId = await meals.addReviewedMealItemsAtomically(
+        date: committedDate,
+        mealType: committedMealType,
+        items: [(foodId: food.id, quantity: portion.quantity)],
+        quantitiesInGrams: portion.quantityInGrams,
+        documentedCount: documentedCount,
+      );
+      final savedItems = await readSavedMealReceiptItems(
+        meals,
+        mealId,
+        expectedCount: 1,
+      );
+      if (!mounted || !currentDiary()) return;
       ref.invalidate(selectedDailyLedgerProvider);
       // A successful atomic write may finish before a table-watched join
       // publishes its next UI snapshot. Explicitly refresh the authoritative
       // meal list so the saved food becomes visible in this same meal.
       // Never refresh or show a success state before the repository commits.
       ref.invalidate(dailyMealsProvider);
+      final savedItem = savedItems.single;
+      _showSavedMealReceipt(
+        date: committedDate,
+        mealType: committedMealType,
+        items: [
+          _savedFoodSummary(
+            food,
+            portion: documentedCount == null
+                ? '${formatNutritionPortionInput(amount!)} $mealQuantityUnit'
+                : savedItem == null
+                ? FoodPresentationLocalizer.servingUnit('unknown', _mealLocale)
+                : MealItemEvidencePresenter.quantityLabel(
+                    item: savedItem,
+                    languageCode: Localizations.localeOf(context).languageCode,
+                  ),
+            item: savedItem,
+          ),
+        ],
+      );
       if (mounted) {
         _updateState(() {
           if (selectedFood?.id == food.id) selectedFood = null;
           // A successful save completes this query. It must not reopen the
           // separate search or displace the saved meal list.
+          voiceDraft.invalidate();
           foodSearch.clear();
         });
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -131,39 +171,31 @@ extension _DailyLogMutationActions on _DailyLogPageState {
           scrollController.jumpTo(0);
         });
       }
-      try {
-        await ref.read(foodRepositoryProvider).recordRecent(food.id);
-      } catch (_) {
-        // Recents are convenience metadata and must not make a committed meal
-        // look unsuccessful or invite an accidental duplicate retry.
-      }
-      try {
-        await _exportFoodToConnectedHealth(
+      // These tasks occur only after the local commit and do not hold back
+      // navigation or keep the diary in a saving state.
+      unawaited(foods.recordRecent(food.id).catchError((Object _) {}));
+      unawaited(
+        _exportFoodToConnectedHealth(
           food: food,
-          quantityGrams: quantityGrams,
+          servingFactor: portion.servingFactor,
           mealId: mealId,
           committedMealType: committedMealType,
           committedDate: committedDate,
-        );
-      } catch (_) {
-        // Connected-health export is best effort after the local commit.
-      }
-      quantity.text = quantityValue.toStringAsFixed(
-        quantityValue.truncateToDouble() == quantityValue ? 0 : 1,
+          ownerIsCurrent: currentOwner,
+        ),
       );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.strings.text('Meal saved locally.'))),
-      );
-      // The shared repository creates this marker only after an atomic,
-      // successful food write. The overlay does not touch Log Food layout.
-      await FirstMealCelebration.showIfPending(
-        context,
-        ref.read(preferencesRepositoryProvider),
+      unawaited(
+        FirstMealCelebration.showIfPending(
+          context,
+          ref.read(preferencesRepositoryProvider),
+          ownerIsCurrent: currentDiary,
+        ),
       );
     } catch (_) {
       if (!mounted) return;
-      _message('Your saved data was not changed. Try again.');
+      _message(
+        context.strings.text('Your saved data was not changed. Try again.'),
+      );
     } finally {
       if (mounted) _updateState(() => mealSaving = false);
     }
@@ -171,10 +203,11 @@ extension _DailyLogMutationActions on _DailyLogPageState {
 
   Future<void> _exportFoodToConnectedHealth({
     required Food food,
-    required double quantityGrams,
+    required double servingFactor,
     required int mealId,
     required String committedMealType,
     required DateTime committedDate,
+    required bool Function() ownerIsCurrent,
   }) async {
     // A future diary entry is a plan, not evidence that food was consumed.
     // Keep it in BIL, but never export it as a measured nutrition sample.
@@ -184,22 +217,18 @@ extension _DailyLogMutationActions on _DailyLogPageState {
     )) {
       return;
     }
-    final preference = FoodNameHealthSyncPreferenceRepository(
-      ref.read(preferencesRepositoryProvider),
-    );
-    final status = await preference.watch().first;
-    if (!status.active) return;
     try {
+      if (!ownerIsCurrent()) return;
+      final preference = FoodNameHealthSyncPreferenceRepository(
+        ref.read(preferencesRepositoryProvider),
+      );
+      final status = await preference.watch().first;
+      if (!status.active || !ownerIsCurrent()) return;
       final host = GlobalNativeIntegrationHost.instance;
       await host.initialize();
       final flows = host.productFlows;
-      if (flows == null) return;
-      final servingGrams = dailyLogAmountInGrams(
-        amount: food.servingSize,
-        unit: food.servingUnit,
-      );
-      if (servingGrams == null || servingGrams <= 0) return;
-      final scale = quantityGrams / servingGrams;
+      if (flows == null || !ownerIsCurrent()) return;
+      final scale = servingFactor;
       final now = DateTime.now();
       await flows.healthConnect.export(
         signals: <GlobalHealthSignal>[
@@ -241,16 +270,24 @@ extension _DailyLogMutationActions on _DailyLogPageState {
     }
   }
 
-  void _message(String message) {
+  void _message(String localizedMessage, {SnackBarAction? action}) {
     if (!mounted) return;
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(SnackBar(content: Text(context.strings.text(message))));
+    ).showSnackBar(SnackBar(content: Text(localizedMessage), action: action));
   }
 
+  bool _mealActionIsCurrent(Object visit, MealRepository repository) =>
+      mounted &&
+      identical(visit, ref.read(diaryDateVisitProvider)) &&
+      identical(repository, ref.read(mealRepositoryProvider));
+
   Future<void> _deleteMealItem(MealItem item, String foodName) async {
-    if (!await _ensureDiaryOpen()) return;
-    if (!mounted) return;
+    final visit = ref.read(diaryDateVisitProvider);
+    final repository = ref.read(mealRepositoryProvider);
+    if (!await _ensureDiaryOpen() || !_mealActionIsCurrent(visit, repository)) {
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => BilPearlMaterialAlertDialog(
@@ -270,25 +307,32 @@ extension _DailyLogMutationActions on _DailyLogPageState {
         ],
       ),
     );
-    if (confirmed == true) {
-      await ref.read(mealRepositoryProvider).deleteMealItem(item.id);
+    if (confirmed == true && _mealActionIsCurrent(visit, repository)) {
+      await repository.deleteMealItem(item.id);
     }
   }
 
   Future<void> _editMealItem(MealItem item, Food food) async {
-    if (!await _ensureDiaryOpen()) return;
-    if (!mounted) return;
-    final controller = TextEditingController(text: item.quantity.toString());
-    final updated = await showDialog<double>(
+    final visit = ref.read(diaryDateVisitProvider);
+    final repository = ref.read(mealRepositoryProvider);
+    if (!await _ensureDiaryOpen() || !_mealActionIsCurrent(visit, repository)) {
+      return;
+    }
+    final unit = FoodPresentationLocalizer.servingUnit(
+      item.servingUnitSnapshot,
+      _mealLocale,
+    );
+    var quantityText = item.quantity.toString();
+    final updated = await showDialog<String>(
       context: context,
       builder: (dialogContext) => BilPearlMaterialAlertDialog(
         title: Text('${context.strings.text('Edit')} ${food.name}'),
-        content: TextField(
-          controller: controller,
+        content: TextFormField(
+          initialValue: quantityText,
+          onChanged: (value) => quantityText = value,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: InputDecoration(
-            labelText:
-                '${context.strings.text('Quantity')} (${food.servingUnit})',
+            labelText: '${context.strings.text('Quantity')} ($unit)',
           ),
         ),
         actions: [
@@ -297,33 +341,33 @@ extension _DailyLogMutationActions on _DailyLogPageState {
             child: Text(context.strings.text('Cancel')),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(
-              dialogContext,
-              double.tryParse(controller.text.replaceAll(',', '.')),
-            ),
+            onPressed: () => Navigator.pop(dialogContext, quantityText),
             child: Text(context.strings.text('Update')),
           ),
         ],
       ),
     );
-    controller.dispose();
-    if (updated == null) return;
-    final normalizedUpdated = _parsePositiveQuantity(updated.toString());
+    if (updated == null || !_mealActionIsCurrent(visit, repository)) return;
+    final normalizedUpdated = _parsePositiveQuantity(updated);
     if (normalizedUpdated == null) return;
-    await ref
-        .read(mealRepositoryProvider)
-        .updateMealItem(id: item.id, quantity: normalizedUpdated);
+    await repository.updateMealItem(id: item.id, quantity: normalizedUpdated);
   }
 
   Future<void> _showItemActions(MealItem item, Food? food) async {
-    if (!await _ensureDiaryOpen()) return;
-    if (!mounted) return;
+    final visit = ref.read(diaryDateVisitProvider);
+    final repository = ref.read(mealRepositoryProvider);
+    final foodRepository = ref.read(foodRepositoryProvider);
+    bool isCurrent() =>
+        _mealActionIsCurrent(visit, repository) &&
+        identical(foodRepository, ref.read(foodRepositoryProvider));
+
+    if (!await _ensureDiaryOpen() || !isCurrent()) return;
     final foodName = food?.name ?? context.strings.text('Historical food');
     final activeFood = food != null && food.deletedAt == null;
     final favorite = activeFood
-        ? await ref.read(foodRepositoryProvider).isFavorite(food.id)
+        ? await foodRepository.isFavorite(food.id)
         : false;
-    if (!mounted) return;
+    if (!isCurrent()) return;
     final action = await showBilPearlBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -375,13 +419,14 @@ extension _DailyLogMutationActions on _DailyLogPageState {
         ),
       ),
     );
+    if (!isCurrent()) return;
     switch (action) {
       case 'edit':
         await _editMealItem(item, food!);
       case 'duplicate':
-        await ref.read(mealRepositoryProvider).duplicateMealItem(item.id);
+        await repository.duplicateMealItem(item.id);
       case 'favorite':
-        await ref.read(foodRepositoryProvider).setFavorite(food!.id, !favorite);
+        await foodRepository.setFavorite(food!.id, !favorite);
       case 'delete':
         await _deleteMealItem(item, foodName);
     }

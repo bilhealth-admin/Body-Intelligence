@@ -52,7 +52,6 @@ class _WorkoutSegmentTile extends StatelessWidget {
       if (segment.restSeconds != null && segment.restSeconds! > 0)
         _workoutRestSeconds(context, segment.restSeconds!),
     ];
-    final rtl = Directionality.of(context) == TextDirection.rtl;
     return Material(
       color: Theme.of(context).colorScheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(16),
@@ -109,13 +108,7 @@ class _WorkoutSegmentTile extends StatelessWidget {
                   ],
                 ),
               ),
-              BilNavigationFeedback(
-                child: Icon(
-                  rtl
-                      ? Icons.chevron_left_rounded
-                      : Icons.chevron_right_rounded,
-                ),
-              ),
+              BilNavigationFeedback(child: Icon(Icons.chevron_right_rounded)),
             ],
           ),
         ),

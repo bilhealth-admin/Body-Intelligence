@@ -2,17 +2,20 @@ import 'bil_primary_navigation.dart';
 import '../../features/smart_plan/services/bil_smart_plan_coach.dart';
 import 'bil_navigation_focus_observer.dart';
 import '../../features/commerce/presentation/app_purchase_presentation_routes.dart';
+import 'package:flutter/widgets.dart' show ObjectKey, WidgetsBinding;
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../analytics/bil_launch_deep_link.dart';
 import '../environment/app_environment.dart';
+import '../../data/database/date_keys.dart';
 import '../../features/analytics/analytics_page.dart';
 import '../../features/analytics/nutrition_analytics_page.dart';
 import '../../features/ads/advertising_privacy_page.dart';
 import '../../features/analytics/weekly_report_page.dart';
 import '../../features/settings/language_settings_page.dart';
+import '../../features/auth/account_age_check.dart';
 import '../../features/auth/login_page.dart';
 import '../../features/auth/register_page.dart';
 import '../../features/auth/verify_email_page.dart';
@@ -97,6 +100,7 @@ import '../../features/settings/nutrition_goal_schedule_page.dart';
 import '../../features/settings/premium_meal_features_page.dart';
 import '../../features/settings/sharing_privacy_settings_page.dart';
 import '../../features/settings/local_export_range_page.dart';
+import '../../features/settings/progress_history_transfer_page.dart';
 import '../../features/share_studio/share_studio_page.dart';
 import '../../features/profile/plan_page.dart';
 import '../../features/profile/plan_navigation_contract.dart';
@@ -104,6 +108,8 @@ import '../../features/profile/premium_profile_page.dart';
 import '../../features/profile/profile_settings_page.dart';
 import '../../features/profile/profile_summary_page.dart';
 import '../../features/startup/startup_page.dart';
+import '../../features/recipe_import/domain/recipe_share_link.dart';
+import '../../features/recipe_import/presentation/recipe_share_preview_page.dart';
 import '../../shared/widgets/bil_feature_entry_splash.dart';
 import 'bil_external_route_navigator.dart';
 import 'invalid_route_page.dart';
@@ -115,11 +121,34 @@ part 'app_community_routes.dart';
 
 class AppRouter {
   static Future<bool> Function()? nativeAuthCallbackRetry;
+  static RecipeShareLink? _waitingRecipeShare;
 
   /// Notification taps and allow-listed app links preserve a usable return
   /// journey; authentication callbacks retain their separate security flow.
   static void openExternalRoute(String route) =>
       BilExternalRouteNavigator(router).open(route);
+
+  static void openRecipeShare(RecipeShareLink link) {
+    if (RecipeShareConfiguration.current == null) return;
+    final navigation = router.routerDelegate;
+    final configuration = navigation.currentConfiguration;
+    if (configuration.matches.isEmpty || configuration.uri.path == '/startup') {
+      if (_waitingRecipeShare == null) {
+        navigation.addListener(_openWaitingRecipeShare);
+      }
+      _waitingRecipeShare = link;
+      return;
+    }
+    final top = configuration.lastOrNull;
+    final visible = top is ImperativeRouteMatch ? top.matches : configuration;
+    if (visible.uri.path == RecipeShareLink.pagePath) {
+      final previous = visible.extra;
+      if (previous is RecipeShareLink && previous.token == link.token) return;
+      router.pushReplacement(RecipeShareLink.pagePath, extra: link);
+    } else {
+      router.push(RecipeShareLink.pagePath, extra: link);
+    }
+  }
 
   /// A billing surface is an overlay journey, not a destination that should
   /// grow the back stack. StoreKit may return control to Flutter more than
@@ -182,9 +211,15 @@ class AppRouter {
       GoRoute(path: '/register', builder: (_, _) => const RegisterPage()),
       GoRoute(
         path: '/verify-email',
-        builder: (_, state) => VerifyEmailPage(
-          email: state.extra is String ? state.extra! as String : '',
-        ),
+        redirect: (_, state) =>
+            state.extra is BilEmailChallenge ? null : '/login',
+        builder: (_, state) {
+          final challenge = state.extra! as BilEmailChallenge;
+          return VerifyEmailPage(
+            email: challenge.email,
+            challengeKind: challenge.kind,
+          );
+        },
       ),
       GoRoute(
         path: '/account-gateway',
@@ -503,6 +538,10 @@ class AppRouter {
         builder: (_, _) => const SharingPrivacySettingsPage(),
       ),
       GoRoute(
+        path: '/settings/progress-history-transfer',
+        builder: (_, _) => const ProgressHistoryTransferPage(),
+      ),
+      GoRoute(
         path: '/settings/local-export',
         builder: (_, state) {
           DateTime? parse(String key) =>
@@ -622,10 +661,39 @@ class AppRouter {
             builder: (_, _) => const MealsRecipesFoodsPage(),
           ),
           GoRoute(path: '/foods', builder: (_, _) => const FoodPage()),
-          GoRoute(path: '/history', builder: (_, _) => const ProgressPage()),
+          GoRoute(
+            path: '/history',
+            builder: (_, state) {
+              if (state.uri.queryParameters['view'] == 'overview') {
+                final dayKey = state.uri.queryParameters['date'];
+                final date = DateTime.tryParse(dayKey ?? '');
+                return ProgressPage(
+                  initialOverview: true,
+                  initialOverviewDate: date != null && dayKeyFor(date) == dayKey
+                      ? date
+                      : null,
+                );
+              }
+              final extra = state.extra;
+              final metric = extra is String
+                  ? ProgressMetric.values.asNameMap()[extra]
+                  : null;
+              return metric == null
+                  ? const ProgressPage()
+                  : ProgressPage(initialMetric: metric);
+            },
+          ),
           GoRoute(
             path: '/weight-history',
-            builder: (_, _) => const HistoryPage(),
+            builder: (_, state) {
+              final dayKey = state.uri.queryParameters['date'];
+              final date = DateTime.tryParse(dayKey ?? '');
+              return HistoryPage(
+                initialEntryDate: date != null && dayKeyFor(date) == dayKey
+                    ? date
+                    : null,
+              );
+            },
           ),
           GoRoute(
             path: '/analytics',

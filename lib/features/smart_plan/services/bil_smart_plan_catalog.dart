@@ -46,42 +46,52 @@ final class BilSmartPlanCatalog {
   }
 
   /// Hash-verified BIL recipe records, including ingredient-level exclusions.
-  /// Keep a small diverse choice per slot; never send the complete catalog to AI.
+  /// Distribute the generation pool across the eligible release index so its
+  /// ordering does not make the first recipes the only ones used by a plan.
   Future<List<BilVerifiedRecipe>> sourcedRecipes({
     required DietaryPreferences dietary,
     MealPlanPreferences preferences = const MealPlanPreferences(),
   }) async {
     final index = await _recipeRepository.loadIndex();
+    bool allows(RecipeDietaryEvidence evidence) =>
+        evidence.allows(dietary) &&
+        (preferences.diet != MealPlanDiet.vegetarian ||
+            evidence.dietTags.contains('vegetarian'));
+    final eligible = index
+        .where(
+          (summary) =>
+              summary.totalMinutes <= preferences.maxMinutes &&
+              allows(summary.dietaryEvidence),
+        )
+        .toList(growable: false);
     final result = <BilVerifiedRecipe>[];
-    for (final summary in index) {
-      if (summary.totalMinutes > preferences.maxMinutes ||
-          !summary.isCompatibleWith(dietary) ||
-          (preferences.diet == MealPlanDiet.vegetarian &&
-              !summary.dietaryEvidence.dietTags.contains('vegetarian'))) {
-        continue;
-      }
-      final slots = BilPlanMealSlot.values
-          .where(
-            (slot) =>
-                summary.mealTypes.contains(slot.name) &&
-                result.where((entry) => entry.slot == slot).length < 12,
-          )
+    final verified = <String, RecipeCatalogDetail>{};
+    const perSlotLimit = 24;
+    for (final slot in BilPlanMealSlot.values) {
+      final candidates = eligible
+          .where((summary) => summary.mealTypes.contains(slot.name))
           .toList(growable: false);
-      if (slots.isEmpty) continue;
-      final detail = await _recipeRepository.loadDetail(summary);
-      final evidence = detail.dietaryEvidence;
-      if (!evidence.allows(dietary) ||
-          (preferences.diet == MealPlanDiet.vegetarian &&
-              !evidence.dietTags.contains('vegetarian')) ||
-          (preferences.diet == MealPlanDiet.highProtein &&
-              !evidence.highProtein)) {
-        continue;
-      }
-      _recipeTitles[summary.id] = summary;
-      final values = sourcedNutrition(detail);
-      result.addAll(
-        slots.map(
-          (slot) => BilVerifiedRecipe(
+      final sample = candidates.length <= perSlotLimit
+          ? candidates
+          : [
+              for (var i = 0; i < perSlotLimit; i++)
+                candidates[i * (candidates.length - 1) ~/ (perSlotLimit - 1)],
+            ];
+      var count = 0;
+      final reviewed = <String>{};
+      for (final summary in [...sample, ...candidates]) {
+        if (!reviewed.add(summary.id)) continue;
+        final detail = verified[summary.id] ??= await _recipeRepository
+            .loadDetail(summary);
+        if (!allowsRecipeDetail(detail, dietary, style: preferences.diet) ||
+            (preferences.budget == MealPlanBudget.value &&
+                detail.record['budgetTier'] != 'low')) {
+          continue;
+        }
+        _recipeTitles[summary.id] = summary;
+        final values = sourcedNutrition(detail);
+        result.add(
+          BilVerifiedRecipe(
             id: summary.id,
             slot: slot,
             nutrition: values == null
@@ -91,12 +101,8 @@ final class BilSmartPlanCatalog {
                     source: 'verified_recipe:${summary.id}',
                   ),
           ),
-        ),
-      );
-      if (BilPlanMealSlot.values.every(
-        (slot) => result.where((entry) => entry.slot == slot).length >= 12,
-      )) {
-        break;
+        );
+        if (++count == perSlotLimit) break;
       }
     }
     return List.unmodifiable(result);
@@ -126,16 +132,63 @@ final class BilSmartPlanCatalog {
     return (recipes: recipes, missing: gaps, alternatives: alternatives);
   }
 
+  /// Browse the released index without loading every recipe shard. The
+  /// selected replacement is verified against its full record before saving.
+  Future<List<RecipeCatalogSummary>> replacementRecipes({
+    required BilPlanMealSlot slot,
+    required DietaryPreferences dietary,
+    required String currentRecipeId,
+    MealPlanDiet? style,
+  }) async {
+    final index = await _recipeRepository.loadIndex();
+    final candidates = index.where(
+      (summary) =>
+          summary.id != currentRecipeId &&
+          summary.mealTypes.contains(slot.name) &&
+          summary.isCompatibleWith(dietary) &&
+          (style != MealPlanDiet.vegetarian ||
+              summary.dietaryEvidence.dietTags.contains('vegetarian')),
+    );
+    if (style != MealPlanDiet.highProtein) {
+      return candidates.toList(growable: false);
+    }
+    // The index proves ingredients but omits source nutrition. A protein
+    // assertion needs the verified detail for each compatible candidate.
+    final matches = <RecipeCatalogSummary>[];
+    for (final summary in candidates) {
+      final detail = await _recipeRepository.loadDetail(summary);
+      if (allowsRecipeDetail(detail, dietary, style: style)) {
+        matches.add(summary);
+      }
+    }
+    return List.unmodifiable(matches);
+  }
+
+  bool allowsRecipeDetail(
+    RecipeCatalogDetail detail,
+    DietaryPreferences dietary, {
+    MealPlanDiet? style,
+  }) {
+    final evidence = detail.dietaryEvidence;
+    return evidence.allows(dietary) &&
+        switch (style) {
+          MealPlanDiet.vegetarian => evidence.dietTags.contains('vegetarian'),
+          MealPlanDiet.highProtein => evidence.highProtein,
+          MealPlanDiet.balanced || null => true,
+        };
+  }
+
   Future<RecipeCatalogDetail?> recipeDetail(
     String id,
-    DietaryPreferences dietary,
-  ) async {
+    DietaryPreferences dietary, {
+    MealPlanDiet? style,
+  }) async {
     final summary = (await _recipeRepository.loadIndex())
         .where((entry) => entry.id == id)
         .firstOrNull;
     if (summary == null) return null;
     final detail = await _recipeRepository.loadDetail(summary);
-    if (!detail.dietaryEvidence.allows(dietary)) {
+    if (!allowsRecipeDetail(detail, dietary, style: style)) {
       throw StateError('smart_plan_dietary_boundary_changed');
     }
     _recipeTitles[summary.id] = summary;
@@ -258,7 +311,12 @@ final class BilSmartPlanCatalog {
                 .workout!
                 .minutes,
           );
-    final allowedRecipes = recipes(dietary: dietary);
+    final allowedRecipes = recipes(
+      dietary: dietary,
+      preferences: MealPlanPreferences(
+        diet: plan.recipeStyle ?? MealPlanDiet.balanced,
+      ),
+    );
     final checked = <String>{};
     for (final day in plan.days) {
       final workout = day.workout;
@@ -276,7 +334,11 @@ final class BilSmartPlanCatalog {
         )) {
           final key = '${meal.slot.name}:${meal.recipeId}';
           if (!checked.contains(key)) {
-            final detail = await recipeDetail(meal.recipeId, dietary);
+            final detail = await recipeDetail(
+              meal.recipeId,
+              dietary,
+              style: plan.recipeStyle,
+            );
             if (detail == null ||
                 !detail.summary.mealTypes.contains(meal.slot.name)) {
               throw StateError('smart_plan_dietary_boundary_changed');

@@ -103,6 +103,19 @@ class _OverviewFixture {
     'credits': {'total_remaining': remaining},
   };
 
+  static Object earnedGoldQuota(int remaining) => {
+    'credits': {
+      'total_remaining': 0,
+      'paid_remaining': 0,
+      'included_remaining': 0,
+      'coach_funding_version': 1,
+      'earned_gold_remaining': remaining,
+      'coach_total_remaining': remaining,
+      'coach_reserve_minimum': 100,
+      'coach_can_reserve': remaining >= 100,
+    },
+  };
+
   Future<void> mount(
     WidgetTester tester, {
     bool arabic = false,
@@ -329,6 +342,39 @@ Future<void> _completeOnlyCurrentOwnerRead(
 }
 
 void main() {
+  testWidgets('Verified Gold opens Coach without a Boost or Premium badge', (
+    tester,
+  ) async {
+    final fixture = _OverviewFixture();
+    fixture.subscription = Future.value(_free());
+    try {
+      await fixture.mount(tester);
+      expect(fixture.label(tester), 'Verified AI Boost access');
+      fixture.usage = Future.value(_OverviewFixture.earnedGoldQuota(100));
+      fixture.container.invalidate(aiCoachCreditAccessProvider);
+      expect(
+        await fixture.container.read(aiCoachCreditAccessProvider.future),
+        isTrue,
+      );
+      await tester.pumpAndSettle();
+      expect(fixture.label(tester), 'BIL Gold access');
+      expect(find.text('Verified AI Boost access'), findsNothing);
+      expect(find.text('Premium AI Coach'), findsNothing);
+      expect(find.byKey(_authorized, skipOffstage: false), findsNothing);
+
+      fixture.usage = Future.value(_OverviewFixture.earnedGoldQuota(99));
+      fixture.container.invalidate(aiCoachCreditAccessProvider);
+      expect(
+        await fixture.container.read(aiCoachCreditAccessProvider.future),
+        isFalse,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(_label), findsNothing);
+    } finally {
+      await fixture.close(tester);
+    }
+  });
+
   setUpAll(loadVisualEvidenceFont);
   for (final denial in ['free', '401', '403']) {
     for (final hidden in [false, true]) {

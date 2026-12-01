@@ -1,5 +1,9 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { FoodSearchMemo, searchMemoKey } from "./search_memo.ts";
+import {
+  detailsMemoKey,
+  FoodSearchMemo,
+  searchMemoKey,
+} from "./search_memo.ts";
 import { decodeTranslatedText } from "./translation_text.ts";
 
 const maxRequestBytes = 4096;
@@ -238,16 +242,48 @@ const providerLocale = (locale: string) => {
 const cacheLocale = (locale: string) =>
   locale === "pt-BR" || locale === "pt-PT" ? "pt" : locale;
 
-function normalizedUsda(food: Record<string, unknown>) {
-  const nutrients = Array.isArray(food.foodNutrients) ? food.foodNutrients : [];
+function object(value: unknown): Record<string, unknown> | null {
+  return value != null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function canonicalFdcId(value: unknown): string | null {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) && value > 0 ? String(value) : null;
+  }
+  if (typeof value !== "string" || !/^[1-9][0-9]{0,15}$/.test(value)) {
+    return null;
+  }
+  return Number.isSafeInteger(Number(value)) ? value : null;
+}
+
+function usdaIdentity(food: Record<string, unknown>) {
   return {
     provider: "usda",
     fdc_id: food.fdcId ?? null,
     data_type: text(food.dataType),
     name: text(food.description),
     brand: text(food.brandOwner ?? food.brandName),
-    ingredients: text(food.ingredients),
     gtin: text(food.gtinUpc).replace(/\D/g, "") || null,
+  };
+}
+
+function normalizedUsdaPreview(value: unknown) {
+  const food = object(value);
+  if (food == null || typeof food.description !== "string") return null;
+  const fdcId = canonicalFdcId(food.fdcId);
+  if (fdcId == null || food.description.trim().length === 0) return null;
+  return { ...usdaIdentity(food), fdc_id: fdcId };
+}
+
+function normalizedUsda(food: Record<string, unknown>) {
+  const nutrients = Array.isArray(food.foodNutrients) ? food.foodNutrients : [];
+  const { gtin, ...identity } = usdaIdentity(food);
+  return {
+    ...identity,
+    ingredients: text(food.ingredients),
+    gtin,
     serving_size: finite(food.servingSize),
     serving_unit: text(food.servingSizeUnit) || null,
     nutrients: nutrients.slice(0, 60).map((raw) => {
@@ -459,6 +495,64 @@ async function localizeFoodNamesWithCache(
   return result;
 }
 
+async function localizeFoods<T extends { name: string }>(
+  foods: T[],
+  locale: string,
+  runtime: FoodSearchRuntime,
+) {
+  const started = performance.now();
+  const names = locale === "en" || foods.length === 0
+    ? new Map<string, string>()
+    : await runtime.localizeFoodNames?.(
+      foods.map((food) => food.name),
+      locale,
+    ) ?? new Map<string, string>();
+  runtime.observe?.("localize", performance.now() - started);
+  return foods.map((food) => ({
+    ...food,
+    localized_name: names.get(food.name) ?? null,
+    localized_locale: names.has(food.name) ? locale : null,
+  }));
+}
+
+function normalizedUsdaDetails(value: unknown, fdcId: string) {
+  const identity = normalizedUsdaPreview(value);
+  const food = object(value);
+  if (
+    identity == null || identity.fdc_id !== fdcId ||
+    food == null || !Array.isArray(food.foodNutrients)
+  ) {
+    return null;
+  }
+
+  const nutrients = [];
+  for (const value of food.foodNutrients) {
+    const row = object(value);
+    if (row == null) continue;
+    const nutrient = object(row.nutrient);
+    const name = nutrient?.name ?? row.name ?? row.nutrientName;
+    const unit = nutrient?.unitName ?? row.unitName ?? row.unit;
+    const amount = finite(row.amount ?? row.value);
+    if (
+      typeof name !== "string" || name.trim().length === 0 ||
+      typeof unit !== "string" || unit.trim().length === 0 ||
+      amount == null || amount < 0
+    ) continue;
+    nutrients.push({ name: name.trim(), unit: unit.trim(), amount });
+  }
+  if (nutrients.length === 0) return null;
+
+  return {
+    ...identity,
+    data_type: text(food.dataType ?? food.datatype),
+    ingredients: text(food.ingredients),
+    serving_size: finite(food.servingSize),
+    serving_unit: text(food.servingSizeUnit) || null,
+    // FDC foodNutrients use a 100 g basis. Label serving metadata is separate.
+    nutrients,
+  };
+}
+
 export async function handleFoodSearchRequest(
   request: Request,
   runtime: FoodSearchRuntime = productionRuntime,
@@ -486,12 +580,14 @@ export async function handleFoodSearchRequest(
     return json({ error: "invalid_request" }, 400);
   }
   const body = boundedBody.value;
-  const query = text(body.query).replace(/\s+/g, " ");
-  if (query.length < 2 || query.length > 120) {
+  const details = body.mode === "details";
+  const preview = body.mode === "preview";
+  const fdcId = details ? canonicalFdcId(body.fdc_id) : null;
+  const query = details ? "" : text(body.query).replace(/\s+/g, " ");
+  if (details && fdcId == null) return json({ error: "invalid_fdc_id" }, 400);
+  if (!details && (query.length < 2 || query.length > 120)) {
     return json({ error: "invalid_query" }, 400);
   }
-  const requestedLimit = Math.trunc(finite(body.limit) ?? 10);
-  const limit = Math.max(1, Math.min(requestedLimit, 20));
   const locale = canonicalLocale(text(body.locale));
 
   const quotaStarted = performance.now();
@@ -500,6 +596,26 @@ export async function handleFoodSearchRequest(
   if (quota === "rate_limited") return json({ error: "rate_limited" }, 429);
   if (quota !== "allowed") return json({ error: "quota_unavailable" }, 503);
 
+  let memo = searchMemos.get(runtime);
+  if (!memo) {
+    memo = new FoodSearchMemo();
+    searchMemos.set(runtime, memo);
+  }
+  // Cache hits still require live authentication and both quota checks.
+  if (fdcId != null) {
+    const load = () => loadUsdaDetails(fdcId, locale, usdaKey, runtime);
+    const response = access.ownerId
+      ? await memo.run(
+        await detailsMemoKey(access.ownerId, fdcId, locale),
+        load,
+      )
+      : await load();
+    runtime.observe?.("total", performance.now() - started);
+    return response;
+  }
+
+  const requestedLimit = Math.trunc(finite(body.limit) ?? 10);
+  const limit = Math.max(1, Math.min(requestedLimit, 20));
   const load = async () => {
     // The mobile app already expands the reviewed offline lexicon. This server
     // step closes the remaining gap for arbitrary food phrases in any supported
@@ -558,25 +674,14 @@ export async function handleFoodSearchRequest(
       }
       const root = await response.json() as Record<string, unknown>;
       runtime.observe?.("usda", performance.now() - usdaStarted);
-      const foods = ((Array.isArray(root.foods) ? root.foods : []) as Array<
-        Record<string, unknown>
-      >)
-        .map(normalizedUsda)
-        .filter((food) => food.fdc_id !== null && food.name.length > 0);
-      const namesStarted = performance.now();
-      const localizedNames = locale === "en" || foods.length === 0
-        ? new Map<string, string>()
-        : await runtime.localizeFoodNames?.(
-          foods.map((food) => food.name),
-          locale,
-        ) ?? new Map<string, string>();
-      runtime.observe?.("localize", performance.now() - namesStarted);
-      const localizedFoods = foods.map((food) => ({
-        ...food,
-        localized_name: localizedNames.get(food.name) ?? null,
-        localized_locale: localizedNames.has(food.name) ? locale : null,
-      }));
+      const rows = Array.isArray(root.foods) ? root.foods : [];
+      const foods: ReturnType<typeof usdaIdentity>[] = preview
+        ? rows.map(normalizedUsdaPreview).filter((food) => food != null)
+        : rows.map(normalizedUsda)
+          .filter((food) => food.fdc_id !== null && food.name.length > 0);
+      const localizedFoods = await localizeFoods(foods, locale, runtime);
       return json({
+        ...(preview ? { mode: "preview" } : {}),
         status: foods.length === 0 ? "unresolved" : "found",
         source: "usda",
         query,
@@ -590,13 +695,6 @@ export async function handleFoodSearchRequest(
       clearTimeout(timer);
     }
   };
-  let memo = searchMemos.get(runtime);
-  if (!memo) {
-    memo = new FoodSearchMemo();
-    searchMemos.set(runtime, memo);
-  }
-  // Every hit still requires live authentication and BOTH quota checks. A test
-  // runtime without an owner has no cache; production always supplies its ID.
   const country = /^[A-Za-z]{2}$/.test(text(body.country))
     ? text(body.country).toUpperCase()
     : "";
@@ -609,12 +707,52 @@ export async function handleFoodSearchRequest(
         country,
         limit,
         text(body.search_hint),
+        preview,
       ),
       load,
     )
     : await load();
   runtime.observe?.("total", performance.now() - started);
   return response;
+}
+
+async function loadUsdaDetails(
+  fdcId: string,
+  locale: string,
+  key: string,
+  runtime: FoodSearchRuntime,
+) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  const envelope = { mode: "details", source: "usda", locale };
+  try {
+    const url = new URL(`https://api.nal.usda.gov/fdc/v1/food/${fdcId}`);
+    url.searchParams.set("api_key", key);
+    url.searchParams.set("format", "full");
+    const usdaStarted = performance.now();
+    const response = await runtime.fetch(url, {
+      method: "GET",
+      signal: controller.signal,
+      redirect: "error",
+      headers: { "accept-language": locale },
+    });
+    runtime.observe?.("usda", performance.now() - usdaStarted);
+    if (response.status === 404) {
+      return json({ ...envelope, status: "unresolved", food: null }, 404);
+    }
+    if (!response.ok) return json({ error: `usda_${response.status}` }, 503);
+
+    const detail = normalizedUsdaDetails(await response.json(), fdcId);
+    if (detail == null) {
+      return json({ error: "food_provider_unavailable" }, 503);
+    }
+    const [food] = await localizeFoods([detail], locale, runtime);
+    return json({ ...envelope, status: "found", food });
+  } catch {
+    return json({ error: "food_provider_unavailable" }, 503);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 if (import.meta.main) {

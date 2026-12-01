@@ -12,7 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('scheduled meal calories also drive the focused meal summary', () {
     final source = File(
-      'lib/features/daily_log/daily_log_page.dart',
+      'lib/features/daily_log/daily_log_page_layout.dart',
     ).readAsStringSync();
     expect(
       RegExp(

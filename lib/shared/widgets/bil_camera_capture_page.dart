@@ -7,6 +7,37 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/localization/app_localizations.dart';
+part 'bil_camera_capture_meal_layout.dart';
+
+class BilMealPhotoCaptureOptions {
+  const BilMealPhotoCaptureOptions({
+    required this.framingHint,
+    required this.reviewHint,
+    required this.galleryLabel,
+    required this.analyzeLabel,
+    required this.retakeLabel,
+    required this.galleryError,
+    required this.flashLabel,
+    required this.flashLabels,
+    required this.flashUnavailable,
+    required this.chooseFromLibrary,
+    required this.isCurrent,
+    this.initialPhoto,
+  });
+
+  final String framingHint;
+  final String reviewHint;
+  final String galleryLabel;
+  final String analyzeLabel;
+  final String retakeLabel;
+  final String galleryError;
+  final String flashLabel;
+  final Map<FlashMode, String> flashLabels;
+  final String flashUnavailable;
+  final Future<XFile?> Function() chooseFromLibrary;
+  final bool Function() isCurrent;
+  final XFile? initialPhoto;
+}
 
 /// A small, in-app camera surface used by capture journeys that must not
 /// launch the operating-system camera application.  The page returns the
@@ -16,10 +47,12 @@ class BilCameraCapturePage extends StatefulWidget {
     super.key,
     required this.title,
     this.captureLabel = 'Capture',
+    this.meal,
   });
 
   final String title;
   final String captureLabel;
+  final BilMealPhotoCaptureOptions? meal;
 
   @override
   State<BilCameraCapturePage> createState() => _BilCameraCapturePageState();
@@ -29,19 +62,29 @@ class _BilCameraCapturePageState extends State<BilCameraCapturePage>
     with WidgetsBindingObserver {
   CameraController? _controller;
   bool _capturing = false;
+  bool _choosingPhoto = false;
+  bool _settingFlash = false;
+  bool _mealFlashUnavailable = false;
   XFile? _capturedForReview;
+  int _draftRevision = 0;
   bool _reviewReady = false;
   bool _reviewFailed = false;
+  late final bool _isMeal;
   bool _cameraShouldRun = true;
   bool _disposed = false;
   Future<void>? _cameraOperation;
   String? _error;
 
+  bool get _cameraAllowed => widget.meal?.initialPhoto == null;
+  bool get _isCurrent => widget.meal?.isCurrent() ?? true;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_initialize());
+    _isMeal = widget.meal != null;
+    _capturedForReview = widget.meal?.initialPhoto;
+    if (_cameraAllowed) unawaited(_initialize());
   }
 
   Future<void> _serializeCameraOperation(Future<void> Function() operation) {
@@ -67,7 +110,14 @@ class _BilCameraCapturePageState extends State<BilCameraCapturePage>
       _serializeCameraOperation(_initializeCameraSerially);
 
   Future<void> _initializeCameraSerially() async {
-    if (!mounted || _disposed || !_cameraShouldRun) return;
+    if (!mounted ||
+        _disposed ||
+        !_cameraShouldRun ||
+        !_cameraAllowed ||
+        _choosingPhoto ||
+        !_isCurrent) {
+      return;
+    }
     if (_controller?.value.isInitialized ?? false) return;
     setState(() => _error = null);
     CameraController? next;
@@ -86,12 +136,18 @@ class _BilCameraCapturePageState extends State<BilCameraCapturePage>
         enableAudio: false,
       );
       await next.initialize();
-      if (!mounted || _disposed || !_cameraShouldRun) {
+      final mealFlashAvailable = !_isMeal || await _prepareMealFlash(next);
+      if (!mounted ||
+          _disposed ||
+          !_cameraShouldRun ||
+          _choosingPhoto ||
+          !_isCurrent) {
         await next.dispose();
         return;
       }
       final previous = _controller;
       _controller = next;
+      _mealFlashUnavailable = !mealFlashAvailable;
       next = null;
       await previous?.dispose();
       if (mounted) setState(() {});
@@ -112,6 +168,17 @@ class _BilCameraCapturePageState extends State<BilCameraCapturePage>
   Future<void> _disposeCameraSerially() async {
     final active = _controller;
     _controller = null;
+    if (_isMeal &&
+        active != null &&
+        active.value.isInitialized &&
+        active.value.flashMode != FlashMode.off) {
+      try {
+        await active.setFlashMode(FlashMode.off);
+      } on Object {
+        // Some camera implementations reject flash even when turning it off.
+        // Releasing the camera remains mandatory.
+      }
+    }
     await active?.dispose();
     if (mounted && !_disposed) setState(() {});
   }
@@ -135,22 +202,46 @@ class _BilCameraCapturePageState extends State<BilCameraCapturePage>
   Future<void> _capture() async {
     final active = _controller;
     if (_capturing ||
+        _choosingPhoto ||
+        _settingFlash ||
         !_cameraShouldRun ||
+        !_isCurrent ||
         active == null ||
         !active.value.isInitialized) {
       return;
     }
     setState(() => _capturing = true);
     try {
-      final image = await active.takePicture();
-      if (mounted) {
-        setState(() {
+      XFile? image;
+      if (_isMeal) {
+        await _serializeCameraOperation(() async {
+          if (!mounted ||
+              _disposed ||
+              !_cameraShouldRun ||
+              !_isCurrent ||
+              !identical(_controller, active)) {
+            return;
+          }
+          image = await active.takePicture();
+        });
+      } else {
+        image = await active.takePicture();
+      }
+      if (!mounted) return;
+      final accept =
+          image != null &&
+          _isCurrent &&
+          (!_isMeal || (_cameraShouldRun && identical(_controller, active)));
+      setState(() {
+        _capturing = false;
+        if (accept) {
           _capturedForReview = image;
-          _capturing = false;
+          _draftRevision++;
           _reviewReady = false;
           _reviewFailed = false;
-        });
-      }
+        }
+      });
+      if (accept && _isMeal) unawaited(_pauseCamera());
     } on CameraException catch (error) {
       if (mounted) {
         setState(() {
@@ -169,9 +260,15 @@ class _BilCameraCapturePageState extends State<BilCameraCapturePage>
   }
 
   void _retake() {
-    if (_capturedForReview == null || _capturing) return;
+    if (_capturedForReview == null ||
+        _capturing ||
+        _choosingPhoto ||
+        !_isCurrent) {
+      return;
+    }
     setState(() {
       _capturedForReview = null;
+      _draftRevision++;
       _reviewReady = false;
       _reviewFailed = false;
     });
@@ -180,8 +277,52 @@ class _BilCameraCapturePageState extends State<BilCameraCapturePage>
 
   void _useCapturedPhoto() {
     final photo = _capturedForReview;
-    if (photo == null || !mounted || !_reviewReady || _reviewFailed) return;
+    if (photo == null ||
+        !mounted ||
+        !_reviewReady ||
+        _reviewFailed ||
+        _choosingPhoto ||
+        !_isCurrent) {
+      return;
+    }
     Navigator.of(context).pop(photo);
+  }
+
+  Future<void> _chooseMealPhoto() async {
+    final options = widget.meal;
+    if (options == null ||
+        _choosingPhoto ||
+        _capturing ||
+        _settingFlash ||
+        !_isCurrent) {
+      return;
+    }
+    setState(() => _choosingPhoto = true);
+    try {
+      await _pauseCamera();
+      if (!mounted || !_isCurrent) return;
+      final selection = await options.chooseFromLibrary();
+      if (!mounted || !_isCurrent || selection == null) return;
+      setState(() {
+        _capturedForReview = selection;
+        _draftRevision++;
+        _reviewReady = false;
+        _reviewFailed = false;
+      });
+    } on Object {
+      if (mounted && _isCurrent) {
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(SnackBar(content: Text(options.galleryError)));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _choosingPhoto = false);
+        if (_capturedForReview == null && _cameraAllowed) {
+          unawaited(_initialize());
+        }
+      }
+    }
   }
 
   Future<void> _toggleFlash() async {
@@ -198,6 +339,69 @@ class _BilCameraCapturePageState extends State<BilCameraCapturePage>
     }
   }
 
+  // The Dart camera API does not expose a has-flash capability. Setting Off
+  // doesn't emit light and AVFoundation can explicitly report no hardware.
+  static bool _confirmedNoFlash(Object error) {
+    if (error is UnsupportedError || error is UnimplementedError) return true;
+    if (error is! CameraException) return false;
+    final message = error.description?.toLowerCase() ?? '';
+    return message.contains('does not have flash capabilities') ||
+        message.contains('does not have a flash');
+  }
+
+  Future<bool> _prepareMealFlash(CameraController camera) async {
+    try {
+      await camera.setFlashMode(FlashMode.off);
+      return true;
+    } on Object catch (error) {
+      return !_confirmedNoFlash(error);
+    }
+  }
+
+  Future<void> _setMealFlash(FlashMode mode) async {
+    final active = _controller;
+    final options = widget.meal;
+    if (options == null ||
+        !options.flashLabels.containsKey(mode) ||
+        active == null ||
+        !active.value.isInitialized ||
+        !_isCurrent ||
+        _capturedForReview != null ||
+        _choosingPhoto ||
+        _capturing ||
+        _settingFlash) {
+      return;
+    }
+    setState(() => _settingFlash = true);
+    try {
+      await _serializeCameraOperation(() async {
+        if (!mounted ||
+            _disposed ||
+            !_isCurrent ||
+            !_cameraShouldRun ||
+            !identical(_controller, active)) {
+          return;
+        }
+        await active.setFlashMode(mode);
+      });
+    } on Object catch (error) {
+      if (mounted && _isCurrent) {
+        _mealFlashUnavailable = _confirmedNoFlash(error);
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(SnackBar(content: Text(options.flashUnavailable)));
+      }
+    } finally {
+      if (mounted) setState(() => _settingFlash = false);
+    }
+  }
+
+  static IconData _mealFlashIcon(FlashMode mode) => switch (mode) {
+    FlashMode.always => Icons.flash_on_rounded,
+    FlashMode.auto => Icons.flash_auto_rounded,
+    _ => Icons.flash_off_rounded,
+  };
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
@@ -207,6 +411,42 @@ class _BilCameraCapturePageState extends State<BilCameraCapturePage>
     super.dispose();
   }
 
+  Widget _draftPreview(XFile draft) {
+    final revision = _draftRevision;
+    return Image.file(
+      File(draft.path),
+      key: const Key('bil-camera-review-photo'),
+      fit: BoxFit.contain,
+      frameBuilder: (context, child, frame, synchronous) {
+        if ((synchronous || frame != null) && !_reviewReady) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _draftRevision == revision && !_reviewReady) {
+              setState(() => _reviewReady = true);
+            }
+          });
+        }
+        if (!synchronous && frame == null) {
+          return const Center(
+            child: BilFeatureWelcomeStatus(color: Colors.white),
+          );
+        }
+        return child;
+      },
+      errorBuilder: (_, _, _) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _draftRevision == revision && !_reviewFailed) {
+            setState(() => _reviewFailed = true);
+          }
+        });
+        return const Icon(
+          Icons.broken_image_outlined,
+          color: Colors.white,
+          size: 48,
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final active = _controller;
@@ -214,6 +454,10 @@ class _BilCameraCapturePageState extends State<BilCameraCapturePage>
     final captureLabel = widget.captureLabel == 'Capture'
         ? context.strings.text('Capture')
         : widget.captureLabel;
+    final options = widget.meal;
+    if (options != null) {
+      return _buildMealCapture(context, options, captureLabel);
+    }
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
@@ -236,47 +480,8 @@ class _BilCameraCapturePageState extends State<BilCameraCapturePage>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          if (_capturedForReview != null)
-            Center(
-              child: Image.file(
-                File(_capturedForReview!.path),
-                key: const Key('bil-camera-review-photo'),
-                fit: BoxFit.contain,
-                frameBuilder: (context, child, frame, synchronous) {
-                  final pathAtFrame = _capturedForReview?.path;
-                  if ((synchronous || frame != null) && !_reviewReady) {
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted &&
-                          pathAtFrame != null &&
-                          _capturedForReview?.path == pathAtFrame &&
-                          !_reviewReady) {
-                        setState(() => _reviewReady = true);
-                      }
-                    });
-                  }
-                  if (!synchronous && frame == null) {
-                    return const Center(
-                      child: BilFeatureWelcomeStatus(color: Colors.white),
-                    );
-                  }
-                  return child;
-                },
-                errorBuilder: (_, _, _) {
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted &&
-                        _capturedForReview != null &&
-                        !_reviewFailed) {
-                      setState(() => _reviewFailed = true);
-                    }
-                  });
-                  return const Icon(
-                    Icons.broken_image_outlined,
-                    color: Colors.white,
-                    size: 48,
-                  );
-                },
-              ),
-            )
+          if (_capturedForReview case final draft?)
+            Center(child: _draftPreview(draft))
           else if (ready)
             Center(child: CameraPreview(active))
           else if (_error != null)

@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import '../../data/database/app_database.dart';
+import '../../data/database/database_scope.dart';
+import '../../data/database/date_keys.dart';
 import '../../data/database/meal_food_evidence.dart';
 import '../../features/nutrition/domain/unified_food.dart';
 
@@ -17,6 +19,9 @@ class LocalDataLifecycleService {
       'goals': database.select(database.goals).get(),
       'planSettings': database.select(database.planSettings).get(),
       'weights': database.select(database.weightEntries).get(),
+      'bodyMeasurements': database
+          .select(database.bodyMeasurementEntries)
+          .get(),
       'dailyLogs': database.select(database.dailyLogs).get(),
       'foods': database.select(database.foods).get(),
       'favorites': database.select(database.favorites).get(),
@@ -227,6 +232,97 @@ class LocalDataLifecycleService {
     };
   }
 
+  /// Versions an owner-selected meal summary for data transfer. This is a
+  /// record of what BIL knew for the meal, not a food/catalog evidence export.
+  Future<String> exportPortableMealSummariesCsv({
+    DateTime? from,
+    DateTime? to,
+  }) => database.transaction(() async {
+    final range = LocalExportDateRange(from: from, to: to);
+    final firstDay = range.from == null ? null : dayKeyFor(range.from!);
+    final lastDay = range.to == null ? null : dayKeyFor(range.to!);
+    final ownerKey = LocalDatabaseScope.keyForOwner(database.localOwnerId);
+    final meals =
+        (await database.select(database.meals).get())
+            .where(
+              (meal) =>
+                  meal.deletedAt == null &&
+                  (firstDay == null || meal.dayKey.compareTo(firstDay) >= 0) &&
+                  (lastDay == null || meal.dayKey.compareTo(lastDay) <= 0),
+            )
+            .toList()
+          ..sort((a, b) {
+            final day = a.dayKey.compareTo(b.dayKey);
+            return day == 0 ? a.uuid.compareTo(b.uuid) : day;
+          });
+    final mealIds = meals.map((meal) => meal.id).toSet();
+    final recorded = <int, List<MealFoodEvidence>>{};
+    if (mealIds.isNotEmpty) {
+      for (final item in await database.select(database.mealItems).get()) {
+        if (!mealIds.contains(item.mealId) || item.deletedAt != null) continue;
+        (recorded[item.mealId] ??= []).add(
+          MealFoodEvidence.read(item, ownerKey: ownerKey),
+        );
+      }
+    }
+    return _csvForRows(
+      [
+        for (final meal in meals)
+          if (recorded[meal.id] case final items?)
+            {
+              'summarySchema': 'bil-meal-summary-v1',
+              'mealUuid': meal.uuid,
+              'dayKey': meal.dayKey,
+              'mealDateUtc': meal.date,
+              'mealType':
+                  const {
+                    'breakfast',
+                    'lunch',
+                    'dinner',
+                    'snack',
+                  }.contains(meal.type)
+                  ? meal.type
+                  : 'other',
+              'itemCount': items.length,
+              'caloriesKcal': _completeMealTotal(items, FoodNutrient.calories),
+              'proteinG': _completeMealTotal(items, FoodNutrient.protein),
+              'carbohydratesG': _completeMealTotal(
+                items,
+                FoodNutrient.carbohydrates,
+              ),
+              'fatG': _completeMealTotal(items, FoodNutrient.fat),
+            },
+      ],
+      const [
+        'summarySchema',
+        'mealUuid',
+        'dayKey',
+        'mealDateUtc',
+        'mealType',
+        'itemCount',
+        'caloriesKcal',
+        'proteinG',
+        'carbohydratesG',
+        'fatG',
+      ],
+    );
+  });
+
+  /// Any missing item value means the meal total is unknown. A reported
+  /// zero stays zero only when every active item supports that total.
+  static double? _completeMealTotal(
+    List<MealFoodEvidence> items,
+    FoodNutrient nutrient,
+  ) {
+    var total = 0.0;
+    for (final item in items) {
+      final value = item.fullValue(nutrient);
+      if (value == null || !value.isFinite || value < 0) return null;
+      total += value;
+    }
+    return total.isFinite ? total : null;
+  }
+
   String _csvForRows(List<Map<String, dynamic>> rows, List<String> ordered) {
     String escape(Object? value) {
       final text = value == null
@@ -258,6 +354,7 @@ class LocalDataLifecycleService {
     await database.delete(database.planSettings).go();
     await database.delete(database.goals).go();
     await database.delete(database.weightEntries).go();
+    await database.delete(database.bodyMeasurementEntries).go();
     await database.delete(database.dailyLogs).go();
     await database.delete(database.userProfile).go();
     await database.delete(database.foods).go();

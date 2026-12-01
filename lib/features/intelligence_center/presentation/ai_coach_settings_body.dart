@@ -19,8 +19,14 @@ extension _AiCoachSettingsBody on _AiCoachSettingsPageState {
     final weeklyUsed = _int(credits['weekly_used']);
     final weeklyReserved = _int(credits['weekly_reserved']);
     final weeklyRemaining = _int(credits['weekly_remaining']);
-    final paidRemaining = _int(credits['paid_remaining']);
-    final totalRemaining = _int(credits['total_remaining']);
+    final amounts = AiCoachUsageCredits.fromStatus(received);
+    final earnedGoldRemaining = amounts?.earnedGoldRemaining;
+    final paidRemaining = earnedGoldRemaining == null
+        ? _int(credits['paid_remaining'])
+        : amounts?.paidTokenRemaining;
+    final totalRemaining = earnedGoldRemaining == null
+        ? _int(credits['total_remaining'])
+        : amounts!.coachTotalRemaining.toInt();
     final spentFraction = weeklyLimit <= 0
         ? 0.0
         : ((weeklyUsed + weeklyReserved) / weeklyLimit).clamp(0.0, 1.0);
@@ -156,6 +162,7 @@ extension _AiCoachSettingsBody on _AiCoachSettingsPageState {
             weeklyRemaining: weeklyRemaining,
             weeklyLimit: weeklyLimit,
             paidRemaining: paidRemaining,
+            earnedGoldRemaining: earnedGoldRemaining,
             spentFraction: spentFraction,
             active: active,
             weekStart: data['week_start']?.toString() ?? '—',

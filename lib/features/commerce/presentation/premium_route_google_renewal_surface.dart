@@ -44,7 +44,7 @@ class _RetainedStorePremiumSurfaceState
     final paid =
         !access.isLoading &&
         !access.hasError &&
-        _verifiedSubscriptionAllowsFeature(access.value, widget.feature);
+        verifiedSubscriptionAllowsFeature(access.value, widget.feature);
     final storePaid =
         paid &&
         (access.value?.provider == SubscriptionProvider.google ||

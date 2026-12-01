@@ -20,7 +20,7 @@ class BILSpeechBridge(
     private val activity: Activity,
     messenger: BinaryMessenger,
     private val requestMicrophonePermission: () -> Unit,
-) : MethodChannel.MethodCallHandler, EventChannel.StreamHandler, RecognitionListener {
+) : MethodChannel.MethodCallHandler, EventChannel.StreamHandler {
     private val methods = MethodChannel(messenger, "bil/speech")
     private val events = EventChannel(messenger, "bil/speech/events")
     private var eventSink: EventChannel.EventSink? = null
@@ -63,14 +63,7 @@ class BILSpeechBridge(
             }
             "cancel" -> {
                 finishPendingListen("speech_start_cancelled")
-                if (sessionActive) {
-                    try {
-                        recognizer?.cancel()
-                    } catch (_: Exception) {
-                        resetRecognizer()
-                    }
-                }
-                sessionActive = false
+                resetRecognizer()
                 emitStatus(false)
                 result.success(null)
             }
@@ -111,24 +104,18 @@ class BILSpeechBridge(
             result.error("speech_recognizer_busy", null, null)
             return
         }
+        // Each window owns a recognizer. Vendor callbacks may arrive after
+        // cancellation, including after a resumed window has already started.
+        resetRecognizer()
         detectedLanguageTag = null
-        if (recognizer == null) {
-            try {
-                recognizer = SpeechRecognizer.createSpeechRecognizer(activity).also {
-                    it.setRecognitionListener(this)
-                }
-            } catch (error: Exception) {
-                result.error("speech_unavailable", error.message, null)
-                emitError("speech_unavailable")
-                return
-            }
-        }
-        val activeRecognizer = recognizer
-        if (activeRecognizer == null) {
-            result.error("speech_unavailable", null, null)
+        val activeRecognizer = try {
+            SpeechRecognizer.createSpeechRecognizer(activity)
+        } catch (error: Exception) {
+            result.error("speech_unavailable", error.message, null)
             emitError("speech_unavailable")
             return
         }
+        recognizer = activeRecognizer
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, call.argument<Boolean>("partialResults") ?: true)
@@ -202,9 +189,10 @@ class BILSpeechBridge(
         }
         sessionActive = true
         try {
+            activeRecognizer.setRecognitionListener(listenerFor(activeRecognizer))
             activeRecognizer.startListening(intent)
         } catch (error: Exception) {
-            sessionActive = false
+            resetRecognizer()
             emitStatus(false)
             emitError("speech_start_failed")
             result.error("speech_start_failed", error.message, null)
@@ -222,22 +210,41 @@ class BILSpeechBridge(
         eventSink = null
     }
 
-    override fun onReadyForSpeech(params: Bundle?) = emitStatus(true)
-    override fun onBeginningOfSpeech() = Unit
-    override fun onRmsChanged(rmsdB: Float) = Unit
-    override fun onBufferReceived(buffer: ByteArray?) = Unit
-    override fun onEndOfSpeech() = Unit
-    override fun onEvent(eventType: Int, params: Bundle?) = Unit
+    private fun listenerFor(attempt: SpeechRecognizer) = object : RecognitionListener {
+        private fun isCurrent() = recognizer === attempt && sessionActive
 
-    override fun onLanguageDetection(results: Bundle) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
-        detectedLanguageTag = results
-            .getString(SpeechRecognizer.DETECTED_LANGUAGE)
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
+        override fun onReadyForSpeech(params: Bundle?) {
+            if (isCurrent()) emitStatus(true)
+        }
+
+        override fun onBeginningOfSpeech() = Unit
+        override fun onRmsChanged(rmsdB: Float) = Unit
+        override fun onBufferReceived(buffer: ByteArray?) = Unit
+        override fun onEndOfSpeech() = Unit
+        override fun onEvent(eventType: Int, params: Bundle?) = Unit
+
+        override fun onLanguageDetection(results: Bundle) {
+            if (!isCurrent() || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+            detectedLanguageTag = results
+                .getString(SpeechRecognizer.DETECTED_LANGUAGE)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+        }
+
+        override fun onError(error: Int) {
+            if (isCurrent()) handleRecognitionError(error)
+        }
+
+        override fun onResults(results: Bundle?) {
+            if (isCurrent()) emitResults(results, true)
+        }
+
+        override fun onPartialResults(partialResults: Bundle?) {
+            if (isCurrent()) emitResults(partialResults, false)
+        }
     }
 
-    override fun onError(error: Int) {
+    private fun handleRecognitionError(error: Int) {
         sessionActive = false
         emitStatus(false)
         val code = when (error) {
@@ -256,23 +263,9 @@ class BILSpeechBridge(
             // A few vendor recognizers remain wedged after these callbacks.
             // Recreate the service on the next deliberate tap rather than
             // making every later capture fail with the same immediate stop.
-            val staleRecognizer = recognizer
-            recognizer = null
-            try {
-                staleRecognizer?.cancel()
-            } catch (_: Exception) {
-                // The recognizer may already have torn down its binder.
-            }
-            try {
-                staleRecognizer?.destroy()
-            } catch (_: Exception) {
-                // Releasing a failed vendor service is best effort.
-            }
+            resetRecognizer()
         }
     }
-
-    override fun onResults(results: Bundle?) = emitResults(results, true)
-    override fun onPartialResults(partialResults: Bundle?) = emitResults(partialResults, false)
 
     private fun emitResults(bundle: Bundle?, isFinal: Boolean) {
         val words = bundle

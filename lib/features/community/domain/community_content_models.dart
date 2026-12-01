@@ -537,6 +537,7 @@ class CommunityFoodDraft {
     this.barcode,
     this.countryCode,
     this.evidenceUrl,
+    this.requestId,
   });
 
   final String name;
@@ -548,6 +549,7 @@ class CommunityFoodDraft {
   final String? barcode;
   final String? countryCode;
   final String? evidenceUrl;
+  final String? requestId;
 }
 
 class ProductReviewDraft {
@@ -561,6 +563,7 @@ class ProductReviewDraft {
     this.note,
     this.observedSource,
     this.observedConfidence,
+    this.isLabelBackedCorrection = false,
   });
 
   final String name;
@@ -572,6 +575,21 @@ class ProductReviewDraft {
   final String? note;
   final String? observedSource;
   final ProductIdentityConfidence? observedConfidence;
+  final bool isLabelBackedCorrection;
+
+  static String? publicLabelUrl(String? input) {
+    final text = input?.trim();
+    if (text == null || text.length > 2048 || RegExp(r'\s').hasMatch(text)) {
+      return null;
+    }
+    final uri = Uri.tryParse(text);
+    return uri != null &&
+            uri.scheme == 'https' &&
+            uri.host.isNotEmpty &&
+            uri.userInfo.isEmpty
+        ? text
+        : null;
+  }
 }
 
 String productKindWireValue(ProductKind kind) => switch (kind) {

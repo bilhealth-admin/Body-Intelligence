@@ -117,6 +117,62 @@ void _expectCoachPearlSemantics(
 }
 
 void registerCoachRequestCases() {
+  for (final useVoice in [false, true]) {
+    for (final supportsGold in [false, true]) {
+      testWidgets(
+        'Coach selects funding from account status voice=$useVoice gold=$supportsGold',
+        (tester) async {
+          final database = AppDatabase.forTesting(NativeDatabase.memory());
+          addTearDown(database.close);
+          final gateway = _ReceiptStatusGateway();
+          final voiceCalls = useVoice ? _mockCoachVoice(tester) : null;
+          var quotaReads = 0;
+          await _mount(
+            tester,
+            database: database,
+            gateway: gateway,
+            gate: true,
+            usageLoader: () async {
+              quotaReads++;
+              return {
+                'credits': {
+                  'total_remaining': supportsGold ? 0 : 100,
+                  if (supportsGold) ...{
+                    'paid_remaining': 0,
+                    'included_remaining': 0,
+                    'coach_funding_version': 1,
+                    'earned_gold_remaining': 100,
+                    'coach_total_remaining': 100,
+                    'coach_reserve_minimum': 100,
+                    'coach_can_reserve': true,
+                  },
+                },
+              };
+            },
+          );
+          expect(quotaReads, greaterThan(0));
+          if (useVoice) {
+            await tester.tap(find.byKey(const Key('ai-coach-voice-button')));
+            await _acceptCoachVoiceDisclosure(tester);
+            await tester.pump(const Duration(milliseconds: 200));
+            expect(voiceCalls!['bil/speech:listen'], 1);
+            await _emitCoachVoice(tester);
+            await _waitForCoachCall(tester, gateway);
+          } else {
+            await _send(
+              tester,
+              gateway,
+              question: 'Explain balanced nutrition',
+            );
+          }
+          expect(gateway.boundRequests.single.usesEarnedGold, supportsGold);
+          expect(tester.takeException(), isNull);
+          await _unmount(tester);
+        },
+      );
+    }
+  }
+
   for (final arabic in [false, true]) {
     testWidgets(
       'cloud request status retry keeps one generation at 320px 2x Arabic=$arabic',

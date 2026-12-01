@@ -6,16 +6,21 @@ final class DiarySharingSupportRepository {
   final SupabaseClient _client;
 
   Future<void> setDiarySharing({
+    required Session session,
     required String visibility,
     String? accessKeySha256,
   }) async {
-    await _client.rpc(
-      'bil_set_diary_share_settings',
-      params: {
-        'p_visibility': visibility,
-        'p_access_key_sha256': accessKeySha256,
-      },
-    );
+    // Keep this request tied to the session that reviewed the audience even
+    // if the client's current account changes before transport dispatches.
+    await _client
+        .rpc(
+          'bil_set_diary_share_settings',
+          params: {
+            'p_visibility': visibility,
+            'p_access_key_sha256': accessKeySha256,
+          },
+        )
+        .setHeader('Authorization', 'Bearer ${session.accessToken}');
   }
 
   Future<void> publishDiary({

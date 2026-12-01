@@ -1,40 +1,204 @@
 part of 'daily_log_page.dart';
 
 extension _DailyLogMealSearchPresentation on _DailyLogPageState {
-  Future<Iterable<Widget>> _mealQuerySuggestions(
+  Widget _searchResultList(Key key, List<Widget> children) =>
+      NotificationListener<UserScrollNotification>(
+        onNotification: (notification) {
+          pendingResultReturn = null;
+          return false;
+        },
+        child: ListView(
+          key: key,
+          controller: foodResultScroll,
+          padding: EdgeInsets.zero,
+          children: children,
+        ),
+      );
+  Widget _mealSearchLanding(SearchController controller, String locale) {
+    final repository = ref.read(foodRepositoryProvider);
+    return Consumer(
+      builder: (context, ref, _) {
+        List<Food> ready(AsyncValue<List<Food>> foods) => foods.isLoading
+            ? const <Food>[]
+            : foods.asData?.value ?? const <Food>[];
+        final favorites = ready(ref.watch(favoriteFoodsProvider));
+        final recents = ready(ref.watch(recentFoodsProvider));
+        final seen = <int>{};
+        List<Food> visible(List<Food> foods) => foods
+            .where(
+              (food) =>
+                  food.deletedAt == null &&
+                  FoodPresentationLocalizer.hasSafeSearchDisplayName(
+                    name: food.name,
+                    arabicName: food.arabicName,
+                    localeTag: locale,
+                    isCustom: food.isCustom,
+                    source: food.source,
+                  ) &&
+                  seen.add(food.id),
+            )
+            .take(5)
+            .toList(growable: false);
+        final recentFavorites = visible(favorites);
+        final recentFoods = visible(recents);
+        bool current() =>
+            mounted &&
+            controller.text.trim().isEmpty &&
+            identical(repository, this.ref.read(foodRepositoryProvider));
+        Widget section(String label, List<Food> foods) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 16, 2),
+              child: Text(label, style: Theme.of(context).textTheme.titleSmall),
+            ),
+            for (final food in foods)
+              _mealSearchFoodTile(
+                food: SavedNutritionPickerRow(food),
+                controller: controller,
+                languageCode: locale,
+                current: current,
+              ),
+          ],
+        );
+        return _searchResultList(const Key('daily-meal-search-landing'), [
+          ListTile(
+            key: const Key('daily-meal-type-phrase'),
+            leading: const Icon(Icons.keyboard_alt_outlined),
+            title: Text(typedMealLabel(context)),
+            onTap: current() ? () => _captureMealPhrase(typed: true) : null,
+          ),
+          DiarySavedRecipesButton(
+            mealType: mealType,
+            onSaved: () {
+              if (current() && controller.isAttached && controller.isOpen) {
+                controller.closeView(null);
+              }
+            },
+          ),
+          if (recentFavorites.isNotEmpty)
+            section(_tr('Favorites', 'المفضّلة'), recentFavorites),
+          if (recentFoods.isNotEmpty)
+            section(_tr('Recent foods', 'الأطعمة الأخيرة'), recentFoods),
+        ]);
+      },
+    );
+  }
+
+  Iterable<Widget> _mealQuerySuggestions(
     SearchController controller,
     String query,
     String locale,
-  ) async {
+  ) {
     final generation = ++mealSearchGeneration;
     final effectiveQuery = query.trim();
+    if (pendingResultReturn?.query != effectiveQuery) {
+      pendingResultReturn = null;
+    }
     if (effectiveQuery.isEmpty) return const <Widget>[];
+    if (MealVoiceCandidateParser.amountOnlyReviewItem(effectiveQuery) != null) {
+      _mealSearchVisible = const [];
+      return [
+        _searchResultList(const Key('daily-meal-amount-only'), [
+          ListTile(
+            leading: const Icon(Icons.keyboard_alt_outlined),
+            title: Text(_tr('Review amount', 'راجع الكمية')),
+            subtitle: Text(
+              _tr('Choose a food for this amount.', 'اختر طعامًا لهذه الكمية.'),
+            ),
+            onTap: () {
+              if (mounted &&
+                  generation == mealSearchGeneration &&
+                  controller.text.trim() == effectiveQuery) {
+                _captureMealPhrase(typed: true);
+              }
+            },
+          ),
+        ]),
+      ];
+    }
     final authority = ref.read(foodRuntimeSearchAuthorityProvider);
+    final retained = identical(_mealResultsAuthority, authority)
+        ? authority.retainPickerMatches(_mealSearchVisible, effectiveQuery)
+        : const <NutritionPickerSearchRow>[];
+    _mealSearchVisible = retained;
+    _mealResultsAuthority = authority;
     bool current() =>
         mounted &&
         generation == mealSearchGeneration &&
         controller.text.trim() == effectiveQuery &&
         identical(authority, ref.read(foodRuntimeSearchAuthorityProvider));
     return <Widget>[
-      StreamBuilder<List<Food>>(
+      StreamBuilder<DiaryFoodSearchStatus>(
         key: ValueKey((authority, generation, effectiveQuery)),
-        stream: authority.searchProgressively(effectiveQuery, limit: 20),
+        stream: diaryFoodSearchStatuses(
+          authority.searchWithPreviewsProgressively(effectiveQuery, limit: 20),
+        ),
         builder: (context, snapshot) {
           if (!current()) return const SizedBox.shrink();
           final pending = snapshot.connectionState != ConnectionState.done;
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ..._mealSuggestionTiles(
-                controller,
-                effectiveQuery,
-                locale,
-                snapshot.data ?? const <Food>[],
-                pending: pending,
-                current: current,
-              ),
-            ],
-          );
+          final incomplete = snapshot.data?.incomplete ?? false;
+          final received = snapshot.data?.rows;
+          if (received != null) {
+            if (!pending && !incomplete) {
+              _mealSearchVisible = received;
+            } else if (received.isNotEmpty) {
+              _mealSearchVisible = mergeRetainedNutritionPreviewRows(
+                received,
+                retained,
+                limit: 20,
+              );
+            }
+          }
+          final bookmark = pendingResultReturn;
+          if (bookmark != null && snapshot.hasData) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!current() ||
+                  pendingResultReturn != bookmark ||
+                  foodResultScroll.positions.length != 1) {
+                return;
+              }
+              final position = foodResultScroll.position;
+              if (pending && position.maxScrollExtent < bookmark.offset) return;
+              pendingResultReturn = null;
+              position.jumpTo(
+                bookmark.offset.clamp(0.0, position.maxScrollExtent).toDouble(),
+              );
+            });
+          }
+          return _searchResultList(const Key('daily-meal-search-results'), [
+            DiarySavedRecipesButton(
+              key: const Key('daily-log-result-recipes'),
+              mealType: mealType,
+              searchQuery: effectiveQuery,
+              onSaved: () {
+                if (current() && controller.isAttached && controller.isOpen) {
+                  controller.closeView(null);
+                }
+              },
+            ),
+            DiaryRecipeSearchSuggestion(
+              key: const Key('daily-log-recipe-suggestion'),
+              mealType: mealType,
+              query: effectiveQuery,
+              isSearchCurrent: current,
+              onSaved: () {
+                if (current() && controller.isAttached && controller.isOpen) {
+                  controller.closeView(null);
+                }
+              },
+            ),
+            if (pending) const _DailyMealSearchPending(),
+            if (!pending && incomplete) const DiarySearchIncomplete(),
+            ..._mealSuggestionTiles(
+              controller,
+              effectiveQuery,
+              locale,
+              _mealSearchVisible,
+              showEmpty: !pending && !incomplete,
+              current: current,
+            ),
+          ]);
         },
       ),
     ];
@@ -44,8 +208,8 @@ extension _DailyLogMealSearchPresentation on _DailyLogPageState {
     SearchController controller,
     String effectiveQuery,
     String locale,
-    List<Food> results, {
-    required bool pending,
+    List<NutritionPickerSearchRow> results, {
+    required bool showEmpty,
     required bool Function() current,
   }) {
     final resultLocale = FoodPresentationLocalizer.resultLocaleForQuery(
@@ -53,7 +217,7 @@ extension _DailyLogMealSearchPresentation on _DailyLogPageState {
       interfaceLocaleTag: locale,
     );
     if (results.isEmpty) {
-      if (pending) return const <Widget>[_DailyMealSearchPending()];
+      if (!showEmpty) return const <Widget>[];
       final correction = _DailyLogPageState._searchAssistance
           .explicitCorrectionFor(effectiveQuery);
       return <Widget>[
@@ -90,7 +254,7 @@ extension _DailyLogMealSearchPresentation on _DailyLogPageState {
         ),
       ];
     }
-    final uniqueResults = <Food>[];
+    final uniqueResults = <NutritionPickerSearchRow>[];
     final identities = <String>{};
     for (final food in results) {
       if (!FoodPresentationLocalizer.hasSafeSearchDisplayName(
@@ -98,16 +262,14 @@ extension _DailyLogMealSearchPresentation on _DailyLogPageState {
         arabicName: food.arabicName,
         localeTag: resultLocale,
         isCustom: food.isCustom,
-        source: food.source,
+        source: food.sourceLabel,
       )) {
         continue;
       }
-      final displayName = _displayFoodName(food, resultLocale);
-      final identity = _mealFoodDisplayIdentity(food, displayName);
-      if (identities.add(identity)) uniqueResults.add(food);
+      if (identities.add(food.id)) uniqueResults.add(food);
     }
     if (uniqueResults.isEmpty) {
-      if (pending) return const <Widget>[_DailyMealSearchPending()];
+      if (!showEmpty) return const <Widget>[];
       return <Widget>[
         ListTile(
           leading: const Icon(Icons.translate_rounded),
@@ -140,10 +302,10 @@ extension _DailyLogMealSearchPresentation on _DailyLogPageState {
   }
 
   Widget _mealSearchFoodTile({
-    required Food food,
+    required NutritionPickerSearchRow food,
     required SearchController controller,
     required String languageCode,
-    bool Function()? current,
+    required bool Function() current,
   }) {
     final displayName = _displayFoodName(food, languageCode);
     final servingSize = intl.NumberFormat.decimalPattern(
@@ -158,17 +320,24 @@ extension _DailyLogMealSearchPresentation on _DailyLogPageState {
       'kcal',
       languageCode,
     );
-    final caloriesKnown = NutrientEvidenceMask.contains(
-      food.nutrientEvidenceMask,
-      TrackedNutrient.calories,
-    );
+    final calories = switch (food) {
+      SavedNutritionPickerRow(food: final stored) =>
+        NutrientEvidenceMask.contains(
+              stored.nutrientEvidenceMask,
+              TrackedNutrient.calories,
+            )
+            ? stored.calories
+            : null,
+      _ => food.knownValue(FoodNutrient.calories),
+    };
+    final generation = mealSearchGeneration;
     final nameDirection = intl.Bidi.detectRtlDirectionality(displayName)
         ? TextDirection.rtl
         : TextDirection.ltr;
     final scheme = Theme.of(context).colorScheme;
     final largeText = MediaQuery.textScalerOf(context).scale(1) >= 1.35;
 
-    Widget foodIdentity() => Column(
+    Widget foodIdentity({required bool unavailable}) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
@@ -181,7 +350,7 @@ extension _DailyLogMealSearchPresentation on _DailyLogPageState {
                 arabicName: food.arabicName,
                 localeTag: languageCode,
                 isCustom: food.isCustom,
-                source: food.source,
+                source: food.sourceLabel,
                 textDirection: nameDirection,
                 maxLines: largeText ? 2 : 1,
                 overflow: TextOverflow.ellipsis,
@@ -204,11 +373,11 @@ extension _DailyLogMealSearchPresentation on _DailyLogPageState {
             ],
           ],
         ),
-        if (caloriesKnown || servingText != null) ...[
+        if (calories != null || servingText != null) ...[
           const SizedBox(height: 3),
           Text(
-            '${caloriesKnown ? '${food.calories.round()} $caloriesUnit' : ''}'
-            '${caloriesKnown && servingText != null ? ' · ' : ''}'
+            '${calories == null ? '' : '${calories.round()} $caloriesUnit'}'
+            '${calories != null && servingText != null ? ' · ' : ''}'
             '${servingText ?? ''}',
             maxLines: largeText ? 2 : 1,
             overflow: TextOverflow.ellipsis,
@@ -220,10 +389,20 @@ extension _DailyLogMealSearchPresentation on _DailyLogPageState {
             ),
           ),
         ],
+        if (unavailable)
+          Semantics(
+            liveRegion: true,
+            child: Text(context.strings.text('Could not add food')),
+          ),
       ],
     );
 
-    final addControl = Semantics(
+    void select() {
+      if (current())
+        _selectMealSearchRow(food, controller, displayName, current);
+    }
+
+    Widget addControl({required bool pending}) => Semantics(
       key: const Key('daily-search-add-food-action'),
       button: true,
       label: _mealCopy('add'),
@@ -233,109 +412,243 @@ extension _DailyLogMealSearchPresentation on _DailyLogPageState {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           customBorder: const CircleBorder(),
-          onTap: () {
-            if (current?.call() ?? true) {
-              _selectFood(food, controller, displayName);
-            }
-          },
+          onTap: pending ? null : select,
           child: SizedBox.square(
             dimension: largeText ? 58 : 54,
-            child: Icon(
-              Icons.add_rounded,
-              size: largeText ? 32 : 30,
-              color: scheme.primary,
-            ),
+            child: pending
+                ? const BilFeatureWelcomeStatus()
+                : Icon(
+                    Icons.add_rounded,
+                    size: largeText ? 32 : 30,
+                    color: scheme.primary,
+                  ),
           ),
         ),
       ),
     );
 
-    return BilPearlMaterialCard(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-      elevation: 0,
-      color: scheme.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: scheme.outlineVariant),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () {
-          if (current?.call() ?? true) {
-            _selectFood(food, controller, displayName);
-          }
-        },
-        child: Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(
-            18,
-            largeText ? 14 : 11,
-            12,
-            largeText ? 14 : 11,
+    return ValueListenableBuilder<_MealPreviewFeedback?>(
+      key: ValueKey('daily-search-food-${food.id}'),
+      valueListenable: _mealPreviewFeedback,
+      builder: (context, feedback, _) {
+        final applies =
+            feedback != null &&
+            feedback.foodId == food.id &&
+            feedback.generation == generation &&
+            identical(feedback.route, ModalRoute.of(context));
+        final unavailable = applies && feedback.unavailable;
+        final pending = applies && !feedback.unavailable;
+        return BilPearlMaterialCard(
+          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          elevation: 0,
+          color: scheme.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: scheme.outlineVariant),
           ),
-          child: largeText
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    foodIdentity(),
-                    const SizedBox(height: 10),
-                    Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: addControl,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: pending ? null : select,
+            child: Padding(
+              padding: EdgeInsetsDirectional.fromSTEB(
+                18,
+                largeText ? 14 : 11,
+                12,
+                largeText ? 14 : 11,
+              ),
+              child: largeText
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        foodIdentity(unavailable: unavailable),
+                        const SizedBox(height: 10),
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: addControl(pending: pending),
+                        ),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        Expanded(child: foodIdentity(unavailable: unavailable)),
+                        const SizedBox(width: 12),
+                        addControl(pending: pending),
+                      ],
                     ),
-                  ],
-                )
-              : Row(
-                  children: [
-                    Expanded(child: foodIdentity()),
-                    const SizedBox(width: 12),
-                    addControl,
-                  ],
-                ),
-        ),
-      ),
+            ),
+          ),
+        );
+      },
     );
   }
 
-  String _displayFoodName(Food food, String languageCode) {
+  String _displayFoodName(NutritionPickerSearchRow food, String languageCode) {
     return FoodPresentationLocalizer.foodName(
       name: food.name,
       arabicName: food.arabicName,
       localeTag: languageCode,
       isCustom: food.isCustom,
-      source: food.source,
+      source: food.sourceLabel,
       allowCloudTranslation: true,
     );
   }
 
-  void _selectFood(Food food, SearchController controller, String displayName) {
-    final returnQuery = controller.text.trim();
-    _updateState(() {
-      selectedFood = food;
-      final sourceGrams = dailyLogAmountInGrams(
-        amount: food.servingSize,
-        unit: food.servingUnit,
-      );
-      mealQuantityUnit = 'g';
-      final amount = sourceGrams ?? food.servingSize;
-      quantity.text = amount.toStringAsFixed(
-        amount == amount.roundToDouble() ? 0 : 1,
-      );
-    });
-    // Keep the user's query authoritative so both the visible Back button and
-    // the platform back gesture can reopen the same result set. The selected
-    // food name is only a fallback for non-text entry points.
-    controller.closeView(returnQuery.isEmpty ? displayName : returnQuery);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _focusMealEntry());
+  Future<void> _selectMealSearchRow(
+    NutritionPickerSearchRow row,
+    SearchController controller,
+    String displayName,
+    bool Function() isSearchCurrent,
+  ) async {
+    if (!isSearchCurrent() || !controller.isAttached || !controller.isOpen) {
+      return;
+    }
+    final scrollPosition = foodResultScroll.positions.singleOrNull;
+    final resultContext = scrollPosition?.context.notificationContext;
+    if (scrollPosition == null || resultContext == null) return;
+    final route = ModalRoute.of(resultContext);
+    if (route is! PopupRoute<dynamic> || !route.isCurrent) return;
+
+    final authority = ref.read(foodRuntimeSearchAuthorityProvider);
+    final diaryVisit = ref.read(diaryDateVisitProvider);
+    final date = ref.read(selectedLogDateProvider);
+    final meal = mealType;
+    final voiceRevision = voiceDraft.revision;
+    final query = controller.text.trim();
+    final generation = mealSearchGeneration;
+    final offset = scrollPosition.pixels;
+    final previous = _mealPreviewFeedback.value;
+    if (previous != null &&
+        !previous.unavailable &&
+        previous.generation == generation &&
+        identical(previous.diaryVisit, diaryVisit) &&
+        identical(previous.route, route)) {
+      return;
+    }
+    if (row case SavedNutritionPickerRow(:final food)) {
+      if (food.deletedAt == null) {
+        await _selectFood(food, controller, displayName, route, offset);
+      }
+      return;
+    }
+
+    final token = Object();
+    _MealPreviewFeedback feedback({required bool unavailable}) => (
+      route: route,
+      generation: generation,
+      diaryVisit: diaryVisit,
+      foodId: row.id,
+      token: token,
+      unavailable: unavailable,
+    );
+    bool attemptIsActive() =>
+        identical(_mealPreviewFeedback.value?.token, token);
+    bool current() =>
+        mounted &&
+        attemptIsActive() &&
+        isSearchCurrent() &&
+        controller.isAttached &&
+        controller.isOpen &&
+        controller.text.trim() == query &&
+        route.isCurrent &&
+        generation == mealSearchGeneration &&
+        meal == mealType &&
+        voiceRevision == voiceDraft.revision &&
+        identical(authority, ref.read(foodRuntimeSearchAuthorityProvider)) &&
+        identical(diaryVisit, ref.read(diaryDateVisitProvider)) &&
+        date == ref.read(selectedLogDateProvider);
+
+    _mealPreviewFeedback.value = feedback(unavailable: false);
+    try {
+      final food = await authority.resolvePickerRow(row, isCurrent: current);
+      if (!current()) return;
+      if (food == null) {
+        _mealPreviewFeedback.value = feedback(unavailable: true);
+        return;
+      }
+      _mealPreviewFeedback.value = null;
+      await _selectFood(food, controller, displayName, route, offset);
+    } finally {
+      if (mounted &&
+          attemptIsActive() &&
+          _mealPreviewFeedback.value?.unavailable != true) {
+        _mealPreviewFeedback.value = null;
+      }
+    }
   }
 
-  String _mealFoodDisplayIdentity(Food food, String displayName) {
-    final normalizedName = displayName
-        .trim()
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9\u0600-\u06ff]+'), ' ')
-        .trim();
-    return '$normalizedName|${food.servingUnit.trim().toLowerCase()}|'
-        '${food.servingSize.toStringAsFixed(2)}';
+  Future<void> _selectFood(
+    Food food,
+    SearchController controller,
+    String displayName,
+    PopupRoute<dynamic> route,
+    double returnOffset,
+  ) async {
+    final returnQuery = controller.text.trim();
+    selectedResultOffset = returnOffset;
+    pendingResultReturn = null;
+    final voicePortion = voiceDraft.massFor(
+      query: returnQuery,
+      foodServingUnit: food.servingUnit,
+    );
+    final authority = ref.read(foodRuntimeSearchAuthorityProvider);
+    final lookup = _prepareFoodSelection(food, voicePortion: voicePortion);
+    controller.closeView(returnQuery.isEmpty ? displayName : returnQuery);
+    await route.completed;
+    if (!mounted || selectedFood != food) return;
+    _focusMealEntry();
+    await _loadDocumentedCountServing(food, authority, lookup);
+  }
+
+  Object _prepareFoodSelection(
+    Food food, {
+    ({double amount, String unit})? voicePortion,
+    double? barcodeServingMl,
+  }) {
+    final lookup = Object();
+    final diaryVisit = ref.read(diaryDateVisitProvider);
+    _updateState(() {
+      selectedFood = food;
+      selectedFoodVisit = diaryVisit;
+      selectedFoodCountServing = null;
+      countServingLookup = lookup;
+      selectedVoiceDraftRevision = voicePortion == null
+          ? null
+          : voiceDraft.revision;
+      if (voicePortion != null) {
+        mealQuantityUnit = voicePortion.unit;
+        quantity.text = voicePortion.amount.toString();
+        return;
+      }
+      final initialQuantity = food.servingUnit == 'ml'
+          ? barcodeServingMl ?? food.servingSize
+          : food.servingSize;
+      final labelPortion = _reviewFoodPortion(
+        food,
+        initialQuantity,
+        unit: food.servingUnit,
+      );
+      final usesMass = labelPortion?.quantityInGrams ?? false;
+      mealQuantityUnit = usesMass ? 'g' : food.servingUnit;
+      quantity.text = _foodPortionInputText(
+        usesMass ? labelPortion!.quantity : initialQuantity,
+      );
+    });
+    return lookup;
+  }
+
+  Future<void> _loadDocumentedCountServing(
+    Food food,
+    FoodRuntimeSearchAuthority authority,
+    Object lookup,
+  ) async {
+    final serving = await authority.documentedCountServingFor(food);
+    if (serving != null &&
+        mounted &&
+        identical(lookup, countServingLookup) &&
+        selectedFood == food &&
+        identical(authority, ref.read(foodRuntimeSearchAuthorityProvider))) {
+      _updateState(() => selectedFoodCountServing = serving);
+    }
   }
 }
 
@@ -350,221 +663,4 @@ class _DailyMealSearchPending extends StatelessWidget {
     padding: EdgeInsets.all(20),
     child: BilFeatureWelcomeStatus(),
   );
-}
-
-const _mealEntryCopy = <String, Map<String, String>>{
-  'en': {
-    'usualMeals':
-        'Your usual meals — nothing is added without your confirmation',
-    'logged': 'Logged',
-    'times': 'times',
-    'add': 'Add',
-    'searchDetail': 'Search English, Arabic, keyword, or barcode',
-    'searchFoods': 'Search foods',
-    'startSearch': 'Start typing a food name or scan its barcode.',
-    'favorites': 'Favorites',
-    'recent': 'Recently used',
-    'popular': 'Most popular',
-    'servingSize': 'Serving size',
-    'servings': 'Servings',
-    'time': 'Time',
-    'meal': 'Meal',
-    'carbs': 'Carbs',
-    'fat': 'Fat',
-    'protein': 'Protein',
-    'didYouMean': 'Did you mean:',
-    'noResult': 'No match yet. Try a broader name, brand, or barcode.',
-    'openFoodLibrary': 'No result after correction. Open the food catalog.',
-    'mealPhoto': 'Meal photo',
-    'voiceInput': 'Voice input',
-    'barcode': 'Barcode',
-    'quickAdd': 'Quick add',
-    'barcodeScan': 'Barcode scan',
-    'voiceLog': 'Voice log',
-    'mealScan': 'Meal scan',
-    'chooseServing': 'Choose a serving',
-    'removeFavorite': 'Remove from favorites',
-    'verifiedSource': 'Verified nutrition record',
-    'unverifiedSource': 'Unverified nutrition record',
-    'usdaFoundationSource': 'USDA FoodData Central · Foundation food database',
-    'usdaLegacySource': 'USDA FoodData Central · Legacy reference database',
-    'saveFavorite': 'Save to favorites',
-    'chooseFoodFirst': 'Choose a food before saving.',
-  },
-  'ar': {
-    'usualMeals': 'وجباتك المعتادة — لن تتم الإضافة دون تأكيدك',
-    'logged': 'سجلتها',
-    'times': 'مرات',
-    'add': 'أضف',
-    'searchDetail': 'ابحث بالاسم العربي أو الإنجليزي أو الباركود',
-    'searchFoods': 'ابحث عن طعام',
-    'startSearch': 'ابدأ بكتابة اسم الطعام أو امسح الباركود.',
-    'favorites': 'المفضلة',
-    'recent': 'المستخدمة حديثًا',
-    'popular': 'الأكثر شيوعًا',
-    'servingSize': 'حجم الحصة',
-    'servings': 'عدد الحصص',
-    'time': 'الوقت',
-    'meal': 'الوجبة',
-    'carbs': 'الكربوهيدرات',
-    'fat': 'الدهون',
-    'protein': 'البروتين',
-    'didYouMean': 'هل تقصد:',
-    'noResult':
-        'لا توجد نتيجة مطابقة بعد. جرّب اسمًا أبسط أو علامة تجارية أو باركود.',
-    'openFoodLibrary': 'لا نتيجة بعد التصحيح. افتح دليل الأطعمة.',
-    'mealPhoto': 'تصوير الوجبة',
-    'voiceInput': 'إدخال صوتي',
-    'barcode': 'باركود',
-    'quickAdd': 'إضافة سريعة',
-    'barcodeScan': 'مسح الباركود',
-    'voiceLog': 'تسجيل صوتي',
-    'mealScan': 'مسح الوجبة',
-    'chooseServing': 'اختر الحصة',
-    'removeFavorite': 'إزالة من المفضلة',
-    'verifiedSource': 'سجل تغذية موثّق',
-    'unverifiedSource': 'سجل تغذية غير موثّق',
-    'usdaFoundationSource': 'USDA FoodData Central · قاعدة الأغذية الأساسية',
-    'usdaLegacySource': 'USDA FoodData Central · قاعدة المراجع القديمة',
-    'saveFavorite': 'حفظ في المفضلة',
-    'chooseFoodFirst': 'اختر طعامًا قبل حفظ الوجبة.',
-  },
-  'fr': {
-    'usualMeals':
-        'Vos repas habituels — rien n’est ajouté sans votre confirmation',
-    'logged': 'Enregistré',
-    'times': 'fois',
-    'add': 'Ajouter',
-    'searchDetail': 'Rechercher par nom, mot-clé ou code-barres',
-    'searchFoods': 'Rechercher des aliments',
-    'startSearch': 'Saisissez un aliment ou scannez son code-barres.',
-    'favorites': 'Favoris',
-    'recent': 'Utilisés récemment',
-    'popular': 'Les plus populaires',
-    'servingSize': 'Taille de la portion',
-    'servings': 'Portions',
-    'time': 'Heure',
-    'meal': 'Repas',
-    'carbs': 'Glucides',
-    'fat': 'Lipides',
-    'protein': 'Protéines',
-    'didYouMean': 'Vouliez-vous dire :',
-    'noResult':
-        'Aucun résultat pour le moment. Essayez un nom plus simple, une marque ou un code-barres.',
-    'openFoodLibrary':
-        'Aucun résultat après correction. Ouvrez le catalogue alimentaire.',
-    'mealPhoto': 'Photo du repas',
-    'voiceInput': 'Saisie vocale',
-    'barcode': 'Code-barres',
-    'quickAdd': 'Ajout rapide',
-    'barcodeScan': 'Scanner le code',
-    'voiceLog': 'Saisie vocale',
-    'mealScan': 'Scanner le repas',
-    'chooseServing': 'Choisir une portion',
-    'removeFavorite': 'Retirer des favoris',
-    'usdaFoundationSource':
-        'USDA FoodData Central · Base des aliments de référence',
-    'usdaLegacySource': 'USDA FoodData Central · Ancienne base de référence',
-    'saveFavorite': 'Ajouter aux favoris',
-    'chooseFoodFirst': 'Choisissez un aliment avant d’enregistrer le repas.',
-  },
-  'es': {
-    'usualMeals':
-        'Tus comidas habituales — no se añade nada sin tu confirmación',
-    'logged': 'Registrada',
-    'times': 'veces',
-    'add': 'Añadir',
-    'searchDetail': 'Buscar por nombre, palabra clave o código de barras',
-    'searchFoods': 'Buscar alimentos',
-    'startSearch': 'Escribe un alimento o escanea su código de barras.',
-    'favorites': 'Favoritos',
-    'recent': 'Usados recientemente',
-    'popular': 'Más populares',
-    'servingSize': 'Tamaño de la porción',
-    'servings': 'Porciones',
-    'time': 'Hora',
-    'meal': 'Comida',
-    'carbs': 'Carbohidratos',
-    'fat': 'Grasas',
-    'protein': 'Proteína',
-    'didYouMean': 'Quizá quisiste decir:',
-    'noResult':
-        'Aún no hay coincidencias. Prueba un nombre más simple, una marca o un código de barras.',
-    'openFoodLibrary':
-        'No hay resultado tras la corrección. Abre el catálogo de alimentos.',
-    'mealPhoto': 'Foto de la comida',
-    'voiceInput': 'Entrada de voz',
-    'barcode': 'Código',
-    'quickAdd': 'Añadir rápido',
-    'barcodeScan': 'Escanear código',
-    'voiceLog': 'Registro por voz',
-    'mealScan': 'Escanear comida',
-    'chooseServing': 'Elegir una porción',
-    'removeFavorite': 'Quitar de favoritos',
-    'usdaFoundationSource':
-        'USDA FoodData Central · Base de alimentos de referencia',
-    'usdaLegacySource': 'USDA FoodData Central · Base de referencia histórica',
-    'saveFavorite': 'Guardar en favoritos',
-    'chooseFoodFirst': 'Elige un alimento antes de guardar la comida.',
-  },
-  'tr': {
-    'usualMeals': 'Her zamanki öğünlerin — onayın olmadan hiçbir şey eklenmez',
-    'logged': 'Kaydedildi',
-    'times': 'kez',
-    'add': 'Ekle',
-    'searchDetail': 'Ad, anahtar kelime veya barkodla ara',
-    'searchFoods': 'Yiyecek ara',
-    'startSearch': 'Bir yiyecek adı yazın veya barkodunu tarayın.',
-    'favorites': 'Favoriler',
-    'recent': 'Son kullanılanlar',
-    'popular': 'En popüler',
-    'servingSize': 'Porsiyon boyutu',
-    'servings': 'Porsiyonlar',
-    'time': 'Saat',
-    'meal': 'Öğün',
-    'carbs': 'Karbonhidrat',
-    'fat': 'Yağ',
-    'protein': 'Protein',
-    'didYouMean': 'Bunu mu demek istediniz:',
-    'noResult':
-        'Henüz eşleşme yok. Daha sade bir ad, marka veya barkod deneyin.',
-    'openFoodLibrary': 'Düzeltmeden sonra sonuç yok. Gıda kataloğunu açın.',
-    'mealPhoto': 'Öğün fotoğrafı',
-    'voiceInput': 'Sesli giriş',
-    'barcode': 'Barkod',
-    'quickAdd': 'Hızlı ekle',
-    'barcodeScan': 'Barkod tara',
-    'voiceLog': 'Sesli kayıt',
-    'mealScan': 'Öğün tara',
-    'chooseServing': 'Porsiyon seçin',
-    'removeFavorite': 'Favorilerden kaldır',
-    'usdaFoundationSource': 'USDA FoodData Central · Temel gıda veritabanı',
-    'usdaLegacySource': 'USDA FoodData Central · Eski referans veritabanı',
-    'saveFavorite': 'Favorilere kaydet',
-    'chooseFoodFirst': 'Öğünü kaydetmeden önce bir yiyecek seçin.',
-  },
-};
-
-/// Testable localization boundary shared by Search and Add Food.
-String dailyLogMealCopyForLocale(String key, String localeTag) {
-  final english = _mealEntryCopy['en']?[key] ?? key;
-  final language = localeTag.split('-').first;
-  return _mealEntryCopy[localeTag]?[key] ??
-      _mealEntryCopy[language]?[key] ??
-      RuntimeCopy.resolve(english, localeTag) ??
-      english;
-}
-
-/// True only when the copy is explicitly authored for this locale. This
-/// separates a legitimate shared term (for example, "Protein" in Turkish)
-/// from an accidental English fallback.
-bool dailyLogMealHasReviewedCopy(String key, String localeTag) {
-  if (localeTag == 'en') return _mealEntryCopy['en']?.containsKey(key) == true;
-  final language = localeTag.split('-').first;
-  if (_mealEntryCopy[localeTag]?.containsKey(key) == true ||
-      _mealEntryCopy[language]?.containsKey(key) == true) {
-    return true;
-  }
-  final english = _mealEntryCopy['en']?[key];
-  return english != null && RuntimeCopy.resolve(english, localeTag) != null;
 }

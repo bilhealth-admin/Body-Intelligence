@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
+import '../../../app/environment/app_environment.dart';
+import 'admob_qa_configuration.dart';
+import 'admob_qa_native_identity.dart';
 import 'ios_no_idfa_ad_sdk_boundary.dart';
 
 enum UmpConsentPhase { uninitialized, updating, ready, blocked, notApplicable }
@@ -82,7 +85,9 @@ final class AdMobUmpConsentGate extends ChangeNotifier
     platform: const GoogleMobileAdsUmpPlatformBridge(
       tagForUnderAgeOfConsent: false,
     ),
-    isApplicable: supportsPlatform(defaultTargetPlatform, isWeb: kIsWeb),
+    isApplicable:
+        !AppEnvironment.adMobQa.simulatesNoFill &&
+        supportsPlatform(defaultTargetPlatform, isWeb: kIsWeb),
   );
 
   static bool supportsPlatform(TargetPlatform platform, {bool isWeb = false}) =>
@@ -337,26 +342,50 @@ final class GoogleMobileAdsUmpPlatformBridge implements UmpPlatformBridge {
   const GoogleMobileAdsUmpPlatformBridge({
     required this.tagForUnderAgeOfConsent,
     this.adSdkPrivacy = const NoIdfaIosAdSdkBoundary(),
+    this.adMobQa = AppEnvironment.adMobQa,
   });
 
   /// BIL invokes this bridge only for an eligible registered adult Free
   /// account. There is no separate advertising-age preference.
   final bool tagForUnderAgeOfConsent;
   final AdSdkPrivacyBoundary adSdkPrivacy;
+  final AdMobQaConfiguration adMobQa;
+
+  Future<bool> _permitsPlatformRequests() async {
+    if (adMobQa.simulatesNoFill) return false;
+    if (adMobQa.requested &&
+        !await verifyAdMobQaNativeIdentity(configuration: adMobQa)) {
+      return false;
+    }
+    return adSdkPrivacy.permitsSdkRequests();
+  }
 
   Future<void> _requireNativePrivacy(String operation) async {
-    if (!await adSdkPrivacy.permitsSdkRequests()) {
-      throw UmpPlatformFailure(operation, -1, 'iOS ad privacy is unavailable.');
+    if (!await _permitsPlatformRequests()) {
+      throw UmpPlatformFailure(operation, -1, 'Ad privacy is unavailable.');
     }
   }
 
   @override
   Future<void> requestConsentInfoUpdate() async {
     await _requireNativePrivacy('requestConsentInfoUpdate');
+    final debugGeography = switch (adMobQa.umpDebugRegion) {
+      AdMobQaUmpRegion.eea => DebugGeography.debugGeographyEea,
+      AdMobQaUmpRegion.regulatedUsState =>
+        DebugGeography.debugGeographyRegulatedUsState,
+      AdMobQaUmpRegion.other => DebugGeography.debugGeographyOther,
+      null => null,
+    };
     final completer = Completer<void>();
     ConsentInformation.instance.requestConsentInfoUpdate(
       ConsentRequestParameters(
         tagForUnderAgeOfConsent: tagForUnderAgeOfConsent,
+        consentDebugSettings: debugGeography == null
+            ? null
+            : ConsentDebugSettings(
+                debugGeography: debugGeography,
+                testIdentifiers: [adMobQa.umpTestDeviceId],
+              ),
       ),
       () => completer.complete(),
       (error) => completer.completeError(
@@ -392,13 +421,13 @@ final class GoogleMobileAdsUmpPlatformBridge implements UmpPlatformBridge {
 
   @override
   Future<bool> canRequestAds() async {
-    if (!await adSdkPrivacy.permitsSdkRequests()) return false;
+    if (!await _permitsPlatformRequests()) return false;
     return ConsentInformation.instance.canRequestAds();
   }
 
   @override
   Future<UmpPrivacyOptionsRequirement> getPrivacyOptionsRequirement() async {
-    if (!await adSdkPrivacy.permitsSdkRequests()) {
+    if (!await _permitsPlatformRequests()) {
       return UmpPrivacyOptionsRequirement.unknown;
     }
     final status = await ConsentInformation.instance

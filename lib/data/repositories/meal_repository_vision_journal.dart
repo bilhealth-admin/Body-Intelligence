@@ -17,7 +17,59 @@ final class _VisionCommitIntent {
   final String payloadDigest;
 }
 
+typedef ApprovedVoiceScoop = ({
+  double grams,
+  bool quantityInGrams,
+  String approvalDigest,
+});
+
 extension MealRepositoryVisionCommits on MealRepository {
+  /// Reads private evidence for the current, exact picker selection only.
+  Future<ApprovedVoiceScoop?> approvedVoiceScoop(
+    Food selected, {
+    required bool Function() isCurrent,
+  }) async {
+    if (!isCurrent() || _database.localOwnerId == null) return null;
+    try {
+      final current = await _activeFood(selected.id);
+      if (!isCurrent() ||
+          current.uuid != selected.uuid ||
+          current.revision != selected.revision)
+        return null;
+      return await _approvedVoiceScoop(current, isCurrent);
+    } on CoachFoodContractError {
+      return null;
+    } on FormatException {
+      return null;
+    } on StateError {
+      return null;
+    }
+  }
+
+  Future<ApprovedVoiceScoop?> _approvedVoiceScoop(
+    Food food,
+    bool Function() isCurrent,
+  ) async {
+    if (!isCurrent() || _database.localOwnerId == null) return null;
+    final mass = FoodUnitEngine.tryParse(food.servingUnit) != null;
+    if (!mass && !FoodUnitEngine.isScoop(food.servingUnit)) return null;
+    final ownerKey = _coachOwnerKey;
+    final scope = CoachFoodOwnerScope(
+      captured: CoachFoodOwnerStamp(ownerKey: ownerKey, epoch: 0),
+      readCurrent: () =>
+          CoachFoodOwnerStamp(ownerKey: ownerKey, epoch: isCurrent() ? 0 : 1),
+    );
+    final approved = await CoachPersonalFoodRuleStore(
+      PreferencesRepository(_database),
+    ).approvedScoopFor(food, scope);
+    if (approved == null || !isCurrent()) return null;
+    return (
+      grams: approved.gramsPerUnit,
+      quantityInGrams: mass,
+      approvalDigest: approved.approvalDigest,
+    );
+  }
+
   _VisionCommitIntent? _visionCommitIntent(
     String? requestId,
     DateTime date,
@@ -25,6 +77,9 @@ extension MealRepositoryVisionCommits on MealRepository {
     List<({int foodId, double quantity})> items,
     bool quantitiesInGrams, {
     List<bool>? itemGramModes,
+    String receiptNamespace = 'visionMealCommitV1',
+    Map<int, String> approvedScoopDigests = const {},
+    Map<int, DocumentedFoodCountSelection> documentedCups = const {},
   }) {
     if (requestId == null) return null;
     final request = requestId.trim();
@@ -45,15 +100,54 @@ extension MealRepositoryVisionCommits on MealRepository {
     if (itemGramModes != null) {
       payload['itemGramModes'] = itemGramModes;
     }
+    if (approvedScoopDigests.isNotEmpty) {
+      payload['approvedScoopDigests'] = {
+        for (final id in approvedScoopDigests.keys.toList()..sort())
+          '$id': approvedScoopDigests[id]!,
+      };
+    }
+    if (documentedCups.isNotEmpty) {
+      payload['documentedCups'] = {
+        for (final index in documentedCups.keys.toList()..sort())
+          '$index': {
+            'ref': documentedCups[index]!.serving.measure.id,
+            'version': documentedCups[index]!.serving.catalogVersion,
+            'amount': documentedCups[index]!.count,
+          },
+      };
+    }
     final arguments = jsonEncode(payload);
     final payloadDigest = sha256.convert(utf8.encode(arguments)).toString();
     return _VisionCommitIntent(
-      key: 'visionMealCommitV1.$owner.$requestDigest',
+      key: '$receiptNamespace.$owner.$requestDigest',
       ownerScope: owner,
       requestDigest: requestDigest,
       payloadDigest: payloadDigest,
     );
   }
+
+  /// The confirmed voice rows use their own receipt keys. The legacy Vision
+  /// namespace and digest stay unchanged for existing receipts.
+  Future<int> addReviewedVoiceItemsAtomically({
+    required DateTime date,
+    required String mealType,
+    required String reviewRequestId,
+    required List<({int foodId, double quantity, bool quantityInGrams})> items,
+    required bool Function() isCurrent,
+    Map<int, String> approvedScoopDigests = const {},
+    Map<int, DocumentedFoodCountSelection> documentedCups = const {},
+    Future<DocumentedFoodCountServing?> Function(Food)? readDocumentedCup,
+  }) => _writeReviewedMixedItems(
+    date: date,
+    mealType: mealType,
+    requestId: reviewRequestId,
+    items: items,
+    receiptNamespace: 'voiceMealCommitV1',
+    isCurrent: isCurrent,
+    approvedScoopDigests: approvedScoopDigests,
+    documentedCups: documentedCups,
+    readDocumentedCup: readDocumentedCup,
+  );
 
   /// Writes a mixed-unit reviewed Vision batch using each label's *actual*
   /// measurement basis. No portion is silently converted from pieces/mL to
@@ -63,15 +157,56 @@ extension MealRepositoryVisionCommits on MealRepository {
     required String mealType,
     required String visionRequestId,
     required List<({int foodId, double quantity, bool quantityInGrams})> items,
+    bool Function()? isCurrent,
+  }) => _writeReviewedMixedItems(
+    date: date,
+    mealType: mealType,
+    requestId: visionRequestId,
+    items: items,
+    receiptNamespace: 'visionMealCommitV1',
+    isCurrent: isCurrent,
+  );
+
+  Future<int> _writeReviewedMixedItems({
+    required DateTime date,
+    required String mealType,
+    required String requestId,
+    required List<({int foodId, double quantity, bool quantityInGrams})> items,
+    required String receiptNamespace,
+    bool Function()? isCurrent,
+    Map<int, String> approvedScoopDigests = const {},
+    Map<int, DocumentedFoodCountSelection> documentedCups = const {},
+    Future<DocumentedFoodCountServing?> Function(Food)? readDocumentedCup,
   }) async {
+    void requireCurrent() {
+      if (isCurrent?.call() == false) {
+        throw StateError('The reviewed meal visit ended.');
+      }
+    }
+
+    requireCurrent();
     if (items.isEmpty) {
       throw ArgumentError.value(items, 'items', 'Must not be empty');
     }
     for (final item in items) {
       _validateQuantity(item.quantity);
     }
+    if (approvedScoopDigests.keys.any(
+      (index) => index < 0 || index >= items.length,
+    )) {
+      throw ArgumentError('Scoop approval must belong to a reviewed food.');
+    }
+    if ((documentedCups.isNotEmpty && readDocumentedCup == null) ||
+        documentedCups.keys.any(
+          (index) =>
+              index < 0 ||
+              index >= items.length ||
+              approvedScoopDigests.containsKey(index),
+        )) {
+      throw ArgumentError('A documented cup must belong to a reviewed food.');
+    }
     final intent = _visionCommitIntent(
-      visionRequestId,
+      requestId,
       date,
       mealType,
       [
@@ -80,24 +215,70 @@ extension MealRepositoryVisionCommits on MealRepository {
       ],
       false,
       itemGramModes: [for (final item in items) item.quantityInGrams],
+      receiptNamespace: receiptNamespace,
+      approvedScoopDigests: approvedScoopDigests,
+      documentedCups: documentedCups,
     )!;
     return _database.transaction(() async {
+      requireCurrent();
       final prior = await _visionCommittedMealId(intent);
+      requireCurrent();
       if (prior != null) return prior;
       final mealId = await createMeal(
         date: date,
         name: mealType,
         type: mealType,
       );
-      for (final item in items) {
+      for (final (index, item) in items.indexed) {
+        requireCurrent();
+        if (approvedScoopDigests[index] case final String expected) {
+          final food = await _activeFood(item.foodId);
+          final scoop = await _approvedVoiceScoop(food, isCurrent!);
+          if (scoop == null ||
+              scoop.approvalDigest != expected ||
+              item.quantityInGrams != scoop.quantityInGrams ||
+              item.quantity != (scoop.quantityInGrams ? scoop.grams : 1)) {
+            throw StateError(
+              'The approved scoop for the selected food changed.',
+            );
+          }
+          requireCurrent();
+        }
+        final cup = documentedCups[index];
+        if (cup != null) {
+          final food = await _activeFood(item.foodId);
+          final current = await readDocumentedCup!(food);
+          final reviewed = cup.serving;
+          if (current == null ||
+              current.foodId != reviewed.foodId ||
+              current.foodName != reviewed.foodName ||
+              current.foodSource != reviewed.foodSource ||
+              current.catalogVersion != reviewed.catalogVersion ||
+              current.measure.id != reviewed.measure.id ||
+              current.measure.label != reviewed.measure.label ||
+              current.measure.grams != reviewed.measure.grams ||
+              current.measure.amount != 1 ||
+              current.measure.unit != 'cup' ||
+              reviewed.measure.unit != 'cup' ||
+              !item.quantityInGrams ||
+              item.quantity != cup.count * current.measure.grams) {
+            throw StateError(
+              'The documented cup for the selected food changed.',
+            );
+          }
+          requireCurrent();
+        }
         await addMealItem(
           mealId: mealId,
           foodId: item.foodId,
           quantity: item.quantity,
           quantityInGrams: item.quantityInGrams,
+          documentedCount: cup,
         );
       }
+      requireCurrent();
       await _saveVisionCommitReceipt(intent, mealId);
+      requireCurrent();
       return mealId;
     });
   }

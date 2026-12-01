@@ -212,11 +212,17 @@ void main() {
     expect(foodClient, contains("'query': normalizedQuery"));
     expect(foodGateway, contains('readBoundedJsonObject(request)'));
     expect(foodGateway, contains('const body = boundedBody.value'));
+    expect(foodGateway, contains('const details = body.mode === "details"'));
     expect(
       foodGateway,
-      contains('const query = text(body.query).replace(/\\s+/g, " ")'),
+      contains(
+        r'const query = details ? "" : text(body.query).replace(/\s+/g, " ")',
+      ),
     );
-    expect(foodGateway, contains('query.length < 2 || query.length > 120'));
+    expect(
+      foodGateway,
+      contains('if (!details && (query.length < 2 || query.length > 120))'),
+    );
     expect(foodGateway, contains('api.nal.usda.gov/fdc/v1/foods/search'));
     expect(foodGateway, isNot(contains('search_history')));
 
@@ -463,7 +469,13 @@ void main() {
       mealConsent,
       contains("mealVisionConsentPurpose = 'meal_vision_ai'"),
     );
-    expect(mealConsent, contains('Nothing is logged until you confirm'));
+    expect(
+      mealConsent,
+      contains(
+        'BIL adds food to your diary only after you confirm the suggestions.',
+      ),
+    );
+    expect(mealConsent, contains('Allow photo uploads'));
     expect(mealServer, contains('meal_vision_ai_consent_required'));
     expect(
       mealServer.indexOf('meal_vision_ai_consent_required'),

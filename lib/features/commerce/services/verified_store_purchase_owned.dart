@@ -23,9 +23,11 @@ extension _OwnedStorePurchase on VerifiedStorePurchaseService {
     _entitlementRefreshGeneration++;
     _clearEntitlement();
     _clearPurchaseInitiation();
+    _verifiedPendingReplayKeys.clear();
     _pendingVerifiedFinishes.clear();
     _unresolvedVerificationReceipts.clear();
     _ownershipRejectedReceipts.clear();
+    _reportedMarketMismatch = null;
     _unresolvedReceiptOverflow = false;
     _failedSubscriptionProductId = null;
     ownershipConflictProductId = null;
@@ -42,7 +44,8 @@ extension _OwnedStorePurchase on VerifiedStorePurchaseService {
     notifyListeners();
   }
 
-  String? _ownershipReplayKey(PurchaseDetails purchase) {
+  // Native callback status is not part of the signed receipt's identity.
+  String? _receiptAuthorityKey(PurchaseDetails purchase) {
     final owner = _currentStoreOwnerId();
     if (owner == null) return null;
     return storeReceiptReplayKey(
@@ -56,7 +59,7 @@ extension _OwnedStorePurchase on VerifiedStorePurchaseService {
   }
 
   void _rememberOwnershipRejection(PurchaseDetails purchase) {
-    final key = _ownershipReplayKey(purchase);
+    final key = _receiptAuthorityKey(purchase);
     if (key == null) return;
     if (_ownershipRejectedReceipts.length >=
         VerifiedStorePurchaseService._maximumFailedTransactionCooldowns) {

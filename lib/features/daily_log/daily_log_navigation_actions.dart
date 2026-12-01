@@ -3,12 +3,17 @@ part of 'daily_log_page.dart';
 extension _DailyLogNavigationActions on _DailyLogPageState {
   Widget _buildDateNavigator(
     DateTime date,
+    DateTime today,
     bool mutationBusy,
     DateTime latestPlannableDate,
-  ) => DiaryDateNavigator(
+  ) => DiaryCalendarNavigation(
+    lastDate: latestPlannableDate,
+    busy: mutationBusy,
     date: date,
+    today: today,
     arabic: _arabic,
     todayHeader: true,
+    onProfile: () => GoRouter.maybeOf(context)?.push('/profile-settings'),
     onBack: mutationBusy
         ? null
         : () {
@@ -18,45 +23,16 @@ extension _DailyLogNavigationActions on _DailyLogPageState {
               context.go(widget.returnPath ?? '/dashboard');
             }
           },
-    onPrevious: mutationBusy
-        ? null
-        : () {
-            // Read the latest state at tap time. A fast
-            // double-tap must advance from the first
-            // tap, not from the date captured by the
-            // previous build.
-            final date = ref.read(selectedLogDateProvider);
-            ref.read(selectedLogDateProvider.notifier).state = date.subtract(
-              const Duration(days: 1),
-            );
-          },
-    onNext: date.isBefore(latestPlannableDate)
-        ? mutationBusy
-              ? null
-              : () {
-                  final date = ref.read(selectedLogDateProvider);
-                  ref.read(selectedLogDateProvider.notifier).state = date.add(
-                    const Duration(days: 1),
-                  );
-                }
-        : null,
-    onPick: mutationBusy
-        ? null
-        : () async {
-            final picked = await showBilCrystalDatePicker(
-              context: context,
-              initialDate: date,
-              firstDate: DateTime(2000),
-              lastDate: latestPlannableDate,
-            );
-            if (picked != null) {
-              ref.read(selectedLogDateProvider.notifier).state = picked;
-            }
-          },
   );
 
   void _returnFromSelectedFoodToSearch() {
     if (selectedFood == null) return;
+    if (selectedResultOffset > 0 && foodSearch.text.trim().isNotEmpty) {
+      pendingResultReturn = (
+        query: foodSearch.text.trim(),
+        offset: selectedResultOffset,
+      );
+    }
     _updateState(() {
       selectedFood = null;
       mealSearchActive = true;
@@ -101,9 +77,35 @@ extension _DailyLogNavigationActions on _DailyLogPageState {
       context.go(widget.returnPath ?? '/daily-log');
       return;
     }
+    final offset = diaryReturnOffset;
     _updateState(() {
       selectedFood = null;
       mealSearchActive = false;
+      diaryReturnOffset = null;
+    });
+    if (offset == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || mealSearchActive || !scrollController.hasClients) return;
+      final position = scrollController.position;
+      position.jumpTo(
+        offset
+            .clamp(position.minScrollExtent, position.maxScrollExtent)
+            .toDouble(),
+      );
+    });
+  }
+
+  void _openDiaryMeal(String type) {
+    if (!mealSearchActive && scrollController.hasClients) {
+      diaryReturnOffset = scrollController.offset;
+    }
+    _updateState(() {
+      mealType = type;
+      selectedFood = null;
+      selectedVoiceDraftRevision = null;
+      voiceDraft.invalidate();
+      mealSearchActive = true;
+      foodSearch.clear();
     });
   }
 
@@ -162,7 +164,7 @@ extension _DailyLogNavigationActions on _DailyLogPageState {
         case 'barcode':
           await _scanBarcode();
         case 'voice':
-          await _captureMealVoice();
+          await _captureMealPhrase();
         case 'photo':
           await _analyzeMealImage(directCamera: widget.directPhotoCapture);
         case 'recovered-photo':
@@ -273,9 +275,18 @@ extension _DailyLogNavigationActions on _DailyLogPageState {
   }
 }
 
+final _groupedDiaryQuantity = RegExp(
+  r'^[+-]?[0-9٠-٩۰-۹]{1,3}(?:٬[0-9٠-٩۰-۹]{3})+(?:[.,٫][0-9٠-٩۰-۹]+)?$',
+);
+
 double? _parsePositiveQuantity(String raw) {
-  final value = double.tryParse(raw.replaceAll(',', '.'));
-  if (value == null || !value.isFinite || value < 0.1 || value > 100000) {
+  // The shared normalizer strips Arabic thousands separators. Check their
+  // placement first so a malformed grouping cannot silently change quantity.
+  if (raw.contains('٬') && !_groupedDiaryQuantity.hasMatch(raw.trim())) {
+    return null;
+  }
+  final value = parseNutritionNumber(raw);
+  if (value == null || value < 0.1 || value > 100000) {
     return null;
   }
   return value;

@@ -1,4 +1,5 @@
 import 'package:body_intelligence_log/features/community/presentation/community_report_sheet.dart';
+import 'package:body_intelligence_log/features/community/presentation/community_report_receipt_copy.dart';
 import 'package:body_intelligence_log/shared/widgets/bil_report_reason_option.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,6 +44,18 @@ void main() {
         await tester.pumpAndSettle();
         await tester.ensureVisible(
           find.byKey(const Key('community-report-note')),
+        );
+        final disclosure = find.byKey(
+          const Key('community-report-note-disclosure'),
+        );
+        expect(
+          tester.widget<Text>(disclosure).data ==
+              CommunityReportReceiptCopy.retainedNote,
+          const {
+            CommunityReportTarget.comment,
+            CommunityReportTarget.reply,
+            CommunityReportTarget.circle,
+          }.contains(target),
         );
         await tester.enterText(
           find.byKey(const Key('community-report-note')),

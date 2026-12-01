@@ -40,6 +40,7 @@ Future<bool?> showQuickMacroEntryDialog({
   required String mealLabel,
   required Future<void> Function(QuickMacroDraft draft) onSave,
   TimeOfDay? initialTime,
+  bool requireCalories = false,
 }) {
   return showDialog<bool>(
     context: context,
@@ -49,6 +50,7 @@ Future<bool?> showQuickMacroEntryDialog({
       mealLabel: mealLabel,
       onSave: onSave,
       initialTime: initialTime,
+      requireCalories: requireCalories,
     ),
   );
 }
@@ -58,6 +60,7 @@ class _QuickMacroEntryDialog extends StatefulWidget {
     required this.copy,
     required this.mealLabel,
     required this.onSave,
+    required this.requireCalories,
     this.initialTime,
   });
 
@@ -65,6 +68,7 @@ class _QuickMacroEntryDialog extends StatefulWidget {
   final String mealLabel;
   final Future<void> Function(QuickMacroDraft draft) onSave;
   final TimeOfDay? initialTime;
+  final bool requireCalories;
 
   @override
   State<_QuickMacroEntryDialog> createState() => _QuickMacroEntryDialogState();
@@ -91,9 +95,15 @@ class _QuickMacroEntryDialogState extends State<_QuickMacroEntryDialog> {
     final mealLabel = widget.mealLabel;
     final onSave = widget.onSave;
     final dialogContext = context;
-    String? validateNumber(String? raw, double maximum) {
+    String? validateNumber(
+      String? raw,
+      double maximum, {
+      bool mandatory = false,
+    }) {
       final normalized = canonicalNutritionNumberInput(raw ?? '');
-      if (normalized.isEmpty) return null;
+      if (normalized.isEmpty) {
+        return mandatory ? copy('Required', 'مطلوب') : null;
+      }
       final parsed = double.tryParse(normalized);
       if (parsed == null ||
           !parsed.isFinite ||
@@ -104,20 +114,65 @@ class _QuickMacroEntryDialogState extends State<_QuickMacroEntryDialog> {
       return null;
     }
 
-    final fields = <({String label, double max, int i, String suffix})>[
-      (label: copy('Calories', 'السعرات'), max: 10000, i: 0, suffix: 'kcal'),
-      (label: copy('Protein', 'البروتين'), max: 2000, i: 1, suffix: 'g'),
-      (
-        label: copy('Carbohydrates', 'الكربوهيدرات'),
-        max: 2000,
-        i: 2,
-        suffix: 'g',
-      ),
-      (label: copy('Fat', 'الدهون'), max: 2000, i: 3, suffix: 'g'),
+    final calories = (
+      label: copy('Calories', 'السعرات'),
+      max: 10000.0,
+      i: 0,
+      suffix: 'kcal',
+    );
+    final protein = (
+      label: copy('Protein', 'البروتين'),
+      max: 2000.0,
+      i: 1,
+      suffix: 'g',
+    );
+    final carbohydrate = (
+      label: copy('Carbohydrates', 'الكربوهيدرات'),
+      max: 2000.0,
+      i: 2,
+      suffix: 'g',
+    );
+    final fat = (
+      label: widget.requireCalories
+          ? copy('Total fat', 'الدهون الكلية')
+          : copy('Fat', 'الدهون'),
+      max: 2000.0,
+      i: 3,
+      suffix: 'g',
+    );
+    final fields = [
+      calories,
+      if (widget.requireCalories) ...[
+        fat,
+        carbohydrate,
+        protein,
+      ] else ...[
+        protein,
+        carbohydrate,
+        fat,
+      ],
     ];
+    bool fieldRequired(int index) => widget.requireCalories && index == 0;
+    final valid =
+        !widget.requireCalories ||
+        (fields.every(
+              (field) =>
+                  validateNumber(
+                    controllers[field.i].text,
+                    field.max,
+                    mandatory: fieldRequired(field.i),
+                  ) ==
+                  null,
+            ) &&
+            controllers.any(
+              (entry) =>
+                  (double.tryParse(canonicalNutritionNumberInput(entry.text)) ??
+                      0) >
+                  0,
+            ));
 
     Future<void> save() async {
-      if (saving || !mounted) return;
+      if (saving || !mounted || !valid) return;
       if (!formKey.currentState!.validate()) return;
       final known = controllers
           .map((entry) => entry.text.trim().isNotEmpty)
@@ -237,19 +292,25 @@ class _QuickMacroEntryDialogState extends State<_QuickMacroEntryDialog> {
                             key: Key('quick-macro-field-${field.i}'),
                             controller: controllers[field.i],
                             enabled: !saving,
+                            onChanged: widget.requireCalories
+                                ? (_) => setState(() {})
+                                : null,
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
-                            textInputAction: field.i == 3
+                            textInputAction: field.i == fields.last.i
                                 ? TextInputAction.done
                                 : TextInputAction.next,
                             onFieldSubmitted: (_) {
-                              if (field.i < 3) {
+                              if (field.i != fields.last.i) {
                                 FocusScope.of(context).nextFocus();
                               }
                             },
                             decoration: InputDecoration(
                               labelText: field.label,
+                              helperText: fieldRequired(field.i)
+                                  ? copy('Required', 'مطلوب')
+                                  : null,
                               suffixText: field.suffix,
                               filled: true,
                               fillColor: scheme.surface.withValues(alpha: .82),
@@ -257,7 +318,14 @@ class _QuickMacroEntryDialogState extends State<_QuickMacroEntryDialog> {
                                 borderRadius: BorderRadius.circular(16),
                               ),
                             ),
-                            validator: (raw) => validateNumber(raw, field.max),
+                            autovalidateMode: widget.requireCalories
+                                ? AutovalidateMode.onUserInteraction
+                                : AutovalidateMode.disabled,
+                            validator: (raw) => validateNumber(
+                              raw,
+                              field.max,
+                              mandatory: fieldRequired(field.i),
+                            ),
                           ),
                         ),
                       _InfoTile(
@@ -301,11 +369,27 @@ class _QuickMacroEntryDialogState extends State<_QuickMacroEntryDialog> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: FilledButton(
-                              onPressed: saving ? null : save,
+                              key: const Key('quick-macro-confirm'),
+                              onPressed: saving || !valid ? null : save,
                               child: saving
                                   ? const SizedBox.square(
                                       dimension: 20,
                                       child: BilFeatureWelcomeStatus(),
+                                    )
+                                  : widget.requireCalories
+                                  ? Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        const Icon(
+                                          Icons.check_rounded,
+                                          size: 18,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Flexible(
+                                          child: Text(copy('Add', 'إضافة')),
+                                        ),
+                                      ],
                                     )
                                   : Text(copy('Add', 'إضافة')),
                             ),

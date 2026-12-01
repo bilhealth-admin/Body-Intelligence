@@ -43,6 +43,54 @@ void main() {
     },
   );
 
+  test('inactive restore outcomes stay distinct in all 25 locales', () {
+    for (final locale in AppLocalizations.supportedLocales) {
+      final tag = locale.toLanguageTag();
+      final outcomes = {
+        for (final key in const ['restore_expired', 'restore_inactive'])
+          key: BilStoreCopy.text(tag, key),
+      };
+      expect(outcomes.values.toSet(), hasLength(2), reason: tag);
+      for (final outcome in outcomes.entries) {
+        expect(outcome.value, isNotEmpty, reason: '$tag:${outcome.key}');
+        expect(outcome.value, isNot(outcome.key), reason: tag);
+        expect(
+          outcome.value,
+          isNot(BilStoreCopy.text(tag, 'restore_none')),
+          reason: '$tag:${outcome.key}',
+        );
+        if (locale.languageCode != 'en') {
+          expect(
+            outcome.value,
+            isNot(BilStoreCopy.text('en', outcome.key)),
+            reason: '$tag:${outcome.key}',
+          );
+        }
+      }
+    }
+  });
+
+  test(
+    'busy Restore has a localized actionable explanation in all 25 locales',
+    () {
+      for (final locale in AppLocalizations.supportedLocales) {
+        final tag = locale.toLanguageTag();
+        final message = BilStoreCopy.text(tag, 'restore_blocked_busy');
+        expect(message, isNotEmpty, reason: tag);
+        expect(message, isNot('restore_blocked_busy'), reason: tag);
+        expect(message, isNot(BilStoreCopy.text(tag, 'restore_checking')));
+        if (locale.languageCode != 'en') {
+          expect(
+            message,
+            isNot(BilStoreCopy.text('en', 'restore_blocked_busy')),
+          );
+        } else {
+          expect(message, contains('transaction'));
+        }
+      }
+    },
+  );
+
   test('settled verification is localized in every supported locale', () {
     const key = 'purchase_verified';
     final english = BilStoreCopy.text('en', key);

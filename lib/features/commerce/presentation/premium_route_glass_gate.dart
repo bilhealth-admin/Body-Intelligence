@@ -3,7 +3,6 @@ import 'package:body_intelligence_log/shared/widgets/bil_crystal_arrow.dart';
 import '../../../shared/widgets/bil_pearl_material.dart';
 import '../../../shared/widgets/bil_navigation_feedback.dart';
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/theme/bil_flagship_tokens.dart';
 import '../../../app/theme/bil_pearl_finish.dart';
 import '../../../shared/widgets/bil_coach_identity.dart';
 import '../../auth/auth_entry_locale_copy.dart';
@@ -23,13 +23,14 @@ import '../providers/store_renewal_recheck_provider.dart';
 import '../domain/subscription_state.dart';
 import '../providers/commerce_providers.dart';
 import 'bil_store_copy.dart';
-import 'premium_crown_emblem.dart';
+import 'store_hero_backdrop.dart';
 
 part 'premium_route_glass_gate_components.dart';
 part 'premium_route_google_renewal_surface.dart';
 part 'premium_route_access_surfaces.dart';
 part 'premium_route_ai_credit_surface.dart';
 part 'premium_route_glass_gate_card.dart';
+part 'premium_feature_upgrade_preview_sheet.dart';
 
 enum PremiumGateFeature {
   premium,
@@ -51,7 +52,7 @@ enum PremiumGateFeature {
   community,
 }
 
-bool _verifiedSubscriptionAllowsFeature(
+bool verifiedSubscriptionAllowsFeature(
   SubscriptionState? state,
   PremiumGateFeature feature,
 ) =>
@@ -185,7 +186,7 @@ class _PremiumRouteGateContents extends ConsumerWidget {
     }
     final hasAccess = isAiCoach
         ? creditAccess
-        : _verifiedSubscriptionAllowsFeature(state, feature);
+        : verifiedSubscriptionAllowsFeature(state, feature);
     if (hasAccess) return child;
 
     final content = _contentFor(context, feature);
@@ -198,33 +199,68 @@ class _PremiumRouteGateContents extends ConsumerWidget {
         : storefrontPlan == CommercePlan.premiumAiCoach
         ? 'BIL PREMIUM AI COACH'
         : 'BIL PREMIUM';
+    final sheet = LayoutBuilder(
+      builder: (context, constraints) {
+        final reduceMotion = MediaQuery.disableAnimationsOf(context);
+        return ClipRect(
+          child: Align(
+            alignment: Alignment.center,
+            child: TweenAnimationBuilder<double>(
+              key: ValueKey(feature),
+              tween: Tween(begin: reduceMotion ? 1 : 0, end: 1),
+              duration: reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 320),
+              curve: Curves.easeOutCubic,
+              builder: (_, progress, child) => Transform.translate(
+                offset: Offset(0, constraints.maxHeight * (1 - progress)),
+                child: child,
+              ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 12,
+                ),
+                child: _PremiumGateCard(
+                  feature: feature,
+                  tier: tier,
+                  title: content.title,
+                  body: content.body,
+                  benefits: content.benefits,
+                  action: isAiCoach
+                      ? context.strings.text('Get AI Boost')
+                      : BilStoreCopy.text(storeLocale, 'plans'),
+                  secondaryAction: isAiCoach
+                      ? context.strings.text('Log food')
+                      : null,
+                  loading: loading,
+                  compact: constraints.maxHeight < 700,
+                  isDark: isDark,
+                  onPressed: () => context.push(
+                    isAiCoach
+                        ? '/plans?focus=boost'
+                        : '/plans?focus=subscription',
+                  ),
+                  onSecondaryPressed: isAiCoach
+                      ? () => context.go('/daily-log?foodLog=1')
+                      : null,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
     return _PremiumRoutePageFrame(
       title: _featureName(context, feature),
       returnToDashboard: isAiCoach,
-      child: LayoutBuilder(
-        builder: (context, constraints) => Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: _PremiumGateCard(
-              tier: tier,
-              title: content.title,
-              body: content.body,
-              benefits: content.benefits,
-              action: isAiCoach
-                  ? context.strings.text('Get AI Boost')
-                  : BilStoreCopy.text(storeLocale, 'plans'),
-              secondaryAction: null,
-              loading: loading,
-              compact: constraints.maxHeight < 700,
-              isDark: isDark,
-              showCoach: isAiCoach,
-              onPressed: () => context.push(
-                isAiCoach ? '/plans?focus=boost' : '/plans?focus=subscription',
-              ),
-              onSecondaryPressed: null,
-            ),
-          ),
-        ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const StoreHeroBackdrop(key: ValueKey('premium-feature-plans-film')),
+          const ColoredBox(color: Color(0x4D06121D)),
+          sheet,
+        ],
       ),
     );
   }

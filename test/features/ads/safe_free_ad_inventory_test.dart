@@ -26,7 +26,7 @@ void main() {
 
       expect(anchorFiles, {
         'lib/features/dashboard/widgets/dashboard_reference_phone.dart',
-        'lib/features/daily_log/daily_log_page.dart',
+        'lib/features/daily_log/daily_log_page_layout.dart',
         'lib/features/history/progress_page.dart',
         'lib/features/settings/settings_page.dart',
         'lib/features/wellness/presentation/wellness_library_page.dart',
@@ -141,20 +141,52 @@ void main() {
           ),
         ),
       );
-      // A canonical Free result retains its store-terminal evidence, while
-      // inactive/expired observations also retain renewal metadata. Neither
-      // adds a paid entitlement or turns offline fallback into verified Free.
+      // Canonical Free is store-terminal only after the typed provider and
+      // lifecycle guards. An unavailable independent grant keeps the result
+      // unverified even when the store's negative observation is known.
+      final providerGuard = repository.indexOf(
+        'if (provider == null || lifecycle == null)',
+        subscriptionQuery,
+      );
+      final canonicalFreeStart = repository.indexOf(
+        'if (plan == CommercePlan.free) {',
+        providerGuard,
+      );
+      final canonicalFreeEnd = repository.indexOf(
+        'if (!lifecycle.mayGrantPaidAccess) {',
+        canonicalFreeStart,
+      );
+      expect(providerGuard, greaterThan(subscriptionQuery));
+      expect(canonicalFreeStart, greaterThan(providerGuard));
+      expect(canonicalFreeEnd, greaterThan(canonicalFreeStart));
+      final canonicalFree = repository.substring(
+        canonicalFreeStart,
+        canonicalFreeEnd,
+      );
       expect(
-        repository,
+        repository.substring(providerGuard, canonicalFreeStart),
+        contains('authority: EntitlementAuthority.localDefault'),
+      );
+      expect(
+        canonicalFree,
         contains(
           RegExp(
-            r'_remember\(\s*user\.id,\s*_verifiedFree\(\s*'
-            r'verifiedAt:\s*verifiedAt,\s*serverRevision:\s*revision,\s*storeDefinitive:\s*'
-            r"providerValue\s*==\s*'google'\s*\|\|\s*"
-            r"providerValue\s*==\s*'apple',\s*\),\s*now,\s*\)",
+            r'await\s+_remember\(\s*user\.id,\s*_verifiedFree\(\s*'
+            r'verifiedAt:\s*verifiedAt,\s*serverRevision:\s*revision,\s*'
+            r'storeDefinitive:\s*true,\s*\),\s*now,\s*\)',
           ),
         ),
       );
+      expect(
+        canonicalFree,
+        contains(
+          RegExp(
+            r'return\s+closedTestReadFailed\s*\?\s*'
+            r'unresolvedAfterStoreDenial\(SubscriptionLifecycle\.inactive\)',
+          ),
+        ),
+      );
+      // Inactive store observations also retain renewal metadata.
       expect(
         repository,
         contains(

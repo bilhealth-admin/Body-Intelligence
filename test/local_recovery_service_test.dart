@@ -4,6 +4,7 @@ import 'package:body_intelligence_log/app/services/local_recovery_service.dart';
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/repositories/preferences_repository.dart';
 import 'package:body_intelligence_log/data/repositories/user_profile_repository.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -43,6 +44,14 @@ void main() {
     'reset creates a valid snapshot and restore returns local data',
     () async {
       await seedUser();
+      await database
+          .into(database.bodyMeasurementEntries)
+          .insert(
+            BodyMeasurementEntriesCompanion.insert(
+              dayKey: '2026-11-27',
+              waistCm: const Value(82.5),
+            ),
+          );
       final service = LocalRecoveryService(
         database,
         directoryResolver: () async => recoveryDirectory,
@@ -50,11 +59,20 @@ void main() {
 
       await service.resetWithRecovery();
       expect(await database.select(database.userProfile).get(), isEmpty);
+      expect(
+        await database.select(database.bodyMeasurementEntries).get(),
+        isEmpty,
+      );
       expect(await service.hasValidSnapshot(), isTrue);
 
       await service.restore();
       final profile = await database.select(database.userProfile).getSingle();
       expect(profile.currentWeight, 94);
+      final measurement = await database
+          .select(database.bodyMeasurementEntries)
+          .getSingle();
+      expect(measurement.dayKey, '2026-11-27');
+      expect(measurement.waistCm, 82.5);
       expect(await PreferencesRepository(database).get('displayName'), 'Kadem');
       expect(
         await PreferencesRepository(database).get('forceOnboarding'),

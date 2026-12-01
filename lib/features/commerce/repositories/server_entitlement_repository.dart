@@ -446,10 +446,20 @@ final class ServerEntitlementRepository {
         // paid proof or its already-verified next period.
         return await fallback(user.id, now);
       }
+      // Only ordinary reads accept the legacy Free mirror's inactive value.
+      final rawLifecycle = '${row['lifecycle']}';
+      final lifecycle =
+          explicitCheckoutRead == null &&
+              plan == CommercePlan.free &&
+              rawLifecycle == 'inactive'
+          ? SubscriptionLifecycle.inactive
+          : _lifecycleOrNull(rawLifecycle);
+      if (provider == null || lifecycle == null) {
+        // An unreadable store row cannot erase or out-rank verified proof.
+        return await fallback(user.id, now);
+      }
       if (explicitCheckoutRead != null &&
-          (providerValue != 'apple' && providerValue != 'google' ||
-              _lifecycleOrNull('${row['lifecycle']}') == null ||
-              revision == null ||
+          (revision == null ||
               const ['started_at', 'expires_at', 'grace_period_ends_at'].any(
                 (key) =>
                     row[key] != null &&
@@ -494,16 +504,14 @@ final class ServerEntitlementRepository {
                 _verifiedFree(
                   verifiedAt: verifiedAt,
                   serverRevision: revision,
-                  storeDefinitive:
-                      providerValue == 'google' || providerValue == 'apple',
+                  storeDefinitive: true,
                 ),
                 now,
               )
             : _verifiedFree(
                 verifiedAt: verifiedAt,
                 serverRevision: revision,
-                storeDefinitive:
-                    providerValue == 'google' || providerValue == 'apple',
+                storeDefinitive: true,
               );
         return closedTestReadFailed
             ? unresolvedAfterStoreDenial(SubscriptionLifecycle.inactive)
@@ -511,8 +519,6 @@ final class ServerEntitlementRepository {
             ? denied
             : withClosed(user.id, denied);
       }
-      final lifecycle = _lifecycleOrNull('${row['lifecycle']}');
-      if (lifecycle == null) return await fallback(user.id, now);
       if (!lifecycle.mayGrantPaidAccess) {
         // A verified terminal response always retires scheduled activation,
         // including when an independent grant cannot currently be read.
@@ -534,7 +540,6 @@ final class ServerEntitlementRepository {
       final gracePeriodEndsAt = DateTime.tryParse(
         '${row['grace_period_ends_at']}',
       )?.toUtc();
-      if (provider == null) return await fallback(user.id, now);
       final accessBoundary = lifecycle == SubscriptionLifecycle.gracePeriod
           ? gracePeriodEndsAt
           : expiresAt;

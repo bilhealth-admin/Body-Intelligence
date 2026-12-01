@@ -1,5 +1,6 @@
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/database/database_scope.dart';
+import 'package:body_intelligence_log/data/database/food_basis_evidence.dart';
 import 'package:body_intelligence_log/data/repositories/food_repository.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/food_v2/coach_food_v2.dart';
 import 'package:body_intelligence_log/features/intelligence_center/media_bridge/coach_media_catalog_entry.dart';
@@ -397,17 +398,19 @@ void main() {
         database.foods,
       )..where((table) => table.id.equals(row.id))).getSingle();
       final actual = _entry(persisted)!;
+      final basis = FoodBasisEvidence.read(persisted, ownerKey: _ownerKey);
+      expect(basis.isCatalog, isTrue);
       expect(actual.row.id, row.id);
-      expect(
-        actual.food.identity,
-        'local-food:synthetic-installed-catalog-record',
-      );
+      expect(actual.food.toJson(), basis.snapshot!.toJson());
+      expect(actual.food.identity, 'synthetic-installed-catalog-record');
+      expect(actual.food.identity, persisted.uuid);
       expect(actual.food.basisGrams, 50);
       expect(actual.food.nutrients[FoodNutrient.calories], 120);
       expect(actual.food.nutrients[FoodNutrient.fiber], 0);
       expect(actual.food.nutrients[FoodNutrient.protein], isNull);
       expect(actual.food.nutrients[FoodNutrient.sodium], isNull);
-      expect(actual.food.source.ref, contains('source:bil-mobile-catalog'));
+      expect(actual.food.source.ref, 'bil-mobile-catalog');
+      expect(actual.food.source.kind, CoachFoodSourceKind.reference);
       expect(actual.unitRule, isNull);
       expect(await database.select(database.mealItems).get(), isEmpty);
       expect(await database.select(database.meals).get(), isEmpty);

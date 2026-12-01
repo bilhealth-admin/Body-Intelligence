@@ -10,8 +10,14 @@ extension VerifiedAndroidCheckoutRecovery on VerifiedStorePurchaseService {
         messageCode == 'purchase_status_unknown';
   }
 
-  String? get presentationMessageCode =>
-      hasAndroidCheckoutFailure ? 'purchase_failed' : messageCode;
+  String? get presentationMessageCode {
+    if (!hasAndroidCheckoutFailure) return messageCode;
+    // Play can report a cancellation without a SKU or receipt. Keep the
+    // recovery guard, but do not present that choice as a store failure.
+    return _androidCheckoutAttempt!.cancelled
+        ? 'purchase_cancelled'
+        : 'purchase_failed';
+  }
 
   void _armAndroidCheckout(
     StoreAccountSnapshot visit,

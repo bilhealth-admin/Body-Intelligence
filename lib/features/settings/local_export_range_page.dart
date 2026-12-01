@@ -35,11 +35,12 @@ class LocalExportRangePage extends ConsumerStatefulWidget {
 }
 
 class _LocalExportRangePageState extends ConsumerState<LocalExportRangePage> {
-  static const _allDatasets = <String>{
+  static const _defaultDatasets = <String>{
     'progress',
     'meal_nutrition',
     'exercise_notes',
   };
+  static const _allDatasets = {..._defaultDatasets, 'meal_summaries'};
 
   DateTime? from;
   DateTime? to;
@@ -67,7 +68,7 @@ class _LocalExportRangePageState extends ConsumerState<LocalExportRangePage> {
             requested.isNotEmpty &&
             requested.every(_allDatasets.contains)
         ? Set<String>.of(requested)
-        : Set<String>.of(_allDatasets);
+        : Set<String>.of(_defaultDatasets);
     _identitySubscription = ref.listenManual(
       profileAuthIdentityProvider,
       _onIdentityChanged,
@@ -295,6 +296,12 @@ class _LocalExportRangePageState extends ConsumerState<LocalExportRangePage> {
       return;
     }
     if (datasets.isEmpty) return;
+    final portableDatabase = datasets.contains('meal_summaries')
+        ? ref.read(databaseProvider)
+        : null;
+    if (portableDatabase != null && portableDatabase.localOwnerId != _ownerId) {
+      return;
+    }
     setState(() => preparing = true);
     try {
       final ready = await _service.prepare(
@@ -303,6 +310,10 @@ class _LocalExportRangePageState extends ConsumerState<LocalExportRangePage> {
         datasets: Set<String>.of(datasets),
       );
       if (!mounted || !_isCurrentVisit(visit)) return;
+      if (portableDatabase != null &&
+          !identical(portableDatabase, ref.read(databaseProvider))) {
+        return;
+      }
       setState(() => prepared = ready);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -327,6 +338,10 @@ class _LocalExportRangePageState extends ConsumerState<LocalExportRangePage> {
   Future<void> _sharePrepared() async {
     final ready = prepared;
     if (ready == null || !_identityReady || preparing || sharing) return;
+    if (ready.datasets.contains('meal_summaries') &&
+        ref.read(databaseProvider).localOwnerId != _ownerId) {
+      return;
+    }
     final visit = _ownerVisit;
     setState(() => sharing = true);
     try {
@@ -358,6 +373,7 @@ class _LocalExportRangePageState extends ConsumerState<LocalExportRangePage> {
 String _datasetLabel(String dataset) => switch (dataset) {
   'progress' => 'Progress',
   'meal_nutrition' => 'Meal nutrition',
+  'meal_summaries' => 'Portable meal summaries',
   'exercise_notes' => 'Exercise notes',
   _ => dataset,
 };
@@ -380,6 +396,7 @@ const _localized = <String, Map<String, String>>{
     'Data included': 'Data included',
     'Progress': 'Progress',
     'Meal nutrition': 'Meal nutrition',
+    'Portable meal summaries': 'Portable meal summaries',
     'Exercise notes': 'Exercise notes',
     'Create CSV export': 'Create CSV export',
     'Export files are ready': 'Export files are ready',
@@ -406,6 +423,7 @@ const _localized = <String, Map<String, String>>{
     'Data included': 'البيانات المشمولة',
     'Progress': 'التقدم',
     'Meal nutrition': 'تغذية الوجبات',
+    'Portable meal summaries': 'ملخّصات الوجبات للنقل',
     'Exercise notes': 'ملاحظات التمرين',
     'Create CSV export': 'إنشاء تصدير CSV',
     'Export files are ready': 'ملفات التصدير جاهزة',
@@ -433,6 +451,7 @@ const _localized = <String, Map<String, String>>{
     'Data included': 'Données incluses',
     'Progress': 'Progression',
     'Meal nutrition': 'Nutrition des repas',
+    'Portable meal summaries': 'Résumés de repas transférables',
     'Exercise notes': 'Notes d’exercice',
     'Create CSV export': 'Créer l’export CSV',
     'Export files are ready': 'Les fichiers d’export sont prêts',
@@ -460,6 +479,7 @@ const _localized = <String, Map<String, String>>{
     'Data included': 'Datos incluidos',
     'Progress': 'Progreso',
     'Meal nutrition': 'Nutrición de comidas',
+    'Portable meal summaries': 'Resúmenes de comidas transferibles',
     'Exercise notes': 'Notas de ejercicio',
     'Create CSV export': 'Crear exportación CSV',
     'Export files are ready': 'Los archivos de exportación están listos',
@@ -487,6 +507,7 @@ const _localized = <String, Map<String, String>>{
     'Data included': 'Dahil edilen veriler',
     'Progress': 'İlerleme',
     'Meal nutrition': 'Öğün beslenmesi',
+    'Portable meal summaries': 'Aktarılabilir öğün özetleri',
     'Exercise notes': 'Egzersiz notları',
     'Create CSV export': 'CSV dışa aktarımı oluştur',
     'Export files are ready': 'Dışa aktarma dosyaları hazır',

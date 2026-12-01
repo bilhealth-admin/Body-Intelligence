@@ -19,6 +19,7 @@ class _CommunityPostDetailHeader extends StatelessWidget {
     required this.onShare,
     required this.onPostAction,
     required this.onToggleFollow,
+    required this.onAuthorProfileReturned,
     required this.repository,
     required this.ownerIsCurrent,
     this.ownerChanges,
@@ -41,6 +42,7 @@ class _CommunityPostDetailHeader extends StatelessWidget {
   final Future<void> Function(BuildContext) onShare;
   final ValueChanged<String> onPostAction;
   final VoidCallback onToggleFollow;
+  final VoidCallback onAuthorProfileReturned;
   final CommunityRepository repository;
   final ValueGetter<bool> ownerIsCurrent;
   final Listenable? ownerChanges;
@@ -53,40 +55,23 @@ class _CommunityPostDetailHeader extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              BilAccountAvatar(radius: 21, networkUrl: post.authorAvatarUrl),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      post.authorName ??
-                          communityText(context, 'BIL member', 'عضو BIL'),
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    if (post.authorHandle != null)
-                      Text(
-                        '@${post.authorHandle}',
-                        textDirection: TextDirection.ltr,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    if (authorMembershipTier case final tier?) ...[
-                      const SizedBox(height: 4),
-                      _CommunityMembershipTierChip(tier: tier, compact: true),
-                    ],
-                    Text(
-                      '${MaterialLocalizations.of(context).formatShortDate(post.createdAt.toLocal())} · ${TimeOfDay.fromDateTime(post.createdAt.toLocal()).format(context)}',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-              if (authorProfile case final profile?
-                  when profile.viewerFollows || profile.allowFollows)
+          _CommunityPostAuthorHeader(
+            post: post,
+            currentUserId: repository.currentUserId,
+            enabled: ownerIsCurrent(),
+            ownerIsCurrent: ownerIsCurrent,
+            membershipTier: authorMembershipTier,
+            detail: true,
+            onAuthorProfileReturned: onAuthorProfileReturned,
+            follow: switch (authorProfile) {
+              final profile?
+                  when profile.viewerFollows || profile.allowFollows =>
                 TextButton(
                   key: const Key('community-post-detail-follow'),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(44, 40),
+                    padding: const EdgeInsets.symmetric(horizontal: 7),
+                  ),
                   onPressed: followBusy ? null : onToggleFollow,
                   child: Text(
                     profile.viewerFollows
@@ -94,51 +79,36 @@ class _CommunityPostDetailHeader extends StatelessWidget {
                         : communityText(context, 'Follow', 'متابعة'),
                   ),
                 ),
-              bilPearlPopupMenuButton<String>(
-                key: const Key('community-post-detail-actions'),
-                enabled: !managingPost,
-                icon: const Icon(Icons.more_horiz_rounded),
-                onSelected: onPostAction,
-                itemBuilder: (context) => [
-                  if (post.authorId == repository.currentUserId)
-                    PopupMenuItem(
-                      value: 'delete',
-                      child: Text(communityText(context, 'Delete', 'حذف')),
-                    )
-                  else ...[
-                    PopupMenuItem(
-                      value: 'report',
-                      child: Text(communityText(context, 'Report', 'إبلاغ')),
-                    ),
-                    PopupMenuItem(
-                      value: 'block',
-                      child: Text(
-                        communityText(context, 'Block member', 'حظر العضو'),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ],
-          ),
-          if (post.locationLabel case final location?) ...[
-            const SizedBox(height: 8),
-            Row(
-              key: const Key('community-post-detail-location'),
-              children: [
-                const Icon(Icons.location_on_outlined, size: 18),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    location,
-                    style: Theme.of(context).textTheme.bodySmall,
+              _ => null,
+            },
+            menu: bilPearlPopupMenuButton<String>(
+              key: const Key('community-post-detail-actions'),
+              enabled: !managingPost,
+              icon: const Icon(Icons.more_horiz_rounded),
+              onSelected: onPostAction,
+              itemBuilder: (context) => [
+                if (post.authorId == repository.currentUserId)
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Text(communityText(context, 'Delete', 'حذف')),
+                  )
+                else ...[
+                  PopupMenuItem(
+                    value: 'report',
+                    child: Text(communityText(context, 'Report', 'إبلاغ')),
                   ),
-                ),
+                  PopupMenuItem(
+                    value: 'block',
+                    child: Text(
+                      communityText(context, 'Block member', 'حظر العضو'),
+                    ),
+                  ),
+                ],
               ],
             ),
-          ],
+          ),
           if (post.hasImage) ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: 10),
             _CommunityFeedImage(post: post),
           ],
           const SizedBox(height: 14),

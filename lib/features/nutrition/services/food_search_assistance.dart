@@ -4,6 +4,9 @@ import 'food_multilingual_lexicon.dart';
 class FoodSearchAssistance {
   const FoodSearchAssistance();
 
+  // Dry rice is uncooked grain. Keep the equivalence specific to rice.
+  static const _dryRiceVariants = ['rice raw', 'rice uncooked', 'rice dry'];
+
   static const Map<String, List<String>> _queryExpansions =
       <String, List<String>>{
         "دجاج": <String>["chicken", "poultry"],
@@ -28,9 +31,14 @@ class FoodSearchAssistance {
         "فيليه": <String>["fillet"],
         "نيء": <String>["raw"],
         "ني": <String>["raw"],
+        "نيئ": <String>["raw"],
+        "نيئة": <String>["raw"],
         "مطبوخ": <String>["cooked"],
+        "مطبوخة": <String>["cooked"],
         "مطهو": <String>["cooked"],
+        "مطهوة": <String>["cooked"],
         "مسلوق": <String>["boiled"],
+        "مسلوقة": <String>["boiled"],
         "مشوي": <String>["grilled", "roasted"],
         "مقلي": <String>["fried"],
         "مخبوز": <String>["baked"],
@@ -55,6 +63,8 @@ class FoodSearchAssistance {
         "حليب": <String>["milk"],
         "لبن": <String>["milk", "yogurt"],
         "زبادي": <String>["yogurt"],
+        "يوناني": <String>["greek"],
+        "يونانية": <String>["greek"],
         "جبن": <String>["cheese"],
         "جبنة": <String>["cheese"],
         "قريش": <String>["cottage cheese"],
@@ -66,9 +76,25 @@ class FoodSearchAssistance {
         "خالي الدسم": <String>["skim", "nonfat"],
         "قليل الدسم": <String>["low fat"],
         "كامل الدسم": <String>["whole milk", "full fat"],
+        "low fat milk": <String>["milk lowfat"],
+        "milk low fat": <String>["milk lowfat"],
+        "lowfat milk": <String>["milk lowfat"],
+        "full fat milk": <String>["whole milk"],
+        "milk full fat": <String>["whole milk"],
+        "حليب قليل الدسم": <String>["low fat milk", "milk lowfat"],
+        "الحليب قليل الدسم": <String>["low fat milk", "milk lowfat"],
+        "حليب كامل الدسم": <String>["whole milk"],
+        "الحليب كامل الدسم": <String>["whole milk"],
         "رز": <String>["rice"],
         "أرز": <String>["rice"],
         "ارز": <String>["rice"],
+        "أرز جاف": _dryRiceVariants,
+        "رز جاف": _dryRiceVariants,
+        "الأرز الجاف": _dryRiceVariants,
+        "الرز الجاف": _dryRiceVariants,
+        "dry rice": _dryRiceVariants,
+        "rice dry": _dryRiceVariants,
+        "uncooked rice": _dryRiceVariants,
         "بسمتي": <String>["basmati"],
         "شوفان": <String>["oat", "oats", "oatmeal"],
         "قمح": <String>["wheat"],
@@ -102,7 +128,14 @@ class FoodSearchAssistance {
         "خس": <String>["lettuce"],
         "جرجير": <String>["arugula"],
         "سبانخ": <String>["spinach"],
-        "ملوخية": <String>["jute leaves", "molokhia"],
+        "ملوخية": <String>["jute potherb", "jute leaves", "molokhia"],
+        "جوت": <String>["jute potherb"],
+        "ورق ملوخية": <String>["jute potherb"],
+        "أوراق ملوخية": <String>["jute potherb"],
+        "ورق الملوخية": <String>["jute potherb"],
+        "أوراق الملوخية": <String>["jute potherb"],
+        "ورق الجوت": <String>["jute potherb"],
+        "أوراق الجوت": <String>["jute potherb"],
         "بامية": <String>["okra"],
         "كوسا": <String>["zucchini"],
         "باذنجان": <String>["eggplant"],
@@ -173,6 +206,69 @@ class FoodSearchAssistance {
         "yogort": <String>["yogurt"],
         "potatoe": <String>["potato"],
       };
+
+  static final _normalizedQueryExpansions = {
+    for (final entry in _queryExpansions.entries)
+      FoodSearchNormalizer.normalize(entry.key): entry.value,
+  };
+
+  // Reviewed partial names retrieve the intended food while the user types.
+  static const _reviewedArabicPrefixes = {'بام': 'okra', 'خي': 'cucumber'};
+
+  /// Keeps the full typed food identity. A component of a dish is useful
+  /// for candidate retrieval, but it cannot stand in for the dish itself.
+  List<String> identityVariants(String query) {
+    final normalized = FoodSearchNormalizer.normalize(query);
+    if (normalized.isEmpty) return const [];
+
+    final variants = <String>{
+      normalized,
+      ...?_normalizedQueryExpansions[normalized],
+      if (_reviewedArabicPrefixes[normalized] case final concept?) concept,
+      ...FoodMultilingualLexicon.exactConcepts(normalized),
+    };
+    final tokens = normalized.split(' ');
+    final translated = <String>[];
+    for (var index = 0; index < tokens.length; index++) {
+      final token = tokens[index];
+      if (index + 1 < tokens.length) {
+        final phrase = '$token ${tokens[index + 1]}';
+        final concept = _identityConcepts(phrase).firstOrNull;
+        if (concept != null) {
+          translated.add(concept);
+          index++;
+          continue;
+        }
+      }
+      translated.add(_identityConcepts(token).firstOrNull ?? token);
+    }
+    variants.add(translated.join(' '));
+    return variants.toList(growable: false);
+  }
+
+  List<String> _identityConcepts(String normalized) {
+    final exact =
+        _normalizedQueryExpansions[normalized] ??
+        FoodMultilingualLexicon.exactConcepts(normalized);
+    if (exact.isNotEmpty ||
+        !normalized.startsWith('ال') ||
+        normalized.contains(' ')) {
+      return exact;
+    }
+    final withoutArticle = normalized.substring(2);
+    return _normalizedQueryExpansions[withoutArticle] ??
+        FoodMultilingualLexicon.exactConcepts(withoutArticle);
+  }
+
+  static const _preparationOnlyTerms = {
+    'raw',
+    'cooked',
+    'boiled',
+    'grilled',
+    'roasted',
+    'fried',
+    'baked',
+  };
 
   static const Map<String, String> _englishToArabic = <String, String>{
     "chicken": "دجاج",
@@ -307,29 +403,21 @@ class FoodSearchAssistance {
     if (normalized.isEmpty) {
       return const <String>[];
     }
-    final expanded = <String>{...FoodMultilingualLexicon.expand(normalized)};
-    final exact = _queryExpansions[normalized];
-    if (exact != null) {
-      expanded.addAll(exact);
-    }
-    final translated = <String>[];
-    var changed = false;
-    for (final token in normalized.split(RegExp(r'\s+'))) {
-      final values = _queryExpansions[token];
-      if (values == null || values.isEmpty) {
-        translated.add(token);
-      } else {
-        // Keep each authored concept available as a bounded fallback for a
-        // phrase that contains an extra/unknown word (for example
-        // "بطيخ الكيوي"). The full translated phrase remains in the set and
-        // is still preferred whenever the catalog has an exact match.
-        expanded.addAll(values);
-        translated.add(values.first);
-        changed = true;
+    final expanded = <String>{
+      ...identityVariants(normalized),
+      ...FoodMultilingualLexicon.expand(normalized),
+    };
+    final tokens = normalized.split(' ');
+    if (tokens.length > 1) {
+      // Component terms broaden retrieval, but a preparation word on its own
+      // can crowd out every matching ingredient before identity ranking.
+      for (final token in tokens) {
+        expanded.addAll(
+          _identityConcepts(
+            token,
+          ).where((term) => !_preparationOnlyTerms.contains(term)),
+        );
       }
-    }
-    if (changed) {
-      expanded.add(translated.join(' '));
     }
     final correction = correctionFor(normalized);
     if (correction != null) {
@@ -343,10 +431,12 @@ class FoodSearchAssistance {
     if (normalized.isEmpty) {
       return null;
     }
-    final exact = _queryExpansions[normalized];
+    final exact = _normalizedQueryExpansions[normalized];
     if (exact != null && exact.isNotEmpty && exact.first != normalized) {
       return exact.first;
     }
+    if (_reviewedArabicPrefixes.containsKey(normalized)) return null;
+
     String? best;
     var bestDistance = 99;
     for (final key in _queryExpansions.keys) {
@@ -373,7 +463,7 @@ class FoodSearchAssistance {
   String? explicitCorrectionFor(String query) {
     final normalized = FoodSearchNormalizer.normalize(query);
     if (normalized.isEmpty) return null;
-    final values = _queryExpansions[normalized];
+    final values = _normalizedQueryExpansions[normalized];
     if (values == null || values.isEmpty) return null;
     final correction = values.first.trim();
     return correction.isEmpty || correction == normalized ? null : correction;
@@ -423,7 +513,16 @@ class FoodSearchAssistance {
   }
 
   static const Map<String, String> _reviewedEnglishPhraseToArabic =
-      <String, String>{'turkey breast roasted': 'صدر ديك رومي مشوي'};
+      <String, String>{
+        'dates deglet noor': 'تمر دقلة نور',
+        'bananas raw': 'موز نيّئ',
+        'turkey breast roasted': 'صدر ديك رومي مشوي',
+        'jute potherb raw': 'أوراق ملوخية نيئة',
+        'jute potherb cooked boiled drained without salt':
+            'أوراق ملوخية مسلوقة ومصفّاة دون ملح',
+        'jute potherb cooked boiled drained with salt':
+            'أوراق ملوخية مسلوقة ومصفّاة مع الملح',
+      };
 
   static const Set<String> _englishStopWords = <String>{
     'a',

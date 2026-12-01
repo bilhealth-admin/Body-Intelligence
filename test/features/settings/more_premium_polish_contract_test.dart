@@ -1,8 +1,33 @@
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../visual_closure/visual_evidence_font.dart';
+
 void main() {
+  test('Arabic visual evidence supplies the native body text role', () {
+    final original = ThemeData.dark();
+    final native = MaterialBasedCupertinoThemeData(
+      materialTheme: original,
+    ).textTheme;
+    final themed = visualEvidenceTheme(
+      original,
+      fontFamily: 'NotoArabicEvidence',
+    );
+    final text = MaterialBasedCupertinoThemeData(
+      materialTheme: themed,
+    ).textTheme.textStyle;
+
+    expect(text, native.textStyle.copyWith(fontFamily: 'NotoArabicEvidence'));
+    expect(themed.brightness, Brightness.dark);
+    final latin = visualEvidenceTheme(original);
+    expect(
+      MaterialBasedCupertinoThemeData(materialTheme: latin).textTheme.textStyle,
+      native.textStyle,
+    );
+  });
+
   test('More premium polish preserves every registered destination', () {
     final source = [
       'lib/features/settings/settings_page.dart',
@@ -43,7 +68,14 @@ void main() {
     expect(source, isNot(contains('const Color(0xFF0869E8)')));
     expect(source, contains('minTileHeight: protectedEntry ? 60 : 54'));
     expect(source, contains('leading: showIcon'));
-    expect(source, contains('color: theme.colorScheme.surface'));
+    expect(
+      source,
+      contains('CupertinoColors.systemGroupedBackground.resolveFrom('),
+    );
+    expect(
+      source,
+      contains('CupertinoColors.secondarySystemGroupedBackground.resolveFrom('),
+    );
     expect(source, contains('elevation: 0'));
     // Verify the approved flat treatment rather than the retired filled badge.
     final flatIcon = File(
@@ -63,14 +95,18 @@ void main() {
     ]) {
       expect(flatIcon, isNot(contains(forbidden)), reason: forbidden);
     }
-    expect(source, contains('BorderRadius.circular(14)'));
+    expect(source, contains('BorderRadius.circular(12)'));
     expect(source, isNot(contains('fontWeight: FontWeight.w900')));
-    // The page heading now derives the active localized theme; row metrics
-    // below retain their separately approved restrained hierarchy.
-    expect(source, contains('bilPageHeadingStyle(context)'));
-    expect(source, contains('fontSize: 14,'));
-    expect(source, contains('fontSize: 15.5,'));
-    expect(source, contains('fontWeight: FontWeight.w400'));
+    expect(
+      source,
+      matches(
+        RegExp(
+          r"copy\('More'\),\s*style: _moreRowTitleStyle\(\s*context,?\s*\)"
+          r'\.copyWith\(fontWeight: FontWeight\.w700\)',
+        ),
+      ),
+    );
+    expect(source, contains('fontSize: 13,'));
     expect(source, contains('fontWeight: FontWeight.w600'));
     expect(source, contains('CommunityUnreadBadge'));
     expect(source, contains("'/community/messages'"));
@@ -87,12 +123,20 @@ void main() {
     final start = page.indexOf('class _MoreRow extends StatelessWidget');
     expect(start, greaterThanOrEqualTo(0));
     final rows = page.substring(start);
-    expect(rows, contains('textTheme.bodyLarge?.copyWith('));
-    expect(rows, contains('fontSize: 15.5'));
-    expect(rows, contains('fontWeight: FontWeight.w400'));
-    expect(rows, isNot(contains('FontWeight.w700')));
-    expect(helpers, contains('fontSize: 15.5'));
-    expect(helpers, contains('fontWeight: FontWeight.w400'));
+    final styleStart = page.indexOf('TextStyle _moreRowTitleStyle(');
+    final styleEnd = page.indexOf('class _MoreSection', styleStart);
+    expect(styleStart, greaterThanOrEqualTo(0));
+    expect(styleEnd, greaterThan(styleStart));
+    final rowStyle = page.substring(styleStart, styleEnd);
+    expect(
+      rowStyle,
+      contains('CupertinoTheme.of(context).textTheme.textStyle.copyWith('),
+    );
+    expect(rowStyle, contains('fontSize: 17'));
+    expect(rowStyle, contains('fontWeight: FontWeight.w400'));
+    expect(rowStyle, isNot(contains('FontWeight.w700')));
+    expect(rows, contains('_moreRowTitleStyle(context'));
+    expect(helpers, contains('_moreRowTitleStyle(context)'));
     // Navigation, membership authority, and global themes are unchanged.
     expect(page, contains("onTap: () => context.push(route)"));
     expect(page, contains("onTap: () => context.push('/plans')"));
@@ -120,8 +164,8 @@ void main() {
     // authority refreshes. The separate behavioral matrix exercises loading,
     // verified Free/Paid; the paid destination still owns access.
     expect(entry, contains('onTap: onTap'));
-    expect(entry, contains('Icons.chevron_left_rounded'));
     expect(entry, contains('Icons.chevron_right_rounded'));
+    expect(entry, isNot(contains('Icons.chevron_left_rounded')));
     expect(entry, isNot(contains('BilFeatureWelcomeStatus')));
     expect(entry, contains('isRetry'));
     for (final forbidden in const [

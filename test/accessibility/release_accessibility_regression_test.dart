@@ -53,11 +53,25 @@ void main() {
   test('continuous decorative motion honors the system setting', () {
     for (final path in <String>[
       'lib/features/intelligence_center/presentation/intelligence_center_voice_widgets.dart',
-      'lib/features/nutrition/presentation/food_barcode_scanner_page.dart',
       'lib/features/onboarding/widgets/modern_onboarding_scaffold.dart',
     ]) {
       expect(source(path), contains('disableAnimations'));
     }
+  });
+
+  test('barcode scan frame stays still for all motion preferences', () {
+    final scanner = librarySource(
+      'lib/features/nutrition/presentation/food_barcode_scanner_page.dart',
+    );
+    expect(scanner, contains('painter: _ScanFramePainter()'));
+    expect(
+      scanner,
+      contains(
+        'shouldRepaint(covariant _ScanFramePainter oldDelegate) => false',
+      ),
+    );
+    expect(scanner, isNot(contains('AnimationController')));
+    expect(scanner, isNot(contains('.repeat(')));
   });
 
   test('connected-health preview no longer suppresses larger text', () {
@@ -81,7 +95,7 @@ void main() {
     );
 
     final store = source(
-      'lib/features/commerce/presentation/bil_store_plans_page.dart',
+      'lib/features/commerce/presentation/bil_store_plans_render.dart',
     );
     expect(store, contains('scheme.brightness == Brightness.dark'));
     expect(store, isNot(contains('backgroundColor: Colors.white')));

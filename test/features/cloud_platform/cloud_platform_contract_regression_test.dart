@@ -57,6 +57,9 @@ void main() {
       'lib/features/cloud_platform/services/supabase_cloud_authentication_provider.dart',
       'lib/features/cloud_platform/services/supabase_cloud_transport.dart',
       'lib/features/cloud_platform/services/supabase_startup_cloud_profile_reader.dart',
+      // The web diary composes the provider-neutral engine with scoped browser
+      // consent, account keys and the Supabase V2 transport.
+      'lib/features/cloud_platform/services/web_diary_sync.dart',
     };
     for (final file in productionFiles) {
       final normalizedPath = file.path.replaceAll('\\', '/');

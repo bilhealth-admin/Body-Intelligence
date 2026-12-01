@@ -13,7 +13,11 @@ void main() {
 
     expect(login, contains("Key('login-email')"));
     expect(login, contains('AuthEntryCopyKey.verify'));
-    expect(login, contains("context.push('/verify-email', extra: normalized)"));
+    expect(login, contains("'/verify-email'"));
+    expect(
+      login,
+      contains('BilEmailChallenge(normalized, BilEmailChallengeKind.otp)'),
+    );
     expect(login, isNot(contains("Key('login-password')")));
     expect(login, isNot(contains("Key('forgot-password')")));
     expect(login, isNot(contains("Key('open-register')")));
@@ -23,7 +27,8 @@ void main() {
     expect(login, isNot(contains('AuthLanguageSelector')));
 
     expect(auth, contains('signInWithOtp'));
-    expect(auth, contains('shouldCreateUser: true'));
+    expect(login, contains('shouldCreateUser: true'));
+    expect(auth, contains('shouldCreateUser: shouldCreateUser'));
     expect(auth, contains('OtpType.email'));
   });
 
@@ -43,7 +48,11 @@ void main() {
         RegExp(r'authEntryResendCountdown\(\s*context,\s*_clock,?\s*\)'),
       ),
     );
-    expect(verify, contains('sendEmailOtp(widget.email)'));
+    expect(
+      verify,
+      contains('sendEmailOtp(widget.email, shouldCreateUser: false)'),
+    );
+    expect(verify, contains('resendSignupCode(widget.email)'));
     expect(verify, contains('Color(0xFF0877F9)'));
     expect(verify, isNot(contains('AuthLanguageSelector')));
   });

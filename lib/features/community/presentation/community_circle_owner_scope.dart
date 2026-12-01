@@ -35,7 +35,14 @@ class _CommunityCircleOwnerScope {
     var deliveredOwner = auth.currentUser?.id;
     _auth = auth.onAuthStateChange.listen(
       (state) {
-        final next = state.session?.user.id;
+        final sdkOwner = auth.currentUser?.id;
+        final next = communityOwnerEventSession(
+          state,
+          auth.currentSession,
+        )?.user.id;
+        // With no bound owner there is nothing to retire yet. Keep watching
+        // in case the session is restored after this page is mounted.
+        if (ownerId == null && next == null && sdkOwner == null) return;
         final changed = next != deliveredOwner;
         deliveredOwner = next;
         if (changed || !isCurrent) _cancel();
@@ -110,6 +117,84 @@ class _CommunityCircleOwnerScope {
       targetId: target,
       isCurrent: () => isCurrent,
       changes: changes,
+    );
+  }
+}
+
+class _CommunityCircleUnavailableVisit extends StatelessWidget {
+  const _CommunityCircleUnavailableVisit({
+    required this.accountChanged,
+    this.onReload,
+    this.detail = false,
+  });
+
+  final bool accountChanged;
+  final VoidCallback? onReload;
+  final bool detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final navigator = Navigator.maybeOf(context);
+    final router = GoRouter.maybeOf(context);
+    final canReturn = navigator?.canPop() == true || router != null;
+    return Center(
+      key: const Key('community-profile-owner-changed'),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              accountChanged
+                  ? communityText(
+                      context,
+                      'Your account changed. Return to Community to continue.',
+                      'تغير الحساب. ارجع إلى المجتمع للمتابعة.',
+                    )
+                  : communityText(
+                      context,
+                      'Sign in to view your circles.',
+                      'سجّل الدخول لعرض دوائرك.',
+                    ),
+              textAlign: TextAlign.center,
+            ),
+            if (onReload != null) ...[
+              const SizedBox(height: 12),
+              FilledButton(
+                key: const Key('community-circle-reload-visit'),
+                onPressed: onReload,
+                child: Text(
+                  communityText(context, 'Reload circles', 'أعد تحميل الدوائر'),
+                ),
+              ),
+            ],
+            if (canReturn)
+              TextButton(
+                key: const Key('community-circle-return-visit'),
+                onPressed: () {
+                  if (navigator?.canPop() == true) {
+                    navigator!.pop();
+                  } else {
+                    router?.go('/community');
+                  }
+                },
+                child: Text(
+                  detail
+                      ? communityText(
+                          context,
+                          'Back to circles',
+                          'العودة إلى الدوائر',
+                        )
+                      : communityText(
+                          context,
+                          'Return to Community',
+                          'العودة إلى المجتمع',
+                        ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

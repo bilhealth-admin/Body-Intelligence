@@ -432,6 +432,59 @@ void main() {
     },
   );
 
+  for (final duplicate in [true, false]) {
+    test(
+      'invalid nutrition receipt preserves all exact pending operations (duplicate=$duplicate)',
+      () async {
+        await seedCloudNutritionFixture(a, ownerId: 'owner');
+        server.transformReceipts = (values) {
+          expect(values.length, greaterThan(1));
+          final target = server.seen.firstWhere(
+            (operation) =>
+                operation['operation_id'] == values.first['operation_id'],
+          );
+          final key =
+              "nutrition:${target['record_type']}:${target['record_id']}";
+          final referenced = duplicate
+              ? server.records[key]!
+              : server.records.entries
+                    .firstWhere((record) => record.key != key)
+                    .value;
+          final bad = {
+            ...values.first,
+            'outcome': 'conflict',
+            'current_record': referenced,
+          };
+          return [bad, duplicate ? bad : values[1], ...values.skip(2)];
+        };
+
+        final rejected = await ea.run({'nutrition'});
+        expect(
+          rejected.reason,
+          duplicate ? 'invalid_receipt' : 'invalid_conflict_identity',
+        );
+        expect(rejected.pushed, 0);
+        expect(rejected.conflicts, 0);
+        expect(await ea.journal.cursor('nutrition'), 0);
+        final queued = (await ea.journal.entries(
+          'nutrition',
+        )).map((row) => row.pending).toList();
+        expect(queued.every((operation) => operation != null), isTrue);
+        final encodedQueue = queued.map(jsonEncode).toList();
+        expect(server.seen.map(jsonEncode), orderedEquals(encodedQueue));
+        final persisted = server.accepted;
+        server.transformReceipts = null;
+        final restarted = _engine(a, server, 'device-a');
+        expect((await restarted.run({'nutrition'})).completed, isTrue);
+        expect(server.accepted, persisted);
+        expect(
+          server.seen.skip(queued.length).map(jsonEncode),
+          orderedEquals(encodedQueue),
+        );
+      },
+    );
+  }
+
   test(
     'edit during download is retained and reported as pending conflict',
     () async {
@@ -776,6 +829,8 @@ final class _ModelServer implements CloudRestoreV2Transport {
   int? failAtCall;
   bool granted = true, loseResponse = false;
   Future<void> Function()? beforeReturn;
+  List<Map<String, Object?>> Function(List<Map<String, Object?>>)?
+  transformReceipts;
   final records = <String, Map<String, Object?>>{};
   final receipts = <String, Map<String, Object?>>{};
   final fingerprints = <String, String>{};
@@ -869,7 +924,7 @@ final class _ModelServer implements CloudRestoreV2Transport {
     return {
       'protocol_version': 2,
       'scope': scope,
-      'receipts': results,
+      'receipts': transformReceipts?.call(results) ?? results,
       'records': page,
       'cursor': page.isEmpty ? cursor : page.last['change_sequence'],
       'has_more': matching.length > page.length,

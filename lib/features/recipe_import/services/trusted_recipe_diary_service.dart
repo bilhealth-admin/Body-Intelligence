@@ -39,22 +39,7 @@ final class TrustedRecipeDiaryService {
       name: saved.recipe.name,
       preparedState: 'reviewed-recipe-serving',
       basisGrams: servingGrams,
-      nutrients: CoachFoodNutrients({
-        FoodNutrient.calories: nutrition.caloriesKcal,
-        FoodNutrient.protein: nutrition.proteinG,
-        FoodNutrient.carbohydrates: nutrition.carbohydrateG,
-        FoodNutrient.fat: nutrition.fatG,
-        FoodNutrient.fiber: nutrition.fiberG,
-        FoodNutrient.sugar: nutrition.sugarG,
-        FoodNutrient.sodium: nutrition.sodiumMg,
-        FoodNutrient.potassium: nutrition.potassiumMg,
-        FoodNutrient.calcium: nutrition.calciumMg,
-        FoodNutrient.magnesium: nutrition.magnesiumMg,
-        FoodNutrient.phosphorus: nutrition.phosphorusMg,
-        FoodNutrient.iron: nutrition.ironMg,
-        FoodNutrient.vitaminC: nutrition.vitaminCMg,
-        ...nutrition.additionalNutrients,
-      }),
+      nutrients: CoachFoodNutrients(_perServing(nutrition)),
       source: CoachFoodSourceEvidence(
         kind: CoachFoodSourceKind.calculatedRecipe,
         ref:
@@ -101,19 +86,98 @@ final class TrustedRecipeDiaryService {
     );
   }
 
+  Map<FoodNutrient, double?> _perServing(TrustedRecipeNutrition nutrition) => {
+    FoodNutrient.calories: nutrition.caloriesKcal,
+    FoodNutrient.protein: nutrition.proteinG,
+    FoodNutrient.carbohydrates: nutrition.carbohydrateG,
+    FoodNutrient.fat: nutrition.fatG,
+    FoodNutrient.fiber: nutrition.fiberG,
+    FoodNutrient.sugar: nutrition.sugarG,
+    FoodNutrient.sodium: nutrition.sodiumMg,
+    FoodNutrient.potassium: nutrition.potassiumMg,
+    FoodNutrient.calcium: nutrition.calciumMg,
+    FoodNutrient.magnesium: nutrition.magnesiumMg,
+    FoodNutrient.phosphorus: nutrition.phosphorusMg,
+    FoodNutrient.iron: nutrition.ironMg,
+    FoodNutrient.vitaminC: nutrition.vitaminCMg,
+    ...nutrition.additionalNutrients,
+  };
+
+  Future<void> addWeighedPortion({
+    required SavedTrustedRecipe saved,
+    required DateTime date,
+    required String mealType,
+    required double grams,
+    required bool Function() isCurrent,
+  }) => addWeighedRecipe(
+    recipe: saved.recipe,
+    date: date,
+    mealType: mealType,
+    grams: grams,
+    isCurrent: isCurrent,
+  );
+
+  Future<void> addWeighedRecipe({
+    required TrustedRecipeDraft recipe,
+    required DateTime date,
+    required String mealType,
+    required double grams,
+    required bool Function() isCurrent,
+  }) async {
+    final nutrition = recipe.nutrition;
+    final weight = recipe.cookedWeightGrams;
+    if (nutrition == null || weight == null) {
+      throw const RecipeNutritionUnavailableException();
+    }
+    if (!grams.isFinite || grams < .001 || grams > 100000) {
+      throw ArgumentError.value(grams, 'grams');
+    }
+    final totals = {
+      for (final nutrient in _perServing(nutrition).entries)
+        nutrient.key: nutrient.value == null
+            ? null
+            : nutrient.value! * recipe.servings,
+    };
+    await _meals.addWeighedRecipePortion(
+      date: date,
+      mealType: mealType,
+      grams: grams,
+      batchGrams: weight,
+      name: recipe.name,
+      fingerprint: recipe.fingerprint,
+      source:
+          'recipe-calculation:${nutrition.provenance.source}:${nutrition.provenance.recordId}',
+      nutrients: CoachFoodNutrients(totals),
+      isCurrent: isCurrent,
+    );
+  }
+
   Future<void> addServing({
     required SavedTrustedRecipe saved,
     required DateTime date,
     required String mealType,
     double servings = 1,
+  }) => addRecipeServing(
+    recipe: saved.recipe,
+    date: date,
+    mealType: mealType,
+    servings: servings,
+  );
+
+  Future<void> addRecipeServing({
+    required TrustedRecipeDraft recipe,
+    required DateTime date,
+    required String mealType,
+    required double servings,
+    bool Function()? isCurrent,
   }) async {
-    final nutrition = saved.recipe.nutrition;
+    final nutrition = recipe.nutrition;
     if (nutrition == null) throw const RecipeNutritionUnavailableException();
     final digest = sha256.convert(
       utf8.encode(
         jsonEncode({
           'servingEvidenceSchema': 'bil.recipe.serving.v1',
-          'recipeFingerprint': saved.recipe.fingerprint,
+          'recipeFingerprint': recipe.fingerprint,
           'nutritionSnapshot': nutrition.toJson(),
           'caloriesKcal': nutrition.caloriesKcal,
           'proteinG': nutrition.proteinG,
@@ -128,11 +192,11 @@ final class TrustedRecipeDiaryService {
       date: date,
       mealType: mealType,
       foodUuid: 'calculated-recipe-$digest',
-      recipeName: saved.recipe.name,
+      recipeName: recipe.name,
       servings: servings,
       source:
           'recipe-calculation:${nutrition.provenance.source}:'
-          '${nutrition.provenance.recordId}:${saved.recipe.fingerprint}',
+          '${nutrition.provenance.recordId}:${recipe.fingerprint}',
       calories: nutrition.caloriesKcal,
       protein: nutrition.proteinG,
       carbohydrates: nutrition.carbohydrateG,
@@ -147,6 +211,7 @@ final class TrustedRecipeDiaryService {
       iron: nutrition.ironMg,
       vitaminC: nutrition.vitaminCMg,
       additionalNutrients: nutrition.additionalNutrients,
+      isCurrent: isCurrent,
     );
   }
 }

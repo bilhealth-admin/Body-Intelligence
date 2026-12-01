@@ -15,8 +15,11 @@ import '../database/nutrient_evidence.dart';
 import '../database/meal_food_evidence.dart';
 import '../database/recipe_serving_evidence.dart';
 import '../database/food_basis_evidence.dart';
+import '../database/catalog_nutrient_evidence.dart';
 import '../database/database_scope.dart';
 import '../../features/intelligence_center/domain/food_v2/coach_food_v2.dart';
+import '../../features/intelligence_center/food_flow/coach_food_personal_bil.dart';
+import '../../features/nutrition/services/food_unit_engine.dart';
 import 'preferences_repository.dart';
 import 'first_meal_milestone.dart';
 import '../../features/nutrition/adapters/unified_food_adapter.dart';
@@ -24,6 +27,7 @@ import '../../features/nutrition/domain/daily_nutrition_intelligence.dart';
 import '../../features/nutrition/domain/dietary_preferences.dart';
 import '../../features/nutrition/domain/meal_builder.dart';
 import '../../features/nutrition/domain/meal_template.dart';
+import '../../features/nutrition/domain/serving_measure.dart';
 import '../../features/nutrition/services/daily_nutrition_intelligence_engine.dart';
 import '../../features/nutrition/services/meal_builder_engine.dart';
 import '../../features/nutrition/services/meal_template_engine.dart';
@@ -123,9 +127,26 @@ class MealRepository {
     required int foodId,
     required double quantity,
     bool quantityInGrams = false,
+    DocumentedFoodCountSelection? documentedCount,
   }) async {
+    await _insertReviewedFood(
+      mealId: mealId,
+      foodId: foodId,
+      quantity: quantity,
+      quantityInGrams: quantityInGrams,
+      documentedCount: documentedCount,
+    );
+  }
+
+  Future<int> _insertReviewedFood({
+    required int mealId,
+    required int foodId,
+    required double quantity,
+    required bool quantityInGrams,
+    DocumentedFoodCountSelection? documentedCount,
+  }) {
     _validateQuantity(quantity);
-    await _database.transaction(() async {
+    return _database.transaction(() async {
       await _requireOpenMealDay(mealId);
       // The milestone flag is committed in the SAME transaction as the
       // first real food item. A failed write or draft cannot celebrate.
@@ -135,6 +156,7 @@ class MealRepository {
         food,
         quantity,
         quantityInGrams: quantityInGrams,
+        documentedCount: documentedCount,
       );
       final siblings =
           await (_database.select(_database.mealItems)..where(
@@ -159,8 +181,31 @@ class MealRepository {
           );
       await _verifyAddedFoodEvidence(itemId);
       await _firstFoodMilestoneAfterInsert(firstFoodMilestone);
+      return itemId;
     });
   }
+
+  /// Commits one food and returns the exact item, even in an existing meal.
+  Future<MealItem> addReviewedFoodAtomically({
+    required DateTime date,
+    required String mealType,
+    required int foodId,
+    required double quantity,
+    required bool quantityInGrams,
+    DocumentedFoodCountSelection? documentedCount,
+  }) => _database.transaction(() async {
+    final mealId = await createMeal(date: date, name: mealType, type: mealType);
+    final itemId = await _insertReviewedFood(
+      mealId: mealId,
+      foodId: foodId,
+      quantity: quantity,
+      quantityInGrams: quantityInGrams,
+      documentedCount: documentedCount,
+    );
+    return (_database.select(
+      _database.mealItems,
+    )..where((item) => item.id.equals(itemId))).getSingle();
+  });
 
   /// Adds a reviewed set of foods as one diary mutation.
   ///
@@ -173,9 +218,16 @@ class MealRepository {
     required List<({int foodId, double quantity})> items,
     bool quantitiesInGrams = true,
     String? visionRequestId,
+    DocumentedFoodCountSelection? documentedCount,
   }) async {
     if (items.isEmpty) {
       throw ArgumentError.value(items, 'items', 'Must not be empty');
+    }
+    if (documentedCount != null &&
+        (items.length != 1 || !quantitiesInGrams || visionRequestId != null)) {
+      throw ArgumentError(
+        'A documented count is for one reviewed catalog food.',
+      );
     }
     for (final item in items) {
       _validateQuantity(item.quantity);
@@ -203,6 +255,7 @@ class MealRepository {
           foodId: item.foodId,
           quantity: item.quantity,
           quantityInGrams: quantitiesInGrams,
+          documentedCount: documentedCount,
         );
       }
       if (intent != null) await _saveVisionCommitReceipt(intent, mealId);
@@ -233,6 +286,7 @@ class MealRepository {
     double? vitaminC,
     double servings = 1,
     Map<FoodNutrient, double?> additionalNutrients = const {},
+    bool Function()? isCurrent,
   }) => _writeCalculatedRecipeServing(
     date: date,
     mealType: mealType,
@@ -254,6 +308,7 @@ class MealRepository {
     vitaminC: vitaminC,
     servings: servings,
     additionalNutrients: additionalNutrients,
+    isCurrent: isCurrent,
   );
 
   Future<int> addQuickMacroEntry({

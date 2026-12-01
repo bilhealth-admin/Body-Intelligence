@@ -252,9 +252,136 @@ void main() {
       }
     });
   }
+
+  for (final locale in const [Locale('en'), Locale('ar')]) {
+    testWidgets(
+      '${locale.languageCode} More sync shows one truthful inline outcome',
+      (tester) async {
+        final isAr = locale.languageCode == 'ar';
+        final genuine = DateTime(2026, 8, 21, 23, 30).toUtc();
+        final cases = <(CloudManualSyncStatus, bool, String)>[
+          (
+            CloudManualSyncStatus(
+              phase: CloudManualSyncPhase.syncing,
+              lastSuccessfulSyncAt: genuine,
+            ),
+            true,
+            isAr ? 'تتم المزامنة…' : 'Syncing…',
+          ),
+          (
+            CloudManualSyncStatus(
+              phase: CloudManualSyncPhase.idle,
+              lastSuccessfulSyncAt: genuine,
+            ),
+            true,
+            isAr ? 'تمت المزامنة' : 'Synced',
+          ),
+          (
+            CloudManualSyncStatus(
+              phase: CloudManualSyncPhase.unavailable,
+              lastSuccessfulSyncAt: genuine,
+              reason: 'offline',
+            ),
+            true,
+            isAr ? 'غير متصل' : 'Offline',
+          ),
+          (
+            CloudManualSyncStatus(
+              phase: CloudManualSyncPhase.unavailable,
+              lastSuccessfulSyncAt: genuine,
+            ),
+            true,
+            isAr ? 'غير متاح' : 'Unavailable',
+          ),
+          (
+            CloudManualSyncStatus(
+              phase: CloudManualSyncPhase.idle,
+              lastSuccessfulSyncAt: genuine,
+              reason: 'pending_local_changes',
+            ),
+            false,
+            isAr ? 'مزامنة جزئية · أعد المحاولة' : 'Partial sync · Retry',
+          ),
+          (
+            const CloudManualSyncStatus(
+              phase: CloudManualSyncPhase.unavailable,
+              reason: 'consentMissing',
+            ),
+            false,
+            isAr ? 'فعّل المزامنة السحابية' : 'Enable cloud sync',
+          ),
+        ];
+        for (final (status, completed, label) in cases) {
+          await tester.pumpWidget(
+            _statusApp(
+              locale,
+              status,
+              inline: true,
+              recentlyCompleted: completed,
+            ),
+          );
+          await tester.pump();
+          final finder = find.byKey(const Key('more-inline-cloud-sync-status'));
+          expect(finder, findsOneWidget, reason: label);
+          expect(tester.widget<Text>(finder).data, label);
+          expect(
+            find.byKey(const Key('cloud-last-successful-sync-value')),
+            findsNothing,
+          );
+          expect(tester.takeException(), isNull);
+        }
+        await tester.pumpWidget(
+          _statusApp(
+            locale,
+            CloudManualSyncStatus(
+              phase: CloudManualSyncPhase.idle,
+              lastSuccessfulSyncAt: genuine,
+            ),
+            inline: true,
+          ),
+        );
+        await tester.pump();
+        final timestamp = find.byKey(
+          const Key('cloud-last-successful-sync-value'),
+        );
+        expect(timestamp, findsOneWidget);
+        final timestampContext = tester.element(timestamp);
+        final time = const TimeOfDay(
+          hour: 23,
+          minute: 30,
+        ).format(timestampContext);
+        expect(
+          tester.widget<Text>(timestamp).data,
+          '${isAr ? 'آخر مزامنة' : 'Last synced'}: $time',
+        );
+        expect(
+          find.byKey(const Key('more-inline-cloud-sync-status')),
+          findsNothing,
+        );
+        await tester.pumpWidget(
+          _statusApp(
+            locale,
+            const CloudManualSyncStatus(phase: CloudManualSyncPhase.never),
+            inline: true,
+          ),
+        );
+        await tester.pump();
+        expect(timestamp, findsNothing);
+        expect(
+          find.byKey(const Key('more-inline-cloud-sync-status')),
+          findsNothing,
+        );
+      },
+    );
+  }
 }
 
-Widget _statusApp(Locale locale, CloudManualSyncStatus status) {
+Widget _statusApp(
+  Locale locale,
+  CloudManualSyncStatus status, {
+  bool inline = false,
+  bool recentlyCompleted = false,
+}) {
   return MaterialApp(
     locale: locale,
     supportedLocales: AppLocalizations.supportedLocales,
@@ -267,11 +394,22 @@ Widget _statusApp(Locale locale, CloudManualSyncStatus status) {
     builder: (context, child) => MediaQuery(
       data: MediaQuery.of(
         context,
-      ).copyWith(textScaler: const TextScaler.linear(1.6)),
+      ).copyWith(textScaler: TextScaler.linear(inline ? 2 : 1.6)),
       child: child ?? const SizedBox.shrink(),
     ),
     home: Scaffold(
-      body: SizedBox(width: 320, child: CloudSyncStatusLine(status: status)),
+      body: SizedBox(
+        width: 320,
+        child: inline
+            ? Builder(
+                builder: (context) => cloudManualSyncInlineStatus(
+                  context,
+                  status,
+                  recentlyCompleted: recentlyCompleted,
+                ),
+              )
+            : CloudSyncStatusLine(status: status),
+      ),
     ),
   );
 }

@@ -29,3 +29,16 @@ test("unknown environment fails closed", () => {
   assert.throws(() => verifiedStoreEnvironment("staging"), /wrong_environment/);
   assert.throws(() => verifiedStoreEnvironment(""), /wrong_environment/);
 });
+
+test("isolated QA requires exact store marker shapes without changing production parsing", () => {
+  assert.equal(googleSubscriptionEnvironment({}, true), "sandbox");
+  assert.equal(googleProductEnvironment(0, true), "sandbox");
+  for (const marker of [undefined, null, true, false, 0, [], "test"]) {
+    assert.equal(googleSubscriptionEnvironment(marker, true), "production");
+  }
+  for (const marker of [undefined, null, false, "", "0", [], 1, 2]) {
+    assert.equal(googleProductEnvironment(marker, true), "production");
+  }
+  assert.equal(googleSubscriptionEnvironment(true), "sandbox");
+  assert.equal(googleProductEnvironment("0"), "sandbox");
+});

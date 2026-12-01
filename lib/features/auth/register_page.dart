@@ -11,6 +11,7 @@ import '../../shared/widgets/bil_account_surface.dart';
 import '../../shared/widgets/bil_wordmark.dart';
 import '../../shared/widgets/bil_pinned_header_body.dart';
 import '../../shared/widgets/bil_page_heading.dart';
+import 'account_age_check.dart';
 import 'auth_language_selector.dart';
 import 'auth_error_localizer.dart';
 import 'supabase_auth_service.dart';
@@ -40,23 +41,36 @@ class _RegisterPageState extends State<RegisterPage> {
   String tr(String en, String ar) => authFiveLocaleText(en, ar);
 
   Future<void> submit() async {
-    if (loading || !accepted || formKey.currentState?.validate() != true) {
+    if (loading ||
+        !AppEnvironment.cloudConfigured ||
+        !accepted ||
+        formKey.currentState?.validate() != true) {
       return;
     }
+    final normalizedEmail = email.text.trim().toLowerCase();
+    final registrationPassword = password.text;
+    final displayName = name.text.trim();
     setState(() {
       loading = true;
       status = null;
     });
     try {
+      if (!await confirmAccountAdultEligibility(context) || !mounted) return;
       final outcome = await SupabaseAuthService(Supabase.instance.client)
           .signUp(
-            email: email.text.trim().toLowerCase(),
-            password: password.text,
-            fullName: name.text.trim(),
+            email: normalizedEmail,
+            password: registrationPassword,
+            fullName: displayName,
           );
       if (!mounted) return;
       if (outcome == BilAuthOutcome.confirmationRequired) {
-        context.go('/verify-email', extra: email.text.trim().toLowerCase());
+        context.go(
+          '/verify-email',
+          extra: BilEmailChallenge(
+            normalizedEmail,
+            BilEmailChallengeKind.signup,
+          ),
+        );
       } else {
         context.go('/startup');
       }

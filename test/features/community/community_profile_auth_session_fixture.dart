@@ -101,13 +101,15 @@ CommunityProfileOverview _profile(
   String userId, {
   String prefix = '',
   int postCount = 1,
+  bool allowFollows = true,
+  bool viewerFollows = false,
 }) => CommunityProfileOverview(
   userId: userId,
   displayName: '$prefix${userId == _ownerA ? 'Private A' : 'Public member'}',
   isSelf: userId == _ownerA,
   relationship: CommunityRelationshipStatus.none,
   allowFriendRequests: true,
-  allowFollows: true,
+  allowFollows: allowFollows,
   showFollowers: true,
   showFollowing: true,
   showFriends: true,
@@ -122,7 +124,7 @@ CommunityProfileOverview _profile(
   communityLevel: 4,
   communityLevelCopyKey: 'community_level_4',
   currentLevelMinXp: 700,
-  viewerFollows: false,
+  viewerFollows: viewerFollows,
   followsViewer: false,
 );
 
@@ -157,7 +159,11 @@ class _ProfileRepository extends CommunityRepository {
   Completer<void>? pendingStats;
   Completer<void>? pendingVote;
   bool includePoll = false;
-  bool useSdkFriend = false;
+  bool useSdkFollow = false;
+  bool includeRepeatedAuthor = false;
+  bool trackPostFollowReadback = false;
+  bool allowFollows = true;
+  bool viewerFollows = false;
   int deletes = 0;
   int follows = 0;
   int requests = 0;
@@ -173,7 +179,14 @@ class _ProfileRepository extends CommunityRepository {
     record('profile', userId);
     final pending = pendingOverview;
     pendingOverview = null;
-    return pending == null ? _profile(userId, prefix: prefix) : pending.future;
+    return pending == null
+        ? _profile(
+            userId,
+            prefix: prefix,
+            allowFollows: allowFollows,
+            viewerFollows: viewerFollows,
+          )
+        : pending.future;
   }
 
   @override
@@ -198,6 +211,15 @@ class _ProfileRepository extends CommunityRepository {
           authorCanRequest: true,
           poll: includePoll ? CommunityPoll.fromJson(_pollJson()) : null,
         ),
+        if (includeRepeatedAuthor)
+          CommunityPost(
+            id: _postFollowDuplicate,
+            authorId: userId,
+            authorName: 'Post author',
+            body: 'Another short post',
+            createdAt: DateTime.utc(2026, 10, 3, 10),
+            moderationStatus: CommunityPostModerationStatus.approved,
+          ),
       ],
       hasMore: false,
     );
@@ -270,6 +292,14 @@ class _ProfileRepository extends CommunityRepository {
     final pending = pendingFollow;
     pendingFollow = null;
     if (pending != null) await pending.future;
+    if (useSdkFollow) return super.follow(userId);
+    if (trackPostFollowReadback) viewerFollows = true;
+  }
+
+  @override
+  Future<void> unfollow(String userId) async {
+    record('unfollow', userId);
+    if (trackPostFollowReadback) viewerFollows = false;
   }
 
   @override
@@ -279,7 +309,6 @@ class _ProfileRepository extends CommunityRepository {
     final pending = pendingFriend;
     pendingFriend = null;
     if (pending != null) await pending.future;
-    if (useSdkFriend) return super.requestFriend(userId);
     return CommunityFriendRequestStatus.pending;
   }
 

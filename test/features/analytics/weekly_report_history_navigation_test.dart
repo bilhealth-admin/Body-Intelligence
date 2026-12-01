@@ -18,6 +18,104 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 void main() {
+  for (final locale in [const Locale('en'), const Locale('ar')]) {
+    testWidgets(
+      'calorie chart opens exact day and returns to the same column in ${locale.languageCode}',
+      (tester) async {
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(db.close);
+        final report = const WeeklyReportEngine().build(
+          asOf: DateTime(2026, 8, 11),
+          mealCount: 2,
+          water: const [],
+          weights: const [],
+          nutrition: const [
+            WeeklyNutritionObservation(
+              dayKey: '2026-08-09',
+              calories: 0,
+              proteinG: 0,
+              sodiumMg: 0,
+            ),
+            WeeklyNutritionObservation(
+              dayKey: '2026-08-10',
+              foodName: 'Test photo',
+              calorieSource: 'Photo estimate',
+              calories: null,
+              proteinG: 5,
+              sodiumMg: 0,
+            ),
+          ],
+        );
+        await tester.pumpWidget(
+          _weeklyApp(database: db, load: () async => report, locale: locale),
+        );
+        await tester.pumpAndSettle();
+        final chart = find.byKey(const Key('weekly-calorie-day-2026-08-09'));
+        await tester.scrollUntilVisible(
+          chart,
+          400,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(chart);
+        await tester.pumpAndSettle();
+        final pos = tester.getCenter(chart);
+        final next = find.byKey(const Key('weekly-calorie-day-2026-08-10'));
+        expect(tester.getCenter(next).dx > pos.dx, locale.languageCode == 'en');
+        for (final fixture in [
+          (9, '0 kcal'),
+          (
+            10,
+            locale.languageCode == 'ar'
+                ? 'سجل السعرات غير مكتمل'
+                : 'Incomplete calorie records',
+          ),
+          (
+            11,
+            locale.languageCode == 'ar'
+                ? 'لا توجد أطعمة مسجلة'
+                : 'No foods logged',
+          ),
+        ]) {
+          final date = DateTime(2026, 8, fixture.$1);
+          final dateKey = '2026-08-${fixture.$1.toString().padLeft(2, '0')}';
+          await tester.tap(find.byKey(ValueKey('weekly-calorie-day-$dateKey')));
+          await tester.pumpAndSettle();
+          final title = find.byKey(const Key('weekly-selected-day'));
+          final local = MaterialLocalizations.of(tester.element(title));
+          expect(tester.widget<Text>(title).data, local.formatFullDate(date));
+          expect(
+            find.descendant(
+              of: find.byType(BottomSheet),
+              matching: find.text(fixture.$2),
+            ),
+            findsOneWidget,
+          );
+          if (fixture.$1 == 10) {
+            expect(
+              find.descendant(
+                of: find.byType(BottomSheet),
+                matching: find.text('Test photo'),
+              ),
+              findsOneWidget,
+            );
+            expect(
+              find.text(
+                locale.languageCode == 'ar'
+                    ? 'تقدير من صورة'
+                    : 'Photo estimate',
+              ),
+              findsOneWidget,
+            );
+          }
+          await tester.tap(find.text(local.closeButtonLabel));
+          await tester.pumpAndSettle();
+          expect(tester.getCenter(chart), pos);
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   test('weekly report cold-open recovery is bounded and backs off', () {
     expect(weeklyReportRetryDelay(0), const Duration(milliseconds: 250));
     expect(weeklyReportRetryDelay(1), const Duration(milliseconds: 500));
@@ -283,6 +381,7 @@ WeeklyReportSnapshot _emptyReport() => const WeeklyReportEngine().build(
 Widget _weeklyApp({
   required AppDatabase database,
   required Future<WeeklyReportSnapshot> Function() load,
+  Locale locale = const Locale('en'),
 }) => ProviderScope(
   overrides: [
     weeklyReportProvider.overrideWith((ref) => load()),
@@ -298,7 +397,8 @@ Widget _weeklyApp({
       AsyncData(FreePlan.createState()),
     ),
   ],
-  child: const MaterialApp(
+  child: MaterialApp(
+    locale: locale,
     supportedLocales: AppLocalizations.supportedLocales,
     localizationsDelegates: [
       AppLocalizations.delegate,
@@ -306,6 +406,6 @@ Widget _weeklyApp({
       GlobalWidgetsLocalizations.delegate,
       GlobalCupertinoLocalizations.delegate,
     ],
-    home: WeeklyReportPage(),
+    home: const WeeklyReportPage(),
   ),
 );

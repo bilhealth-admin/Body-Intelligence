@@ -224,6 +224,7 @@ class _CoachWorkspaceHeading extends StatelessWidget {
     required this.name,
     required this.paidLabel,
     required this.unlocked,
+    required this.usesEarnedGold,
     required this.paidPlan,
     required this.onExit,
     required this.onChat,
@@ -234,6 +235,7 @@ class _CoachWorkspaceHeading extends StatelessWidget {
   final String? name;
   final bool paidLabel;
   final bool unlocked;
+  final bool usesEarnedGold;
   final CommercePlan? paidPlan;
   final VoidCallback? onExit;
   final VoidCallback onChat;
@@ -265,12 +267,7 @@ class _CoachWorkspaceHeading extends StatelessWidget {
                     tooltip: t('Back', 'رجوع'),
                     onPressed: onExit ?? onChat,
                     icon: BilNavigationFeedback(
-                      child: Icon(
-                        ar
-                            ? Icons.chevron_right_rounded
-                            : Icons.chevron_left_rounded,
-                        color: muted,
-                      ),
+                      child: Icon(Icons.chevron_left_rounded, color: muted),
                     ),
                   ),
                 ),
@@ -310,6 +307,7 @@ class _CoachWorkspaceHeading extends StatelessWidget {
                             'Verified AI Boost access',
                             'وصول موثق عبر AI Boost',
                           ),
+                          t('BIL Gold access', 'وصول عبر BIL Gold'),
                         ],
                         child: Container(
                           padding: const EdgeInsets.symmetric(
@@ -330,6 +328,8 @@ class _CoachWorkspaceHeading extends StatelessWidget {
                                         ? 'premium_ai_coach'
                                         : 'premium',
                                   )
+                                : usesEarnedGold
+                                ? t('BIL Gold access', 'وصول عبر BIL Gold')
                                 : t(
                                     'Verified AI Boost access',
                                     'وصول موثق عبر AI Boost',

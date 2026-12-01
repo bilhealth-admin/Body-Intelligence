@@ -67,13 +67,23 @@ class PlannerRecipe {
 }
 
 class PlannedMeal {
-  const PlannedMeal({required this.day, required this.recipeId});
+  const PlannedMeal({
+    required this.day,
+    required this.recipeId,
+    this.releaseFingerprint,
+  });
   final int day;
   final String recipeId;
-  Map<String, Object> toJson() => {'day': day, 'recipeId': recipeId};
+  final String? releaseFingerprint;
+  Map<String, Object> toJson() => {
+    'day': day,
+    'recipeId': recipeId,
+    'releaseFingerprint': ?releaseFingerprint,
+  };
   factory PlannedMeal.fromJson(Map<String, dynamic> json) => PlannedMeal(
     day: (json['day'] as num).toInt(),
     recipeId: json['recipeId'] as String,
+    releaseFingerprint: json['releaseFingerprint'] as String?,
   );
 }
 

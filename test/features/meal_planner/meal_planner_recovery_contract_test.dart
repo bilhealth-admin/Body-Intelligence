@@ -50,7 +50,11 @@ void main() {
       expect(plannerSource, contains('_readSnapshot == null'));
       expect(
         plannerSource,
-        contains('remove: [_MealPlannerPageState._groceryChecksKey]'),
+        matches(
+          RegExp(
+            r'remove:\s*\[\s*_MealPlannerPageState\._groceryChecksKey,\s*_MealPlannerPageState\._pantryKey,?\s*\]',
+          ),
+        ),
       );
       expect(
         plannerSource,

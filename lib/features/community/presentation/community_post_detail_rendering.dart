@@ -12,6 +12,26 @@ extension _CommunityPostDetailRendering on _CommunityPostDetailPageState {
     appBar: AppBar(
       leading: const CommunityReturnButton(),
       title: Text(communityText(context, 'Post', 'منشور')),
+      actions: [
+        FutureBuilder<void>(
+          future: _loading,
+          builder: (context, snapshot) {
+            if (!_hasLoadedDetail ||
+                snapshot.connectionState != ConnectionState.done ||
+                !snapshot.hasError) {
+              return const SizedBox.shrink();
+            }
+            return IconButton(
+              key: const Key('community-post-detail-retry'),
+              tooltip: communityText(context, 'Retry', 'إعادة المحاولة'),
+              icon: const BilNavigationFeedback(
+                child: Icon(Icons.refresh_rounded),
+              ),
+              onPressed: _retry,
+            );
+          },
+        ),
+      ],
     ),
     body: FutureBuilder<void>(
       future: _loading,
@@ -141,6 +161,8 @@ extension _CommunityPostDetailRendering on _CommunityPostDetailPageState {
                         )._managePostAction(action),
                       ),
                       onToggleFollow: _toggleAuthorFollow,
+                      onAuthorProfileReturned: () =>
+                          unawaited(_loadAuthorProfile(afterVisit: true)),
                       repository: widget.repository,
                       ownerIsCurrent: () => _detailOwnerIsCurrent,
                       ownerChanges: widget.ownerChanges,
@@ -159,9 +181,6 @@ extension _CommunityPostDetailRendering on _CommunityPostDetailPageState {
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     const SizedBox(height: 10),
-                    if (snapshot.connectionState == ConnectionState.done &&
-                        snapshot.hasError)
-                      Center(child: _detailRetry(context)),
                     if (_comments.isEmpty)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 28),

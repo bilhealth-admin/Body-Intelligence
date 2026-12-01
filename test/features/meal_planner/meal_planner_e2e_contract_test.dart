@@ -8,6 +8,7 @@ void main() {
             'meal_planner_page.dart',
             'meal_planner_copy.dart',
             'meal_planner_persistence.dart',
+            'meal_planner_grocery_prep.dart',
           ]
           .map(
             (name) => File(
@@ -28,8 +29,11 @@ void main() {
   });
 
   test('planner, prep and grocery copy is complete in five locales', () {
+    final copy = File(
+      'lib/features/meal_planner/presentation/meal_planner_copy.dart',
+    ).readAsStringSync();
     for (final locale in const ['en', 'ar', 'fr', 'es', 'tr']) {
-      expect(source, contains("'$locale': {"), reason: locale);
+      expect(copy, contains("'$locale': {"), reason: locale);
     }
     for (final key in const [
       'week',
@@ -37,6 +41,17 @@ void main() {
       'prepMode',
       'preferences',
       'shareGrocery',
+      'produce',
+      'grains',
+      'legumes',
+      'dairy',
+      'meatFish',
+      'other',
+      'atHome',
+      'needed',
+      'purchased',
+      'markAtHome',
+      'markNeeded',
       'diet_balanced',
       'diet_vegetarian',
       'diet_highProtein',
@@ -49,7 +64,7 @@ void main() {
       'planChanged',
       'missingRecipe',
     ]) {
-      expect(RegExp("'$key':").allMatches(source).length, 5, reason: key);
+      expect(RegExp("'$key':").allMatches(copy).length, 5, reason: key);
     }
   });
 }

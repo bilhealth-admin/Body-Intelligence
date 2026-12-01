@@ -12,152 +12,57 @@ import '../../../app/theme/premium_design_tokens.dart';
 import '../../../data/database/app_database.dart';
 import '../../../shared/widgets/actionable_error_state.dart';
 import '../../../shared/widgets/premium_surface.dart';
+import '../water_volume_unit.dart';
+import 'daily_log_secondary_arrow.dart';
 import 'daily_logged_workout_list.dart';
 
 part 'daily_log_input_copy.dart';
+part 'daily_log_water_artwork.dart';
+part 'daily_log_exercise_section.dart';
 
-class DailyExerciseSection extends StatelessWidget {
-  const DailyExerciseSection({
-    super.key,
-    required this.arabic,
-    required this.controller,
-    required this.onBrowseWorkouts,
-    this.onNotesChanged,
-    this.structuredExerciseNames = const <String>[],
-    this.compact = false,
-  });
+class DailyWaterEmptyState extends StatelessWidget {
+  const DailyWaterEmptyState({super.key, required this.onAdd});
 
-  final bool arabic;
-  final TextEditingController controller;
-  final VoidCallback onBrowseWorkouts;
-  final ValueChanged<String>? onNotesChanged;
-  final List<String> structuredExerciseNames;
-  final bool compact;
-
-  String tr(String en, String ar) => _inputText(en, ar);
+  final VoidCallback? onAdd;
 
   @override
   Widget build(BuildContext context) {
-    final largeText = MediaQuery.textScalerOf(context).scale(1) >= 1.35;
-    final exerciseTitle = Row(
-      children: [
-        BilSemanticIconBadge(
-          kind: BilSemanticIconKind.exercise,
-          size: 36,
-          iconSize: 20,
-          shape: BoxShape.rectangle,
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            tr('Exercise', 'التمرين'),
-            style: PremiumDesignTokens.cardHeading(context),
-          ),
-        ),
-      ],
-    );
-    final browseButton = TextButton.icon(
-      onPressed: onBrowseWorkouts,
-      icon: const Icon(Icons.explore_outlined),
-      label: Text(tr('Browse workouts', 'استكشف التمارين')),
-    );
-    if (compact) {
-      return ExpansionTile(
-        key: const Key('daily-log-exercise-section'),
-        title: Text(
-          tr('Exercise', 'التمرين'),
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        subtitle: ValueListenableBuilder<TextEditingValue>(
-          valueListenable: controller,
-          builder: (_, value, _) {
-            final manual = value.text.trim();
-            final summary = <String>[
-              ...structuredExerciseNames,
-              if (manual.isNotEmpty) manual.replaceAll('\n', ' · '),
-            ];
-            return Text(
-              summary.isEmpty
-                  ? tr('Browse workouts', 'استكشف التمارين')
-                  : summary.join(' · '),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            );
-          },
-        ),
-        shape: const Border(),
-        collapsedShape: const Border(),
-        childrenPadding: const EdgeInsets.all(16),
-
-        trailing: const BilCrystalExpansionIndicator(),
-        children: [
-          browseButton,
-          const DailyLoggedWorkoutList(),
-          TextField(
-            key: const Key('daily-log-exercise-notes'),
-            controller: controller,
-            onChanged: onNotesChanged,
-            minLines: 1,
-            maxLines: 3,
-            textInputAction: TextInputAction.newline,
-            decoration: InputDecoration(
-              labelText: structuredExerciseNames.isEmpty
-                  ? tr('What did you do?', 'ما التمرين الذي أنجزته؟')
-                  : tr('Optional note', 'ملاحظة اختيارية'),
-            ),
-          ),
-        ],
-      );
-    }
-    return PremiumSurface(
-      key: const Key('daily-log-exercise-section'),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (largeText) ...[
-            exerciseTitle,
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: browseButton,
-            ),
-          ] else
-            Row(
-              children: [
-                Expanded(child: exerciseTitle),
-                browseButton,
-              ],
-            ),
-          const SizedBox(height: PremiumDesignTokens.spaceSm),
-          const DailyLoggedWorkoutList(),
-          TextField(
-            key: const Key('daily-log-exercise-notes'),
-            controller: controller,
-            onChanged: onNotesChanged,
-            minLines: 1,
-            maxLines: 4,
-            textInputAction: TextInputAction.newline,
-            decoration: InputDecoration(
-              labelText: tr('What did you do?', 'ما التمرين الذي أنجزته؟'),
-              hintText: tr(
-                'Example: brisk walk · 30 min',
-                'مثال: مشي سريع · 30 دقيقة',
+    final theme = Theme.of(context);
+    return Center(
+      key: const Key('daily-water-empty'),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 340),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const _WaterArtwork(
+                key: Key('daily-water-empty-art'),
+                illustrationSize: Size.square(112),
               ),
-              prefixIcon: const Icon(Icons.edit_note_rounded),
-            ),
+              const SizedBox(height: 16),
+              Semantics(
+                header: true,
+                child: Text(
+                  _inputText('No water logged yet', 'لم يُسجّل ماء بعد'),
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleLarge,
+                ),
+              ),
+              const SizedBox(height: 20),
+              FilledButton(
+                key: const Key('daily-water-empty-add'),
+                onPressed: onAdd,
+                style: FilledButton.styleFrom(minimumSize: const Size(176, 52)),
+                child: Text(
+                  _inputText('Add water', 'إضافة ماء'),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            tr(
-              'Saved with this day. You can edit or clear it at any time.',
-              'يُحفظ مع هذا اليوم، ويمكنك تعديله أو مسحه في أي وقت.',
-            ),
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -170,6 +75,8 @@ class DailyWaterSection extends StatelessWidget {
     required this.controller,
     required this.entries,
     required this.saving,
+    required this.unit,
+    required this.onUnitChanged,
     required this.onAdd,
     required this.onDelete,
     required this.onRetry,
@@ -179,24 +86,42 @@ class DailyWaterSection extends StatelessWidget {
   final TextEditingController controller;
   final AsyncValue<List<WaterEntry>> entries;
   final bool saving;
+  final WaterVolumeUnit unit;
+  final ValueChanged<WaterVolumeUnit> onUnitChanged;
   final Future<void> Function([int? amount]) onAdd;
   final Future<void> Function(int) onDelete;
   final VoidCallback onRetry;
 
   String tr(String en, String ar) => _inputText(en, ar);
 
+  String _unitLabel(WaterVolumeUnit value) => switch (value) {
+    WaterVolumeUnit.milliliters => tr('ml', 'مل'),
+    WaterVolumeUnit.liters => tr('L', 'لتر'),
+    WaterVolumeUnit.usFluidOunces => tr('US fl oz', 'أونصة سائلة أمريكية'),
+  };
+
+  String _amountLabel() => switch (unit) {
+    WaterVolumeUnit.milliliters => tr('Water amount (ml)', 'كمية الماء (مل)'),
+    WaterVolumeUnit.liters => tr('Water amount (L)', 'كمية الماء (لتر)'),
+    WaterVolumeUnit.usFluidOunces => tr(
+      'Water amount (US fl oz)',
+      'كمية الماء (أونصة سائلة أمريكية)',
+    ),
+  };
+
   @override
   Widget build(BuildContext context) {
-    final unit = _inputText('ml', 'مل');
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final unitLabel = _unitLabel(unit);
     final largeText = MediaQuery.textScalerOf(context).scale(1) >= 1.35;
     final amountField = Padding(
       padding: EdgeInsets.only(bottom: largeText ? 0 : 14),
       child: TextField(
         controller: controller,
         enabled: !saving,
-        keyboardType: TextInputType.number,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
         decoration: InputDecoration(
-          labelText: tr('Water amount (ml)', 'كمية الماء (مل)'),
+          labelText: _amountLabel(),
           border: const OutlineInputBorder(),
         ),
       ),
@@ -224,11 +149,42 @@ class DailyWaterSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            tr('Water', 'الماء'),
-            style: PremiumDesignTokens.cardHeading(context),
+          Row(
+            children: [
+              const _WaterArtwork(
+                key: Key('daily-water-entry-art'),
+                grouped: true,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  tr('Water', 'الماء'),
+                  style: PremiumDesignTokens.cardHeading(context),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: PremiumDesignTokens.spaceSm),
+          Semantics(
+            label: tr('Water unit', 'وحدة الماء'),
+            child: DropdownButton<WaterVolumeUnit>(
+              key: const Key('daily-log-water-unit'),
+              value: unit,
+              isExpanded: true,
+              items: [
+                for (final value in WaterVolumeUnit.values)
+                  DropdownMenuItem(
+                    value: value,
+                    child: Text(_unitLabel(value)),
+                  ),
+              ],
+              onChanged: saving
+                  ? null
+                  : (value) {
+                      if (value != null) onUnitChanged(value);
+                    },
+            ),
+          ),
           if (largeText) ...[
             amountField,
             const SizedBox(height: 10),
@@ -246,7 +202,7 @@ class DailyWaterSection extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final amount in const [250, 350, 500])
+              for (final amount in unit.presets)
                 ActionChip(
                   backgroundColor: Theme.of(context).colorScheme.surface,
                   side: BorderSide(
@@ -260,40 +216,52 @@ class DailyWaterSection extends StatelessWidget {
                       size: 18,
                     ),
                   ),
-                  label: Text('+$amount $unit'),
-                  onPressed: saving ? null : () => onAdd(amount),
+                  label: Text(
+                    '+${unit.formatAmount(amount, locale)} $unitLabel',
+                  ),
+                  onPressed: saving
+                      ? null
+                      : () => onAdd(unit.toMilliliters(amount)!),
                 ),
             ],
           ),
           const SizedBox(height: PremiumDesignTokens.spaceSm),
           entries.when(
-            data: (rows) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  '${tr('Water total', 'إجمالي الماء')}: ${rows.fold<int>(0, (sum, row) => sum + row.amountMl)} $unit',
-                ),
-                for (final entry in rows)
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: BilSemanticIconBadge(
-                      kind: BilSemanticIconKind.water,
-                      size: 34,
-                      iconSize: 19,
-                    ),
-                    title: Text('${entry.amountMl} $unit'),
-                    subtitle: Text(
-                      '${entry.occurredAt.hour.toString().padLeft(2, '0')}:${entry.occurredAt.minute.toString().padLeft(2, '0')}',
-                    ),
-                    trailing: IconButton(
-                      tooltip: tr('Remove water entry', 'حذف تسجيل الماء'),
-                      onPressed: saving ? null : () => onDelete(entry.id),
-                      icon: const Icon(Icons.close),
-                    ),
+            data: (rows) => rows.isEmpty
+                ? const SizedBox.shrink()
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        '${tr('Water total', 'إجمالي الماء')}: '
+                        '${unit.formatMilliliters(rows.fold<int>(0, (sum, row) => sum + row.amountMl), locale)} $unitLabel',
+                      ),
+                      for (final entry in rows)
+                        ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: BilSemanticIconBadge(
+                            kind: BilSemanticIconKind.water,
+                            size: 34,
+                            iconSize: 19,
+                          ),
+                          title: Text(
+                            '${unit.formatMilliliters(entry.amountMl, locale)} $unitLabel',
+                          ),
+                          subtitle: Text(
+                            '${entry.occurredAt.hour.toString().padLeft(2, '0')}:${entry.occurredAt.minute.toString().padLeft(2, '0')}',
+                          ),
+                          trailing: IconButton(
+                            tooltip: tr(
+                              'Remove water entry',
+                              'حذف تسجيل الماء',
+                            ),
+                            onPressed: saving ? null : () => onDelete(entry.id),
+                            icon: const Icon(Icons.close),
+                          ),
+                        ),
+                    ],
                   ),
-              ],
-            ),
             loading: () => const BilFeatureWelcomeStatus(),
             error: (_, _) => ActionableErrorState(
               title: tr('Water data unavailable', 'بيانات الماء غير متاحة'),
@@ -324,30 +292,26 @@ class DailyWaterShortcut extends StatelessWidget {
     final subtitle = entries.when(
       data: (rows) {
         final total = rows.fold<int>(0, (sum, row) => sum + row.amountMl);
-        return total == 0
+        return rows.isEmpty
             ? _inputText('No water logged yet', 'لم يُسجّل ماء بعد')
-            : '$total $unit';
+            : '${MaterialLocalizations.of(context).formatDecimal(total)} $unit';
       },
       loading: () => _inputText('Loading water…', 'جارٍ تحميل الماء…'),
       error: (_, _) =>
           _inputText('Water data unavailable', 'بيانات الماء غير متاحة'),
     );
     final tile = ListTile(
-      minTileHeight: 82,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      minTileHeight: embedded ? 64 : 82,
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: 16,
+        vertical: embedded ? 2 : 6,
+      ),
       horizontalTitleGap: 12,
-      leading: embedded
-          ? null
-          : BilSemanticIconBadge(
-              kind: BilSemanticIconKind.water,
-              size: 40,
-              iconSize: 22,
-              shape: BoxShape.rectangle,
-            ),
+      leading: const _WaterArtwork(key: Key('daily-water-shortcut-art')),
       title: Text(
         _inputText('Water', 'الماء'),
         style: Theme.of(context).textTheme.titleMedium?.copyWith(
-          fontSize: 18,
+          fontSize: embedded ? 16 : 18,
           fontWeight: FontWeight.w600,
         ),
       ),
@@ -357,9 +321,11 @@ class DailyWaterShortcut extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      trailing: const BilNavigationFeedback(
-        child: Icon(Icons.chevron_right_rounded),
-      ),
+      trailing: embedded
+          ? const Icon(Icons.chevron_right_rounded, size: 18)
+          : const DailyLogSecondaryArrow(
+              child: Icon(Icons.chevron_right_rounded),
+            ),
       onTap: onTap,
     );
     return embedded

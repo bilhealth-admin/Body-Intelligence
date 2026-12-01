@@ -54,7 +54,10 @@ final class TrustedRecipeRepository {
   Stream<List<SavedTrustedRecipe>> watch() =>
       _preferences.watch(storageKey).map(_decode);
 
-  Future<T> _change<T>(T Function(List<SavedTrustedRecipe>) change) async {
+  Future<T> _change<T>(
+    T Function(List<SavedTrustedRecipe>) change, {
+    bool Function()? isCurrent,
+  }) async {
     for (var attempt = 0; attempt < 4; attempt++) {
       final before = await _preferences.get(storageKey);
       final rows = _decode(before).toList();
@@ -63,6 +66,7 @@ final class TrustedRecipeRepository {
       if (await _preferences.mutateIfUnchanged(
         expected: {storageKey: before},
         set: {storageKey: after},
+        isCurrent: isCurrent,
       )) {
         return result;
       }
@@ -72,7 +76,10 @@ final class TrustedRecipeRepository {
     );
   }
 
-  Future<SavedTrustedRecipe> saveReviewed(TrustedRecipeDraft recipe) {
+  Future<SavedTrustedRecipe> saveReviewed(
+    TrustedRecipeDraft recipe, {
+    bool Function()? isCurrent,
+  }) {
     final checked = TrustedRecipeParser.parse(jsonEncode(recipe.toJson()));
     return _change((rows) {
       if (rows.any((item) => item.recipe.fingerprint == checked.fingerprint)) {
@@ -85,7 +92,7 @@ final class TrustedRecipeRepository {
       );
       rows.insert(0, saved);
       return saved;
-    });
+    }, isCurrent: isCurrent);
   }
 
   Future<SavedTrustedRecipe> replaceReviewed(

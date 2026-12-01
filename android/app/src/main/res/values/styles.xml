@@ -19,11 +19,19 @@
         <item name="android:windowBackground">@color/bil_launch_background</item>
         <item name="android:windowDisablePreview">false</item>
     </style>
-    <style name="HealthPermissionRationaleTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <color name="bil_health_rationale_background">#F6F8FC</color>
+    <style name="HealthPermissionRationaleBaseTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowNoTitle">true</item>
-        <item name="android:windowBackground">#F6F8FC</item>
+        <item name="android:windowBackground">@color/bil_health_rationale_background</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
         <item name="android:colorAccent">#0A84FF</item>
+    </style>
+    <!-- Before API 35, the platform still owns the space outside the content. -->
+    <style name="HealthPermissionRationaleTheme" parent="@style/HealthPermissionRationaleBaseTheme">
+        <item name="android:statusBarColor">@color/bil_health_rationale_background</item>
+        <item name="android:navigationBarColor">@color/bil_health_rationale_background</item>
     </style>
 </resources>

@@ -24,16 +24,20 @@ void main() {
         'lib/features/wellness/presentation/bil_workout_routines_library.dart',
       ].map((path) => File(path).readAsStringSync()).join('\n');
       expect(library, contains("ValueKey('workout-programs-action')"));
-      expect(library, contains("ValueKey('workout-programs-inline-action')"));
+      expect(library, contains("ValueKey('workout-library-options')"));
+      expect(
+        library,
+        isNot(contains("ValueKey('workout-programs-inline-action')")),
+      );
       expect(library, contains("ValueKey('workout-video-library-header')"));
-      expect(library, contains('wellnessVerifiedWorkoutVideoCount('));
+      expect(library, isNot(contains('wellnessVerifiedWorkoutVideoCount(')));
       expect(
         library,
         isNot(contains("'\$verifiedVideoCount verified workout videos'")),
       );
-      expect(library, contains("'Verified workout video library'"));
+      expect(library, contains("ValueKey('workout-library-filter')"));
       expect(library, isNot(contains("'300+ home workout videos'")));
-      expect(library, contains("context.push('/wellness/workouts/log')"));
+      expect(library, contains("=> '/wellness/workouts/log'"));
       expect(library, isNot(contains("ValueKey('manual-workout-entry')")));
     },
   );

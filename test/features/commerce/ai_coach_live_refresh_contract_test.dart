@@ -11,9 +11,10 @@ void main() {
       'lib/features/intelligence_center/presentation/'
       'intelligence_query_flow.dart',
     ).readAsStringSync();
-    final plans = File(
+    final plans = [
       'lib/features/commerce/presentation/bil_store_plans_page.dart',
-    ).readAsStringSync();
+      'lib/features/commerce/presentation/bil_store_plans_render.dart',
+    ].map((path) => File(path).readAsStringSync()).join('\n');
     final settings = File(
       'lib/features/intelligence_center/presentation/'
       'ai_coach_settings_page.dart',

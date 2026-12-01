@@ -10,6 +10,18 @@ List<_Point> _progressStepPoints(
     .map((entry) => _Point(entry.key, entry.value))
     .toList(growable: false);
 
+List<_Point> _progressWeightPoints(
+  List<WeightEntry> rows,
+  MeasurementSystem system,
+) => [
+  for (final row in rows)
+    if (row.weight.isFinite && row.weight >= 0)
+      _Point(
+        row.date.toLocal(),
+        UnitConverter.weightFromKg(row.weight, system),
+      ),
+];
+
 Map<DateTime, double> progressMergedStepValues(
   List<DailyLog> logs,
   ConnectedHealthSnapshot? connectedHealth,
@@ -18,7 +30,7 @@ Map<DateTime, double> progressMergedStepValues(
     for (final row in logs)
       if (row.steps != null && row.steps! >= 0)
         row.dayKey: MapEntry(
-          DateUtils.dateOnly(row.date),
+          DateUtils.dateOnly(row.date.toLocal()),
           row.steps!.toDouble(),
         ),
   };
@@ -49,16 +61,26 @@ DateTime? progressRangeCutoff(ProgressRange range, DateTime now) {
     ProgressRange.all => null,
   };
   if (days == null) return null;
-  final dayStart = now.isUtc
-      ? DateTime.utc(now.year, now.month, now.day)
-      : DateTime(now.year, now.month, now.day);
-  return dayStart.subtract(Duration(days: days - 1));
+  return now.isUtc
+      ? DateTime.utc(now.year, now.month, now.day - days + 1)
+      : DateTime(now.year, now.month, now.day - days + 1);
 }
 
 bool progressDateInRange(DateTime date, ProgressRange range, DateTime now) {
   final cutoff = progressRangeCutoff(range, now);
   return (cutoff == null || !date.isBefore(cutoff)) && !date.isAfter(now);
 }
+
+// Comparing calendar coordinates in UTC keeps local 23- and 25-hour days
+// at the same visual spacing.
+int progressCalendarDayDistance(DateTime from, DateTime to) => DateTime.utc(
+  to.year,
+  to.month,
+  to.day,
+).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
+
+int _progressRecordedDays(List<_Point> points) =>
+    points.map((point) => dayKeyFor(point.date)).toSet().length;
 
 bool progressValidMeasurementCm(double? value) =>
     value != null && value.isFinite && value > 0;

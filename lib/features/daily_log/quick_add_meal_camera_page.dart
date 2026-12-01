@@ -8,10 +8,12 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../app/services/runtime_permission_policy.dart';
-import '../../shared/widgets/bil_camera_capture_page.dart';
+import '../../data/database/database_provider.dart';
 import '../commerce/providers/commerce_providers.dart';
+import '../nutrition/presentation/meal_photo_capture.dart';
 import '../nutrition/presentation/meal_vision_consent_gate.dart';
 import '../nutrition/presentation/meal_vision_ui_copy.dart';
+import 'presentation/food_camera_permission.dart';
 
 /// Direct Quick Add camera boundary. Food Log is mounted only after capture.
 class QuickAddMealCameraPage extends ConsumerStatefulWidget {
@@ -39,38 +41,44 @@ class _QuickAddMealCameraPageState
     _started = true;
     final copy = MealVisionUiCopy.ofLocale(Localizations.localeOf(context));
     try {
+      final database = ref.read(databaseProvider);
+      bool sameOwner() => identical(database, ref.read(databaseProvider));
+
       final available = await ref.read(aiBoostVisionAccessProvider.future);
       if (!mounted) return;
+      if (!sameOwner()) {
+        context.pop();
+        return;
+      }
       if (!available) {
         await explainVisionAccess(context, ref);
         if (mounted) context.pop();
         return;
       }
-      if (!await ensureMealVisionConsent(context) || !mounted) {
+      if (!await ensureMealVisionConsent(context) || !mounted || !sameOwner()) {
         if (mounted) context.pop();
         return;
       }
-      final permission = await const BilRuntimePermissionPolicy().request(
-        BilRuntimeCapability.camera,
+      final permission = await requestFoodCameraPermission(
+        context,
+        policy: const BilRuntimePermissionPolicy(),
+        isCurrent: sameOwner,
+        galleryLabel: copy.text('choose'),
       );
       if (!mounted) return;
-      if (permission != BilRuntimePermissionState.granted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(copy.text('camera_failed'))));
+      if (permission == FoodCameraPermissionResult.cancelled || !sameOwner()) {
         context.pop();
         return;
       }
-      final image = await Navigator.of(context).push<XFile>(
-        MaterialPageRoute<XFile>(
-          builder: (_) => BilCameraCapturePage(
-            title: copy.text('take'),
-            captureLabel: copy.text('take'),
-          ),
-        ),
+      final image = await openMealPhotoDraft(
+        context,
+        source: permission == FoodCameraPermissionResult.camera
+            ? ImageSource.camera
+            : ImageSource.gallery,
+        isCurrent: sameOwner,
       );
       if (!mounted) return;
-      if (image == null) {
+      if (image == null || !sameOwner()) {
         context.pop();
         return;
       }

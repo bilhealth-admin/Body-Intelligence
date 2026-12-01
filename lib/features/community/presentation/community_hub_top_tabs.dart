@@ -1,5 +1,28 @@
 part of 'community_hub_page.dart';
 
+({bool stacked, double height}) _communityHubTitleLayout(
+  BuildContext context,
+  String title,
+  TextStyle titleStyle,
+  double width,
+  bool back,
+) {
+  final titleMeasure = TextPainter(
+    text: TextSpan(text: title, style: titleStyle),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout(maxWidth: (width - 32 - (back ? 56 : 0) - 144).clamp(1, width));
+  final stackedTitle = titleMeasure.computeLineMetrics().length > 1;
+  if (stackedTitle) {
+    titleMeasure.layout(
+      maxWidth: (width - 32 - (back ? 56 : 0)).clamp(1, width),
+    );
+  }
+  final titleHeight = titleMeasure.height;
+  titleMeasure.dispose();
+  return (stacked: stackedTitle, height: titleHeight);
+}
+
 double _communityHubTopTabsHeight(BuildContext context, double width) {
   var height = 48.0;
   // Reserve the actual localized line height. A fixed three-line allowance

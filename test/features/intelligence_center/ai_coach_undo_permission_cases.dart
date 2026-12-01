@@ -1,6 +1,93 @@
 part of 'ai_coach_tool_execution_behavior_test.dart';
 
 void _coachUndoPermissionCases() {
+  testWidgets(
+    'Arabic cancel retires the pending goal and only explicit undo reverses the saved meal',
+    (tester) async {
+      await _setPhoneSurface(tester);
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      await UserProfileRepository(db).save(
+        gender: 'male',
+        age: 35,
+        height: 180,
+        currentWeight: 88,
+        targetWeight: 82,
+        activityLevel: 'moderate',
+        exercises: true,
+      );
+      final gateway = _QueuedToolGateway([
+        _tool('quick_add_macros', {
+          'date': '2026-09-05',
+          'mealType': 'lunch',
+          'calories': 600,
+        }),
+        _tool('update_goal', {'targetWeightKg': 80}),
+      ]);
+      final preferences = PreferencesRepository(db);
+      Future<void> send(String input) async {
+        await tester.enterText(
+          find.byKey(const Key('ai-coach-question-field')),
+          input,
+        );
+        FocusManager.instance.primaryFocus?.unfocus();
+        tester.testTextInput.hide();
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('ai-coach-send-button')));
+        await tester.pumpAndSettle();
+      }
+
+      try {
+        await tester.pumpWidget(
+          _coachApp(
+            database: db,
+            gateway: gateway,
+            settingsService: AppSettingsService(store: _MemorySettingsStore()),
+          ),
+        );
+        await openCoachConversationFromOverview(tester);
+        await tester.pumpAndSettle();
+        await _submitNextTool(
+          tester,
+          type: IntelligenceActionType.quickAddMacros,
+          id: 'quick_add_macros',
+          expectedReceipt:
+              'Calorie-only entry saved. Other nutrients are unknown.',
+        );
+        await _waitForStoredReceipts(tester, preferences, minimumCount: 1);
+        final saved = await db.select(db.mealItems).getSingle();
+        await _openNextToolAction(
+          tester,
+          type: IntelligenceActionType.updateGoal,
+          id: 'update_goal',
+        );
+        await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+        await tester.pumpAndSettle();
+        final goalChip = find.byKey(
+          const Key('ai-coach-action-updateGoal-update_goal'),
+        );
+        expect(goalChip, findsOneWidget);
+        await send('إلغاء');
+        expect(goalChip, findsNothing);
+        expect(await db.select(db.mealItems).getSingle(), saved);
+        expect(
+          (await UserProfileRepository(db).getProfile())?.targetWeight,
+          82,
+        );
+        await send('الغاء');
+        expect(await db.select(db.mealItems).getSingle(), saved);
+        await send('تراجع');
+        await _waitForStoredReceipts(tester, preferences, minimumCount: 2);
+        final undone = await db.select(db.mealItems).getSingle();
+        expect(undone.deletedAt, isNotNull);
+        expect(undone.revision, saved.revision + 1);
+        expect(gateway.calls, 2);
+      } finally {
+        await _disposeCoach(tester);
+      }
+    },
+  );
+
   for (final restored in [false, true]) {
     testWidgets('meal Undo respects shield after commit restored=$restored', (
       tester,

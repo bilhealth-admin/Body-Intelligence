@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/dart_library_source.dart';
 import 'package:body_intelligence_log/app/localization/bil_locale_policy.dart';
 import 'package:body_intelligence_log/features/nutrition/domain/barcode_identity.dart';
 import 'package:body_intelligence_log/features/nutrition/domain/product_identity.dart';
@@ -116,9 +118,9 @@ void main() {
   });
 
   test('barcode serving review copy exists for all five release languages', () {
-    final source = File(
+    final source = readDartLibrarySource(
       'lib/features/nutrition/presentation/barcode_food_review_dialog.dart',
-    ).readAsStringSync();
+    );
     for (final language in <String>['en', 'ar', 'fr', 'es', 'tr']) {
       expect(source, contains("'$language': _BarcodeReviewCopy"));
     }

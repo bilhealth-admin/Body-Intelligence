@@ -4,6 +4,7 @@ import '../../../shared/widgets/bil_navigation_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/localization/bil_locale_policy.dart';
@@ -15,15 +16,24 @@ import '../../../data/database/nutrient_evidence.dart';
 import '../../../data/repositories/meal_repository.dart';
 import '../../../data/repositories/nutrition_goal_schedule_repository.dart';
 import '../../../shared/widgets/actionable_error_state.dart';
+import '../../foods/providers/food_provider.dart' show mealRepositoryProvider;
 import '../../settings/premium_meal_features_page.dart';
 import '../../nutrition/services/food_presentation_localizer.dart';
+import '../../nutrition/presentation/meal_copy_page.dart';
 import '../../commerce/presentation/premium_nutrition_glass.dart';
 import '../providers/daily_log_provider.dart';
 import 'daily_log_nutrition_evidence.dart';
+import 'meal_item_evidence_presenter.dart';
 import 'macro_value_formatter.dart';
 
 part 'daily_log_meal_detail_items.dart';
 part 'daily_log_compact_meal_row.dart';
+
+final _previousDiaryMealsProvider = StreamProvider.autoDispose
+    .family<List<MealWithItems>, DateTime>(
+      (ref, date) =>
+          ref.watch(mealRepositoryProvider).watchRecentMealsBefore(date),
+    );
 
 class DailyMealsList extends ConsumerWidget {
   const DailyMealsList({
@@ -39,7 +49,10 @@ class DailyMealsList extends ConsumerWidget {
     this.mealCalorieGoals = const {},
     this.mealMacroDisplay,
     this.compactRows = false,
+    this.previousMealCopyDate,
     required this.onAdd,
+    this.onQuickAdd,
+    this.onQuickMacroAdd,
     required this.onEdit,
     required this.onActions,
   });
@@ -55,7 +68,10 @@ class DailyMealsList extends ConsumerWidget {
   final Map<String, double> mealCalorieGoals;
   final MealMacroDisplay? mealMacroDisplay;
   final bool compactRows;
+  final DateTime? previousMealCopyDate;
   final ValueChanged<String> onAdd;
+  final ValueChanged<String>? onQuickAdd;
+  final void Function(String mealType, String mealName)? onQuickMacroAdd;
   final Future<void> Function(MealItem item, Food food) onEdit;
   final Future<void> Function(MealItem item, Food? food) onActions;
 
@@ -110,6 +126,37 @@ class DailyMealsList extends ConsumerWidget {
     if (slots.isEmpty) {
       return _DiaryEmptyMeals(onAdd: () => onAdd('breakfast'));
     }
+    final copyDate = previousMealCopyDate;
+    final previousByType = <String, MealWithItems>{};
+    ValueChanged<MealWithItems>? reviewPrevious;
+    if (compactRows &&
+        copyDate != null &&
+        slots.any((slot) => slot.meal?.items.isNotEmpty != true)) {
+      final destination = DateUtils.dateOnly(copyDate);
+      final repository = ref.watch(mealRepositoryProvider);
+      final previous = ref.watch(_previousDiaryMealsProvider(destination));
+      if (!previous.isLoading) {
+        for (final row in previous.asData?.value ?? const <MealWithItems>[]) {
+          if (row.items.isNotEmpty) previousByType[row.meal.type] = row;
+        }
+      }
+      reviewPrevious = (source) {
+        if (!context.mounted ||
+            !identical(repository, ref.read(mealRepositoryProvider)) ||
+            !DateUtils.isSameDay(
+              destination,
+              ref.read(selectedLogDateProvider),
+            )) {
+          return;
+        }
+        Navigator.of(context).push<bool>(
+          MaterialPageRoute(
+            builder: (_) =>
+                MealCopyPage(source: source, initialDate: destination),
+          ),
+        );
+      };
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -120,7 +167,21 @@ class DailyMealsList extends ConsumerWidget {
               type: slot.type,
               title: _resolvedMealName(context, mealNames, slot.type),
               meal: slot.meal,
+              previousMeal: slot.meal?.items.isNotEmpty == true
+                  ? null
+                  : previousByType[slot.type],
+              onReviewPrevious: reviewPrevious,
               onOpen: () => onAdd(slot.type),
+              onQuickAdd: onQuickAdd == null
+                  ? null
+                  : () => onQuickAdd!(slot.type),
+              onQuickMacroAdd:
+                  onQuickMacroAdd == null || !indexes.containsKey(slot.type)
+                  ? null
+                  : (title) => onQuickMacroAdd!(slot.type, title),
+              calorieGoalOnly:
+                  mealGoals[slot.type] == null &&
+                  mealCalorieGoals[slot.type] != null,
             )
           else
             _DiaryMealCard(

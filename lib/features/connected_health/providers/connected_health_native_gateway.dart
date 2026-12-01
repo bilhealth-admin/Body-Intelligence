@@ -39,6 +39,9 @@ final class NativeConnectedHealthGateway
   late final OwnerScopedHealthStore _store;
   late final UnifiedHealthDataRuntime _appleHealthIntegration;
   late final UnifiedHealthDataRuntime _healthConnectIntegration;
+  // Health Connect reports read authorization by type. A new gateway must
+  // verify it before publishing a previous session's cached measurements.
+  Set<String>? _androidReadTypes;
   int _foregroundReadGeneration = 0;
   late final DateTime Function() _foregroundNow;
 
@@ -189,6 +192,7 @@ final class NativeConnectedHealthGateway
       if (!_store.isOwnerCurrent) {
         return const ConnectedHealthSnapshot.unavailable();
       }
+      if (_isAndroid) _androidReadTypes = <String>{};
       await _store.put('connected_health_consent', source, <String, Object?>{
         'readRequested': false,
         'weightWriteRequested': false,
@@ -210,6 +214,10 @@ final class NativeConnectedHealthGateway
             ? null
             : 'revoke_in_system_settings_required',
         deviceVerified: false,
+        bilReadRequestRecorded: false,
+        androidReadPermissionGranted: _isAndroid && result['revoked'] == true
+            ? false
+            : null,
       );
     } catch (_) {
       if (!_store.isOwnerCurrent) {
@@ -269,6 +277,14 @@ final class NativeConnectedHealthGateway
 
     final consentState = await _store.get('connected_health_consent', source);
     if (consentState?['readRequested'] != true) {
+      if (_isAndroid) {
+        // This checks Health Connect's current grant state only. It does not
+        // request permission or read health records without BIL consent.
+        return (await load()).copyWith(
+          failureCode: 'explicit_health_consent_required',
+          bilReadRequestRecorded: false,
+        );
+      }
       return ConnectedHealthSnapshot(
         status: ConnectedHealthStatus.permissionRequired,
         platformSource: source,
@@ -277,6 +293,7 @@ final class NativeConnectedHealthGateway
         importedCount: 0,
         lastSyncAt: null,
         failureCode: 'explicit_health_consent_required',
+        bilReadRequestRecorded: false,
       );
     }
 
@@ -285,6 +302,8 @@ final class NativeConnectedHealthGateway
     // (for example while the store is refreshing or access is indeterminate).
     // That result must never erase the last confirmed dashboard/watch values.
     var cached = _isIos ? await loadCachedSnapshot() : await load();
+    if (_isAndroid && !_canReadAndroidSnapshot(cached)) return cached;
+    final initialAndroidReadTypes = _androidReadTypes;
     var verifiedForeground = false;
     Future<bool> canContinue() async {
       if (!current()) return false;
@@ -370,7 +389,10 @@ final class NativeConnectedHealthGateway
             await _store.remove('health_seen', signal.identity);
             continue;
           }
-          persisted.add(signal);
+          if (_isEvidenceFromNativeBridge(signal) &&
+              _mayProjectType(signal.key)) {
+            persisted.add(signal);
+          }
         } on Object {
           // A corrupt local row is ignored; valid evidence remains available.
         }
@@ -396,7 +418,7 @@ final class NativeConnectedHealthGateway
                 .readDailyTotals(asOf: now)
                 .timeout(const Duration(seconds: 6)),
             now,
-          );
+          ).where((signal) => _mayProjectType(signal.key)).toList();
         } on TimeoutException {
           // Daily aggregate reads are an optimization over the already
           // imported canonical records. A slow OS aggregate must not discard
@@ -446,6 +468,10 @@ final class NativeConnectedHealthGateway
       );
       if (_isIos && !await canContinue()) {
         return const ConnectedHealthSnapshot.unavailable();
+      }
+      if (_isAndroid &&
+          await _androidPermissionsChanged(initialAndroidReadTypes)) {
+        return load();
       }
       if (selected.isEmpty &&
           (cached.signals.isNotEmpty || cached.stepHistory.isNotEmpty)) {
@@ -505,6 +531,10 @@ final class NativeConnectedHealthGateway
           for (final signal in signalHistorySignals.take(1464))
             ConnectedHealthSignalView.fromSignal(signal),
         ],
+        bilReadRequestRecorded: true,
+        androidReadPermissionGranted: _isAndroid
+            ? _androidReadTypes?.isNotEmpty
+            : null,
       );
     } catch (_) {
       if (!_store.isOwnerCurrent) {
@@ -516,8 +546,17 @@ final class NativeConnectedHealthGateway
             : const ConnectedHealthSnapshot.unavailable();
       }
       final retained = _isIos ? await loadCachedSnapshot() : await load();
+      final permissionWasRevoked =
+          _isAndroid &&
+          (retained.status == ConnectedHealthStatus.permissionRequired ||
+              retained.status == ConnectedHealthStatus.permissionDenied);
       return retained.copyWith(
-        status: ConnectedHealthStatus.degraded,
+        // Health Connect can revoke access while its read is in flight. Keep
+        // the fresh authorization result so the UI can offer the permission
+        // flow again instead of turning a denied read into a generic retry.
+        status: permissionWasRevoked
+            ? retained.status
+            : ConnectedHealthStatus.degraded,
         failureCode: verifiedForeground
             ? 'health_history_sync_incomplete'
             : 'health_sync_failed_offline_cache_preserved',

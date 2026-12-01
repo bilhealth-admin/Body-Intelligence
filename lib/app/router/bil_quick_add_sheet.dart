@@ -393,9 +393,7 @@ class _QuickActionTile extends StatelessWidget {
             ),
             BilNavigationFeedback(
               child: Icon(
-                Directionality.of(context) == TextDirection.rtl
-                    ? Icons.chevron_left_rounded
-                    : Icons.chevron_right_rounded,
+                Icons.chevron_right_rounded,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             ),

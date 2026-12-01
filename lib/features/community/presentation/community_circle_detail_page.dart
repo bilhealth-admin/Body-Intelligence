@@ -201,6 +201,7 @@ class _CommunityCirclePageState extends State<CommunityCirclePage> {
       return;
     }
     final generation = ++_loadGeneration;
+    _loadingMore = false;
     _refreshing = true;
     try {
       await visit.run(() async {
@@ -263,17 +264,7 @@ class _CommunityCirclePageState extends State<CommunityCirclePage> {
         ),
       );
       if (!mounted || !visit.isCurrent()) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            communityText(
-              context,
-              'Report sent for review.',
-              'تم إرسال البلاغ للمراجعة.',
-            ),
-          ),
-        ),
-      );
+      showCommunityReportOnFile(context);
     } on CommunityOwnerOperationCancelled {
       // A report from an old account visit cannot affect the successor page.
     } on Object {
@@ -361,10 +352,14 @@ class _CommunityCirclePageState extends State<CommunityCirclePage> {
     if (visit == null) {
       return Scaffold(
         appBar: AppBar(
-          leading: const CommunityReturnButton(),
+          leading: const CommunityReturnButton(fallbackLocation: '/community'),
           title: Text(communityText(context, 'Circles', 'الدوائر')),
         ),
-        body: const _CommunityProfileOwnerChangedBody(),
+        body: _CommunityCircleUnavailableVisit(
+          accountChanged:
+              _owner.ownerId != null || widget.ownerIsCurrent?.call() == false,
+          detail: true,
+        ),
       );
     }
     final compose = widget.onComposeCircle;
@@ -453,19 +448,13 @@ class _CommunityCirclePageState extends State<CommunityCirclePage> {
                             ),
                             key: const Key('community-circle-review-status'),
                           ),
-                        if (circle is ManagedCommunityCircle) ...[
-                          CircleVerifiedMedia(
-                            key: const Key('bil06-circle-detail-cover'),
-                            media: circle.cover,
-                            label: circleManagementText(
-                              context,
-                              'Cover image',
-                              'صورة الغلاف',
-                            ),
-                            width: double.infinity,
-                          ),
-                          const SizedBox(height: 12),
-                        ],
+                        _CircleDetailCover(
+                          key: ObjectKey(visit.changes),
+                          circle: circle,
+                          visit: visit,
+                          gatewayFactory: widget.managementGatewayFactory,
+                        ),
+                        const SizedBox(height: 12),
                         Text(_circleRecordDescription(context, circle)),
                         const SizedBox(height: 10),
                         Wrap(
@@ -475,12 +464,12 @@ class _CommunityCirclePageState extends State<CommunityCirclePage> {
                             _CircleMetric(
                               icon: Icons.people_outline_rounded,
                               value: circle.memberCount,
-                              label: communityText(context, 'members', 'أعضاء'),
+                              metric: CommunityCircleMetric.members,
                             ),
                             _CircleMetric(
                               icon: Icons.article_outlined,
                               value: circle.postCount,
-                              label: communityText(context, 'posts', 'منشورات'),
+                              metric: CommunityCircleMetric.posts,
                             ),
                           ],
                         ),
@@ -561,6 +550,146 @@ class _CommunityCirclePageState extends State<CommunityCirclePage> {
           );
         },
       ),
+    );
+  }
+}
+
+class _CircleDetailCover extends StatefulWidget {
+  const _CircleDetailCover({
+    required this.circle,
+    required this.visit,
+    required this.gatewayFactory,
+    super.key,
+  });
+
+  final CommunityCircle circle;
+  final _CommunityProfileVisit visit;
+  final CircleManagementGatewayFactory? gatewayFactory;
+
+  CircleMediaReference? get media {
+    final value = circle;
+    return value is ManagedCommunityCircle ? value.cover : null;
+  }
+
+  @override
+  State<_CircleDetailCover> createState() => _CircleDetailCoverState();
+}
+
+class _CircleDetailCoverState extends State<_CircleDetailCover> {
+  late CircleMediaReference? _media = widget.media;
+  bool _loading = false;
+  int _revision = 0;
+
+  @override
+  void didUpdateWidget(covariant _CircleDetailCover oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.media, widget.media) ||
+        oldWidget.circle.slug != widget.circle.slug ||
+        !identical(oldWidget.gatewayFactory, widget.gatewayFactory)) {
+      _revision++;
+      _media = widget.media;
+      _loading = false;
+    }
+  }
+
+  Future<void> _retry() async {
+    final visit = widget.visit;
+    final stale = _media;
+    if (!visit.isCurrent() || _loading || stale == null) return;
+    final original = widget.circle;
+    final factory = widget.gatewayFactory;
+    final revision = ++_revision;
+    setState(() {
+      _media = stale.withSignedUrl(null);
+      _loading = true;
+    });
+    try {
+      final refreshed = await visit.run(() async {
+        visit.check();
+        final gateway =
+            factory?.call(
+              visit.repository,
+              visit.isCurrent,
+              visit.changes,
+              visit.targetId,
+            ) ??
+            RepositoryCircleManagementGateway(
+              repository: visit.repository,
+              isCurrentVisit: visit.isCurrent,
+              ownerChanges: visit.changes,
+              circleSlug: visit.targetId,
+            );
+        try {
+          final circle = await gateway.readCircle(visit.targetId);
+          visit.check();
+          return circle;
+        } finally {
+          gateway.dispose();
+        }
+      });
+      if (!mounted || !visit.isCurrent() || revision != _revision) return;
+      if (refreshed == null ||
+          refreshed.slug != visit.targetId ||
+          refreshed.access != original.access ||
+          (original is ManagedCommunityCircle &&
+              refreshed.reviewStatus != original.reviewStatus)) {
+        return;
+      }
+      _media = refreshed.cover;
+    } on Object {
+      // Keep the cover unavailable if the current visit cannot refresh it.
+    } finally {
+      if (mounted && visit.isCurrent() && revision == _revision) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final illustration = ExcludeSemantics(
+      child: DecoratedBox(
+        key: const Key('bil06-circle-detail-cover-fallback'),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: AlignmentDirectional.topStart,
+            end: AlignmentDirectional.bottomEnd,
+            colors: [
+              Color.alphaBlend(
+                CommunitySapphire.actionBlue(context).withValues(alpha: .15),
+                CommunitySapphire.canvas(context),
+              ),
+              CommunitySapphire.paper(context),
+            ],
+          ),
+        ),
+        child: Center(
+          child: BilFlatIcon(
+            kind: _circleSemanticKind(widget.circle.slug),
+            size: 54,
+            iconSize: 28,
+            materialIcon: _circleIcon(widget.circle.slug),
+          ),
+        ),
+      ),
+    );
+    if (_loading) {
+      return const SizedBox(
+        width: double.infinity,
+        height: 144,
+        child: Center(child: BilFeatureWelcomeStatus()),
+      );
+    }
+    return CircleVerifiedMedia(
+      key: const Key('bil06-circle-detail-cover'),
+      media: _media,
+      label: communityText(context, 'Cover image', 'صورة الغلاف'),
+      width: double.infinity,
+      height: _media == null ? 84 : 144,
+      missingFallback: illustration,
+      fallback: illustration,
+      retryLabel: communityText(context, 'Retry', 'إعادة المحاولة'),
+      onUnavailableRetry: _retry,
     );
   }
 }

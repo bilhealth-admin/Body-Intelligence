@@ -7,6 +7,7 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 import '../../../app/environment/app_environment.dart';
 import '../domain/ad_policy.dart';
 import 'admob_configuration.dart';
+import 'admob_qa_native_identity.dart';
 import 'admob_ump_consent_gate.dart';
 import 'contextual_ad_gateway.dart';
 import 'ios_no_idfa_ad_sdk_boundary.dart';
@@ -42,6 +43,7 @@ final class AdMobContextualAdGateway extends ChangeNotifier
   final Duration bannerLoadTimeout;
   Future<InitializationStatus>? _initialization;
   bool _disposed = false;
+  bool _qaInspectorOpen = false;
 
   @override
   bool get mayDisplayAd => !_disposed && _umpConsent.snapshot.canRequestAds;
@@ -73,6 +75,8 @@ final class AdMobContextualAdGateway extends ChangeNotifier
         !AppEnvironment.adProviderReady) {
       return false;
     }
+    final qa = AppEnvironment.adMobQa;
+    if (qa.requested) return qa.enabled;
     return useTestUnits || BilAdMobConfiguration.productionConfigured(platform);
   }
 
@@ -99,7 +103,69 @@ final class AdMobContextualAdGateway extends ChangeNotifier
     if (!await adSdkPrivacy.permitsSdkRequests()) {
       throw StateError('iOS ad privacy is unavailable.');
     }
+    final qa = AppEnvironment.adMobQa;
+    if (qa.requested) {
+      await MobileAds.instance.disableMediationInitialization().timeout(
+        sdkOperationTimeout,
+      );
+      if (qa.testDeviceId.isNotEmpty) {
+        await MobileAds.instance
+            .updateRequestConfiguration(
+              RequestConfiguration(testDeviceIds: [qa.testDeviceId]),
+            )
+            .timeout(sdkOperationTimeout);
+      }
+      if (!await verifyAdMobQaNativeIdentity() ||
+          _disposed ||
+          !_adultConfirmed() ||
+          !_umpConsent.snapshot.canRequestAds) {
+        throw StateError('AdMob QA is unavailable.');
+      }
+    }
     return MobileAds.instance.initialize().timeout(sdkOperationTimeout);
+  }
+
+  bool get canOpenQaInspector =>
+      !_disposed &&
+      !kIsWeb &&
+      _platform != null &&
+      isConfigured &&
+      AppEnvironment.adMobQa.inspectorEnabled &&
+      _accountKey() != null &&
+      _adultConfirmed() &&
+      _umpConsent.snapshot.canRequestAds;
+
+  Future<bool> openQaInspector() async {
+    if (!canOpenQaInspector || _qaInspectorOpen) return false;
+    final owner = _accountKey();
+    bool stillEligible() => canOpenQaInspector && _accountKey() == owner;
+    _qaInspectorOpen = true;
+    try {
+      if (!await verifyAdMobQaNativeIdentity() ||
+          !stillEligible() ||
+          !await adSdkPrivacy.permitsSdkRequests()) {
+        return false;
+      }
+      final consent = await _umpConsent.verifyCanRequestAds();
+      if (!stillEligible() || !consent.canRequestAds) return false;
+      await _initialize();
+      final currentConsent = await _umpConsent.verifyCanRequestAds();
+      if (!currentConsent.canRequestAds ||
+          !stillEligible() ||
+          !await adSdkPrivacy.permitsSdkRequests() ||
+          !stillEligible()) {
+        return false;
+      }
+      final closed = Completer<bool>();
+      MobileAds.instance.openAdInspector((error) {
+        if (!closed.isCompleted) closed.complete(error == null);
+      });
+      return await closed.future.timeout(const Duration(minutes: 5));
+    } on Object {
+      return false;
+    } finally {
+      _qaInspectorOpen = false;
+    }
   }
 
   @override
@@ -118,6 +184,7 @@ final class AdMobContextualAdGateway extends ChangeNotifier
         placement != AdPlacement.generalDiscovery) {
       return null;
     }
+    final qa = AppEnvironment.adMobQa;
     final owner = _accountKey();
     bool stillEligible() =>
         !_disposed &&
@@ -130,16 +197,23 @@ final class AdMobContextualAdGateway extends ChangeNotifier
       return null;
     }
     if (!stillEligible()) return null;
+    if (qa.requested &&
+        (!await verifyAdMobQaNativeIdentity() || !stillEligible())) {
+      return null;
+    }
     final ump = await _umpConsent.verifyCanRequestAds();
     if (!ump.canRequestAds || !stillEligible()) return null;
+    // The private no-fill scenario reaches the usual empty-slot path without
+    // calling native ad initialization or fabricating Google consent.
+    if (qa.enabled && qa.simulatesNoFill) return null;
     try {
       await _initialize();
     } on Object {
       return null;
     }
     if (!stillEligible() || !_umpConsent.snapshot.canRequestAds) return null;
-    if (platform == BilAdPlatform.ios) {
-      // Initialization can await native work; re-check the iOS boundary.
+    if (platform == BilAdPlatform.ios || qa.enabled) {
+      // Initialization can await native work; re-check live consent and privacy.
       final currentConsent = await _umpConsent.verifyCanRequestAds();
       if (!currentConsent.canRequestAds ||
           !stillEligible() ||
@@ -153,7 +227,7 @@ final class AdMobContextualAdGateway extends ChangeNotifier
     ad = BannerAd(
       adUnitId: BilAdMobConfiguration.bannerId(
         platform: platform,
-        useTestUnits: useTestUnits,
+        useTestUnits: qa.enabled || useTestUnits,
       ),
       size: AdSize.banner,
       request: const AdRequest(nonPersonalizedAds: true),

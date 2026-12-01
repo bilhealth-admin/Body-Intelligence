@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../../app/localization/app_localizations.dart';
 import '../../../data/database/app_database.dart';
@@ -45,13 +46,15 @@ class _DailyLoggedWorkoutListState
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
-            subtitle: entry.recordedAt == null
-                ? null
-                : Text(
-                    TimeOfDay.fromDateTime(
-                      entry.recordedAt!.toLocal(),
-                    ).format(context),
-                  ),
+            subtitle: switch (entry.importedDetails) {
+              final details? => Text(_importedDetails(details)),
+              _ when entry.recordedAt != null => Text(
+                TimeOfDay.fromDateTime(
+                  entry.recordedAt!.toLocal(),
+                ).format(context),
+              ),
+              _ => null,
+            },
             trailing: _writing && _pendingLine == entry.sourceLineIndex
                 ? const SizedBox.square(
                     dimension: 20,
@@ -73,6 +76,32 @@ class _DailyLoggedWorkoutListState
           ),
       ],
     );
+  }
+
+  String _importedDetails(Map<String, double> details) {
+    final number = NumberFormat(
+      '0.##',
+      Localizations.localeOf(context).toLanguageTag(),
+    );
+    String text(String english, String arabic) =>
+        Localizations.localeOf(context).languageCode == 'ar'
+        ? arabic
+        : context.strings.text(english);
+    String? metric(String key, String label, String arabic) {
+      final value = details[key];
+      return value == null
+          ? null
+          : '${number.format(value)} ${text(label, arabic)}';
+    }
+
+    return [
+      text('Imported workout', 'تمرين مستورد'),
+      ?metric('durationMinutes', 'min', 'دقيقة'),
+      ?metric('energyKcal', 'kcal', 'سعرة'),
+      ?metric('sets', 'sets', 'مجموعات'),
+      ?metric('repsPerSet', 'reps per set', 'تكرار لكل مجموعة'),
+      ?metric('weightKg', 'kg', 'كغ'),
+    ].join(' · ');
   }
 
   String _entryLabel(DailyStructuredExerciseEntry entry) {

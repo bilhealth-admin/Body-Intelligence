@@ -209,6 +209,8 @@ class CoachLanguageResolver {
         'plan',
         'workout',
         'how',
+        'what',
+        'why',
         'many',
         'calories',
         'remaining',

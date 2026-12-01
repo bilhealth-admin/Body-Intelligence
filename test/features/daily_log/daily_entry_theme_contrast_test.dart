@@ -139,23 +139,75 @@ void main() {
                 titleFinder,
               );
               final ink = paragraph.text.style!.color!;
-              final high = ink.computeLuminance() > canvas.computeLuminance()
-                  ? ink
-                  : canvas;
-              final low = high == ink ? canvas : ink;
-              expect(
-                (high.computeLuminance() + .05) /
-                    (low.computeLuminance() + .05),
-                greaterThanOrEqualTo(4.5),
-              );
+              expect(_labelContrast(ink, canvas), greaterThanOrEqualTo(4.5));
               if (water) {
                 expect(
                   tester.widget<AppBar>(find.byType(AppBar)).backgroundColor,
                   canvas,
                 );
+                final empty = find.byKey(const Key('daily-water-empty'));
+                final emptyHeadline = find.descendant(
+                  of: empty,
+                  matching: find.text(
+                    language == 'ar'
+                        ? 'لم يُسجّل ماء بعد'
+                        : 'No water logged yet',
+                  ),
+                );
+                expect(emptyHeadline.hitTestable(), findsOneWidget);
+                expect(
+                  _labelContrast(
+                    tester
+                        .renderObject<RenderParagraph>(emptyHeadline)
+                        .text
+                        .style!
+                        .color!,
+                    canvas,
+                  ),
+                  greaterThanOrEqualTo(4.5),
+                );
+                final emptyAdd = find.byKey(const Key('daily-water-empty-add'));
+                expect(emptyAdd.hitTestable(), findsOneWidget);
+                expect(
+                  tester.getSize(emptyAdd).height,
+                  greaterThanOrEqualTo(48),
+                );
+                expect(
+                  tester.getSize(emptyAdd).width,
+                  greaterThanOrEqualTo(48),
+                );
+                final addLabel = find.descendant(
+                  of: emptyAdd,
+                  matching: find.text(
+                    language == 'ar' ? 'إضافة ماء' : 'Add water',
+                  ),
+                );
+                expect(addLabel, findsOneWidget);
+                final addSurface = tester.widget<Material>(
+                  find.descendant(
+                    of: emptyAdd,
+                    matching: find.byType(Material),
+                  ),
+                );
+                expect(
+                  _labelContrast(
+                    tester
+                        .renderObject<RenderParagraph>(addLabel)
+                        .text
+                        .style!
+                        .color!,
+                    Color.alphaBlend(addSurface.color!, canvas),
+                  ),
+                  greaterThanOrEqualTo(4.5),
+                );
+                expect(find.byType(TextField), findsNothing);
+                await tester.tap(emptyAdd);
+                await tester.pumpAndSettle();
+                expect(empty, findsNothing);
+                expect(find.byType(TextField), findsOneWidget);
                 // The filled amount field must keep its real floating label readable.
                 final amountField = tester.widget<TextField>(
-                  find.byType(TextField).first,
+                  find.byType(TextField),
                 );
                 expect(amountField.controller!.text, isNotEmpty);
                 final label = find.text(

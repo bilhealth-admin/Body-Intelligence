@@ -1,9 +1,13 @@
-import { refreshOwnSubscription } from "./own_subscription_refresh.ts";
+import {
+  refreshOwnSubscription,
+  type RefreshSnapshot,
+} from "./own_subscription_refresh.ts";
+import { isBilIsolatedQaOrigin } from "../_shared/managed_qa_origin.ts";
 import {
   boostCreditOutcome,
   deliveryReceipt,
 } from "./store_delivery_receipt.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import {
   compactVerify,
   decodeProtectedHeader,
@@ -247,6 +251,19 @@ const safeVerificationErrorStage = (error: unknown) =>
 
 const env = (name: string) => Deno.env.get(name)?.trim() ?? "";
 type EnvironmentReader = (name: string) => string;
+
+function sandboxOnly(read: EnvironmentReader = env) {
+  return isBilIsolatedQaOrigin(read("SUPABASE_URL") ?? "");
+}
+
+function assertAcceptedStoreEnvironment(
+  environment: unknown,
+  read: EnvironmentReader = env,
+) {
+  if (sandboxOnly(read) && environment !== "sandbox") {
+    throw new Error("wrong_environment");
+  }
+}
 
 /// Keeps the dedicated Play Billing credential authoritative while allowing
 /// the already-provisioned Play Integrity service account to be reused when
@@ -557,7 +574,10 @@ async function verifyGoogle(
     ? data.externalAccountIdentifiers
     : {};
   // Google, not the client, is authoritative for test-vs-production state.
-  const environment = googleSubscriptionEnvironment(data.testPurchase);
+  const environment = googleSubscriptionEnvironment(
+    data.testPurchase,
+    sandboxOnly(),
+  );
   const lifecycle = googleLifecycle(
     String(data.subscriptionState ?? ""),
     line,
@@ -635,7 +655,10 @@ async function readGoogleConsumable(
   if (![0, 1, 2].includes(purchaseState)) {
     throw new Error("invalid_google_purchase_state");
   }
-  const environment = googleProductEnvironment(data.purchaseType);
+  const environment = googleProductEnvironment(
+    data.purchaseType,
+    sandboxOnly(),
+  );
   return {
     provider: "google",
     productId,
@@ -678,6 +701,11 @@ export function assertGoogleExternalAccountBinding(
   if (!legacyOwnerId) throw new Error("google_account_binding_missing");
 }
 
+function isExplicitOwnershipConflict(error: unknown): boolean {
+  return isRecord(error) && error.code === "P0001" &&
+    error.message === "purchase_owned_by_another_account";
+}
+
 async function assertAndBindGoogleSubscriptionOwnership(
   admin: ReturnType<typeof clients>["admin"],
   ownerId: string,
@@ -693,6 +721,9 @@ async function assertAndBindGoogleSubscriptionOwnership(
     p_account_hash: purchase.googleObfuscatedAccountId ?? null,
     p_environment: purchase.environment,
   });
+  if (isExplicitOwnershipConflict(error)) {
+    throw new Error("purchase_owned_by_another_account");
+  }
   if (error) throw new Error("google_ownership_check_unavailable");
   const rows = Array.isArray(data) ? data : data == null ? [] : [data];
   const resolved = isRecord(rows[0]) ? rows[0] : null;
@@ -719,6 +750,9 @@ async function assertAndBindGoogleSubscriptionOwnership(
       p_environment: purchase.environment,
     },
   );
+  if (isExplicitOwnershipConflict(bindError)) {
+    throw new Error("purchase_owned_by_another_account");
+  }
   if (bindError || bound !== true) {
     throw new Error("google_ownership_bind_failed");
   }
@@ -986,6 +1020,7 @@ async function reconcileApple(
   environment: StoreEnvironment,
   signal?: AbortSignal,
 ) {
+  assertAcceptedStoreEnvironment(environment);
   const host = appleServerHost(environment);
   const response = await fetch(
     `https://${host}/inApps/v1/subscriptions/${
@@ -1008,6 +1043,12 @@ async function reconcileApple(
   );
   if (latest.signedRenewalInfo) {
     const renewal = await verifyAppleJws(String(latest.signedRenewalInfo));
+    if (sandboxOnly()) {
+      assertAcceptedStoreEnvironment(verifiedStoreEnvironment(renewal.environment));
+      if (renewal.originalTransactionId !== originalTransactionId) {
+        throw new Error("apple_transaction_mismatch");
+      }
+    }
     const graceEnds = Number(renewal.gracePeriodExpiresDate ?? 0);
     purchase.gracePeriodEndsAt = graceEnds > 0
       ? new Date(graceEnds).toISOString()
@@ -1021,6 +1062,7 @@ async function readAppleTransaction(
   transactionId: string,
   environment: StoreEnvironment,
 ): Promise<VerifiedPurchase> {
+  assertAcceptedStoreEnvironment(environment);
   const response = await fetch(
     `https://${appleServerHost(environment)}/inApps/v1/transactions/${
       encodeURIComponent(transactionId)
@@ -1175,6 +1217,7 @@ export async function persistVerified(
   verifiedAt: string;
   superseded?: boolean;
 }> {
+  assertAcceptedStoreEnvironment(purchase.environment);
   if (
     !purchase.productId || !purchase.originalTransactionId ||
     !purchase.transactionId
@@ -1245,17 +1288,18 @@ export async function persistVerified(
       : purchaseArgs,
   );
   if (error) {
-    if (error.code === "23505") {
+    if (error.code === "23505" || isExplicitOwnershipConflict(error)) {
       throw new Error("purchase_owned_by_another_account");
     }
-    if (error.message?.includes("product_not_enabled")) {
-      throw new Error("product_not_enabled");
-    }
-    if (error.message?.includes("market_plan_mismatch")) {
-      throw new Error("market_plan_mismatch");
-    }
-    if (error.message?.includes("store_country_required")) {
-      throw new Error("store_country_required");
+    if (
+      error.code === "P0001" &&
+      [
+        "product_not_enabled",
+        "market_plan_mismatch",
+        "store_country_required",
+      ].includes(error.message)
+    ) {
+      throw new Error(error.message);
     }
     throw new Error("persistence_failed");
   }
@@ -1295,15 +1339,63 @@ async function authenticatedUser(
   return { user: data.user, auth, admin };
 }
 
+type QaCanonicalSubscription = {
+  owner_id: string;
+  provider: string;
+  original_transaction_id: string;
+  latest_transaction_id: string;
+  environment: "sandbox";
+};
+
+async function readQaCanonicalSubscription(
+  auth: ReturnType<typeof clients>["auth"],
+  ownerId: string,
+  read: EnvironmentReader,
+): Promise<QaCanonicalSubscription | null> {
+  // The existing authenticated owner RLS still applies to the explicit filter.
+  // No direct service-role read or new database permission is needed.
+  const { data, error } = await auth.from("bil_subscriptions").select(
+    "owner_id,provider,original_transaction_id,latest_transaction_id,environment",
+  ).eq("owner_id", ownerId).maybeSingle();
+  if (error) throw new Error("subscription_refresh_unavailable");
+  if (!data) return null;
+  if (
+    data.owner_id !== ownerId ||
+    !["apple", "google"].includes(data.provider) ||
+    !data.original_transaction_id || !data.latest_transaction_id
+  ) {
+    throw new Error("subscription_refresh_unavailable");
+  }
+  assertAcceptedStoreEnvironment(data.environment, read);
+  return data;
+}
+
+function assertQaRefreshLineage(
+  canonical: QaCanonicalSubscription,
+  snapshot: RefreshSnapshot,
+) {
+  if (
+    canonical.owner_id !== snapshot.ownerId ||
+    canonical.provider !== snapshot.provider ||
+    canonical.original_transaction_id !== snapshot.originalTransactionId ||
+    canonical.latest_transaction_id !== snapshot.latestTransactionId ||
+    canonical.environment !== snapshot.environment
+  ) {
+    throw new Error("subscription_refresh_identity_mismatch");
+  }
+}
+
 async function refreshOwnSubscriptionRequest(
   request: Request,
   body: Record<string, unknown>,
   dependencies: StoreBackendHandlerDependencies,
 ) {
   try {
-  const { user, admin } = await authenticatedUser(
+  const { user, auth, admin } = await authenticatedUser(
     request, dependencies.clients ?? clients,
   );
+  const read = dependencies.readEnvironment ?? env;
+  const qaOnly = sandboxOnly(read);
   if (Object.keys(body).some((key) => key !== "action" && key !== "_integrity")) {
     return json({ refresh_status: "unavailable", error: "invalid_refresh_payload" }, 400);
   }
@@ -1312,15 +1404,33 @@ async function refreshOwnSubscriptionRequest(
     ownerId: user.id,
     action: "store.refresh_subscription",
     body,
+    enforcement: qaOnly ? "enforce" : undefined,
   });
+  const qaCanonical = qaOnly
+    ? await readQaCanonicalSubscription(auth, user.id, read)
+    : null;
+  if (qaOnly && !qaCanonical) return json({ refresh_status: "not_required" });
   return json(await refreshOwnSubscription(user.id, {
     rpc: async (name, args) => await admin.rpc(name, args),
     readStore: async (snapshot, signal) => {
+      if (qaCanonical) {
+        assertAcceptedStoreEnvironment(snapshot.environment, read);
+        assertQaRefreshLineage(qaCanonical, snapshot);
+      }
       if (snapshot.provider === "apple") {
-        return await (dependencies.reconcileApple ?? reconcileApple)(
+        const purchase = await (dependencies.reconcileApple ?? reconcileApple)(
           snapshot.originalTransactionId,
           verifiedStoreEnvironment(snapshot.environment), signal,
         );
+        assertAcceptedStoreEnvironment(purchase.environment, read);
+        return purchase;
+      }
+      if (qaOnly) {
+        const purchase = await (dependencies.verifyGoogle ?? verifyGoogle)(
+          snapshot.packageOrBundleId, snapshot.latestTransactionId, signal,
+        );
+        assertAcceptedStoreEnvironment(purchase.environment, read);
+        return purchase;
       }
       const [purchase, voided] = await Promise.all([
         (dependencies.verifyGoogle ?? verifyGoogle)(
@@ -1338,12 +1448,15 @@ async function refreshOwnSubscriptionRequest(
     ),
   }));
   } catch (error) {
+    const qaOnly = sandboxOnly(dependencies.readEnvironment ?? env);
     const code = error instanceof MobileIntegrityFailure ? error.code
-      : error instanceof Error && ["authentication_required", "invalid_session"].includes(error.message)
+      : error instanceof Error && (["authentication_required", "invalid_session"].includes(error.message) ||
+        (qaOnly && error.message === "wrong_environment"))
       ? error.message : "subscription_refresh_unavailable";
     return json({ refresh_status: "unavailable", error: code },
       error instanceof MobileIntegrityFailure ? error.status
-        : code === "authentication_required" || code === "invalid_session" ? 401 : 503);
+        : code === "authentication_required" || code === "invalid_session" ? 401
+        : code === "wrong_environment" ? 400 : 503);
   }
 }
 
@@ -1356,11 +1469,13 @@ async function verifyPurchase(
     request,
     dependencies.clients ?? clients,
   );
+  const read = dependencies.readEnvironment ?? env;
   body = await (dependencies.requireIntegrity ?? requireMobileIntegrityGrant)({
     admin: admin as never,
     ownerId: user.id,
     action: "store.verify_purchase",
     body,
+    enforcement: sandboxOnly(read) ? "enforce" : undefined,
   });
   await requireStoreRateLimit(
     auth,
@@ -1377,6 +1492,7 @@ async function verifyPurchase(
     // fresh App Store Server API response over authenticated TLS.
     const deviceTransaction = await (dependencies.verifyAppleTransaction ??
       verifyApple)(verification);
+    assertAcceptedStoreEnvironment(deviceTransaction.environment, read);
     signedAppleAccountTokens.push(deviceTransaction.appAccountToken);
     assertApplePurchaseLookup(body.product_id, deviceTransaction);
     purchase = await (dependencies.reconcileApple ?? reconcileApple)(
@@ -1385,10 +1501,11 @@ async function verifyPurchase(
     );
     assertApplePurchaseReconciliation(deviceTransaction, purchase);
   } else if (source === "google_play") {
-    purchase = await verifyGoogle(
-      env("GOOGLE_PLAY_PACKAGE_NAME"),
+    purchase = await (dependencies.verifyGoogle ?? verifyGoogle)(
+      read("GOOGLE_PLAY_PACKAGE_NAME"),
       verification,
     );
+    assertAcceptedStoreEnvironment(purchase.environment, read);
     if (purchase.productId !== String(body.product_id ?? "")) {
       throw new Error("wrong_product");
     }
@@ -1490,11 +1607,13 @@ async function verifyAiBoost(
     request,
     dependencies.clients ?? clients,
   );
+  const read = dependencies.readEnvironment ?? env;
   body = await (dependencies.requireIntegrity ?? requireMobileIntegrityGrant)({
     admin: admin as never,
     ownerId: user.id,
     action: "store.verify_ai_boost",
     body,
+    enforcement: sandboxOnly(read) ? "enforce" : undefined,
   });
   await requireStoreRateLimit(
     auth,
@@ -1521,6 +1640,7 @@ async function verifyAiBoost(
       productId,
       verification,
     );
+    assertAcceptedStoreEnvironment(googlePurchase.environment, read);
     if (
       googlePurchase.provider !== "google" ||
       googlePurchase.packageOrBundleId !== packageName ||
@@ -1546,6 +1666,9 @@ async function verifyAiBoost(
         // ProductPurchase exposes purchase time, not cancellation time. Use the
         // exact voided order's server event time; never invent a refund ordering
         // timestamp from this device/request or this read's wall clock.
+        if (sandboxOnly(read)) {
+          throw new Error("qa_google_refund_event_required");
+        }
         const voided =
           await (dependencies.googleVoidedPurchases ?? googleVoidedPurchases)();
         const event = voided.filter((item) =>
@@ -1586,6 +1709,7 @@ async function verifyAiBoost(
     const proof = await (dependencies.verifyAppleTransaction ?? verifyApple)(
       verification,
     );
+    assertAcceptedStoreEnvironment(proof.environment, read);
     assertApplePurchaseLookup(productId, proof);
     const apple =
       await (dependencies.readAppleTransaction ?? readAppleTransaction)(
@@ -1683,8 +1807,15 @@ async function verifyAiBoost(
     }
     throw new Error("persistence_failed");
   }
+  if (isRecord(data) && data.refunded === true) {
+    // The durable ledger can observe a refund before a fresh store read does.
+    // Legacy clients treat verified:true as delivered, so return a terminal
+    // failure for them and never consume a purchase the ledger already revoked.
+    if (body.delivery_version !== 2) throw new Error("boost_refunded");
+    return await inactiveBoostResponse(user.id, purchase);
+  }
   // A v2 delivery receipt proves the durable ledger independently of Play
-  // consumption. Keep the legacy completion contract unchanged for 32/35.
+  // consumption. Keep successful legacy completion responses compatible.
   const outcome = body.delivery_version === 2 ? boostCreditOutcome(data) : null;
   let finishPending = purchase.provider === "google" && outcome != null;
   if (
@@ -1744,22 +1875,22 @@ async function verifyGooglePushIdentity(request: Request): Promise<void> {
   }
 }
 
-async function applyGoogleBoostRefund(
-  admin: ReturnType<typeof clients>["admin"],
+async function readGoogleBoostRefund(
   purchaseToken: string,
   orderId: string | undefined,
-  eventId: string,
-  eventAt: string,
-  receiptDigest: string,
   dependencies: StoreBackendHandlerDependencies,
 ) {
   if (!purchaseToken.trim()) throw new Error("invalid_google_notification");
+  const read = dependencies.readEnvironment ?? env;
+  const packageName = read("GOOGLE_PLAY_PACKAGE_NAME");
   const purchase =
     await (dependencies.readGoogleConsumable ?? readGoogleConsumable)(
-      (dependencies.readEnvironment ?? env)("GOOGLE_PLAY_PACKAGE_NAME"),
-      "bil_ai_boost",
-      purchaseToken,
+      packageName, "bil_ai_boost", purchaseToken,
     );
+  assertAcceptedStoreEnvironment(purchase.environment, read);
+  if (sandboxOnly(read) && purchase.packageOrBundleId !== packageName) {
+    throw new Error("wrong_package");
+  }
   if (
     purchase.provider !== "google" || purchase.productId !== "bil_ai_boost" ||
     purchase.transactionId !== purchaseToken ||
@@ -1772,6 +1903,21 @@ async function applyGoogleBoostRefund(
     // cannot authorize a refund, nor may we acknowledge the refund away.
     throw new Error("google_canonical_state_pending");
   }
+  return purchase;
+}
+
+async function applyGoogleBoostRefund(
+  admin: ReturnType<typeof clients>["admin"],
+  purchaseToken: string,
+  orderId: string | undefined,
+  eventId: string,
+  eventAt: string,
+  receiptDigest: string,
+  dependencies: StoreBackendHandlerDependencies,
+  verifiedRefund?: VerifiedGoogleConsumable,
+) {
+  const purchase = verifiedRefund ??
+    await readGoogleBoostRefund(purchaseToken, orderId, dependencies);
   const { data, error } = await admin.rpc("bil_apply_ai_boost_store_event", {
     p_store: "google_play",
     p_transaction_id: purchaseToken,
@@ -1805,15 +1951,63 @@ async function verifyGooglePush(
     (body.message as Record<string, unknown>)?.messageId ?? "",
   );
   if (!notificationId) throw new Error("invalid_google_notification");
+  const read = dependencies.readEnvironment ?? env;
+  const qaOnly = sandboxOnly(read);
+  const subscriptionToken = parsed.kind === "subscription"
+    ? parsed.purchaseToken
+    : voided && Number(voided.productType) === 1
+    ? String(voided.purchaseToken ?? "")
+    : null;
+  let qaSubscription: VerifiedPurchase | undefined;
+  let qaBoostRefund: VerifiedGoogleConsumable | undefined;
+  if (qaOnly) {
+    // RTDN has no purchase environment, including its unsigned claim envelope.
+    // The authenticated Publisher read must finish before the delivery claim.
+    if (parsed.kind === "test") return json({ accepted: true, test: true });
+    if (voided && Number(voided.productType) === 2) {
+      qaBoostRefund = await readGoogleBoostRefund(
+        String(voided.purchaseToken ?? ""),
+        String(voided.orderId ?? "") || undefined,
+        dependencies,
+      );
+    } else if (parsed.kind === "one_time_canceled") {
+      if (parsed.productId !== "bil_ai_boost") throw new Error("wrong_product");
+      qaBoostRefund = await readGoogleBoostRefund(
+        parsed.purchaseToken!, undefined, dependencies,
+      );
+    } else if (parsed.kind === "one_time_purchased") {
+      const packageName = read("GOOGLE_PLAY_PACKAGE_NAME");
+      const product = await (dependencies.verifyGoogleConsumable ??
+        verifyGoogleConsumable)(packageName, parsed.productId!, parsed.purchaseToken!);
+      assertAcceptedStoreEnvironment(product.environment, read);
+      if (
+        product.provider !== "google" || product.packageOrBundleId !== packageName ||
+        product.productId !== "bil_ai_boost" ||
+        product.productId !== parsed.productId ||
+        product.transactionId !== parsed.purchaseToken ||
+        product.purchaseState !== 0
+      ) throw new Error("google_transaction_mismatch");
+    } else {
+      if (!subscriptionToken) throw new Error("invalid_google_notification");
+      const packageName = read("GOOGLE_PLAY_PACKAGE_NAME");
+      qaSubscription = await (dependencies.verifyGoogle ?? verifyGoogle)(
+        packageName, subscriptionToken,
+      );
+      assertAcceptedStoreEnvironment(qaSubscription.environment, read);
+      if (
+        qaSubscription.provider !== "google" ||
+        qaSubscription.packageOrBundleId !== packageName ||
+        qaSubscription.transactionId !== subscriptionToken
+      ) throw new Error("google_transaction_mismatch");
+    }
+  }
   const { admin } = (dependencies.clients ?? clients)();
   const claimToken = await claimStoreNotification(
     admin,
     "google",
     notificationId,
     await digest(encoded),
-    // Google RTDN delivery itself has no environment field. Purchase truth is
-    // persisted from the authenticated Publisher API response below.
-    "production",
+    qaOnly ? "sandbox" : "production",
   );
   if (!claimToken) return json({ accepted: true, duplicate: true });
   const mark = (status: "processed" | "error", errorCode?: string) =>
@@ -1839,6 +2033,7 @@ async function verifyGooglePush(
         googleStoreEventTime(notice.eventTimeMillis),
         await digest(encoded),
         dependencies,
+        qaBoostRefund,
       );
       await mark("processed");
       return json({ accepted: true, one_time_product: true, refunded: true });
@@ -1853,16 +2048,19 @@ async function verifyGooglePush(
         googleStoreEventTime(notice.eventTimeMillis),
         await digest(encoded),
         dependencies,
+        qaBoostRefund,
       );
       await mark("processed");
       return json({ accepted: true, one_time_product: true, refunded: true });
     }
     if (parsed.kind === "one_time_purchased") {
-      await verifyGoogleConsumable(
-        env("GOOGLE_PLAY_PACKAGE_NAME"),
-        parsed.productId!,
-        parsed.purchaseToken!,
-      );
+      if (!qaOnly) {
+        await verifyGoogleConsumable(
+          env("GOOGLE_PLAY_PACKAGE_NAME"),
+          parsed.productId!,
+          parsed.purchaseToken!,
+        );
+      }
       // RTDN has no authenticated BIL owner. The signed-in client performs the
       // idempotent credit and consume flow; this notification only validates
       // the purchase and records delivery without guessing account ownership.
@@ -1873,18 +2071,11 @@ async function verifyGooglePush(
         owner_pending: true,
       });
     }
-    const subscriptionToken = parsed.kind === "subscription"
-      ? parsed.purchaseToken
-      : voided && Number(voided.productType) === 1
-      ? String(voided.purchaseToken ?? "")
-      : null;
     if (!subscriptionToken) {
       throw new Error("invalid_google_notification");
     }
-    const purchase = await (dependencies.verifyGoogle ?? verifyGoogle)(
-      (dependencies.readEnvironment ?? env)("GOOGLE_PLAY_PACKAGE_NAME"),
-      subscriptionToken,
-    );
+    const purchase = qaSubscription ?? await (dependencies.verifyGoogle ??
+      verifyGoogle)(read("GOOGLE_PLAY_PACKAGE_NAME"), subscriptionToken);
     if (
       voided && !purchase.storeOrderId &&
       ["active", "trial", "grace_period"].includes(purchase.lifecycle)
@@ -1892,15 +2083,23 @@ async function verifyGooglePush(
       throw new Error("google_canonical_state_pending");
     }
     if (voided && purchase.storeOrderId === voided.orderId) {
-      const voidedPurchases =
-        await (dependencies.googleVoidedPurchases ?? googleVoidedPurchases)();
-      if (
-        !voidedPurchases.some((item) =>
-          item.purchaseToken === purchase.transactionId &&
-          item.orderId === purchase.storeOrderId
-        )
-      ) {
-        throw new Error("google_canonical_state_pending");
+      if (qaOnly) {
+        // Sandbox RTDN must agree with an exact canonical terminal subscription.
+        // The unsegmented package-wide voided purchases feed is disabled here.
+        if (!["expired", "revoked", "refunded"].includes(purchase.lifecycle)) {
+          throw new Error("google_canonical_state_pending");
+        }
+      } else {
+        const voidedPurchases =
+          await (dependencies.googleVoidedPurchases ?? googleVoidedPurchases)();
+        if (
+          !voidedPurchases.some((item) =>
+            item.purchaseToken === purchase.transactionId &&
+            item.orderId === purchase.storeOrderId
+          )
+        ) {
+          throw new Error("google_canonical_state_pending");
+        }
       }
       purchase.lifecycle = "revoked";
     }
@@ -1984,6 +2183,17 @@ async function verifyAppleNotification(
   const notificationId = String(notification.notificationUUID ?? "");
   const data = isRecord(notification.data) ? notification.data : {};
   const notificationEnvironment = verifiedStoreEnvironment(data?.environment);
+  const read = dependencies.readEnvironment ?? env;
+  assertAcceptedStoreEnvironment(notificationEnvironment, read);
+  const notificationType = String(notification.notificationType ?? "");
+  const transactionJws = String(data?.signedTransactionInfo ?? "");
+  let qaTransaction: VerifiedPurchase | undefined;
+  if (sandboxOnly(read) && notificationType !== "TEST") {
+    qaTransaction = await (dependencies.verifyAppleTransaction ?? verifyApple)(
+      transactionJws,
+    );
+    assertAcceptedStoreEnvironment(qaTransaction.environment, read);
+  }
   const { admin } = (dependencies.clients ?? clients)();
   const claimToken = await claimStoreNotification(
     admin,
@@ -2003,13 +2213,11 @@ async function verifyAppleNotification(
       errorCode,
     );
   try {
-    const notificationType = String(notification.notificationType ?? "");
     if (notificationType === "TEST") {
       await mark("processed");
       return json({ accepted: true, test: true });
     }
-    const transactionJws = String(data?.signedTransactionInfo ?? "");
-    const notificationTransaction =
+    const notificationTransaction = qaTransaction ??
       await (dependencies.verifyAppleTransaction ?? verifyApple)(
         transactionJws,
       );
@@ -2151,9 +2359,10 @@ async function reconcile(
   const subscriptions = (page ?? []).slice(0, 100);
   let voidedGooglePurchases: GoogleVoidedPurchase[] = [];
   let voidedGoogleLookupUnavailable = false;
+  const qaOnly = sandboxOnly(readEnvironment);
   if (
-    subscriptions.some((row) => row.provider === "google") ||
-    readEnvironment("GOOGLE_PLAY_PACKAGE_NAME")
+    !qaOnly && (subscriptions.some((row) => row.provider === "google") ||
+      readEnvironment("GOOGLE_PLAY_PACKAGE_NAME"))
   ) {
     try {
       voidedGooglePurchases =
@@ -2167,7 +2376,12 @@ async function reconcile(
   let reconciled = 0;
   let superseded = 0;
   let failed = 0;
+  let skippedEnvironment = 0;
   for (const row of subscriptions) {
+    if (qaOnly && row.environment !== "sandbox") {
+      skippedEnvironment++;
+      continue;
+    }
     try {
       const purchase = row.provider === "google"
         ? await (dependencies.verifyGoogle ?? verifyGoogle)(
@@ -2178,6 +2392,7 @@ async function reconcile(
           row.original_transaction_id,
           verifiedStoreEnvironment(row.environment),
         );
+      assertAcceptedStoreEnvironment(purchase.environment, readEnvironment);
       if (
         purchase.provider === "google" && purchase.storeOrderId &&
         voidedGooglePurchases.some((item) =>
@@ -2204,7 +2419,11 @@ async function reconcile(
       );
       if (persisted.superseded) superseded += 1;
       else reconciled += 1;
-    } catch {
+    } catch (error) {
+      if (qaOnly && error instanceof Error && error.message === "wrong_environment") {
+        skippedEnvironment++;
+        continue;
+      }
       failed += 1;
       await recordStoreEntitlementAudit(admin, {
         ownerId: row.owner_id,
@@ -2257,8 +2476,63 @@ async function reconcile(
     voided_google_lookup_unavailable: voidedGoogleLookupUnavailable,
     boost_refunds_reconciled: boostRefundsReconciled,
     boost_refunds_failed: boostRefundsFailed,
+    ...(qaOnly
+      ? {
+        skipped_environment: skippedEnvironment,
+        voided_google_lookup_disabled: true,
+      }
+      : {}),
   });
 }
+
+const storeClientCodes = new Set([
+  "authentication_required",
+  "invalid_session",
+  "invalid_receipt_payload",
+  "invalid_store_source",
+  "wrong_product",
+  "wrong_package",
+  "wrong_bundle",
+  "wrong_environment",
+  "purchase_owned_by_another_account",
+  "apple_account_binding_required",
+  "invalid_apple_account_token",
+  "market_plan_mismatch",
+  "store_country_required",
+  "boost_refunded",
+  "invalid_reconciliation_cursor",
+]);
+
+// Preserve the checkout's existing public protocol without reflecting SDK
+// exceptions that might contain receipt/transaction details or upstream URLs.
+const storeCheckoutFailureCodes = new Set([
+  "apple_chain_untrusted",
+  "apple_ownership_check_unavailable",
+  "apple_server_api_failed",
+  "apple_transaction_ambiguous",
+  "apple_transaction_mismatch",
+  "apple_transaction_missing",
+  "boost_refund_check_unavailable",
+  "boost_refund_persistence_failed",
+  "delivery_receipt_unavailable",
+  "google_account_binding_missing",
+  "google_canceled_reconciliation_unavailable",
+  "google_consume_failed",
+  "google_ownership_bind_failed",
+  "google_ownership_check_unavailable",
+  "google_transaction_mismatch",
+  "google_verification_failed",
+  "incomplete_store_result",
+  "invalid_apple_certificate_chain",
+  "invalid_apple_jws_header",
+  "invalid_google_purchase_state",
+  "persistence_failed",
+  "product_not_enabled",
+  "purchase_not_completed",
+  "qa_google_refund_event_required",
+  "rate_limit_unavailable",
+  "rate_limited",
+]);
 
 export async function handler(
   request: Request,
@@ -2292,7 +2566,15 @@ export async function handler(
     }
     return json({ error: "invalid_action" }, 400);
   } catch (error) {
-    const code = error instanceof Error ? error.message : "verification_failed";
+    const internalCode = error instanceof Error
+      ? error.message
+      : "verification_failed";
+    const code = route === "unknown" || error instanceof MobileIntegrityFailure ||
+        storeClientCodes.has(internalCode) ||
+        storeCheckoutFailureCodes.has(internalCode) ||
+        /^apple_server_api_[1-5][0-9]{2}$/.test(internalCode)
+      ? internalCode
+      : "verification_failed";
     const errorType = error instanceof Error ? error.name : typeof error;
     logStoreVerificationFailure(
       route,
@@ -2314,21 +2596,6 @@ export async function handler(
         { "retry-after": String(error.retryAfterSeconds) },
       );
     }
-    const clientCodes = new Set([
-      "authentication_required",
-      "invalid_session",
-      "invalid_receipt_payload",
-      "wrong_product",
-      "wrong_package",
-      "wrong_bundle",
-      "wrong_environment",
-      "purchase_owned_by_another_account",
-      "apple_account_binding_required",
-      "invalid_apple_account_token",
-      "market_plan_mismatch",
-      "store_country_required",
-      "invalid_reconciliation_cursor",
-    ]);
     return json(
       { error: code, verified: false, entitlement_active: false },
       error instanceof MobileIntegrityFailure
@@ -2340,7 +2607,7 @@ export async function handler(
         // constant-time shared-secret check to silence a 503.
         : code === "reconciliation_forbidden"
         ? 403
-        : clientCodes.has(code)
+        : storeClientCodes.has(code)
         ? 400
         : 503,
     );

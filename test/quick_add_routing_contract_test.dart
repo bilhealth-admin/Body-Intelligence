@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/dart_library_source.dart';
+
 void main() {
   test(
     'quick add keeps the approved seven actions without diary duplicates',
@@ -13,10 +15,9 @@ void main() {
       final sheet = File(
         'lib/app/router/bil_quick_add_sheet.dart',
       ).readAsStringSync();
-      final diary = [
+      final diary = readDartLibrarySource(
         'lib/features/daily_log/daily_log_page.dart',
-        'lib/features/daily_log/daily_log_navigation_actions.dart',
-      ].map((path) => File(path).readAsStringSync()).join('\n');
+      );
 
       expect(
         shell,
@@ -38,12 +39,19 @@ void main() {
         ),
       );
       expect(RegExp(r'from=\$cancelledTaskReturn').allMatches(shell).length, 2);
-      final foodLog = [
+      final foodLog = readDartLibrarySource(
         'lib/features/daily_log/food_log_page.dart',
-        'lib/features/daily_log/food_log_actions.dart',
-      ].map((path) => File(path).readAsStringSync()).join('\n');
+      );
       expect(foodLog, contains("'barcode' => await _scanBarcode()"));
-      expect(foodLog, contains("'voice' => await _voiceSearch()"));
+      expect(foodLog, contains("'voice' => await _captureMealPhrase()"));
+      expect(
+        foodLog,
+        contains('await MealVoiceInputService(SpeechToText()).capture('),
+      );
+      expect(
+        foodLog,
+        contains('review(MealVoiceCandidate result) => showVoiceMealReview('),
+      );
       expect(foodLog, contains('if (mounted && !completed) _close(context);'));
       // Photo Quick Add opens the meal-vision camera directly. It must never
       // route through the AI Coach conversation.
@@ -62,10 +70,7 @@ void main() {
       // Quick Add's Log food action is a standalone surface. It exposes the
       // meal selector there while leaving the legacy Daily Log pages intact.
       expect(shell, isNot(contains("focus=meal&meal=dinner")));
-      final router = [
-        File('lib/app/router/app_router.dart').readAsStringSync(),
-        File('lib/app/router/app_community_routes.dart').readAsStringSync(),
-      ].join('\n');
+      final router = readDartLibrarySource('lib/app/router/app_router.dart');
       expect(
         router,
         contains(
