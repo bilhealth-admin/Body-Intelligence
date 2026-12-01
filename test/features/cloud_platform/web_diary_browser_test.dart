@@ -11,6 +11,7 @@ import 'package:body_intelligence_log/features/cloud_platform/services/web_diary
 import 'package:body_intelligence_log/features/cloud_platform/services/web_diary_sync.dart';
 import 'package:body_intelligence_log/features/web_diary/web_diary_app.dart';
 import 'package:body_intelligence_log/web_diary_main.dart' as entry;
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -65,16 +66,21 @@ void main() {
   testWidgets('guest can see sign-in but cannot open the diary', (
     tester,
   ) async {
-    final client = SupabaseClient(
-      'https://unreachable.example.test',
-      'synthetic',
-    );
-    addTearDown(client.dispose);
-    await tester.pumpWidget(WebDiaryApp(client: client));
-    await tester.pump();
-    expect(find.text('Send sign-in code'), findsOneWidget);
-    expect(find.text('Sync diary'), findsNothing);
-    expect(find.text('Search synced foods'), findsNothing);
+    final client = (await tester.runAsync(
+      () async =>
+          SupabaseClient('https://unreachable.example.test', 'synthetic'),
+    ))!;
+    try {
+      await tester.pumpWidget(WebDiaryApp(client: client));
+      await tester.pump();
+      expect(find.text('Send sign-in code'), findsOneWidget);
+      expect(find.text('Sync diary'), findsNothing);
+      expect(find.text('Search synced foods'), findsNothing);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(client.dispose);
+      await tester.pump();
+    }
   });
 
   test('expired and anonymous sessions cannot unlock an owner database', () {

@@ -164,6 +164,10 @@ class CloudCommunityTranslation implements CommunityTranslationPort {
       );
     } on CommunityOwnerOperationCancelled {
       throw const FormatException('translation_cancelled');
+    } on FunctionsFetchException catch (error) {
+      // The Functions SDK wraps errors raised by the owner-aware transport.
+      if (error.details is! CommunityOwnerOperationCancelled) rethrow;
+      throw const FormatException('translation_cancelled');
     } finally {
       _active.remove(requestId);
     }

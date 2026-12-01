@@ -26,13 +26,14 @@ void main() {
       lock,
       matches(
         RegExp(
-          r'^  permission_handler_apple:\s+.*?^    version: "9\.5\.0"$',
+          r'^  permission_handler_apple:\r?\n'
+          r'(?:^ {4}[^\r\n]*\r?\n)*'
+          r'^    version: "9\.6\.5"\r?$',
           multiLine: true,
-          dotAll: true,
         ),
       ),
       reason:
-          '9.5.0 includes the SwiftPM Info.plist lookup used to compile permission strategies.',
+          '9.6.5 retains the SwiftPM Info.plist lookup and includes the iOS 27 notification fix.',
     );
     expect(project, contains('FlutterGeneratedPluginSwiftPackage'));
 
@@ -49,7 +50,7 @@ void main() {
       );
     }
 
-    // permission_handler_apple 9.5.0 enables PERMISSION_NOTIFICATIONS by
+    // The SwiftPM permission manifest enables PERMISSION_NOTIFICATIONS by
     // default because notification authorization has no Info.plist usage key.
     // Do not add fake usage-description keys for it.
     expect(info, isNot(contains('NSNotificationsUsageDescription')));
