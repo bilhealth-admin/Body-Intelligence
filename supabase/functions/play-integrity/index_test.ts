@@ -573,6 +573,153 @@ Deno.test("isolated replay requires an isolated usable signer and a matching rec
   }
 });
 
+const [classical, postQuantum, previous] = [
+  "Hjwa_jALpnh6omJAO6LHpYjS6XQJmbwmX2UUAmkOYxE",
+  "AdhWzBjtEsoXDvY0V57D0zKbAOWT8b9XfNNgUo_ny2U",
+  "3srSfDZkDi4HVGMqvu-p7e3tnvbXk9lQCuu0ST1DCPQ",
+];
+const linkedStoreProject = "bil-health";
+const uploadCertificate = "PyuYLOqHZ6kjbjZuVNvYU1hlMh6aQznQRxEJY96uemU";
+
+function storeCertificateFailures(digests: unknown) {
+  const payload = validPayload();
+  Object.assign(payload.appIntegrity, {
+    versionCode: "44",
+    certificateSha256Digest: digests,
+  });
+  return evaluatePlayIntegrityVerdict({
+    payload,
+    packageName,
+    now,
+    requestHash,
+    expectedRequestHash: requestHash,
+    storeBuild: { versionCode: "44" },
+  }).failures;
+}
+
+Deno.test("store QA checks each reported signer without a platform-specific count or order", () => {
+  for (
+    const reported of [
+      [classical],
+      [previous],
+      [postQuantum],
+      [postQuantum, classical],
+      [classical, postQuantum],
+      [classical, previous],
+      [previous, postQuantum, classical],
+      [postQuantum + "=", classical],
+    ]
+  ) {
+    assertEquals(storeCertificateFailures(reported), []);
+  }
+});
+
+Deno.test("store QA rejects unknown, upload and malformed entries anywhere in the array", () => {
+  const unknown = "A".repeat(43);
+  for (
+    const reported of [
+      undefined,
+      null,
+      [],
+      classical,
+      [unknown],
+      [uploadCertificate],
+      [classical, unknown],
+      [unknown, postQuantum],
+      [previous, uploadCertificate],
+      [postQuantum, null],
+      [false, previous],
+      [classical + "=="],
+      [" " + previous],
+      [...Array(10).fill(classical), unknown],
+    ]
+  ) {
+    assertEquals(storeCertificateFailures(reported), [
+      "qa_signing_certificate_mismatch",
+    ]);
+  }
+});
+function storeSettings(project: string) {
+  return {
+    BIL_PLAY_INTEGRITY_QA_PROFILE: "existing-store-44",
+    BIL_PLAY_INTEGRITY_QA_LINKED_PROJECT_ID: project,
+    BIL_PLAY_INTEGRITY_QA_VERSION_CODE: "44",
+    BIL_PLAY_INTEGRITY_QA_DECODER_EMAIL: "fixture@" + project +
+      ".iam.gserviceaccount.com",
+    BIL_PLAY_INTEGRITY_PACKAGE_NAME: packageName,
+  };
+}
+
+Deno.test("store QA requires reviewed configuration before any verifier or database call", async () => {
+  for (
+    const override of [
+      { SUPABASE_URL: productionOrigin },
+      { SUPABASE_URL: qaOrigin + ".example" },
+      { BIL_PLAY_INTEGRITY_QA_PROFILE: "unknown" },
+      { BIL_PLAY_INTEGRITY_PACKAGE_NAME: qaPackage },
+      { BIL_PLAY_INTEGRITY_QA_LINKED_PROJECT_ID: "" },
+      { BIL_PLAY_INTEGRITY_QA_VERSION_CODE: "43" },
+      storeSettings("another-valid-project"),
+      { BIL_PLAY_INTEGRITY_QA_DECODER_EMAIL: "other@foreign.invalid" },
+    ]
+  ) {
+    const response = await handler(duplicateRequest(), {
+      serverSetting: qaServerSettings({
+        ...storeSettings(linkedStoreProject),
+        ...override,
+      }),
+      clients: () => {
+        throw new Error("unexpected client");
+      },
+    });
+    assertEquals([response.status, (await response.json()).reason], [
+      503,
+      "play_integrity_environment_mismatch",
+    ]);
+  }
+});
+
+Deno.test("store QA only recovers an unspent grant with the reviewed version and signer policy", async () => {
+  const validSigner = await localSigner(linkedStoreProject);
+  const marker = "store_qa_set:" + linkedStoreProject + ":44:" +
+    [classical, postQuantum, previous].sort().join(",");
+  for (
+    const [reason, key, allowed] of [
+      ["all_core_verdicts_pass", validSigner, false],
+      ["store_qa:bil-health:44:" + previous, validSigner, false],
+      [marker + "x", validSigner, false],
+      [marker, "", false],
+      [
+        marker,
+        JSON.stringify({
+          ...JSON.parse(validSigner),
+          client_email: "otherqa@" + linkedStoreProject +
+            ".iam.gserviceaccount.com",
+        }),
+        false,
+      ],
+      [marker, validSigner, true],
+    ] as const
+  ) {
+    const harness = duplicateHarness({
+      event: Object.assign(duplicateEvent({ reason }), {
+        request_package_name: packageName,
+      }),
+      grant: grantCandidate(),
+    });
+    const response = await handler(duplicateRequest(), {
+      ...harness.dependencies,
+      serverSetting: qaServerSettings({
+        ...storeSettings(linkedStoreProject),
+        BIL_PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON: validSigner,
+        BIL_PLAY_INTEGRITY_QA_STORE_DECODER_JSON: key,
+      }),
+    });
+    assertEquals((await response.json()).allowed, allowed);
+    assertEquals(harness.observations.grantWrites, 0);
+  }
+});
+
 Deno.test("fresh verification binds the server package; production and QA grant only on a matching decoded verdict", async () => {
   const bytes = await crypto.subtle.digest(
     "SHA-256",
@@ -586,10 +733,42 @@ Deno.test("fresh verification binds the server package; production and QA grant 
     "-",
   ).replaceAll("/", "_").replace(/=+$/, "");
   for (
-    const [origin, expectedPackage, project, reportedPackage, allowed] of [
-      [qaOrigin, qaPackage, isolatedProject, qaPackage, true],
-      [qaOrigin, qaPackage, isolatedProject, packageName, false],
-      [productionOrigin, packageName, "bil-health", packageName, true],
+    const [
+      origin,
+      expectedPackage,
+      project,
+      reportedPackage,
+      allowed,
+      storeCase,
+    ] of [
+      [qaOrigin, qaPackage, isolatedProject, qaPackage, true, ""],
+      [qaOrigin, qaPackage, isolatedProject, packageName, false, ""],
+      [productionOrigin, packageName, "bil-health", packageName, true, ""],
+      [qaOrigin, packageName, linkedStoreProject, packageName, true, "valid"],
+      [
+        qaOrigin,
+        packageName,
+        linkedStoreProject,
+        packageName,
+        false,
+        "wrong version",
+      ],
+      [
+        qaOrigin,
+        packageName,
+        linkedStoreProject,
+        packageName,
+        false,
+        "wrong certificate",
+      ],
+      [
+        qaOrigin,
+        packageName,
+        linkedStoreProject,
+        qaPackage,
+        false,
+        "wrong package",
+      ],
     ] as const
   ) {
     let decoded = 0, granted = 0;
@@ -599,7 +778,17 @@ Deno.test("fresh verification binds the server package; production and QA grant 
         BIL_PLAY_INTEGRITY_PACKAGE_NAME: origin === productionOrigin
           ? ""
           : expectedPackage,
-        BIL_PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON: await localSigner(project),
+        BIL_PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON: storeCase
+          ? ""
+          : await localSigner(project),
+        ...(storeCase
+          ? {
+            ...storeSettings(project),
+            BIL_PLAY_INTEGRITY_QA_STORE_DECODER_JSON: await localSigner(
+              project,
+            ),
+          }
+          : {}),
       }),
       clients: (() => ({
         auth: {
@@ -642,6 +831,17 @@ Deno.test("fresh verification binds the server package; production and QA grant 
           requestPackageName: reportedPackage,
         });
         payload.appIntegrity.packageName = reportedPackage;
+        if (storeCase) {
+          payload.appIntegrity.versionCode = storeCase === "wrong version"
+            ? "43"
+            : "44";
+          payload.appIntegrity.certificateSha256Digest = [
+            storeCase === "wrong certificate"
+              ? "B".repeat(42) + "A"
+              : postQuantum,
+            classical,
+          ];
+        }
         return { packageName: reportedPackage, payload };
       },
     };

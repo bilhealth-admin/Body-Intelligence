@@ -180,26 +180,44 @@ abstract final class ExtendedRuntimeCopy {
       "uk": "Збережене налаштування недоступне",
     },
     "Requires community notifications and phone permission. Off by default. Health measurements require explicit consent.": {
-      "de": "Community-Benachrichtigungen müssen aktiviert und Benachrichtigungen auf dem Telefon erlaubt sein. Standardmäßig deaktiviert. Gesundheitsmesswerte dürfen nur mit ausdrücklicher Einwilligung angezeigt werden.",
-      "it": "Richiede le notifiche della community e l’autorizzazione alle notifiche sul telefono. L’opzione è disattivata per impostazione predefinita. Per mostrare le misurazioni relative alla salute serve il consenso esplicito.",
-      "pt-BR": "É preciso ativar as notificações da comunidade e permitir notificações no celular. A opção vem desativada por padrão. A exibição de medidas de saúde exige consentimento explícito.",
-      "pt-PT": "É necessário ativar as notificações da comunidade e permitir notificações no telemóvel. A opção está desativada por predefinição. A apresentação de medições de saúde exige consentimento explícito.",
-      "ur": "کمیونٹی کی اطلاعات فعال ہونا اور فون پر اطلاعات کی اجازت ہونا ضروری ہے۔ یہ اختیار بطور ڈیفالٹ بند ہے۔ صحت کی پیمائشیں دکھانے کے لیے واضح رضامندی ضروری ہے۔",
-      "fa": "اعلان‌های انجمن باید فعال باشند و اجازهٔ نمایش اعلان در گوشی داده شده باشد. این گزینه به‌طور پیش‌فرض خاموش است. نمایش نتایج اندازه‌گیری‌های سلامت به رضایت صریح نیاز دارد.",
-      "hi": "समुदाय की सूचनाएँ चालू होनी चाहिए और फ़ोन पर सूचनाओं की अनुमति होनी चाहिए। यह विकल्प डिफ़ॉल्ट रूप से बंद है। स्वास्थ्य संबंधी माप दिखाने के लिए स्पष्ट सहमति ज़रूरी है।",
-      "id": "Notifikasi komunitas harus aktif dan notifikasi harus diizinkan di ponsel. Opsi ini nonaktif secara default. Hasil pengukuran kesehatan hanya dapat ditampilkan dengan persetujuan tegas.",
-      "ms": "Pemberitahuan komuniti mesti dihidupkan dan pemberitahuan pada telefon mesti dibenarkan. Pilihan ini dimatikan secara lalai. Persetujuan nyata diperlukan untuk memaparkan bacaan kesihatan.",
-      "ja": "コミュニティ通知をオンにし、端末で通知を許可する必要があります。この設定は初期状態ではオフです。健康に関する測定値の表示には、明示的な同意が必要です。",
-      "ko": "커뮤니티 알림을 켜고 휴대전화에서 알림을 허용해야 합니다. 이 설정은 기본적으로 꺼져 있습니다. 건강 측정값을 표시하려면 명시적인 동의가 필요합니다.",
+      "de":
+          "Community-Benachrichtigungen müssen aktiviert und Benachrichtigungen auf dem Telefon erlaubt sein. Standardmäßig deaktiviert. Gesundheitsmesswerte dürfen nur mit ausdrücklicher Einwilligung angezeigt werden.",
+      "it":
+          "Richiede le notifiche della community e l’autorizzazione alle notifiche sul telefono. L’opzione è disattivata per impostazione predefinita. Per mostrare le misurazioni relative alla salute serve il consenso esplicito.",
+      "pt-BR":
+          "É preciso ativar as notificações da comunidade e permitir notificações no celular. A opção vem desativada por padrão. A exibição de medidas de saúde exige consentimento explícito.",
+      "pt-PT":
+          "É necessário ativar as notificações da comunidade e permitir notificações no telemóvel. A opção está desativada por predefinição. A apresentação de medições de saúde exige consentimento explícito.",
+      "ur":
+          "کمیونٹی کی اطلاعات فعال ہونا اور فون پر اطلاعات کی اجازت ہونا ضروری ہے۔ یہ اختیار بطور ڈیفالٹ بند ہے۔ صحت کی پیمائشیں دکھانے کے لیے واضح رضامندی ضروری ہے۔",
+      "fa":
+          "اعلان‌های انجمن باید فعال باشند و اجازهٔ نمایش اعلان در گوشی داده شده باشد. این گزینه به‌طور پیش‌فرض خاموش است. نمایش نتایج اندازه‌گیری‌های سلامت به رضایت صریح نیاز دارد.",
+      "hi":
+          "समुदाय की सूचनाएँ चालू होनी चाहिए और फ़ोन पर सूचनाओं की अनुमति होनी चाहिए। यह विकल्प डिफ़ॉल्ट रूप से बंद है। स्वास्थ्य संबंधी माप दिखाने के लिए स्पष्ट सहमति ज़रूरी है।",
+      "id":
+          "Notifikasi komunitas harus aktif dan notifikasi harus diizinkan di ponsel. Opsi ini nonaktif secara default. Hasil pengukuran kesehatan hanya dapat ditampilkan dengan persetujuan tegas.",
+      "ms":
+          "Pemberitahuan komuniti mesti dihidupkan dan pemberitahuan pada telefon mesti dibenarkan. Pilihan ini dimatikan secara lalai. Persetujuan nyata diperlukan untuk memaparkan bacaan kesihatan.",
+      "ja":
+          "コミュニティ通知をオンにし、端末で通知を許可する必要があります。この設定は初期状態ではオフです。健康に関する測定値の表示には、明示的な同意が必要です。",
+      "ko":
+          "커뮤니티 알림을 켜고 휴대전화에서 알림을 허용해야 합니다. 이 설정은 기본적으로 꺼져 있습니다. 건강 측정값을 표시하려면 명시적인 동의가 필요합니다.",
       "zh-Hans": "需要开启社区通知，并在手机上允许通知。此选项默认关闭。显示健康测量数据需要获得明确同意。",
       "zh-Hant": "需要開啟社群通知，並允許手機顯示通知。此選項預設關閉。顯示健康量測資料須取得明確同意。",
-      "ru": "Нужно включить уведомления сообщества и разрешить уведомления на телефоне. По умолчанию эта функция отключена. Для показа показателей здоровья требуется явное согласие.",
-      "bn": "কমিউনিটির বিজ্ঞপ্তি চালু করতে হবে এবং ফোনে বিজ্ঞপ্তির অনুমতি দিতে হবে। এই বিকল্পটি ডিফল্টভাবে বন্ধ থাকে। স্বাস্থ্যের পরিমাপ দেখাতে স্পষ্ট সম্মতি প্রয়োজন।",
-      "vi": "Cần bật thông báo cộng đồng và cho phép thông báo trên điện thoại. Tùy chọn này mặc định tắt. Việc hiển thị các chỉ số sức khỏe cần có sự đồng ý rõ ràng.",
-      "th": "ต้องเปิดการแจ้งเตือนของชุมชนและอนุญาตการแจ้งเตือนบนโทรศัพท์ ตัวเลือกนี้ปิดอยู่โดยค่าเริ่มต้น การแสดงค่าที่วัดได้ด้านสุขภาพต้องได้รับความยินยอมโดยชัดแจ้ง",
-      "pl": "Powiadomienia społeczności muszą być włączone, a telefon musi zezwalać na powiadomienia. Ta opcja jest domyślnie wyłączona. Wyświetlanie wyników pomiarów zdrowotnych wymaga wyraźnej zgody.",
-      "nl": "Communitymeldingen moeten aanstaan en meldingen moeten op de telefoon zijn toegestaan. Deze optie staat standaard uit. Voor het tonen van gezondheidsmetingen is uitdrukkelijke toestemming nodig.",
-      "uk": "Потрібно ввімкнути сповіщення спільноти й дозволити сповіщення на телефоні. За замовчуванням цю функцію вимкнено. Для показу результатів вимірювань здоров’я потрібна явна згода.",
+      "ru":
+          "Нужно включить уведомления сообщества и разрешить уведомления на телефоне. По умолчанию эта функция отключена. Для показа показателей здоровья требуется явное согласие.",
+      "bn":
+          "কমিউনিটির বিজ্ঞপ্তি চালু করতে হবে এবং ফোনে বিজ্ঞপ্তির অনুমতি দিতে হবে। এই বিকল্পটি ডিফল্টভাবে বন্ধ থাকে। স্বাস্থ্যের পরিমাপ দেখাতে স্পষ্ট সম্মতি প্রয়োজন।",
+      "vi":
+          "Cần bật thông báo cộng đồng và cho phép thông báo trên điện thoại. Tùy chọn này mặc định tắt. Việc hiển thị các chỉ số sức khỏe cần có sự đồng ý rõ ràng.",
+      "th":
+          "ต้องเปิดการแจ้งเตือนของชุมชนและอนุญาตการแจ้งเตือนบนโทรศัพท์ ตัวเลือกนี้ปิดอยู่โดยค่าเริ่มต้น การแสดงค่าที่วัดได้ด้านสุขภาพต้องได้รับความยินยอมโดยชัดแจ้ง",
+      "pl":
+          "Powiadomienia społeczności muszą być włączone, a telefon musi zezwalać na powiadomienia. Ta opcja jest domyślnie wyłączona. Wyświetlanie wyników pomiarów zdrowotnych wymaga wyraźnej zgody.",
+      "nl":
+          "Communitymeldingen moeten aanstaan en meldingen moeten op de telefoon zijn toegestaan. Deze optie staat standaard uit. Voor het tonen van gezondheidsmetingen is uitdrukkelijke toestemming nodig.",
+      "uk":
+          "Потрібно ввімкнути сповіщення спільноти й дозволити сповіщення на телефоні. За замовчуванням цю функцію вимкнено. Для показу результатів вимірювань здоров’я потрібна явна згода.",
     },
     "Preparing your reply…": {
       "de": "Deine Antwort wird vorbereitet…",

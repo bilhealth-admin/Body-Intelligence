@@ -41,7 +41,10 @@ void main() {
     ).readAsStringSync();
     expect(mealCopyRepository, contains('createTemplateFromHistoricalMeal('));
     expect(mealCopyRepository, contains('await _instantiateTemplate('));
-    expect(mealCopyRepository, contains('Future<void> undoHistoricalMealCopy('));
+    expect(
+      mealCopyRepository,
+      contains('Future<void> undoHistoricalMealCopy('),
+    );
     expect(router, contains("path: '/nutrition'"));
     expect(router, contains('const MealsRecipesFoodsPage()'));
     expect(router, contains("path: '/foods'"));

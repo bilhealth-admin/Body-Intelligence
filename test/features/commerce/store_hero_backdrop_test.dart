@@ -26,7 +26,8 @@ class _HeroPlatform extends FakeWorkoutVideoPlatform {
   @override
   Future<void> dispose(int playerId) async {
     await super.dispose(playerId);
-    if (failDisposal) throw PlatformException(code: 'synthetic_dispose_failure');
+    if (failDisposal)
+      throw PlatformException(code: 'synthetic_dispose_failure');
   }
 
   @override
@@ -168,25 +169,24 @@ void main() {
     },
   );
 
-  testWidgets(
-    'closing during native Play releases the late playback timer',
-    (tester) async {
-      final nativePlay = Completer<void>();
-      platform.pendingPlay = nativePlay.future;
-      await tester.pumpWidget(MaterialApp(home: _offers()));
-      platform.initializePlayer(0);
-      await tester.pump();
-      expect(platform.plays, [0]);
+  testWidgets('closing during native Play releases the late playback timer', (
+    tester,
+  ) async {
+    final nativePlay = Completer<void>();
+    platform.pendingPlay = nativePlay.future;
+    await tester.pumpWidget(MaterialApp(home: _offers()));
+    platform.initializePlayer(0);
+    await tester.pump();
+    expect(platform.plays, [0]);
 
-      await tester.pumpWidget(const SizedBox.shrink());
-      await _drainNativeDisposal(tester);
-      nativePlay.complete();
-      await _drainNativeDisposal(tester);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _drainNativeDisposal(tester);
+    nativePlay.complete();
+    await _drainNativeDisposal(tester);
 
-      expect(platform.disposed, [0]);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    expect(platform.disposed, [0]);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('a native disposal error does not escape the plans route', (
     tester,

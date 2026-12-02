@@ -43,11 +43,7 @@ class _ReferenceDiscoverGrid extends StatelessWidget {
         'assets/images/flagship/bil_movement_v1.png',
         Icons.play_circle_outline_rounded,
         _referenceText(context, 'Workout videos', 'فيديوهات التمارين'),
-        _referenceText(
-          context,
-          'Videos & routines',
-          'فيديوهات وروتينات',
-        ),
+        _referenceText(context, 'Videos & routines', 'فيديوهات وروتينات'),
         '/wellness/workouts/routines',
       ),
       if (AppEnvironment.communityConfigured) ...[

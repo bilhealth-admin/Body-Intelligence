@@ -1,6 +1,16 @@
 part of 'food_log_page.dart';
 
 extension _FoodLogPhotoActions on _FoodLogPageState {
+  Future<FoodCameraPermissionResult> _foodCameraPermission({
+    required bool Function() isCurrent,
+    String? galleryLabel,
+  }) => requestFoodCameraPermission(
+    context,
+    policy: ref.read(dailyLogRuntimePermissionPolicyProvider),
+    isCurrent: isCurrent,
+    galleryLabel: galleryLabel,
+  );
+
   Future<void> _analyzeMealImage({
     bool directCamera = false,
     XFile? initialImage,

@@ -694,14 +694,4 @@ extension _FoodLogActions on _FoodLogPageState {
       mealPhraseBusy = false;
     }
   }
-
-  Future<FoodCameraPermissionResult> _foodCameraPermission({
-    required bool Function() isCurrent,
-    String? galleryLabel,
-  }) => requestFoodCameraPermission(
-    context,
-    policy: ref.read(dailyLogRuntimePermissionPolicyProvider),
-    isCurrent: isCurrent,
-    galleryLabel: galleryLabel,
-  );
 }

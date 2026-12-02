@@ -1244,8 +1244,7 @@ abstract final class CoachRuntimeCopy {
     "Understand calories, macros, nutrients, and the foods shaping your results.": {
       'en':
           "Understand calories, macros, nutrients, and the foods shaping your results.",
-      "ar":
-          "راجع السعرات والماكروز والمغذيات لفهم أثر ما تسجّله من طعام.",
+      "ar": "راجع السعرات والماكروز والمغذيات لفهم أثر ما تسجّله من طعام.",
       "fr":
           "Comprenez les calories, les macros, les nutriments et les aliments qui influencent vos résultats.",
       "es":

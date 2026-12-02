@@ -243,8 +243,9 @@ void main() {
           expect(find.textContaining('37.5%'), findsOneWidget);
           final page = find.byType(RecipeDiaryConfirmationPage);
           final pageContext = tester.element(page);
-          final backTooltip =
-              MaterialLocalizations.of(pageContext).backButtonTooltip;
+          final backTooltip = MaterialLocalizations.of(
+            pageContext,
+          ).backButtonTooltip;
           expect(backTooltip, 'رجوع');
           final localizedBackButton = find.byTooltip(backTooltip);
           expect(localizedBackButton, findsOneWidget);

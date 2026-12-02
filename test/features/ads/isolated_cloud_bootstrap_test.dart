@@ -65,30 +65,33 @@ void main() {
     },
   );
 
-  test('compiled QA defaults cannot silently select the production backend', () {
-    const profile = String.fromEnvironment(
-      'BIL_ENVIRONMENT',
-      defaultValue: 'development',
-    );
-    final isolated = const {'testing', 'staging', 'qa'}.contains(profile);
-    if (!const bool.hasEnvironment('SUPABASE_URL')) {
-      expect(
-        AppEnvironment.supabaseUrl,
-        isolated ? isEmpty : contains(AppEnvironment.productionSupabaseHost),
+  test(
+    'compiled QA defaults cannot silently select the production backend',
+    () {
+      const profile = String.fromEnvironment(
+        'BIL_ENVIRONMENT',
+        defaultValue: 'development',
       );
-    } else {
-      expect(
-        AppEnvironment.supabaseUrl,
-        const String.fromEnvironment('SUPABASE_URL'),
-      );
-    }
-    if (!const bool.hasEnvironment('SUPABASE_ANON_KEY')) {
-      expect(AppEnvironment.supabaseAnonKey, isolated ? isEmpty : isNotEmpty);
-    } else {
-      expect(
-        AppEnvironment.supabaseAnonKey,
-        const String.fromEnvironment('SUPABASE_ANON_KEY'),
-      );
-    }
-  });
+      final isolated = const {'testing', 'staging', 'qa'}.contains(profile);
+      if (!const bool.hasEnvironment('SUPABASE_URL')) {
+        expect(
+          AppEnvironment.supabaseUrl,
+          isolated ? isEmpty : contains(AppEnvironment.productionSupabaseHost),
+        );
+      } else {
+        expect(
+          AppEnvironment.supabaseUrl,
+          const String.fromEnvironment('SUPABASE_URL'),
+        );
+      }
+      if (!const bool.hasEnvironment('SUPABASE_ANON_KEY')) {
+        expect(AppEnvironment.supabaseAnonKey, isolated ? isEmpty : isNotEmpty);
+      } else {
+        expect(
+          AppEnvironment.supabaseAnonKey,
+          const String.fromEnvironment('SUPABASE_ANON_KEY'),
+        );
+      }
+    },
+  );
 }

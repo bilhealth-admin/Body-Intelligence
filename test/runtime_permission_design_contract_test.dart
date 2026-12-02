@@ -101,7 +101,8 @@ void main() {
       matches(
         RegExp(
           r'await _foodCameraPermission\(isCurrent: current\);\s*'
-          r'if \(camera != FoodCameraPermissionResult\.camera \|\| !current\(\)\) return;\s*'
+          r'if \(camera != FoodCameraPermissionResult\.camera \|\| !mounted '
+          r'\|\| !current\(\)\) \{\s*return;\s*\}\s*'
           r'final barcode = await ref\.read\(dailyLogBarcodeScannerLauncherProvider\)',
         ),
       ),
