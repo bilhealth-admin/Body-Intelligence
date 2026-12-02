@@ -8,10 +8,9 @@ typedef SpecialistPrintContent = ({String title, List<String> lines, bool rtl});
 /// Keeps the app-owned frame blank until a fresh server report is available.
 final class SpecialistPrivateReportPrint {
   SpecialistPrivateReportPrint({
-    Duration lifetime = const Duration(seconds: 15),
+    this._lifetime = const Duration(seconds: 15),
     DateTime Function()? clock,
-  }) : _lifetime = lifetime,
-       _now = clock ?? DateTime.now;
+  }) : _now = clock ?? DateTime.now;
 
   final Duration _lifetime;
   final DateTime Function() _now;

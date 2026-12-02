@@ -151,8 +151,9 @@ extension _FoodLogBaskets on _FoodLogPageState {
   Future<void> _checkoutBasket(_FoodBasket basket, {bool undo = false}) async {
     if (basket.busy ||
         addingFoodIds.isNotEmpty ||
-        (undo ? basket.receipt == null : basket.rows.isEmpty))
+        (undo ? basket.receipt == null : basket.rows.isEmpty)) {
       return;
+    }
     final repository = ref.read(mealRepositoryProvider);
     final foods = ref.read(foodRepositoryProvider);
     final visit = ref.read(diaryDateVisitProvider);
@@ -208,7 +209,7 @@ extension _FoodLogBaskets on _FoodLogPageState {
         );
         basket.committed(result);
         if (!result.replayed && !result.undone) recordMealCommit?.call();
-        if (!current()) return;
+        if (!mounted || !current()) return;
         if (!result.replayed && !result.undone) {
           for (final row in rows) {
             unawaited(_recordFoodLogRecent(foods, row.food.id));
@@ -238,7 +239,7 @@ extension _FoodLogBaskets on _FoodLogPageState {
       ref.invalidate(dailyMealsProvider);
       if (!undo && basket.receipt?.replayed == false) {
         if (_tourVisible) await _dismissFoodTour(completed: true);
-        if (current()) {
+        if (mounted && current()) {
           await FirstMealCelebration.showIfPending(
             context,
             ref.read(preferencesRepositoryProvider),
@@ -247,7 +248,7 @@ extension _FoodLogBaskets on _FoodLogPageState {
         }
       }
     } on Object {
-      if (current()) {
+      if (mounted && current()) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -374,10 +375,11 @@ extension _FoodLogBaskets on _FoodLogPageState {
         ),
       );
     } on Object {
-      if (current())
+      if (mounted && current()) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(_t(context, 'Could not save changes.'))),
         );
+      }
     }
   }
 
@@ -425,10 +427,11 @@ extension _FoodLogBaskets on _FoodLogPageState {
                 onTap: rows.isEmpty
                     ? null
                     : () {
-                        if (current())
+                        if (current()) {
                           _updateState(
                             () => _basketExpanded = !_basketExpanded,
                           );
+                        }
                       },
                 trailing: TextButton(
                   key: const Key('food-log-basket-checkout'),
@@ -436,8 +439,9 @@ extension _FoodLogBaskets on _FoodLogPageState {
                       rows.isEmpty || basket.busy || addingFoodIds.isNotEmpty
                       ? null
                       : () {
-                          if (current() && revision == basket.revision)
+                          if (current() && revision == basket.revision) {
                             _checkoutBasket(basket);
+                          }
                         },
                   child: Text(copy.text('Save')),
                 ),
@@ -474,8 +478,9 @@ extension _FoodLogBaskets on _FoodLogPageState {
                   onPressed: basket.busy || addingFoodIds.isNotEmpty
                       ? null
                       : () {
-                          if (current() && identical(receipt, basket.receipt))
+                          if (current() && identical(receipt, basket.receipt)) {
                             _checkoutBasket(basket, undo: true);
+                          }
                         },
                   child: Text(copy.text('Undo')),
                 ),

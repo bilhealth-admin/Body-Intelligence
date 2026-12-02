@@ -44,7 +44,7 @@ extension _FoodLogQuickAdd on _FoodLogPageState {
           committedDraft = draft;
         },
       );
-      if (saved != true || !current()) return;
+      if (saved != true || !mounted || !current()) return;
       ref.invalidate(dailyMealsProvider);
       final draft = committedDraft;
       if (draft != null) {

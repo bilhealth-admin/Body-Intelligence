@@ -154,12 +154,10 @@ class DiaryDateNavigator extends StatelessWidget {
           container: true,
           label: semanticLabel,
           customSemanticsActions: {
-            if (onPrevious != null)
-              CustomSemanticsAction(label: _summaryText(context, 'previous')):
-                  onPrevious!,
-            if (onNext != null)
-              CustomSemanticsAction(label: _summaryText(context, 'next')):
-                  onNext!,
+            CustomSemanticsAction(label: _summaryText(context, 'previous')):
+                ?onPrevious,
+            CustomSemanticsAction(label: _summaryText(context, 'next')):
+                ?onNext,
           },
           child: SizedBox(
             height: 66,

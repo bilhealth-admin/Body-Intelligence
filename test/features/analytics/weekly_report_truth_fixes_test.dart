@@ -231,8 +231,8 @@ void main() {
             of: details,
             matching: find.textContaining(value),
           );
-          expect(inDetails('${loggedPercent}%'), findsOneWidget);
-          expect(inDetails('${goalPercent}%'), findsOneWidget);
+          expect(inDetails('$loggedPercent%'), findsOneWidget);
+          expect(inDetails('$goalPercent%'), findsOneWidget);
           expect(
             inDetails(language == 'ar' ? 'المسجل' : 'Logged'),
             findsOneWidget,

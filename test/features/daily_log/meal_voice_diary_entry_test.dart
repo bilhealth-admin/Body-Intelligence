@@ -16,6 +16,7 @@ import 'package:body_intelligence_log/features/nutrition/presentation/food_trans
 import 'package:body_intelligence_log/features/nutrition/repositories/usda_core_catalog_repository.dart';
 import 'package:body_intelligence_log/features/nutrition/services/food_runtime_search_authority.dart';
 import 'package:body_intelligence_log/features/nutrition/services/trusted_food_network_search_resolver.dart';
+import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -426,14 +427,20 @@ void main() {
               ? null
               : File('${riceDirectory.path}/diary.sqlite');
           final database = AppDatabase.forTesting(
-            databaseFile == null
-                ? NativeDatabase.memory()
-                : NativeDatabase(databaseFile),
+            DatabaseConnection(
+              databaseFile == null
+                  ? NativeDatabase.memory()
+                  : NativeDatabase(databaseFile),
+              closeStreamsSynchronously: true,
+            ),
             localOwnerId: 'voice-draft-owner-a',
           );
           final other = standalone && invalidateAfterReview
               ? AppDatabase.forTesting(
-                  NativeDatabase.memory(),
+                  DatabaseConnection(
+                    NativeDatabase.memory(),
+                    closeStreamsSynchronously: true,
+                  ),
                   localOwnerId: 'voice-draft-owner-b',
                 )
               : null;
@@ -612,7 +619,6 @@ void main() {
               }),
             ],
           );
-          addTearDown(container.dispose);
           final router = GoRouter(
             initialLocation: standalone
                 ? '/daily-log?meal=lunch&action=voice&foodLog=1'
@@ -635,7 +641,6 @@ void main() {
               ),
             ],
           );
-          addTearDown(router.dispose);
 
           final isArabic =
               standalone ||
@@ -667,23 +672,23 @@ void main() {
           int listenAttempts() =>
               speechCalls.where((call) => call == 'listen').length;
           final listening = _mockSpeech(tester, calls: speechCalls);
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: MaterialApp.router(
-                routerConfig: router,
-                locale: Locale(isArabic ? 'ar' : 'en'),
-                supportedLocales: AppLocalizations.supportedLocales,
-                localizationsDelegates: const [
-                  AppLocalizations.delegate,
-                  GlobalMaterialLocalizations.delegate,
-                  GlobalWidgetsLocalizations.delegate,
-                  GlobalCupertinoLocalizations.delegate,
-                ],
-              ),
-            ),
-          );
           try {
+            await tester.pumpWidget(
+              UncontrolledProviderScope(
+                container: container,
+                child: MaterialApp.router(
+                  routerConfig: router,
+                  locale: Locale(isArabic ? 'ar' : 'en'),
+                  supportedLocales: AppLocalizations.supportedLocales,
+                  localizationsDelegates: const [
+                    AppLocalizations.delegate,
+                    GlobalMaterialLocalizations.delegate,
+                    GlobalWidgetsLocalizations.delegate,
+                    GlobalCupertinoLocalizations.delegate,
+                  ],
+                ),
+              ),
+            );
             if (defaultTargetPlatform == TargetPlatform.android) {
               await acceptSystemSpeechDisclosure(
                 tester,
@@ -1285,6 +1290,8 @@ void main() {
             expect(tester.takeException(), isNull);
           } finally {
             await tester.pumpWidget(const SizedBox.shrink());
+            router.dispose();
+            container.dispose();
             await tester.pumpAndSettle();
           }
         },

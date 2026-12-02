@@ -19,8 +19,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _UnmatchedBarcode extends FoodRuntimeSearchAuthority {
-  _UnmatchedBarcode(FoodRepository repository)
-    : super(repository, catalogResolver: () async => null);
+  _UnmatchedBarcode(super.repository)
+    : super(catalogResolver: () async => null);
 
   @override
   Future<FoodRuntimeBarcodeResult> lookupBarcodeJourney(

@@ -38,7 +38,7 @@ extension _FoodLogTileWidgets on _FoodLogPageState {
     final subtitle = [
       if (calories != null)
         '${copy.number(calories.round())} ${copy.text('kcal')}',
-      if (serving != null) serving,
+      ?serving,
     ].join(' · ');
     void select({required bool quick}) {
       if (!identical(diaryVisit, ref.read(diaryDateVisitProvider))) return;

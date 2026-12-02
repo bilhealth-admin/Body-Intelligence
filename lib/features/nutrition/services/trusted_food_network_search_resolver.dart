@@ -24,8 +24,8 @@ class TrustedFoodNetworkSearchResolver {
     this.remotePreviewsEnabled = const bool.fromEnvironment(
       'BIL_FOOD_REMOTE_COMPACT_PREVIEWS',
     ),
-    SupabaseClient? previewClient,
-  }) : _previewClient = previewClient;
+    this._previewClient,
+  });
 
   static const _assistance = FoodSearchAssistance();
   static final _fdcIdPattern = RegExp(r'^[1-9][0-9]{0,15}$');
@@ -163,7 +163,7 @@ class TrustedFoodNetworkSearchResolver {
             'query': normalizedQuery,
             'limit': limit.clamp(1, 20),
             'locale': locale,
-            if (hint != null) 'search_hint': hint,
+            'search_hint': ?hint,
           });
           operation.check();
           return _decodePreviews(

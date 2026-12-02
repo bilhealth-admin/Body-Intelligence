@@ -156,8 +156,9 @@ final class SpecialistReport {
     if (accessExpiresAt != grant.accessExpiresAt ||
         scopes.length != grant.scopes.length ||
         !scopes.containsAll(grant.scopes) ||
-        !period.matches(grant.period))
+        !period.matches(grant.period)) {
       _invalid();
+    }
     _checkDays(days, scopes, period);
   }
 
@@ -179,8 +180,9 @@ final class SpecialistInvitation {
   }) : scopes = Set.unmodifiable(scopes),
        days = List.unmodifiable(days) {
     _uuid(requestId);
-    if (this.scopes.isEmpty || accessExpiresAt.isBefore(inviteExpiresAt))
+    if (this.scopes.isEmpty || accessExpiresAt.isBefore(inviteExpiresAt)) {
       _invalid();
+    }
     _checkDays(this.days, this.scopes, period);
   }
 
@@ -328,8 +330,9 @@ final class SpecialistShareRepository {
 
   Future<void> accept(SpecialistGrant grant) async {
     if (grant.relationship != SpecialistRelationship.recipient ||
-        grant.status != SpecialistGrantStatus.pending)
+        grant.status != SpecialistGrantStatus.pending) {
       _invalid();
+    }
     await _invoke('bil_specialist_accept_v1', {'p_grant_id': grant.id});
   }
 
@@ -386,8 +389,9 @@ final class SpecialistShareRepository {
 
 void _requireActive(SpecialistGrant grant, SpecialistRelationship role) {
   if (grant.relationship != role ||
-      grant.status != SpecialistGrantStatus.active)
+      grant.status != SpecialistGrantStatus.active) {
     _invalid();
+  }
 }
 
 void _checkDays(
@@ -431,16 +435,18 @@ List<Object?> _rows(Object? raw, int limit) {
 }
 
 DateTime _day(Object? raw) {
-  if (raw is! String || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(raw))
+  if (raw is! String || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(raw)) {
     _invalid();
-  final date = DateTime.tryParse(raw + 'T00:00:00Z');
+  }
+  final date = DateTime.tryParse('${raw}T00:00:00Z');
   if (date == null || specialistDayKey(date) != raw) _invalid();
   return date;
 }
 
 DateTime _timestamp(Object? raw) {
-  if (raw is! String || !RegExp(r'(?:Z|[+-]\d{2}:\d{2})$').hasMatch(raw))
+  if (raw is! String || !RegExp(r'(?:Z|[+-]\d{2}:\d{2})$').hasMatch(raw)) {
     _invalid();
+  }
   final parsed = DateTime.tryParse(raw);
   if (parsed == null) _invalid();
   return parsed.toUtc();
@@ -450,8 +456,9 @@ String _uuid(Object? raw) {
   if (raw is! String ||
       !RegExp(
         r'^[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$',
-      ).hasMatch(raw))
+      ).hasMatch(raw)) {
     _invalid();
+  }
   return raw.toLowerCase();
 }
 

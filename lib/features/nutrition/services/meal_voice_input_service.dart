@@ -87,6 +87,7 @@ class MealVoiceInputService {
         if (error is! PlatformException && error is! MissingPluginException) {
           rethrow;
         }
+        if (!context.mounted) return null;
         await _showFailureAndOfferTyping(
           context,
           MealVoiceFailure.audioUnavailable,
@@ -107,6 +108,7 @@ class MealVoiceInputService {
         } on Object {
           // The platform recognizer may already be unavailable or disposed.
         }
+        if (!context.mounted) return null;
         await _showFailureAndOfferTyping(
           context,
           classifyMealVoiceFailure(error.toString()),
@@ -198,8 +200,9 @@ class MealVoiceInputService {
       return false;
     }
     if (defaultTargetPlatform != TargetPlatform.iOS ||
-        capability != BilRuntimeCapability.microphone)
+        capability != BilRuntimeCapability.microphone) {
       return true;
+    }
     return _ensureMicrophonePermission(context, onUnavailable);
   }
 

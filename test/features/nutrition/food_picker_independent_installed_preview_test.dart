@@ -125,7 +125,7 @@ void main() {
 }
 
 class _SlowOwnerRecovery extends FoodRepository {
-  _SlowOwnerRecovery(AppDatabase database) : super(database);
+  _SlowOwnerRecovery(super.database);
 
   final scanStarted = Completer<void>();
   final canResume = Completer<void>();

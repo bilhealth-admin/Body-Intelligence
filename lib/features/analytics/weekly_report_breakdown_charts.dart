@@ -479,7 +479,7 @@ class _ActivityChartState extends State<_ActivityChart> {
                                                   BorderRadius.circular(2),
                                             ),
                                           ),
-                                          final steps? => FractionallySizedBox(
+                                          final steps => FractionallySizedBox(
                                             heightFactor: (steps / axisMaximum)
                                                 .clamp(0.0, 1.0),
                                             child: DecoratedBox(

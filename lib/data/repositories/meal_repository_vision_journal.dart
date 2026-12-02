@@ -34,8 +34,9 @@ extension MealRepositoryVisionCommits on MealRepository {
       final current = await _activeFood(selected.id);
       if (!isCurrent() ||
           current.uuid != selected.uuid ||
-          current.revision != selected.revision)
+          current.revision != selected.revision) {
         return null;
+      }
       return await _approvedVoiceScoop(current, isCurrent);
     } on CoachFoodContractError {
       return null;

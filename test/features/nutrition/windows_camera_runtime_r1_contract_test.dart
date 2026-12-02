@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:body_intelligence_log/app/localization/app_localizations.dart';
 import 'package:body_intelligence_log/features/nutrition/domain/barcode_identity.dart';
 import 'package:body_intelligence_log/features/nutrition/presentation/food_barcode_scanner_page.dart';
-import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';

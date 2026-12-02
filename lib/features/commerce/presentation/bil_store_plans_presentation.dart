@@ -292,8 +292,8 @@ extension _BilStorePlansPresentation on _BilStorePlansPageState {
               ),
             ),
             Text(
-              '⁨${dates.formatMediumDate(periodStart)}⁩ – '
-              '⁨${dates.formatMediumDate(periodEnd)}⁩',
+              '\u2068${dates.formatMediumDate(periodStart)}\u2069 – '
+              '\u2068${dates.formatMediumDate(periodEnd)}\u2069',
               key: const Key('store-current-plan-period'),
               style: theme.textTheme.bodyMedium?.copyWith(color: Colors.white),
             ),

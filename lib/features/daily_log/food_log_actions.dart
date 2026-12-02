@@ -100,8 +100,9 @@ extension _FoodLogActions on _FoodLogPageState {
       if (!context.mounted ||
           !ownerIsCurrent() ||
           date != ref.read(selectedLogDateProvider) ||
-          requestedMeal != mealType)
+          requestedMeal != mealType) {
         return;
+      }
       final countServing = quickEntry
           ? null
           : await ref
@@ -369,8 +370,9 @@ extension _FoodLogActions on _FoodLogPageState {
               basket.busy ||
               date != ref.read(selectedLogDateProvider) ||
               requestedMeal != mealType ||
-              (voicePortion != null && !voiceDraft.isCurrent(voiceRevision)))
+              (voicePortion != null && !voiceDraft.isCurrent(voiceRevision))) {
             return;
+          }
           basket.add(
             _BasketRow(
               food: food,
@@ -558,7 +560,9 @@ extension _FoodLogActions on _FoodLogPageState {
         return false;
       }
       final camera = await _foodCameraPermission(isCurrent: current);
-      if (camera != FoodCameraPermissionResult.camera || !current()) {
+      if (camera != FoodCameraPermissionResult.camera ||
+          !mounted ||
+          !current()) {
         return false;
       }
       final barcode = await ref.read(dailyLogBarcodeScannerLauncherProvider)(
@@ -650,7 +654,7 @@ extension _FoodLogActions on _FoodLogPageState {
                 typedDraft = draft;
               },
             );
-      if (!current()) return false;
+      if (!mounted || !current()) return false;
       if (useTyped || result?.hasMealReview == true) {
         final saved = useTyped
             ? await showTypedMealReview(

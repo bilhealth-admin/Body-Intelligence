@@ -77,8 +77,9 @@ final class WeightVoiceInputService {
       if (gate == null) {
         final action = await _ensurePermission(context);
         if (!context.mounted || action == null) return null;
-        if (action == _WeightInputAction.type)
+        if (action == _WeightInputAction.type) {
           return await _typeWeight(context, fallbackSystem);
+        }
       } else if (!await gate(context) || !context.mounted) {
         return null;
       }

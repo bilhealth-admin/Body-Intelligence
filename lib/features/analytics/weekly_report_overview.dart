@@ -72,8 +72,9 @@ class _WeeklyDateNavigation extends ConsumerWidget {
                       firstDate: DateTime(2010),
                       lastDate: today,
                     );
-                    if (context.mounted && picked != null)
+                    if (context.mounted && picked != null) {
                       selection.state = picked;
+                    }
                   },
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,

@@ -38,7 +38,22 @@ void main() {
         contains("for (final option in const ['public', 'friends', 'locked'])"),
       ),
     );
-    expect(page, contains("'diary.mealName.\$i'"));
+    final editor = page.split('class _MealNamesState ').last;
+    expect(
+      editor,
+      contains(r"String _keyFor(int index) => 'diary.mealName.$index'"),
+    );
+    expect(editor, contains('widget.repository.get(_keyFor(i))'));
+    expect(editor, contains('final key = _keyFor(entry.key)'));
+    expect(editor, contains('expected[key] = saved[entry.key]'));
+    expect(
+      editor,
+      matches(
+        RegExp(
+          r'widget\.repository\.mutateIfUnchanged\(\s*expected: expected,\s*set: set,\s*remove: remove,\s*isCurrent:',
+        ),
+      ),
+    );
   });
 
   test('new diary truth copy has direct extended-locale entries', () {

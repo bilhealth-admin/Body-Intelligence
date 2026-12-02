@@ -84,7 +84,7 @@ class _NutritionFoodPickerState extends ConsumerState<NutritionFoodPicker> {
       _selectionUnavailable = false;
     });
     final food = await authority.resolvePickerRow(row, isCurrent: current);
-    if (!current()) return;
+    if (!mounted || !current()) return;
     if (food != null) {
       Navigator.pop(context, food);
     } else {

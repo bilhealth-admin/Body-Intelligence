@@ -158,8 +158,9 @@ final class CoachPersonalFoodRuleStore {
       if (rule.inputUnit != 'item') continue;
       if (rule.scoopFoodUuid != null) {
         if (rule.scoopFoodUuid != selected.uuid ||
-            rule.scoopFoodRevision != selected.revision)
+            rule.scoopFoodRevision != selected.revision) {
           continue;
+        }
       } else if (!FoodUnitEngine.isScoop(selected.servingUnit)) {
         // Older item rules alone cannot distinguish a scoop from a piece.
         continue;

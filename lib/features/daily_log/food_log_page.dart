@@ -18,7 +18,6 @@ import 'package:image_picker/image_picker.dart';
 import '../../app/analytics/bil_local_launch_preview_runtime.dart';
 import '../../app/localization/app_localizations.dart';
 import '../../app/localization/runtime_copy_food_log.dart';
-import '../../app/localization/runtime_copy_food_log.dart';
 import '../../app/localization/bil_locale_policy.dart';
 import '../../app/theme/bil_semantic_icons.dart';
 import '../../core/theme/app_colors.dart';

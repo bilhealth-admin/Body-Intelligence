@@ -18,7 +18,7 @@ extension _DailyLogPageActions on _DailyLogPageState {
       bool current() =>
           mounted && identical(diaryVisit, ref.read(diaryDateVisitProvider));
       if (!await _requirePremiumNutrition() || !current()) return;
-      if (!await _ensureDiaryOpen() || !current()) return;
+      if (!await _ensureDiaryOpen() || !mounted || !current()) return;
       QuickMacroDraft? committedDraft;
       final saved = await showQuickMacroEntryDialog(
         context: context,
@@ -50,7 +50,7 @@ extension _DailyLogPageActions on _DailyLogPageState {
         },
       );
       final draft = committedDraft;
-      if (saved != true || draft == null || !current()) return;
+      if (saved != true || draft == null || !mounted || !current()) return;
       ref.invalidate(selectedDailyLedgerProvider);
       ref.invalidate(dailyMealsProvider);
       _showSavedMealReceipt(

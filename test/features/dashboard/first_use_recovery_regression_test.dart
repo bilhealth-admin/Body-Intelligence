@@ -1,12 +1,12 @@
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/database/database_provider.dart';
 import 'package:body_intelligence_log/data/repositories/food_repository.dart';
-import 'package:body_intelligence_log/data/repositories/meal_repository.dart';
 import 'package:body_intelligence_log/data/repositories/preferences_repository.dart';
 import 'package:body_intelligence_log/data/repositories/first_meal_milestone.dart';
 import 'package:body_intelligence_log/features/foods/providers/food_provider.dart';
 import 'package:body_intelligence_log/features/nutrition/services/food_runtime_search_authority.dart';
 import 'package:body_intelligence_log/shared/widgets/first_use_target_guide.dart';
+import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -54,87 +54,97 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         final db = AppDatabase.forTesting(
-          NativeDatabase.memory(),
+          DatabaseConnection(
+            NativeDatabase.memory(),
+            closeStreamsSynchronously: true,
+          ),
           localOwnerId: 'reference-test',
         );
-        addTearDown(db.close);
-        final id = await seed(db);
         final router = journeyRouter();
         addTearDown(router.dispose);
-        addTearDown(() async {
-          await tester.pumpWidget(const SizedBox.shrink());
-          await tester.pump();
-        });
-        await tester.pumpWidget(journeyApp(db, router, 'ar'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('shell-quick-add')));
-        await tester.pumpAndSettle();
-        if (phase == 'menu') {
-          expectSkipInsidePearl(
-            tester,
-            'quick-add-food-guide',
-            'quick-add-food-guide-skip',
-          );
-          await tester.tap(find.byKey(const Key('quick-add-food-guide-skip')));
+        try {
+          final id = await seed(db);
+          await tester.pumpWidget(journeyApp(db, router, 'ar'));
           await tester.pumpAndSettle();
-          expect(find.byKey(const Key('quick-add-food-guide')), findsNothing);
-          expect(find.byKey(const Key('quick-add-primary-0')), findsOneWidget);
-          await tester.tap(find.byKey(const Key('quick-add-primary-0')));
+          await tester.tap(find.byKey(const Key('shell-quick-add')));
           await tester.pumpAndSettle();
-          expect(find.byKey(const Key('food-log-search')), findsOneWidget);
-          expect(find.byKey(const Key('food-log-search-guide')), findsNothing);
-        } else {
-          await tester.tap(find.byKey(const Key('quick-add-primary-0')));
-          await tester.pumpAndSettle();
-          if (phase != 'search') {
-            await tester.enterText(
-              find.byKey(const Key('food-log-search')),
-              'TEST',
+          if (phase == 'menu') {
+            expectSkipInsidePearl(
+              tester,
+              'quick-add-food-guide',
+              'quick-add-food-guide-skip',
+            );
+            await tester.tap(
+              find.byKey(const Key('quick-add-food-guide-skip')),
             );
             await tester.pumpAndSettle();
-          }
-          if (phase == 'quantity' || phase == 'save') {
-            await tester.tap(find.byKey(Key('food-log-add-$id')));
-            await tester.pumpAndSettle();
+            expect(find.byKey(const Key('quick-add-food-guide')), findsNothing);
             expect(
-              find.byKey(const Key('food-log-choose-guide')),
+              find.byKey(const Key('quick-add-primary-0')),
+              findsOneWidget,
+            );
+            await tester.tap(find.byKey(const Key('quick-add-primary-0')));
+            await tester.pumpAndSettle();
+            expect(find.byKey(const Key('food-log-search')), findsOneWidget);
+            expect(
+              find.byKey(const Key('food-log-search-guide')),
               findsNothing,
             );
-            if (phase == 'save') {
+          } else {
+            await tester.tap(find.byKey(const Key('quick-add-primary-0')));
+            await tester.pumpAndSettle();
+            if (phase != 'search') {
               await tester.enterText(
-                find.byKey(const Key('food-log-serving-quantity-field')),
-                '80',
+                find.byKey(const Key('food-log-search')),
+                'TEST',
               );
               await tester.pumpAndSettle();
             }
-          }
-          final guide = 'food-log-$phase-guide';
-          final skip = '$guide-skip';
-          expectSkipInsidePearl(tester, guide, skip);
-          await tester.tap(find.byKey(Key(skip)));
-          await tester.pumpAndSettle();
-          expect(find.byKey(Key(guide)), findsNothing);
-          final control = (phase == 'quantity' || phase == 'save')
-              ? 'food-log-serving-quantity-field'
-              : 'food-log-search';
-          expect(find.byKey(Key(control)), findsOneWidget);
-          if (phase == 'quantity' || phase == 'save') {
-            await tester.enterText(find.byKey(Key(control)), '90');
-            expect(find.text('90'), findsOneWidget);
-            await tester.tap(find.text('إلغاء').last);
+            if (phase == 'quantity' || phase == 'save') {
+              await tester.tap(find.byKey(Key('food-log-add-$id')));
+              await tester.pumpAndSettle();
+              expect(
+                find.byKey(const Key('food-log-choose-guide')),
+                findsNothing,
+              );
+              if (phase == 'save') {
+                await tester.enterText(
+                  find.byKey(const Key('food-log-serving-quantity-field')),
+                  '80',
+                );
+                await tester.pumpAndSettle();
+              }
+            }
+            final guide = 'food-log-$phase-guide';
+            final skip = '$guide-skip';
+            expectSkipInsidePearl(tester, guide, skip);
+            await tester.tap(find.byKey(Key(skip)));
             await tester.pumpAndSettle();
+            expect(find.byKey(Key(guide)), findsNothing);
+            final control = (phase == 'quantity' || phase == 'save')
+                ? 'food-log-serving-quantity-field'
+                : 'food-log-search';
+            expect(find.byKey(Key(control)), findsOneWidget);
+            if (phase == 'quantity' || phase == 'save') {
+              await tester.enterText(find.byKey(Key(control)), '90');
+              expect(find.text('90'), findsOneWidget);
+              await tester.tap(find.text('إلغاء').last);
+              await tester.pumpAndSettle();
+            }
           }
+          expect(await db.select(db.meals).get(), isEmpty);
+          expect(
+            await PreferencesRepository(
+              db,
+            ).get(firstMealCelebrationPreferenceKey),
+            isNull,
+          );
+          expect(tester.takeException(), isNull);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(const Duration(milliseconds: 20));
+          await db.close();
         }
-        expect(await MealRepository(db).watchAll().first, isEmpty);
-        expect(
-          await PreferencesRepository(
-            db,
-          ).get(firstMealCelebrationPreferenceKey),
-          isNull,
-        );
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(milliseconds: 20));
       },
     );
   }
@@ -143,39 +153,45 @@ void main() {
       '$language starter CTA opens the actual optional Log Food menu',
       (tester) async {
         final db = AppDatabase.forTesting(
-          NativeDatabase.memory(),
+          DatabaseConnection(
+            NativeDatabase.memory(),
+            closeStreamsSynchronously: true,
+          ),
           localOwnerId: 'reference-test',
         );
-        addTearDown(db.close);
         final router = journeyRouter();
         addTearDown(router.dispose);
-        await tester.pumpWidget(journeyApp(db, router, language));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('shell-quick-add')));
-        await tester.pumpAndSettle();
-        expect(find.byKey(const Key('quick-add-primary-0')), findsOneWidget);
-        expectSkipInsidePearl(
-          tester,
-          'quick-add-food-guide',
-          'quick-add-food-guide-skip',
-        );
-        expect(
-          find.text(
-            language == 'fr'
-                ? 'Enregistrez votre aliment'
-                : language == 'es'
-                ? 'Registra tu comida'
-                : 'Yemeğini kaydet',
-          ),
-          findsOneWidget,
-        );
-        await tester.tap(find.byKey(const Key('quick-add-food-guide-skip')));
-        await tester.pumpAndSettle();
-        expect(find.byKey(const Key('quick-add-food-guide')), findsNothing);
-        expect(await MealRepository(db).watchAll().first, isEmpty);
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(milliseconds: 20));
+        try {
+          await tester.pumpWidget(journeyApp(db, router, language));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('shell-quick-add')));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('quick-add-primary-0')), findsOneWidget);
+          expectSkipInsidePearl(
+            tester,
+            'quick-add-food-guide',
+            'quick-add-food-guide-skip',
+          );
+          expect(
+            find.text(
+              language == 'fr'
+                  ? 'Enregistrez votre aliment'
+                  : language == 'es'
+                  ? 'Registra tu comida'
+                  : 'Yemeğini kaydet',
+            ),
+            findsOneWidget,
+          );
+          await tester.tap(find.byKey(const Key('quick-add-food-guide-skip')));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('quick-add-food-guide')), findsNothing);
+          expect(await db.select(db.meals).get(), isEmpty);
+          expect(tester.takeException(), isNull);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(const Duration(milliseconds: 20));
+          await db.close();
+        }
       },
     );
   }
@@ -183,65 +199,74 @@ void main() {
     'failed real SQLite meal insert cannot celebrate or create partial food',
     (tester) async {
       final db = AppDatabase.forTesting(
-        NativeDatabase.memory(),
+        DatabaseConnection(
+          NativeDatabase.memory(),
+          closeStreamsSynchronously: true,
+        ),
         localOwnerId: 'reference-test',
-      );
-      addTearDown(db.close);
-      final id = await seed(db);
-      await db.customStatement(
-        "CREATE TRIGGER reject_first_food BEFORE INSERT ON meal_items BEGIN SELECT RAISE(ABORT, 'intentional first-food rejection'); END",
       );
       final router = journeyRouter()..go('/daily-log?foodLog=1&guide=1');
       addTearDown(router.dispose);
-      addTearDown(() async {
+      try {
+        final id = await seed(db);
+        await db.customStatement(
+          "CREATE TRIGGER reject_first_food BEFORE INSERT ON meal_items BEGIN SELECT RAISE(ABORT, 'intentional first-food rejection'); END",
+        );
+        await tester.pumpWidget(journeyApp(db, router, 'en'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('food-log-search')),
+          'TEST',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(Key('food-log-add-$id')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('food-log-serving-quantity-field')),
+          '80',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('food-log-serving-confirm')));
+        await tester.pumpAndSettle();
+        expect(await db.select(db.mealItems).get(), isEmpty);
+        expect(await db.select(db.meals).get(), isEmpty);
+        expect(
+          await PreferencesRepository(
+            db,
+          ).get(firstMealCelebrationPreferenceKey),
+          isNull,
+        );
+        expect(
+          find.byKey(const Key('dashboard-first-food-celebration')),
+          findsNothing,
+        );
+        expect(find.byKey(const Key('food-log-success-guide')), findsNothing);
+        expect(find.text('Could not add food'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      } finally {
         await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump();
-      });
-      await tester.pumpWidget(journeyApp(db, router, 'en'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('food-log-search')), 'TEST');
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(Key('food-log-add-$id')));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byKey(const Key('food-log-serving-quantity-field')),
-        '80',
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('food-log-serving-confirm')));
-      await tester.pumpAndSettle();
-      expect(await db.select(db.mealItems).get(), isEmpty);
-      expect(await db.select(db.meals).get(), isEmpty);
-      expect(
-        await PreferencesRepository(db).get(firstMealCelebrationPreferenceKey),
-        isNull,
-      );
-      expect(
-        find.byKey(const Key('dashboard-first-food-celebration')),
-        findsNothing,
-      );
-      expect(find.byKey(const Key('food-log-success-guide')), findsNothing);
-      expect(find.text('Could not add food'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(milliseconds: 20));
+        await tester.pump(const Duration(milliseconds: 20));
+        await db.close();
+      }
     },
   );
   testWidgets(
     'A to B to A while quantity is open rejects stale save for both owners',
     (tester) async {
       final a = AppDatabase.forTesting(
-        NativeDatabase.memory(),
+        DatabaseConnection(
+          NativeDatabase.memory(),
+          closeStreamsSynchronously: true,
+        ),
         localOwnerId: 'reference-test',
       );
       final b = AppDatabase.forTesting(
-        NativeDatabase.memory(),
+        DatabaseConnection(
+          NativeDatabase.memory(),
+          closeStreamsSynchronously: true,
+        ),
         localOwnerId: 'owner-b',
       );
-      addTearDown(a.close);
-      addTearDown(b.close);
-      final id = await seed(a);
-      await seed(b);
       // Keep a single live router and update the real database namespace.
       final router = journeyRouter()..go('/daily-log?foodLog=1&guide=1');
       addTearDown(router.dispose);
@@ -257,86 +282,86 @@ void main() {
           ),
         ],
       );
-      var containerDisposed = false;
-      void disposeContainer() {
-        if (!containerDisposed) {
-          containerDisposed = true;
-          container.dispose();
-        }
-      }
-
-      addTearDown(disposeContainer);
-      final app = journeyApp(a, router, 'en') as ProviderScope;
-      addTearDown(() async {
+      try {
+        final id = await seed(a);
+        await seed(b);
+        final app = journeyApp(a, router, 'en') as ProviderScope;
+        await tester.pumpWidget(
+          UncontrolledProviderScope(container: container, child: app.child),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('food-log-search')),
+          'TEST',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(Key('food-log-add-$id')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('food-log-serving-quantity-field')),
+          '80',
+        );
+        final confirm = find.byKey(const Key('food-log-serving-confirm'));
+        expect(confirm, findsOneWidget);
+        final staleConfirm = tester.widget<FilledButton>(confirm).onPressed!;
+        container.updateOverrides([
+          databaseProvider.overrideWithValue(b),
+          seedCatalogProvider.overrideWith((ref) async {}),
+          foodRuntimeSearchAuthorityProvider.overrideWithValue(
+            FoodRuntimeSearchAuthority(
+              FoodRepository(b),
+              catalogResolver: () async => null,
+            ),
+          ),
+        ]);
+        await tester.pumpAndSettle();
+        expect(confirm, findsNothing);
+        staleConfirm();
+        await tester.pumpAndSettle();
+        expect(await a.select(a.mealItems).get(), isEmpty);
+        expect(await b.select(b.mealItems).get(), isEmpty);
+        expect(
+          await PreferencesRepository(a).get(firstMealCelebrationPreferenceKey),
+          isNull,
+        );
+        expect(
+          await PreferencesRepository(b).get(firstMealCelebrationPreferenceKey),
+          isNull,
+        );
+        expect(
+          find.byKey(const Key('dashboard-first-food-celebration')),
+          findsNothing,
+        );
+        container.updateOverrides([
+          databaseProvider.overrideWithValue(a),
+          seedCatalogProvider.overrideWith((ref) async {}),
+          foodRuntimeSearchAuthorityProvider.overrideWithValue(
+            FoodRuntimeSearchAuthority(
+              FoodRepository(a),
+              catalogResolver: () async => null,
+            ),
+          ),
+        ]);
+        await tester.pumpAndSettle();
+        expect(confirm, findsNothing);
+        staleConfirm();
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('food-log-search')),
+          'TEST',
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(Key('food-log-add-$id')), findsOneWidget);
+        expect(await a.select(a.mealItems).get(), isEmpty);
+        expect(await b.select(b.mealItems).get(), isEmpty);
+        expect(tester.takeException(), isNull);
+      } finally {
         await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump();
-      });
-      await tester.pumpWidget(
-        UncontrolledProviderScope(container: container, child: app.child),
-      );
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('food-log-search')), 'TEST');
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(Key('food-log-add-$id')));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byKey(const Key('food-log-serving-quantity-field')),
-        '80',
-      );
-      final confirm = find.byKey(const Key('food-log-serving-confirm'));
-      expect(confirm, findsOneWidget);
-      final staleConfirm = tester.widget<FilledButton>(confirm).onPressed!;
-      container.updateOverrides([
-        databaseProvider.overrideWithValue(b),
-        seedCatalogProvider.overrideWith((ref) async {}),
-        foodRuntimeSearchAuthorityProvider.overrideWithValue(
-          FoodRuntimeSearchAuthority(
-            FoodRepository(b),
-            catalogResolver: () async => null,
-          ),
-        ),
-      ]);
-      await tester.pumpAndSettle();
-      expect(confirm, findsNothing);
-      staleConfirm();
-      await tester.pumpAndSettle();
-      expect(await a.select(a.mealItems).get(), isEmpty);
-      expect(await b.select(b.mealItems).get(), isEmpty);
-      expect(
-        await PreferencesRepository(a).get(firstMealCelebrationPreferenceKey),
-        isNull,
-      );
-      expect(
-        await PreferencesRepository(b).get(firstMealCelebrationPreferenceKey),
-        isNull,
-      );
-      expect(
-        find.byKey(const Key('dashboard-first-food-celebration')),
-        findsNothing,
-      );
-      container.updateOverrides([
-        databaseProvider.overrideWithValue(a),
-        seedCatalogProvider.overrideWith((ref) async {}),
-        foodRuntimeSearchAuthorityProvider.overrideWithValue(
-          FoodRuntimeSearchAuthority(
-            FoodRepository(a),
-            catalogResolver: () async => null,
-          ),
-        ),
-      ]);
-      await tester.pumpAndSettle();
-      expect(confirm, findsNothing);
-      staleConfirm();
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('food-log-search')), 'TEST');
-      await tester.pumpAndSettle();
-      expect(find.byKey(Key('food-log-add-$id')), findsOneWidget);
-      expect(await a.select(a.mealItems).get(), isEmpty);
-      expect(await b.select(b.mealItems).get(), isEmpty);
-      expect(tester.takeException(), isNull);
-      disposeContainer();
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(milliseconds: 20));
+        await tester.pump(const Duration(milliseconds: 20));
+        container.dispose();
+        await a.close();
+        await b.close();
+      }
     },
   );
 }

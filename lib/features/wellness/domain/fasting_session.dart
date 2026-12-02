@@ -70,7 +70,7 @@ class FastingHistoryEntry {
     'startedAtUtc': startedAt.toUtc().toIso8601String(),
     'endedAtUtc': endedAt.toUtc().toIso8601String(),
     'targetHours': targetHours,
-    if (endedDayKey != null) 'endedDayKey': endedDayKey!,
+    'endedDayKey': ?endedDayKey,
   };
 
   static FastingHistoryEntry? fromJson(Map<String, dynamic> value) {

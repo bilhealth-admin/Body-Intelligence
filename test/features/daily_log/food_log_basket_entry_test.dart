@@ -13,7 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _UnavailableBasketPreference extends PreferencesRepository {
-  _UnavailableBasketPreference(AppDatabase database) : super(database);
+  _UnavailableBasketPreference(super.database);
 
   @override
   Future<String?> get(String key) {

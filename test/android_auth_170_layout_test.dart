@@ -6,7 +6,6 @@ import 'package:body_intelligence_log/app/localization/app_localizations.dart';
 import 'package:body_intelligence_log/app/theme/bil_flagship_theme.dart';
 import 'package:body_intelligence_log/features/auth/account_gateway_page.dart';
 import 'package:body_intelligence_log/features/auth/login_page.dart';
-import 'package:body_intelligence_log/features/auth/premium_login_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -141,10 +140,10 @@ void main() {
         const reviewer = Key('store-reviewer-access');
         for (final key in const [
           Key('oauth-google'),
-          const Key('oauth-apple'),
-          if (AppEnvironment.facebookLoginEnabled) const Key('oauth-facebook'),
+          Key('oauth-apple'),
+          if (AppEnvironment.facebookLoginEnabled) Key('oauth-facebook'),
           reviewer,
-          const Key('login-privacy-policy'),
+          Key('login-privacy-policy'),
         ]) {
           await showAction(key, bottomInset: _keyboardInset);
           expect(tester.testTextInput.isVisible, isTrue);

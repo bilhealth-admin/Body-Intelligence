@@ -48,9 +48,8 @@ class FoodRuntimeSearchAuthority {
     this._networkBarcodeResolver = const RegionalBarcodeNetworkResolver(),
     this.networkSearchResolver = const TrustedFoodNetworkSearchResolver(),
     this.hostedQaFoodCatalog,
-    bool requireDeferredPickerDetails = false,
-  }) : _requireDeferredPickerDetails = requireDeferredPickerDetails,
-       _catalogResolver =
+    this._requireDeferredPickerDetails = false,
+  }) : _catalogResolver =
            catalogResolver ?? ActiveMobileCatalogResolver().openIfAvailable;
 
   Future<List<Food>> search(String query, {int limit = 50}) async {

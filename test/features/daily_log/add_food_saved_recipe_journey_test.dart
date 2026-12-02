@@ -10,6 +10,7 @@ import 'package:body_intelligence_log/features/nutrition/presentation/recipe_dia
 import 'package:body_intelligence_log/features/nutrition/presentation/meals_recipes_foods_page.dart';
 import 'package:body_intelligence_log/features/recipe_import/domain/trusted_recipe.dart';
 import 'package:body_intelligence_log/features/recipe_import/repositories/trusted_recipe_repository.dart';
+import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -104,14 +105,17 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         final database = AppDatabase.forTesting(
-          NativeDatabase.memory(),
+          // Detach SQLite stream listeners before the widget test clock stops.
+          DatabaseConnection(
+            NativeDatabase.memory(),
+            closeStreamsSynchronously: true,
+          ),
           localOwnerId: 'saved-recipe-qa',
         );
         final selected = DateTime(2026, 8, 14);
         final recipes = TrustedRecipeRepository(
           PreferencesRepository(database),
         );
-        addTearDown(database.close);
         try {
           await recipes.saveReviewed(_recipe('Uncalculated recipe'));
           await recipes.saveReviewed(
@@ -246,6 +250,7 @@ void main() {
         } finally {
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pump(const Duration(milliseconds: 50));
+          await database.close();
         }
       },
     );

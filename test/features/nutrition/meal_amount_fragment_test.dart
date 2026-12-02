@@ -1,6 +1,6 @@
 import 'package:test/test.dart';
 
-import '../../../lib/features/nutrition/services/meal_voice_candidate.dart';
+import 'package:body_intelligence_log/features/nutrition/services/meal_voice_candidate.dart';
 
 void main() {
   for (final (raw, amount, unit) in const [

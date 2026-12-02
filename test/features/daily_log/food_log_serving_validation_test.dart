@@ -9,6 +9,7 @@ import 'package:body_intelligence_log/features/daily_log/food_log_page.dart';
 import 'package:body_intelligence_log/features/daily_log/presentation/saved_meal_confirmation.dart';
 import 'package:body_intelligence_log/features/foods/providers/food_provider.dart';
 import 'package:body_intelligence_log/features/nutrition/services/food_runtime_search_authority.dart';
+import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -22,11 +23,17 @@ void main() {
       tester,
     ) async {
       final first = AppDatabase.forTesting(
-        NativeDatabase.memory(),
+        DatabaseConnection(
+          NativeDatabase.memory(),
+          closeStreamsSynchronously: true,
+        ),
         localOwnerId: 'serving-owner-a',
       );
       final second = AppDatabase.forTesting(
-        NativeDatabase.memory(),
+        DatabaseConnection(
+          NativeDatabase.memory(),
+          closeStreamsSynchronously: true,
+        ),
         localOwnerId: 'serving-owner-b',
       );
       addTearDown(first.close);
@@ -186,7 +193,10 @@ void main() {
       '${locale.languageCode}',
       (tester) async {
         final database = AppDatabase.forTesting(
-          NativeDatabase.memory(),
+          DatabaseConnection(
+            NativeDatabase.memory(),
+            closeStreamsSynchronously: true,
+          ),
           localOwnerId: 'serving-validation-owner',
         );
         addTearDown(database.close);
@@ -270,10 +280,7 @@ void main() {
         final strings = AppLocalizations.of(tester.element(receipt));
         expect(confirmation.receipt.meal, strings.text('Lunch'));
         final item = confirmation.receipt.items.single;
-        expect(
-          item.portion,
-          locale.languageCode == 'ar' ? '100 جم' : '100 g',
-        );
+        expect(item.portion, locale.languageCode == 'ar' ? '100 جم' : '100 g');
         expect(item.calories, 52);
         expect(item.carbohydrates, 14);
         expect(item.protein, isNull);

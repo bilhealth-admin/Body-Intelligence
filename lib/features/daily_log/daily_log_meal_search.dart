@@ -398,8 +398,9 @@ extension _DailyLogMealSearchPresentation on _DailyLogPageState {
     );
 
     void select() {
-      if (current())
+      if (current()) {
         _selectMealSearchRow(food, controller, displayName, current);
+      }
     }
 
     Widget addControl({required bool pending}) => Semantics(

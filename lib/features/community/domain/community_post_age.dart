@@ -27,8 +27,9 @@ enum CommunityPostAgeUnit { today, day, week, month, year }
       current.month -
       posted.month -
       (current.day < anniversaryDay ? 1 : 0);
-  if (months < 12)
+  if (months < 12) {
     return (unit: CommunityPostAgeUnit.month, count: months < 1 ? 1 : months);
+  }
   return (unit: CommunityPostAgeUnit.year, count: months ~/ 12);
 }
 

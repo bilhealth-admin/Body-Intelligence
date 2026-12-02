@@ -285,7 +285,9 @@ extension _DailyLogMutationActions on _DailyLogPageState {
   Future<void> _deleteMealItem(MealItem item, String foodName) async {
     final visit = ref.read(diaryDateVisitProvider);
     final repository = ref.read(mealRepositoryProvider);
-    if (!await _ensureDiaryOpen() || !_mealActionIsCurrent(visit, repository)) {
+    if (!await _ensureDiaryOpen() ||
+        !mounted ||
+        !_mealActionIsCurrent(visit, repository)) {
       return;
     }
     final confirmed = await showDialog<bool>(
@@ -315,7 +317,9 @@ extension _DailyLogMutationActions on _DailyLogPageState {
   Future<void> _editMealItem(MealItem item, Food food) async {
     final visit = ref.read(diaryDateVisitProvider);
     final repository = ref.read(mealRepositoryProvider);
-    if (!await _ensureDiaryOpen() || !_mealActionIsCurrent(visit, repository)) {
+    if (!await _ensureDiaryOpen() ||
+        !mounted ||
+        !_mealActionIsCurrent(visit, repository)) {
       return;
     }
     final unit = FoodPresentationLocalizer.servingUnit(
@@ -361,13 +365,13 @@ extension _DailyLogMutationActions on _DailyLogPageState {
         _mealActionIsCurrent(visit, repository) &&
         identical(foodRepository, ref.read(foodRepositoryProvider));
 
-    if (!await _ensureDiaryOpen() || !isCurrent()) return;
+    if (!await _ensureDiaryOpen() || !mounted || !isCurrent()) return;
     final foodName = food?.name ?? context.strings.text('Historical food');
     final activeFood = food != null && food.deletedAt == null;
     final favorite = activeFood
         ? await foodRepository.isFavorite(food.id)
         : false;
-    if (!isCurrent()) return;
+    if (!mounted || !isCurrent()) return;
     final action = await showBilPearlBottomSheet<String>(
       context: context,
       showDragHandle: true,

@@ -381,6 +381,7 @@ class _RecipeDraftFormState extends State<RecipeDraftForm> {
                       initialQuery: row.name.text,
                     );
                     if (!mounted ||
+                        !context.mounted ||
                         food == null ||
                         _busy ||
                         !_ingredients.contains(row)) {

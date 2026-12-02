@@ -73,10 +73,12 @@ _DashboardSyncOutcome _combineDashboardSyncOutcomes(
 ) {
   if (outcomes.every((item) => item == outcomes.first)) return outcomes.first;
   if (outcomes.contains(_DashboardSyncOutcome.completed) ||
-      outcomes.contains(_DashboardSyncOutcome.partial))
+      outcomes.contains(_DashboardSyncOutcome.partial)) {
     return _DashboardSyncOutcome.partial;
-  if (outcomes.contains(_DashboardSyncOutcome.accessNeeded))
+  }
+  if (outcomes.contains(_DashboardSyncOutcome.accessNeeded)) {
     return _DashboardSyncOutcome.accessNeeded;
+  }
   if (outcomes.every(
     (item) =>
         item == _DashboardSyncOutcome.noRecords ||

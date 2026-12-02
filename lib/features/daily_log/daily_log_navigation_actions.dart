@@ -128,8 +128,9 @@ extension _DailyLogNavigationActions on _DailyLogPageState {
         selectedFood != null ||
         !mealSearchActive ||
         !foodSearch.isAttached ||
-        foodSearch.isOpen)
+        foodSearch.isOpen) {
       return;
+    }
     final visit = ref.read(diaryDateVisitProvider);
     final destination = mealType;
     bool current() =>
@@ -150,7 +151,7 @@ extension _DailyLogNavigationActions on _DailyLogPageState {
         if (current()) _openFoodSearchView();
         return;
       }
-      if (!current()) return;
+      if (!mounted || !current()) return;
       if (enabled != 'true') {
         _openFoodSearchView();
         return;
@@ -163,8 +164,9 @@ extension _DailyLogNavigationActions on _DailyLogPageState {
               if (!identical(visit, routeRef.watch(diaryDateVisitProvider))) {
                 final route = ModalRoute.of(routeContext);
                 WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (route != null && route.isActive)
+                  if (route != null && route.isActive) {
                     route.navigator?.removeRoute(route);
+                  }
                 });
                 return const SizedBox.shrink();
               }
@@ -178,7 +180,7 @@ extension _DailyLogNavigationActions on _DailyLogPageState {
         ),
       );
     } on Object {
-      if (current()) {
+      if (mounted && current()) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(context.strings.text('Could not add food'))),
         );

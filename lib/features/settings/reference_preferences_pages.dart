@@ -393,6 +393,7 @@ class _DiarySharingState extends ConsumerState<ReferenceDiarySharingPage> {
     }
 
     if (value == 'locked') {
+      if (!mounted) return;
       _prompting = true;
       final controller = TextEditingController();
       final key = await showDialog<String>(
@@ -463,7 +464,7 @@ class _DiarySharingState extends ConsumerState<ReferenceDiarySharingPage> {
             ? const ['diary.sharingKeySha256']
             : const [],
       );
-      if (isCurrent()) {
+      if (mounted && isCurrent()) {
         setState(() {
           selected = value;
           _accessKeyHash = accessKeyHash;
@@ -490,7 +491,7 @@ class _DiarySharingState extends ConsumerState<ReferenceDiarySharingPage> {
           // Best-effort consistency rollback.
         }
       }
-      if (isCurrent()) {
+      if (mounted && isCurrent()) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(context.strings.text('Could not save changes.')),

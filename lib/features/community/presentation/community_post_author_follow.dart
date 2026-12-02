@@ -110,7 +110,7 @@ class _CommunityPostAuthorFollowState
     } on CommunityOwnerOperationCancelled {
       // The action belongs to the original visit.
     } catch (_) {
-      if (!visitIsCurrent() || !binding.ownerIsCurrent) return;
+      if (!mounted || !visitIsCurrent() || !binding.ownerIsCurrent) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(

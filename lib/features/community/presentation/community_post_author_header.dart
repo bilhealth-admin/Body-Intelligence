@@ -106,7 +106,7 @@ class _CommunityPostAuthorHeader extends StatelessWidget {
                       ],
                     ],
                   ),
-                  if (follow != null) follow!,
+                  ?follow,
                 ],
               ),
               Padding(

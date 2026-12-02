@@ -125,39 +125,41 @@ class _CommunityPostDetailPageState extends State<_CommunityPostDetailPage> {
     }
   });
 
-  Future<void> _loadAuthorProfile({bool afterVisit = false}) =>
-      _runDetailOwner(() async {
-        if (_followBusy || !widget.repository.useServerCommunityReferenceParity)
-          return;
-        if (widget.post.authorId == widget.repository.currentUserId) return;
-        final generation = ++_authorProfileRead;
-        if (afterVisit) setState(() => _followBusy = true);
-        try {
-          final profile = await widget.repository.loadProfileOverview(
-            widget.post.authorId,
-          );
-          _detailOwnerScope.check();
-          if (mounted &&
-              _detailOwnerIsCurrent &&
-              generation == _authorProfileRead) {
-            setState(() => _authorProfile = profile);
-          }
-        } on Object {
-          if (afterVisit &&
-              mounted &&
-              _detailOwnerIsCurrent &&
-              generation == _authorProfileRead) {
-            setState(() => _authorProfile = null);
-          }
-        } finally {
-          if (afterVisit &&
-              mounted &&
-              _detailOwnerIsCurrent &&
-              generation == _authorProfileRead) {
-            setState(() => _followBusy = false);
-          }
+  Future<void> _loadAuthorProfile({bool afterVisit = false}) => _runDetailOwner(
+    () async {
+      if (_followBusy || !widget.repository.useServerCommunityReferenceParity) {
+        return;
+      }
+      if (widget.post.authorId == widget.repository.currentUserId) return;
+      final generation = ++_authorProfileRead;
+      if (afterVisit) setState(() => _followBusy = true);
+      try {
+        final profile = await widget.repository.loadProfileOverview(
+          widget.post.authorId,
+        );
+        _detailOwnerScope.check();
+        if (mounted &&
+            _detailOwnerIsCurrent &&
+            generation == _authorProfileRead) {
+          setState(() => _authorProfile = profile);
         }
-      });
+      } on Object {
+        if (afterVisit &&
+            mounted &&
+            _detailOwnerIsCurrent &&
+            generation == _authorProfileRead) {
+          setState(() => _authorProfile = null);
+        }
+      } finally {
+        if (afterVisit &&
+            mounted &&
+            _detailOwnerIsCurrent &&
+            generation == _authorProfileRead) {
+          setState(() => _followBusy = false);
+        }
+      }
+    },
+  );
 
   Future<void> _toggleAuthorFollow() => _runDetailOwner(() async {
     final profile = _authorProfile;

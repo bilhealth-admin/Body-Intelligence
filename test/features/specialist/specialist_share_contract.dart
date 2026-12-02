@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import '../../../lib/features/specialist/specialist_private_report_print.dart';
-import '../../../lib/features/specialist/specialist_share_repository.dart';
-import '../../../lib/features/web_diary/web_diary_print_surface.dart';
+import 'package:body_intelligence_log/features/specialist/specialist_private_report_print.dart';
+import 'package:body_intelligence_log/features/specialist/specialist_share_repository.dart';
+import 'package:body_intelligence_log/features/web_diary/web_diary_print_surface.dart';
 
 const owner = 'a1111100-0000-4000-8000-000000000001';
 const recipient = 'a1111100-0000-4000-8000-000000000002';
@@ -47,8 +47,9 @@ final class MockShare implements SpecialistShareGateway {
     final expectedReply = reply;
     final beforeSend = resumeBeforeSend;
     if (beforeSend != null) await beforeSend;
-    if (!isCurrent() || owner != ownerId)
+    if (!isCurrent() || owner != ownerId) {
       throw const SpecialistSessionChanged();
+    }
     calls.add((owner, operation, fields));
     final beforeReply = resumeBeforeReply;
     if (beforeReply != null) await beforeReply;
@@ -148,7 +149,7 @@ Future<void> main() async {
   Future<void> run(String label, Future<void> Function() action) async {
     await action();
     passed++;
-    print('PASS $label');
+    Zone.current.print('PASS $label');
   }
 
   try {
@@ -163,7 +164,7 @@ Future<void> main() async {
           'display_name': 'Synthetic contact',
         };
         verified = await visit.resolveRecipient(
-          'bil://community/member/' + publicCode,
+          'bil://community/member/$publicCode',
         );
         final delivered = fake.calls.last;
         check(
@@ -181,12 +182,12 @@ Future<void> main() async {
         );
         await rejects<FormatException>(
           () => visit.resolveRecipient(
-            'https://example.invalid/member/' + publicCode,
+            'https://example.invalid/member/$publicCode',
           ),
         );
         await rejects<FormatException>(
           () => visit.resolveRecipient(
-            'bil://community/member/' + publicCode + '?token=not-a-code',
+            'bil://community/member/$publicCode?token=not-a-code',
           ),
         );
         fake.reply = {
@@ -616,5 +617,5 @@ Future<void> main() async {
   } finally {
     await fake.dispose();
   }
-  print('SPECIALIST_CLIENT_MOCKS=' + passed.toString());
+  Zone.current.print('SPECIALIST_CLIENT_MOCKS=$passed');
 }

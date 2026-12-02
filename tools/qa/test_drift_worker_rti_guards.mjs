@@ -21,7 +21,7 @@ import vm from 'node:vm';
 // Compiler regeneration requires reviewing the source identity, key initializer,
 // and these cases again; do not replace this pin to silence an unexplained diff.
 const expectedWorkerSha256 =
-  'e18724169edf818cd2289268b41adf6bc8a501bcedc55938e222ab0546540f8f';
+  'aebddd9417590410d45e4be69cba61b5156b3c6cbf784efd8bbe1bfd2d371f02';
 const workerPath = fileURLToPath(new URL('../../web/drift_worker.dart.js', import.meta.url));
 const workerBytes = readFileSync(workerPath);
 assert.equal(createHash('sha256').update(workerBytes).digest('hex'), expectedWorkerSha256,
@@ -53,15 +53,15 @@ const runProbeSuite = function runProbeSuite(source, cases) {
       const original=A.w0;
       A.w0=function(universe,key){calls.push(String(key));return original(universe,key)};
       let value=null, rejected=false, error=null;
-      const recordType=message => { value=A.aY(A.aJ(message),null); };
+      const recordType=message => { value=A.aY(A.aK(message),null); };
       try {
         const payload=spec.valueJson===undefined?null:JSON.parse(spec.valueJson);
         if(spec.kind==='sink') { A.w0(v.typeUniverse,spec.key);value='internal branch precondition'; }
-        else if(spec.kind==='uri') { self.location.href=spec.uri;const uri=A.iR();recordType(uri);value=uri.i(0); }
-        else if(spec.kind==='init') { A.kw.prototype.$1.call({a:{ak:recordType}},{data:payload}); }
+        else if(spec.kind==='uri') { self.location.href=spec.uri;const uri=A.iP();recordType(uri);value=uri.i(0); }
+        else if(spec.kind==='init') { A.kv.prototype.$1.call({a:{ak:recordType}},{data:payload}); }
         else if(spec.kind==='legacyRpc'||spec.kind==='modernRpc') {
-          const receiver={a:false,c:spec.kind==='modernRpc',b:{a:{a:{l(_unused,message){recordType(message)}}}},d:new A.j1(A.oO(3))};
-          A.mn.prototype.$1.call(receiver,{data:payload});
+          const receiver={a:false,c:spec.kind==='modernRpc',b:{a:{a:{l(_unused,message){recordType(message)}}}},d:new A.j_(A.oO(3))};
+          A.ml.prototype.$1.call(receiver,{data:payload});
         } else if(spec.kind==='externalType') { recordType(payload); }
         else throw new Error('Unknown probe kind');
       } catch(e) { rejected=true;error=String(e).slice(0,180); }
@@ -87,15 +87,15 @@ const runProbeSuite = function runProbeSuite(source, cases) {
 
 const cases = [
   {
-    "id": "positive-compiler-e8",
+    "id": "positive-compiler-e7",
     "kind": "sink",
-    "key": "e8",
+    "key": "e7",
     "control": "positive"
   },
   {
-    "id": "positive-compiler-ho",
+    "id": "positive-compiler-hn",
     "kind": "sink",
-    "key": "ho",
+    "key": "hn",
     "control": "positive"
   },
   {
@@ -105,9 +105,9 @@ const cases = [
     "control": "positive"
   },
   {
-    "id": "positive-compiler-fx",
+    "id": "positive-compiler-fw",
     "kind": "sink",
-    "key": "fx",
+    "key": "fw",
     "control": "positive"
   },
   {
@@ -323,7 +323,7 @@ const cases = [
 ];
 assert.equal(cases.length, 45, 'Preserve all matching-source regression cases.');
 assert.deepEqual(cases.filter(spec => spec.control === 'positive').map(spec => spec.key),
-  ['e8', 'ho', 'aG', 'fx', 'cj', 'u9'], 'Keep all six real numeric metadata-entry controls.');
+  ['e7', 'hn', 'aG', 'fw', 'cj', 'u9'], 'Keep all six real numeric metadata-entry controls.');
 
 for (const spec of cases) {
   test(spec.id, t => {
@@ -350,5 +350,26 @@ for (const spec of cases) {
     }
     assert.equal(createHash('sha256').update(readFileSync(workerPath)).digest('hex'),
       expectedWorkerSha256, 'The production worker must remain unchanged.');
+  });
+}
+
+// Exercise ordinary inputs with the current build's real compiler labels as
+// well as the historical literals in the fixed regression corpus above.
+const [firstLabel, secondLabel] = cases.filter(spec => spec.control === 'positive')
+  .map(spec => spec.key);
+for (const spec of [
+  { id: 'URI with ordinary current compiler labels', kind: 'uri',
+    uri: `https://bil-audit.invalid/drift_worker.dart.js?${firstLabel}=first&${secondLabel}=second` },
+  { id: 'clone with an ordinary current compiler label', kind: 'externalType',
+    valueJson: JSON.stringify({constructor: {name: firstLabel}}) },
+]) {
+  test(spec.id, () => {
+    const [result] = runProbeSuite(workerSource, [spec]).results;
+    for (const label of [firstLabel, secondLabel]) {
+      assert.ok(result.allowedCompilerKeys.includes(label));
+      assert.ok(!result.constructorKeys.includes(label));
+      assert.ok(!result.writes.some(write => write.key === label));
+    }
+    assert.ok(result.passed, JSON.stringify(result));
   });
 }

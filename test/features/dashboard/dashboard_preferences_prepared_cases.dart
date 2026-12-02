@@ -168,12 +168,8 @@ void _registerPreparedFixtureCases() {
       );
       final flutterRoot = package.parent.parent.path;
       final dartSuffix = Platform.isWindows ? '.exe' : '';
-      final dart = File(
-        '${flutterRoot}/bin/cache/dart-sdk/bin/dart$dartSuffix',
-      );
-      final flutterTool = File(
-        '${flutterRoot}/bin/cache/flutter_tools.snapshot',
-      );
+      final dart = File('$flutterRoot/bin/cache/dart-sdk/bin/dart$dartSuffix');
+      final flutterTool = File('$flutterRoot/bin/cache/flutter_tools.snapshot');
       expect(dart.existsSync(), isTrue, reason: 'Pinned Flutter Dart VM');
       expect(flutterTool.existsSync(), isTrue, reason: 'Pinned Flutter tool');
       // The parent already loaded sqlite3.dll. The child owns distinct

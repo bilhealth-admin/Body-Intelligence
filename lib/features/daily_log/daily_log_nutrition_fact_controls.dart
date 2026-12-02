@@ -107,7 +107,7 @@ class _NutritionFactsToggle extends StatelessWidget {
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [title, if (hint != null) hint],
+                          children: [title, ?hint],
                         ),
                       ),
                       if (onPressed != null) ...[

@@ -4,9 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../../../lib/features/specialist/specialist_share_page.dart';
-import '../../../lib/features/specialist/specialist_share_repository.dart';
-import '../../../lib/features/specialist/specialist_share_settings_tile.dart';
+import 'package:body_intelligence_log/features/specialist/specialist_share_page.dart';
+import 'package:body_intelligence_log/features/specialist/specialist_share_repository.dart';
+import 'package:body_intelligence_log/features/specialist/specialist_share_settings_tile.dart';
 import 'specialist_share_contract.dart' as fixtures;
 
 class _ProposalGateway implements SpecialistShareGateway {

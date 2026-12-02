@@ -138,8 +138,9 @@ class _RecipeLibraryDetailVisitState
                   setState(() => _favoriting = true);
                   try {
                     final result = await widget.onToggleFavorite();
-                    if (result != null && canReview())
+                    if (result != null && canReview()) {
                       setState(() => _favorite = result);
+                    }
                   } finally {
                     if (mounted) setState(() => _favoriting = false);
                   }

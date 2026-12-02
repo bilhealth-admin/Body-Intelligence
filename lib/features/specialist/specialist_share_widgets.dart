@@ -130,7 +130,7 @@ extension _SpecialistShareWidgets on _SpecialistSharePageState {
                   leading: const Icon(Icons.person_outline),
                   title: Text(person.displayName),
                   subtitle: Text(
-                    '@' + person.handle,
+                    '@${person.handle}',
                     textDirection: TextDirection.ltr,
                   ),
                 ),
@@ -186,10 +186,7 @@ extension _SpecialistShareWidgets on _SpecialistSharePageState {
               ),
             ] else ...[
               Text(
-                draft.recipient.displayName +
-                    ' (@' +
-                    draft.recipient.handle +
-                    ')',
+                '${draft.recipient.displayName} (@${draft.recipient.handle})',
               ),
               Text(_periodLabel(draft.period)),
               Text(draft.scopes.map(_scopeLabel).join(' · ')),
@@ -258,7 +255,7 @@ extension _SpecialistShareWidgets on _SpecialistSharePageState {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              direction + ' · ' + status,
+              '$direction · $status',
               style: Theme.of(context).textTheme.titleMedium,
             ),
             Text(_periodLabel(grant.period)),
@@ -277,9 +274,7 @@ extension _SpecialistShareWidgets on _SpecialistSharePageState {
                 ),
               ),
             Text(
-              _text('Invitation reference', 'مرجع الدعوة') +
-                  ' #' +
-                  grant.id.substring(0, 8),
+              '${_text('Invitation reference', 'مرجع الدعوة')} #${grant.id.substring(0, 8)}',
             ),
             if (!own && pending)
               Text(
@@ -500,7 +495,7 @@ extension _SpecialistShareWidgets on _SpecialistSharePageState {
       itemBuilder: (context, index) {
         final entry = days[index];
         return ListTile(
-          title: Text(_date(entry.date) + ' · ' + _scopeLabel(entry.scope)),
+          title: Text('${_date(entry.date)} · ${_scopeLabel(entry.scope)}'),
           subtitle: Text(_valuesLabel(entry)),
         );
       },
@@ -508,11 +503,7 @@ extension _SpecialistShareWidgets on _SpecialistSharePageState {
   );
 
   String _rowLabel(SpecialistDay day) =>
-      _date(day.date) +
-      ' · ' +
-      _scopeLabel(day.scope) +
-      ' · ' +
-      _valuesLabel(day);
+      '${_date(day.date)} · ${_scopeLabel(day.scope)} · ${_valuesLabel(day)}';
 
   String _valuesLabel(SpecialistDay day) {
     final number = NumberFormat(
@@ -521,7 +512,7 @@ extension _SpecialistShareWidgets on _SpecialistSharePageState {
     );
     return day.metrics.entries
         .map(
-          (entry) => _metricLabel(entry.key) + ' ' + number.format(entry.value),
+          (entry) => '${_metricLabel(entry.key)} ${number.format(entry.value)}',
         )
         .join(' · ');
   }
@@ -530,7 +521,7 @@ extension _SpecialistShareWidgets on _SpecialistSharePageState {
       MaterialLocalizations.of(context).formatMediumDate(day);
 
   String _periodLabel(SpecialistPeriod selected) =>
-      _date(selected.from) + ' – ' + _date(selected.through);
+      '${_date(selected.from)} – ${_date(selected.through)}';
 
   String _expiryLabel(String label, DateTime? expiry) {
     if (expiry == null) return label;
@@ -538,7 +529,7 @@ extension _SpecialistShareWidgets on _SpecialistSharePageState {
     final time = MaterialLocalizations.of(
       context,
     ).formatTimeOfDay(TimeOfDay.fromDateTime(local));
-    return label + ' · ' + _date(local) + ' ' + time;
+    return '$label · ${_date(local)} $time';
   }
 
   String _scopeLabel(SpecialistScope scope) => switch (scope) {

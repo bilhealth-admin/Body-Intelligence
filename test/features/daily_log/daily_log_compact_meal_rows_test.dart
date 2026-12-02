@@ -304,7 +304,7 @@ void main() {
             findsOneWidget,
           );
           final rows = (await tester.runAsync(selectedMeals))!;
-          expect(rows.map((row) => row.id), current!.map((row) => row.meal.id));
+          expect(rows.map((row) => row.id), current.map((row) => row.meal.id));
           expect(rows.map((row) => row.type), ['dinner']);
           expect(tester.takeException(), isNull);
         } finally {

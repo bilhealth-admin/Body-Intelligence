@@ -313,7 +313,7 @@ class _StoreTierCard extends StatelessWidget {
                     artwork,
                     const SizedBox(width: 13),
                     Expanded(child: heading),
-                    if (badge != null) badge,
+                    ?badge,
                   ],
                 );
               },

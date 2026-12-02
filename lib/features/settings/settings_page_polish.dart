@@ -106,15 +106,17 @@ class _CloudSyncRowState extends ConsumerState<_CloudSyncRow> {
           !identical(
             controller,
             ref.read(cloudManualSyncStatusProvider.notifier),
-          ))
+          )) {
         return;
+      }
       final accepted = ref.read(cloudManualSyncStatusProvider);
       final completedAt = result.completedAt?.toUtc();
       if (!result.completed ||
           completedAt == null ||
           accepted.phase != CloudManualSyncPhase.idle ||
-          accepted.lastSuccessfulSyncAt != completedAt)
+          accepted.lastSuccessfulSyncAt != completedAt) {
         return;
+      }
       setState(() {
         _completedController = controller;
         _completedAt = completedAt;
@@ -151,9 +153,7 @@ class _MoreActionRow extends StatelessWidget {
         title: Text(label, style: _moreRowTitleStyle(context)),
         trailing: BilNavigationFeedback(
           child: Icon(
-            Directionality.of(context) == TextDirection.rtl
-                ? Icons.chevron_left_rounded
-                : Icons.chevron_right_rounded,
+            Icons.chevron_right_rounded,
             size: 22,
             color: const Color(0xFF61738D),
           ),

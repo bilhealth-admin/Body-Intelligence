@@ -151,9 +151,7 @@ void main() {
             protein: protein,
             carbs: 3,
             fats: saturatedFat == 0 ? 0 : 2,
-            additionalNutrients: {
-              if (saturatedFat != null) FoodNutrient.saturatedFat: saturatedFat,
-            },
+            additionalNutrients: {FoodNutrient.saturatedFat: ?saturatedFat},
           );
           if (locale == 'ar') await repository.recordRecent(id);
           return (await repository.getFoods()).singleWhere(

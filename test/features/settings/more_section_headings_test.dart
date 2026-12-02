@@ -166,12 +166,9 @@ void main() {
             );
             expect(rows, isNotEmpty, reason: '$title keeps its action rows');
             for (final row in rows) {
-              // Protected Community/Coach destinations retain their existing
-              // badges. Other secondary routes are deliberately text-first.
+              expect(row.minTileHeight, greaterThanOrEqualTo(48));
               if (row.leading != null) {
                 expect(row.leading.runtimeType.toString(), '_MorePremiumIcon');
-              } else {
-                expect(row.minTileHeight, greaterThanOrEqualTo(48));
               }
               expect(row.onTap, isNotNull);
               if (row.title case final Text label) {
@@ -183,11 +180,18 @@ void main() {
               }
             }
             if (title == 'Account & profile' || title == 'Diary & goals') {
-              expect(
-                rows.any((row) => row.leading == null),
-                isTrue,
-                reason: '$title uses text-first action rows',
-              );
+              final actionIcons = <IconData?>[];
+              for (final row in rows) {
+                expect(row.leading, isNotNull, reason: '$title keeps its icon');
+                final icon = find.descendant(
+                  of: find.byWidget(row.leading!),
+                  matching: find.byType(Icon),
+                );
+                expect(icon, findsOneWidget);
+                actionIcons.add(tester.widget<Icon>(icon).icon);
+              }
+              expect(actionIcons, everyElement(isNotNull));
+              expect(actionIcons.toSet(), hasLength(actionIcons.length));
             }
             expect(tester.takeException(), isNull);
           }

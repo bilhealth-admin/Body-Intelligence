@@ -15,7 +15,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/database/app_database.dart';
 import '../../data/database/food_basis_evidence.dart';
-import '../../data/database/nutrient_evidence.dart';
 import '../../app/localization/app_localizations.dart';
 import '../../app/localization/runtime_copy.dart';
 import '../../app/localization/bil_locale_policy.dart';

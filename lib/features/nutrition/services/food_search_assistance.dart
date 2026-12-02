@@ -224,7 +224,7 @@ class FoodSearchAssistance {
     final variants = <String>{
       normalized,
       ...?_normalizedQueryExpansions[normalized],
-      if (_reviewedArabicPrefixes[normalized] case final concept?) concept,
+      ?_reviewedArabicPrefixes[normalized],
       ...FoodMultilingualLexicon.exactConcepts(normalized),
     };
     final tokens = normalized.split(' ');

@@ -289,7 +289,7 @@ final class _SpecialistSharePageState extends State<SpecialistSharePage>
       lastDate: DateTime(now.year + 10, 12, 31),
       initialDate: initial,
     );
-    if (day == null || !_current(repository)) return;
+    if (day == null || !mounted || !_current(repository)) return;
     final time = await showTimePicker(
       context: context,
       initialTime: TimeOfDay.fromDateTime(initial),

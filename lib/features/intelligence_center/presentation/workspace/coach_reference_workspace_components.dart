@@ -244,7 +244,6 @@ class _CoachWorkspaceHeading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = this.name;
-    final ar = Directionality.of(context) == TextDirection.rtl;
     final scheme = Theme.of(context).colorScheme;
     final muted = scheme.onSurfaceVariant;
     String t(String en, String arabic) => intelligenceText(context, en, arabic);

@@ -39,9 +39,8 @@ class WellnessContentPackManager {
     WorkoutDiscoveryCatalogLoader? workoutDiscoveryLoader,
     WorkoutDiscoveryLocalizerLoader? workoutDiscoveryLocalizerLoader,
     WellnessAccessTokenLoader? accessTokenLoader,
-    String catalogManifestUrl = manifestUrl,
+    this._catalogManifestUrl = manifestUrl,
   }) : _client = client ?? HttpClient(),
-       _catalogManifestUrl = catalogManifestUrl,
        _mediaCache = mediaCache ?? WellnessMediaCache(),
        _injectedPacksDirectory = packsDirectory,
        _entitlementLoader =

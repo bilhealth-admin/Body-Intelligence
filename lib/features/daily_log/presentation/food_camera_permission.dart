@@ -37,6 +37,7 @@ Future<FoodCameraPermissionResult> requestFoodCameraPermission(
 
   // A first refusal may be reported as permanently denied on iOS. Respect
   // that choice now; offer Settings only if the person tries again later.
+  if (!context.mounted) return FoodCameraPermissionResult.cancelled;
   final offerSettings =
       !requiresRequest && state == BilRuntimePermissionState.permanentlyDenied;
   final restricted = state == BilRuntimePermissionState.restricted;

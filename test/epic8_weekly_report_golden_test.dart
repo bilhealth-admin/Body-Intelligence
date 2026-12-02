@@ -241,8 +241,9 @@ void main() {
   }) async {
     final cover = find.byKey(const Key('weekly-nutrition-cover'));
     final coverVisible = isInReportViewport(tester, cover);
-    if (requireCover)
+    if (requireCover) {
       expect(coverVisible, isTrue, reason: 'Cover must be in frame');
+    }
     if (coverVisible) {
       final provider = tester.widget<Image>(cover).image;
       final coverContext = tester.element(cover);

@@ -1,7 +1,6 @@
 import '../../shared/widgets/bil_pearl_feature_welcome.dart';
 import 'package:body_intelligence_log/shared/widgets/calendar/bil_crystal_date_picker.dart';
 import 'package:body_intelligence_log/shared/widgets/bil_crystal_arrow.dart';
-import '../../shared/widgets/bil_pearl_material.dart';
 import '../../shared/widgets/bil_striped_progress.dart';
 import '../../shared/widgets/bil_navigation_feedback.dart';
 import 'package:flutter/material.dart';

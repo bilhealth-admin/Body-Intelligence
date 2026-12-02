@@ -31,7 +31,7 @@ class ConnectedHealthAccessStatus extends StatelessWidget {
       connectedHealthText(context, en, ar);
 
   String _statusText(BuildContext context, ConnectedHealthStatus status) {
-    final tr = (String en, String ar) => _text(context, en, ar);
+    String tr(String en, String ar) => _text(context, en, ar);
     return switch (status) {
       ConnectedHealthStatus.unavailable => tr(
         'Unavailable on this device.',
@@ -129,7 +129,7 @@ class ConnectedHealthAccessStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final tr = (String en, String ar) => _text(context, en, ar);
+    String tr(String en, String ar) => _text(context, en, ar);
     final sourceLabel = isIos
         ? 'Apple Watch via Apple Health'
         : 'Android via Health Connect';

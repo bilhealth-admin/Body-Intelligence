@@ -100,7 +100,9 @@ extension _DailyLogCaptureActions on _DailyLogPageState {
 
     if (!await requestPremiumBarcodeAccess(context, ref) || !current()) return;
     final camera = await _foodCameraPermission(isCurrent: current);
-    if (camera != FoodCameraPermissionResult.camera || !current()) return;
+    if (camera != FoodCameraPermissionResult.camera || !mounted || !current()) {
+      return;
+    }
     final barcode = await ref.read(dailyLogBarcodeScannerLauncherProvider)(
       context,
     );
@@ -164,7 +166,7 @@ extension _DailyLogCaptureActions on _DailyLogPageState {
                 typedDraft = draft;
               },
             );
-      if (!current()) return;
+      if (!mounted || !current()) return;
       if (useTyped || result?.hasMealReview == true) {
         final saved = useTyped
             ? await showTypedMealReview(

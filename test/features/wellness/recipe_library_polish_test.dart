@@ -146,8 +146,9 @@ void main() {
         ];
         for (var frame = 0; frame < 60; frame++) {
           await tester.pump(const Duration(milliseconds: 50));
-          if (visibleImages.every((image) => image.evaluate().length == 1))
+          if (visibleImages.every((image) => image.evaluate().length == 1)) {
             break;
+          }
         }
         for (final image in visibleImages) {
           final painted = find.descendant(

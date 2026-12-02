@@ -9,7 +9,6 @@ import 'package:intl/intl.dart' show NumberFormat;
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/localization/bil_locale_policy.dart';
 import '../../../app/theme/bil_semantic_icons.dart';
-import '../../../app/theme/bil_pearl_finish.dart';
 import '../../../data/database/app_database.dart';
 import '../../../data/database/meal_food_evidence.dart';
 import '../../../data/database/nutrient_evidence.dart';
