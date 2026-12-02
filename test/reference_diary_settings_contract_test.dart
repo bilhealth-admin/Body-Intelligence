@@ -7,6 +7,7 @@ void main() {
   test('reference diary settings expose persisted functional subpages', () {
     final page = [
       'lib/features/settings/reference_preferences_pages.dart',
+      'lib/features/settings/reference_preferences_diary_search_tab.dart',
       'lib/features/settings/reference_preferences_controls.dart',
       'lib/features/settings/reference_preferences_numeric.dart',
       'lib/features/settings/reference_preferences_macros.dart',

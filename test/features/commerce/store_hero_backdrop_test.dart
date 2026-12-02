@@ -26,8 +26,9 @@ class _HeroPlatform extends FakeWorkoutVideoPlatform {
   @override
   Future<void> dispose(int playerId) async {
     await super.dispose(playerId);
-    if (failDisposal)
+    if (failDisposal) {
       throw PlatformException(code: 'synthetic_dispose_failure');
+    }
   }
 
   @override
