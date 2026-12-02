@@ -42,6 +42,7 @@ part 'meal_repository_coach_journal.dart';
 part 'meal_repository_coach_undo.dart';
 part 'meal_repository_coach_food.dart';
 part 'meal_repository_food_portions.dart';
+part 'meal_repository_reviewed_batch.dart';
 part 'meal_repository_recipe_servings.dart';
 part 'meal_repository_validation.dart';
 part 'meal_repository_vision_journal.dart';

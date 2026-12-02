@@ -10,7 +10,6 @@ import 'package:body_intelligence_log/features/commerce/presentation/premium_rou
 import 'package:body_intelligence_log/features/commerce/providers/commerce_providers.dart';
 import 'package:body_intelligence_log/features/dashboard/providers/dashboard_preferences_provider.dart';
 import 'package:body_intelligence_log/features/dashboard/widgets/premium_dashboard_benchmark.dart';
-import 'package:body_intelligence_log/shared/widgets/bil_navigation_feedback.dart';
 import 'package:body_intelligence_log/shared/widgets/bil_pearl_feature_welcome.dart';
 import 'package:flutter/foundation.dart' as foundation;
 import 'package:flutter/material.dart';
@@ -28,6 +27,7 @@ part '../../support/discover_fixture_cleanup.dart';
 const _capture = Key('discover-preview-capture');
 const _protected = Key('protected-sleep-body');
 const _sleepRoute = '/wellness/sleep';
+const _recipesRoute = '/wellness/recipes';
 const _photos = [
   'assets/images/nutrition_plans/carb_cycling_lifestyle_v1.webp',
   'assets/images/flagship/bil_sleep_insights_v2.png',
@@ -102,12 +102,13 @@ void main() {
   for (final language in ['en', 'ar']) {
     for (final dark in [false, true]) {
       testWidgets(
-        '$language dark=$dark: discover pixels and arrows remain stable through access rechecks',
+        '$language dark=$dark: discover photos and accessible tile taps remain stable through access rechecks',
         (tester) async {
           tester.view.physicalSize = const Size(390, 844);
           tester.view.devicePixelRatio = 1;
           addTearDown(tester.view.resetPhysicalSize);
           addTearDown(tester.view.resetDevicePixelRatio);
+          final semanticsHandle = tester.ensureSemantics();
           var resolved = true;
           var paid = false;
           var checking = false;
@@ -137,12 +138,59 @@ void main() {
             await settleVisualAssetImages(tester);
             await tester.pump(const Duration(milliseconds: 200));
             final sleep = _tile(_sleepRoute);
-            final arrow = find.descendant(
-              of: sleep,
-              matching: find.byType(BilNavigationFeedback),
-            );
-            expect(arrow, findsOneWidget);
-            final originalArrow = tester.element(arrow);
+            for (final route in [
+              '/nutrition-plans',
+              _sleepRoute,
+              _recipesRoute,
+              '/wellness/workouts/routines',
+            ]) {
+              final tile = _tile(route);
+              final texts = find.descendant(
+                of: tile,
+                matching: find.byType(Text),
+              );
+              final caption = tester.widget<Text>(texts.last);
+              expect(tester.widget<InkWell>(tile).onTap, isNotNull);
+              expect(
+                find.descendant(
+                  of: tile,
+                  matching: find.byIcon(Icons.arrow_forward_rounded),
+                ),
+                findsNothing,
+              );
+              final title = tester.widget<Text>(texts.first);
+              final semantics = tester
+                  .getSemantics(
+                    find.bySemanticsLabel('${title.data}. ${caption.data}'),
+                  )
+                  .getSemanticsData();
+              expect(semantics.hasAction(ui.SemanticsAction.tap), isTrue);
+            }
+            final subtitles = language == 'ar'
+                ? [
+                    'خطط مغذيات أسبوعية مجانية',
+                    'رؤى النوم والتغذية',
+                    '١٬٥٠٠ مع قيم غذائية',
+                    'فيديوهات وروتينات',
+                  ]
+                : [
+                    'Free weekly macro plans',
+                    'Sleep & nutrition insights',
+                    '1,500 with nutrition',
+                    'Videos & routines',
+                  ];
+            for (final subtitle in subtitles) {
+              final caption = tester.renderObject<RenderParagraph>(
+                find.text(subtitle),
+              );
+              final lines = caption.getBoxesForSelection(
+                TextSelection(baseOffset: 0, extentOffset: subtitle.length),
+                boxHeightStyle: ui.BoxHeightStyle.max,
+              );
+              expect(lines.map((box) => box.top).toSet(), hasLength(1));
+              expect(caption.didExceedMaxLines, isFalse);
+            }
+            final originalTile = tester.element(sleep);
             final originalRect = tester.getRect(sleep);
             final before = await _frame(
               tester,
@@ -163,7 +211,7 @@ void main() {
               });
               await tester.pump();
               await tester.pump(const Duration(seconds: 30));
-              expect(tester.element(arrow), same(originalArrow));
+              expect(tester.element(sleep), same(originalTile));
               expect(tester.getRect(sleep), originalRect);
               expect(tester.widget<InkWell>(sleep).onTap, isNotNull);
               expect(find.byType(BilFeatureWelcomeStatus), findsNothing);
@@ -196,6 +244,7 @@ void main() {
             }
             expect(tester.takeException(), isNull);
           } finally {
+            semanticsHandle.dispose();
             await tester.pumpWidget(const SizedBox.shrink());
             await tester.pump(Duration.zero);
           }

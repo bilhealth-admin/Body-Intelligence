@@ -60,6 +60,7 @@ extension _FoodLogActions on _FoodLogPageState {
     final date = ref.read(selectedLogDateProvider);
     final diaryVisit = ref.read(diaryDateVisitProvider);
     final requestedMeal = mealType;
+    final basket = ref.read(_foodBasketProvider(_basketScope));
     final voicePortion = voiceDraft.massFor(
       query: search.text,
       foodServingUnit: food.servingUnit,
@@ -81,6 +82,26 @@ extension _FoodLogActions on _FoodLogPageState {
         identical(meals, ref.read(mealRepositoryProvider)) &&
         identical(preferences, ref.read(preferencesRepositoryProvider));
     try {
+      if (basket.busy) return;
+      final bool multiAdd;
+      try {
+        multiAdd =
+            basket.rows.isNotEmpty ||
+            (_multiAddOverride ??
+                await ref.read(_multiAddByDefaultProvider.future));
+      } on Object {
+        if (context.mounted && ownerIsCurrent()) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(_t(context, 'Could not add food'))),
+          );
+        }
+        return;
+      }
+      if (!context.mounted ||
+          !ownerIsCurrent() ||
+          date != ref.read(selectedLogDateProvider) ||
+          requestedMeal != mealType)
+        return;
       final countServing = quickEntry
           ? null
           : await ref
@@ -100,7 +121,7 @@ extension _FoodLogActions on _FoodLogPageState {
           : FoodUnitEngine.tryParse(voicePortion.unit);
       var enteredQuantity = (voicePortion?.amount ?? initialQuantity)
           .toString();
-      var showQuantityGuide = _tourVisible;
+      var showQuantityGuide = _tourVisible && !multiAdd;
       var quantityEdited = false;
       var dialogSubmitted = false;
       var usesCount = false;
@@ -327,6 +348,46 @@ extension _FoodLogActions on _FoodLogPageState {
           date != ref.read(selectedLogDateProvider) ||
           requestedMeal != mealType ||
           (voicePortion != null && !voiceDraft.isCurrent(voiceRevision))) {
+        return;
+      }
+      if (multiAdd) {
+        final selected = review.counted
+            ? (serving: countServing!, count: review.amount)
+            : null;
+        final quantity = committedAmount(
+          review.amount,
+          counted: review.counted,
+        );
+        try {
+          final calories = await meals.previewReviewedFoodCalories(
+            foodId: food.id,
+            quantity: quantity,
+            quantityInGrams: massUnit != null || review.counted,
+            documentedCount: selected,
+          );
+          if (!ownerIsCurrent() ||
+              basket.busy ||
+              date != ref.read(selectedLogDateProvider) ||
+              requestedMeal != mealType ||
+              (voicePortion != null && !voiceDraft.isCurrent(voiceRevision)))
+            return;
+          basket.add(
+            _BasketRow(
+              food: food,
+              entered: review.amount,
+              unit: servingUnit,
+              quantity: quantity,
+              quantityInGrams: massUnit != null || review.counted,
+              documentedCount: selected,
+              calories: calories,
+            ),
+          );
+          voiceDraft.invalidate();
+        } on Object {
+          if (context.mounted && ownerIsCurrent()) {
+            messenger.showSnackBar(SnackBar(content: Text(errorCopy)));
+          }
+        }
         return;
       }
       final recordMealCommit = bilLocalLaunchPreviewSupported

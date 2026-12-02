@@ -1,10 +1,17 @@
 part of 'settings_page.dart';
 
 class _MorePremiumIcon extends StatelessWidget {
-  const _MorePremiumIcon({required this.kind, this.danger = false});
+  const _MorePremiumIcon({
+    required this.kind,
+    this.danger = false,
+    this.materialIcon,
+    this.appleIcon,
+  });
 
   final BilSemanticIconKind kind;
   final bool danger;
+  final IconData? materialIcon;
+  final IconData? appleIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -18,8 +25,9 @@ class _MorePremiumIcon extends StatelessWidget {
       size: 34,
       iconSize: 20,
       color: foreground,
-      materialIcon: danger ? Icons.delete_outline_rounded : null,
-      appleIcon: danger ? Icons.delete_outline_rounded : null,
+      materialIcon: danger ? Icons.delete_outline_rounded : materialIcon,
+      appleIcon: danger ? Icons.delete_outline_rounded : appleIcon,
+      useNativeSymbol: !danger && materialIcon == null && appleIcon == null,
     );
   }
 }
@@ -55,8 +63,13 @@ class _CloudSyncRowState extends ConsumerState<_CloudSyncRow> {
       horizontalTitleGap: 8,
       leading: status.isSyncing
           ? const SizedBox.square(
-              dimension: 18,
-              child: BilFeatureWelcomeStatus(),
+              dimension: 34,
+              child: Center(
+                child: SizedBox.square(
+                  dimension: 18,
+                  child: BilFeatureWelcomeStatus(),
+                ),
+              ),
             )
           : const _MorePremiumIcon(kind: BilSemanticIconKind.cloudSync),
       title: Wrap(
@@ -138,7 +151,9 @@ class _MoreActionRow extends StatelessWidget {
         title: Text(label, style: _moreRowTitleStyle(context)),
         trailing: BilNavigationFeedback(
           child: Icon(
-            Icons.chevron_right_rounded,
+            Directionality.of(context) == TextDirection.rtl
+                ? Icons.chevron_left_rounded
+                : Icons.chevron_right_rounded,
             size: 22,
             color: const Color(0xFF61738D),
           ),

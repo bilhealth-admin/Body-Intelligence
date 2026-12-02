@@ -27,6 +27,13 @@ class UsdaCoreCatalogRepository implements CatalogFoodPreviewRepository {
   static const FoodSearchAssistance _assistance = FoodSearchAssistance();
   // USDA nutrient values use a 100 g basis, independent of portions.
   static const _serving = FoodServing(amount: 100, unit: 'g', grams: 100);
+  // Diary search requires four usable amounts. BETWEEN also rejects nulls,
+  // nonnumeric SQLite storage classes and positive infinity.
+  static const _diaryCore =
+      'f.energy_kcal BETWEEN 0 AND ${double.maxFinite} AND '
+      'f.protein_g BETWEEN 0 AND ${double.maxFinite} AND '
+      'f.carbs_g BETWEEN 0 AND ${double.maxFinite} AND '
+      'f.fat_g BETWEEN 0 AND ${double.maxFinite}';
   final Database _database;
   final bool _ownsDatabase;
   final CatalogFoodOrigin _origin;
@@ -305,6 +312,7 @@ class UsdaCoreCatalogRepository implements CatalogFoodPreviewRepository {
     if (normalized.isEmpty) {
       final rows = _database.select(
         'SELECT $columns, 0.0 AS rank FROM foods f '
+        'WHERE $_diaryCore '
         "ORDER BY CASE source_dataset "
         "WHEN 'foundation' THEN 0 WHEN 'sr_legacy' THEN 1 ELSE 2 END, "
         'normalized_description LIMIT ?',
@@ -337,16 +345,7 @@ class UsdaCoreCatalogRepository implements CatalogFoodPreviewRepository {
       'FROM food_fts '
       'JOIN foods f ON f.fdc_id = food_fts.rowid '
       'WHERE food_fts MATCH ? '
-      // FoodData Central contains component/derivation rows whose names are
-      // searchable but whose core macro columns are intentionally null. They
-      // are useful source records, not usable diary candidates. Runtime
-      // search materializes every returned row for diary compatibility, so
-      // exclude incomplete rows instead of persisting misleading all-zero
-      // records beside the complete food the user actually reviewed.
-      'AND f.energy_kcal IS NOT NULL '
-      'AND f.protein_g IS NOT NULL '
-      'AND f.carbs_g IS NOT NULL '
-      'AND f.fat_g IS NOT NULL '
+      'AND $_diaryCore '
       'ORDER BY '
       "CASE f.source_dataset "
       "WHEN 'foundation' THEN 0 WHEN 'sr_legacy' THEN 1 ELSE 2 END, "
@@ -533,7 +532,7 @@ class UsdaCoreCatalogRepository implements CatalogFoodPreviewRepository {
     FoodNutrient nutrient,
     Object? raw,
   ) {
-    if (raw is num) {
+    if (raw is num && raw.isFinite && raw >= 0) {
       target[nutrient] = NutrientAmount.known(raw.toDouble());
     }
   }

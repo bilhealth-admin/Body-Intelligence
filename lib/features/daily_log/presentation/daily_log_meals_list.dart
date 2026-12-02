@@ -22,6 +22,7 @@ import '../../nutrition/services/food_presentation_localizer.dart';
 import '../../nutrition/presentation/meal_copy_page.dart';
 import '../../commerce/presentation/premium_nutrition_glass.dart';
 import '../providers/daily_log_provider.dart';
+import '../domain/food_log_meal_selector.dart';
 import 'daily_log_nutrition_evidence.dart';
 import 'meal_item_evidence_presenter.dart';
 import 'macro_value_formatter.dart';
@@ -212,16 +213,9 @@ class DailyMealsList extends ConsumerWidget {
     AsyncValue<List<String?>> names,
     String type,
   ) {
-    const index = {'breakfast': 0, 'lunch': 1, 'dinner': 2, 'snack': 3};
-    final resolvedIndex = index[type];
-    final resolved = names.value;
-    if (resolvedIndex != null &&
-        resolved != null &&
-        resolvedIndex < resolved.length &&
-        resolved[resolvedIndex]?.isNotEmpty == true) {
-      return resolved[resolvedIndex]!;
-    }
-    return context.strings.text('${type[0].toUpperCase()}${type.substring(1)}');
+    final configured = names.isLoading ? null : names.asData?.value;
+    return configuredFoodLogMealName(type, configured) ??
+        context.strings.text('${type[0].toUpperCase()}${type.substring(1)}');
   }
 }
 

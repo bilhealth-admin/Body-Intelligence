@@ -26,7 +26,7 @@ extension _CompletedFastingHistory on _FastingTimerPageState {
         tr('Intermittent fasting history', 'سجل الصيام المتقطع'),
         style: Theme.of(context).textTheme.titleLarge,
       ),
-      for (final record in records.take(10))
+      for (final record in records)
         ListTile(
           key: ValueKey('fasting-history-row-${record.occurrence}'),
           leading: Icon(

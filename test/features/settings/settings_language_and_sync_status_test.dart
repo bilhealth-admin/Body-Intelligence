@@ -2,10 +2,13 @@ import 'package:body_intelligence_log/app/localization/app_localizations.dart';
 import 'package:body_intelligence_log/app/localization/bil_locale_policy.dart';
 import 'package:body_intelligence_log/app/localization/runtime_copy.dart';
 import 'package:body_intelligence_log/app/localization/runtime_copy_cloud_sync.dart';
+import 'package:body_intelligence_log/app/theme/bil_flagship_theme.dart';
+import 'package:body_intelligence_log/app/theme/bil_flagship_tokens.dart';
 import 'package:body_intelligence_log/features/cloud_platform/providers/cloud_manual_sync_status_provider.dart';
 import 'package:body_intelligence_log/features/connected_health/connected_health_copy.dart';
 import 'package:body_intelligence_log/features/settings/cloud_sync_status_presentation.dart';
 import 'package:body_intelligence_log/features/settings/reference_settings_copy.dart';
+import 'package:body_intelligence_log/features/visual_2026/bil_calm_visual_scope.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -115,6 +118,34 @@ const _syncStatusSources = <String>{
 };
 
 void main() {
+  test('Material and Cupertino switches use the BIL blue indicator', () {
+    const selected = {WidgetState.selected};
+    for (final base in [BilFlagshipTheme.light(), BilFlagshipTheme.dark()]) {
+      for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+        final theme = BilCalmVisualScope.resolve(
+          base.copyWith(platform: platform),
+          isArabic: false,
+        );
+        final adaptiveTheme = theme.getAdaptation<SwitchThemeData>()!.adapt(
+          theme,
+          theme.switchTheme,
+        );
+        expect(
+          theme.switchTheme.trackColor!.resolve(selected),
+          BilFlagshipTokens.blue500,
+        );
+        expect(
+          adaptiveTheme.trackColor!.resolve(selected),
+          BilFlagshipTokens.blue500,
+        );
+        expect(
+          adaptiveTheme.trackColor!.resolve({}),
+          isNot(BilFlagshipTokens.blue500),
+        );
+      }
+    }
+  });
+
   test(
     'unexpected sync failure guidance is localized in every shipped locale',
     () {

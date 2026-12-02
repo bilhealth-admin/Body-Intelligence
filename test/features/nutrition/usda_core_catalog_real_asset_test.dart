@@ -73,6 +73,106 @@ void main() {
   );
 
   test(
+    'negative USDA carbohydrate stays raw and out of diary search',
+    () async {
+      final raw = sqlite3.open(
+        'assets/catalogs/bil_food_core.sqlite',
+        mode: OpenMode.readOnly,
+      );
+      addTearDown(raw.close);
+      final catalog = UsdaCoreCatalogRepository.fromDatabase(raw);
+      addTearDown(catalog.close);
+      final rows = raw.select(
+        'SELECT fdc_id, source_dataset, energy_kcal, carbs_g FROM foods '
+        'WHERE carbs_g < 0 ORDER BY fdc_id',
+      );
+      expect(rows, hasLength(10));
+      for (final row in rows) {
+        expect(row['source_dataset'], 'foundation');
+        final food = (await catalog.findById('usda:${row['fdc_id']}'))!;
+        expect(food.knownValue(FoodNutrient.calories), row['energy_kcal']);
+        expect(food.knownValue(FoodNutrient.carbohydrates), isNull);
+        expect(food.verified, isFalse);
+        final previews = await catalog.searchPreviews(food.name);
+        expect(previews.map((p) => p.id), isNot(contains(food.id)));
+      }
+      final browse = await catalog.searchPreviews('', limit: 30);
+      expect(browse, hasLength(30));
+      for (final row in browse) {
+        expect(
+          [row.calories, row.protein, row.carbohydrates, row.fat],
+          everyElement(
+            isA<double>().having((n) => n >= 0, 'nonnegative', true),
+          ),
+        );
+      }
+      final zero = (await catalog.findById('usda:333374'))!;
+      expect(zero.knownValue(FoodNutrient.carbohydrates), 0);
+      expect(zero.verified, isTrue);
+      expect(
+        (await catalog.searchUnified(zero.name)).map((hit) => hit.food.id),
+        contains(zero.id),
+      );
+    },
+  );
+
+  test(
+    'catalog review preserves a previously logged carbohydrate snapshot',
+    () async {
+      final catalog = UsdaCoreCatalogRepository.open(
+        'assets/catalogs/bil_food_core.sqlite',
+      );
+      addTearDown(catalog.close);
+      final revised = (await catalog.findById('usda:2727571'))!;
+      final database = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(database.close);
+      final foods = FoodRepository(database);
+      final meals = MealRepository(database);
+      // Seed a prior complete catalog basis to exercise a real refresh by FDC ID.
+      final prior = await foods.addFood(
+        uuid: revised.id,
+        name: revised.name,
+        category: 'foundation',
+        calories: 150,
+        protein: 20,
+        carbs: 4,
+        fats: 6,
+        source: revised.sourceLabel,
+        isCustom: false,
+        verified: true,
+      );
+      final meal = await meals.createMeal(
+        date: DateTime(2026, 10, 18),
+        name: 'lunch',
+        type: 'lunch',
+      );
+      await meals.addMealItem(
+        mealId: meal,
+        foodId: prior,
+        quantity: 50,
+        quantityInGrams: true,
+      );
+      final before = await database.select(database.mealItems).getSingle();
+      expect(
+        MealFoodEvidence.read(before).value(TrackedNutrient.carbohydrates),
+        2,
+      );
+      final refreshed = await foods.materializeUnifiedFood(revised);
+      expect(refreshed.id, prior);
+      expect(refreshed.verified, isFalse);
+      expect(
+        UnifiedFood.evidenceFromMask(
+          refreshed.nutrientEvidenceMask,
+          FoodNutrient.carbohydrates,
+        ),
+        isFalse,
+      );
+      final after = await database.select(database.mealItems).getSingle();
+      expect(after, before);
+    },
+  );
+
+  test(
     'a USDA preview ID hydrates full evidence after reopening its catalog',
     () async {
       const asset = 'assets/catalogs/bil_food_core.sqlite';

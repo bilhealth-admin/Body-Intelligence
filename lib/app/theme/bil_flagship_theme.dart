@@ -106,6 +106,7 @@ abstract final class BilFlagshipTheme {
     final base = ThemeData(
       useMaterial3: true,
       materialTapTargetSize: MaterialTapTargetSize.padded,
+      adaptations: const [_BilCupertinoSwitchThemeAdaptation()],
       brightness: brightness,
       colorScheme: scheme,
       scaffoldBackgroundColor: dark
@@ -454,12 +455,16 @@ abstract final class BilFlagshipTheme {
         side: BorderSide(color: scheme.outline),
       ),
       switchTheme: SwitchThemeData(
-        trackColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected)
-              ? scheme.primary
-              : scheme.surfaceContainerHighest,
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) return null;
+          return states.contains(WidgetState.selected)
+              ? BilFlagshipTokens.blue500
+              : scheme.surfaceContainerHighest;
+        }),
+        thumbColor: WidgetStateProperty.resolveWith(
+          (states) =>
+              states.contains(WidgetState.disabled) ? null : Colors.white,
         ),
-        thumbColor: const WidgetStatePropertyAll(Colors.white),
       ),
       tabBarTheme: TabBarThemeData(
         dividerColor: scheme.outlineVariant,
@@ -591,6 +596,25 @@ class BilFlagshipThemeExtension
       calorie: Color.lerp(calorie, other.calorie, t) ?? calorie,
       protein: Color.lerp(protein, other.protein, t) ?? protein,
       carbs: Color.lerp(carbs, other.carbs, t) ?? carbs,
+    );
+  }
+}
+
+class _BilCupertinoSwitchThemeAdaptation extends Adaptation<SwitchThemeData> {
+  const _BilCupertinoSwitchThemeAdaptation();
+
+  @override
+  SwitchThemeData adapt(ThemeData theme, SwitchThemeData defaultValue) {
+    if (theme.platform != TargetPlatform.iOS &&
+        theme.platform != TargetPlatform.macOS) {
+      return defaultValue;
+    }
+    return SwitchThemeData(
+      trackColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? BilFlagshipTokens.blue500
+            : null,
+      ),
     );
   }
 }

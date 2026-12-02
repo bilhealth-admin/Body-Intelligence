@@ -552,22 +552,67 @@ class _DiarySharingState extends ConsumerState<ReferenceDiarySharingPage> {
   );
 }
 
-class ReferenceMealNamesPage extends ConsumerStatefulWidget {
+class ReferenceMealNamesPage extends ConsumerWidget {
   const ReferenceMealNamesPage({super.key});
+
   @override
-  ConsumerState<ReferenceMealNamesPage> createState() => _MealNamesState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final repository = ref.watch(preferencesRepositoryProvider);
+    return _MealNamesEditor(key: ObjectKey(repository), repository: repository);
+  }
 }
 
-class _MealNamesState extends ConsumerState<ReferenceMealNamesPage> {
+class _MealNamesEditor extends ConsumerStatefulWidget {
+  const _MealNamesEditor({super.key, required this.repository});
+
+  final PreferencesRepository repository;
+
+  @override
+  ConsumerState<_MealNamesEditor> createState() => _MealNamesState();
+}
+
+class _MealNamesState extends ConsumerState<_MealNamesEditor> {
   static const _defaults = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
   final controllers = List.generate(4, (_) => TextEditingController());
+
+  // A missing entry is untouched. An entry with null restores localization.
+  // An entry with an empty string deliberately hides the meal slot.
+  final _draftNames = <int, String?>{};
+  List<String?>? _storedNames;
   bool loading = true;
   bool saving = false;
   Object? loadError;
+
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_storedNames != null) _showStoredAndDefaultNames();
+  }
+
+  String _keyFor(int index) => 'diary.mealName.$index';
+
+  String _defaultName(int index) => _diaryText(context, _defaults[index]);
+
+  Future<List<String?>> _readNames() => Future.wait([
+    for (var i = 0; i < controllers.length; i++)
+      widget.repository.get(_keyFor(i)),
+  ]);
+
+  void _showStoredAndDefaultNames() {
+    final saved = _storedNames!;
+    for (var i = 0; i < controllers.length; i++) {
+      if (_draftNames[i] != null) continue;
+      final display = _draftNames.containsKey(i)
+          ? _defaultName(i)
+          : saved[i] ?? _defaultName(i);
+      if (controllers[i].text != display) controllers[i].text = display;
+    }
   }
 
   Future<void> _load() async {
@@ -576,25 +621,27 @@ class _MealNamesState extends ConsumerState<ReferenceMealNamesPage> {
       loadError = null;
     });
     try {
-      final values = await Future.wait([
-        for (var i = 0; i < 4; i++)
-          ref.read(preferencesRepositoryProvider).get('diary.mealName.$i'),
-      ]);
-      if (!mounted) {
-        return;
-      }
-      for (var i = 0; i < 4; i++) {
-        controllers[i].text = values[i] ?? _diaryText(context, _defaults[i]);
-      }
-      setState(() => loading = false);
+      final values = await _readNames();
+      if (!mounted) return;
+      setState(() {
+        _storedNames = values;
+        _showStoredAndDefaultNames();
+        loading = false;
+      });
     } catch (error) {
-      if (mounted) {
-        setState(() {
-          loading = false;
-          loadError = error;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        loading = false;
+        loadError = error;
+      });
     }
+  }
+
+  void _restoreDefault(int index) {
+    setState(() {
+      _draftNames[index] = null;
+      controllers[index].text = _defaultName(index);
+    });
   }
 
   @override
@@ -606,33 +653,61 @@ class _MealNamesState extends ConsumerState<ReferenceMealNamesPage> {
   }
 
   Future<void> _save() async {
-    if (saving) return;
-    setState(() => saving = true);
-    try {
-      final set = <String, String>{};
-      for (var i = 0; i < 4; i++) {
-        final value = controllers[i].text.trim();
-        final key = 'diary.mealName.$i';
-        // An explicit empty value hides the supported meal slot. A missing
-        // preference means "use the localized default" and is not equivalent.
+    final saved = _storedNames;
+    if (saving || saved == null || _draftNames.isEmpty) return;
+    final set = <String, String>{};
+    final remove = <String>[];
+    final expected = <String, String?>{};
+    final nextNames = List<String?>.of(saved);
+    for (final entry in _draftNames.entries) {
+      final value = entry.value?.trim();
+      final key = _keyFor(entry.key);
+      if (value == saved[entry.key]) continue;
+      if (value == null) {
+        remove.add(key);
+      } else {
         set[key] = value;
       }
-      await ref.read(preferencesRepositoryProvider).mutate(set: set);
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(_diaryText(context, 'Saved'))));
-      }
+      expected[key] = saved[entry.key];
+      nextNames[entry.key] = value;
+    }
+    setState(() => saving = true);
+    var committed = false;
+    try {
+      committed = await widget.repository.mutateIfUnchanged(
+        expected: expected,
+        set: set,
+        remove: remove,
+        isCurrent: () =>
+            mounted &&
+            identical(
+              ref.read(preferencesRepositoryProvider),
+              widget.repository,
+            ),
+      );
+      if (!mounted) return;
+      final current = committed ? nextNames : await _readNames();
+      if (!mounted) return;
+      setState(() {
+        _storedNames = current;
+        if (committed) _draftNames.clear();
+        _showStoredAndDefaultNames();
+      });
     } catch (_) {
+      committed = false;
+    } finally {
       if (mounted) {
+        setState(() => saving = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(context.strings.text('Could not save changes.')),
+            content: Text(
+              committed
+                  ? _diaryText(context, 'Saved')
+                  : context.strings.text('Could not save changes.'),
+            ),
           ),
         );
       }
-    } finally {
-      if (mounted) setState(() => saving = false);
     }
   }
 
@@ -644,7 +719,7 @@ class _MealNamesState extends ConsumerState<ReferenceMealNamesPage> {
         title: Text(_diaryText(context, 'Customize meal names')),
         actions: [
           TextButton(
-            onPressed: loading || saving ? null : _save,
+            onPressed: loading || saving || _draftNames.isEmpty ? null : _save,
             child: Text(_diaryText(context, 'Save')),
           ),
         ],
@@ -671,15 +746,35 @@ class _MealNamesState extends ConsumerState<ReferenceMealNamesPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                for (var i = 0; i < 4; i++)
+                for (var i = 0; i < controllers.length; i++)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
                     child: TextField(
+                      key: ValueKey('meal-name-field-$i'),
                       controller: controllers[i],
                       enabled: !saving,
                       maxLength: 40,
+                      onChanged: (value) =>
+                          setState(() => _draftNames[i] = value),
                       decoration: InputDecoration(
                         labelText: '${_diaryText(context, 'Meal')} ${i + 1}',
+                        suffixIcon:
+                            (_draftNames.containsKey(i)
+                                    ? _draftNames[i]
+                                    : _storedNames![i]) !=
+                                null
+                            ? IconButton(
+                                key: ValueKey('meal-name-reset-$i'),
+                                tooltip: _diaryText(
+                                  context,
+                                  'Restore default meal name',
+                                ),
+                                onPressed: saving
+                                    ? null
+                                    : () => _restoreDefault(i),
+                                icon: const Icon(Icons.restart_alt_rounded),
+                              )
+                            : null,
                       ),
                     ),
                   ),

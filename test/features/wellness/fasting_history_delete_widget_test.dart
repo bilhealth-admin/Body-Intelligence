@@ -83,6 +83,53 @@ void main() {
     );
   }
 
+  testWidgets('can browse to the oldest of 100 retained sessions', (
+    tester,
+  ) async {
+    final rows = List.generate(100, (index) {
+      final start = DateTime.utc(
+        2026,
+        11,
+        18,
+        23,
+        50,
+      ).subtract(Duration(days: index));
+      final end = start.add(Duration(minutes: index + 1));
+      return {
+        'startedAtUtc': start.toIso8601String(),
+        'endedAtUtc': end.toIso8601String(),
+        'endedDayKey': end.toIso8601String().substring(0, 10),
+        'targetHours': 16,
+      };
+    });
+    final fixture = await _mount(tester, restoredRows: rows);
+    final oldest = find.byKey(const Key('fasting-history-row-99'));
+    await tester.scrollUntilVisible(
+      oldest,
+      450,
+      scrollable: find.byType(Scrollable).last,
+      maxScrolls: 100,
+    );
+    expect(
+      find.descendant(of: oldest, matching: find.text('01:40:00')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: oldest,
+        matching: find.byKey(const Key('fasting-history-delete-99')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      await tester.runAsync(
+        () => fixture.preferences.get(FastingHistoryRepository.historyKey),
+      ),
+      jsonEncode(rows),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'confirmed delete refreshes history and reports without timer notification actions',
     (tester) async {
@@ -220,6 +267,7 @@ Future<_Fixture> _mount(
   Locale locale = const Locale('en'),
   bool narrow = false,
   bool active = false,
+  List<Map<String, Object>>? restoredRows,
 }) async {
   SharedPreferences.setMockInitialValues({});
   tester.view.physicalSize = Size(narrow ? 320 : 430, narrow ? 720 : 1100);
@@ -229,7 +277,9 @@ Future<_Fixture> _mount(
   await tester.runAsync(
     () => fixture.preferences.mutate(
       set: {
-        FastingHistoryRepository.historyKey: fixture.encoded,
+        FastingHistoryRepository.historyKey: restoredRows == null
+            ? fixture.encoded
+            : jsonEncode(restoredRows),
         FastingHistoryRepository.lastMinutesKey: '44',
         if (active) 'wellness_fasting_session_v2': fixture.activeEncoded,
       },
@@ -297,7 +347,7 @@ Future<_Fixture> _mount(
                 ?.value
                 .records
                 .length ==
-            1,
+            (restoredRows?.length ?? 1),
   );
   return fixture;
 }

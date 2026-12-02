@@ -46,7 +46,7 @@ extension _DailyLogMealEntryPresentation on _DailyLogPageState {
                     ),
                   ),
                   hintText: _mealCopy('searchFoods'),
-                  onTap: mealSaving ? null : _openFoodSearchView,
+                  onTap: mealSaving ? null : _openPreferredFoodSearch,
                 ),
                 suggestionsBuilder: (context, controller) {
                   final locale = _mealLocale;

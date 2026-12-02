@@ -1,10 +1,11 @@
 part of 'notification_settings_page.dart';
 
 extension _NotificationDeliveryControls on _NotificationSettingsPageState {
-  bool get _communityDeliveryActive =>
+  bool get _communityDeliveryActive => _communityDeliveryReady && !_pushLoading;
+
+  bool get _communityDeliveryReady =>
       _pushService != null &&
       !_pushLoadError &&
-      !_pushLoading &&
       (_pushPreferences?.enabled ?? false) &&
       (_pushPreferences?.providerReady ?? false) &&
       _phoneNotificationsEnabled == true &&
@@ -104,6 +105,7 @@ extension _NotificationDeliveryControls on _NotificationSettingsPageState {
                     !_pushSaving &&
                     !_pushLoading &&
                     !_pushLoadError &&
+                    _savingCategory == null &&
                     (_pushPreferences?.providerReady ?? false)
                 ? _setPushEnabled
                 : null,
@@ -161,16 +163,16 @@ extension _NotificationDeliveryControls on _NotificationSettingsPageState {
               ),
             ),
           const Divider(height: 1),
-          if (_communityDeliveryActive &&
+          if (_communityDeliveryReady &&
               (_pushPreferences?.deliveryCategories?.initialized ?? false) &&
               !(_pushPreferences?.deliveryCategories?.synchronized ?? true))
             Padding(
               padding: const EdgeInsets.all(12),
               child: FilledButton.tonal(
                 key: const Key('apply-saved-notification-categories'),
-                onPressed: _pushSaving || _saving
-                    ? null
-                    : _applySavedCategories,
+                onPressed: _communityDeliveryActive && !_pushSaving && !_saving
+                    ? _applySavedCategories
+                    : null,
                 child: Text(
                   _ui(
                     'Apply saved categories',
@@ -217,31 +219,43 @@ extension _NotificationDeliveryControls on _NotificationSettingsPageState {
             NotificationCategory.stepGoal,
             'I reach my step goal',
           ),
-          if (_communityDeliveryActive)
-            SwitchListTile(
-              key: const Key('sensitive-lock-screen-preview'),
-              value: _pushPreferences?.sensitivePreviewAllowed ?? false,
-              onChanged: _pushSaving ? null : _setSensitivePreview,
-              secondary: const BilFlatIcon(kind: BilSemanticIconKind.privacy),
-              title: Text(
-                _ui(
-                  'Allow sensitive previews',
-                  'السماح بمعاينة حساسة',
-                  'Autoriser les aperçus sensibles',
-                  'Permitir vistas previas sensibles',
-                  'Hassas önizlemelere izin ver',
-                ),
-              ),
-              subtitle: Text(
-                _ui(
-                  'Off by default. Health measurements are never shown without explicit consent.',
-                  'متوقف افتراضيًا. لا تظهر القياسات الصحية دون موافقة صريحة.',
-                  'Désactivé par défaut. Les mesures de santé exigent un consentement explicite.',
-                  'Desactivado por defecto. Las mediciones requieren consentimiento explícito.',
-                  'Varsayılan olarak kapalıdır. Sağlık ölçümleri açık onay olmadan gösterilmez.',
-                ),
-              ),
+          const Divider(height: 1),
+          _SensitivePreviewTile(
+            key: const Key('sensitive-lock-screen-preview'),
+            value: _sensitivePreviewNeedsVerification || _pushLoadError
+                ? null
+                : _pushPreferences?.sensitivePreviewAllowed,
+            onChanged:
+                _communityDeliveryActive &&
+                    !_pushSaving &&
+                    _savingCategory == null &&
+                    !_sensitivePreviewNeedsVerification
+                ? _setSensitivePreview
+                : null,
+            retainFocus:
+                _communityDeliveryReady && (_pushSaving || _pushLoading),
+            unavailable: _ui(
+              'Saved preference unavailable',
+              'التفضيل المحفوظ غير متاح',
+              'Préférence enregistrée indisponible',
+              'Preferencia guardada no disponible',
+              'Kaydedilen tercih kullanılamıyor',
             ),
+            title: _ui(
+              'Allow sensitive previews',
+              'السماح بالمعاينات الحساسة',
+              'Autoriser les aperçus sensibles',
+              'Permitir vistas previas sensibles',
+              'Hassas önizlemelere izin ver',
+            ),
+            notice: _ui(
+              'Requires community notifications and phone permission. Off by default. Health measurements require explicit consent.',
+              'يتطلب تشغيل إشعارات المجتمع والسماح بإشعارات الهاتف. متوقف افتراضيًا. تتطلب القياسات الصحية موافقة صريحة.',
+              'Requiert les notifications de la communauté et l’autorisation du téléphone. Désactivé par défaut. Les mesures de santé exigent un consentement explicite.',
+              'Requiere las notificaciones de la comunidad y el permiso del teléfono. Está desactivado por defecto. Las mediciones de salud requieren consentimiento explícito.',
+              'Topluluk bildirimleri ve telefon izni gerekir. Varsayılan olarak kapalıdır. Sağlık ölçümleri açık onay gerektirir.',
+            ),
+          ),
           if (_pushPreferences != null)
             ListTile(
               leading: const BilFlatIcon(kind: BilSemanticIconKind.time),
@@ -269,4 +283,86 @@ extension _NotificationDeliveryControls on _NotificationSettingsPageState {
       ),
     ),
   ];
+}
+
+/// Keeps keyboard focus on the same row while the saved preference is verified.
+class _SensitivePreviewTile extends StatefulWidget {
+  const _SensitivePreviewTile({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    required this.retainFocus,
+    required this.unavailable,
+    required this.title,
+    required this.notice,
+  });
+
+  final bool? value;
+  final ValueChanged<bool>? onChanged;
+  final bool retainFocus;
+  final String unavailable;
+  final String title;
+  final String notice;
+
+  @override
+  State<_SensitivePreviewTile> createState() => _SensitivePreviewTileState();
+}
+
+class _SensitivePreviewTileState extends State<_SensitivePreviewTile> {
+  bool _highlightFocused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final value = widget.value;
+    final onChanged = widget.onChanged;
+    final VoidCallback? activate = onChanged == null
+        ? null
+        : () => onChanged(!(value ?? false));
+    return FocusableActionDetector(
+      enabled: activate != null || widget.retainFocus,
+      onShowFocusHighlight: (show) => setState(() => _highlightFocused = show),
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            activate?.call();
+            return null;
+          },
+        ),
+      },
+      child: Semantics(
+        label: '${widget.title}\n${widget.notice}',
+        enabled: activate != null,
+        toggled: value,
+        value: value == null ? widget.unavailable : null,
+        onTap: activate,
+        child: ExcludeFocus(
+          child: ExcludeSemantics(
+            child: ListTile(
+              title: Text(widget.title),
+              subtitle: Text(widget.notice),
+              leading: const BilFlatIcon(kind: BilSemanticIconKind.privacy),
+              trailing: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Visibility.maintain(
+                    visible: value != null,
+                    child: Switch(value: value ?? false, onChanged: onChanged),
+                  ),
+                  if (value == null)
+                    Tooltip(
+                      message: widget.unavailable,
+                      child: const Icon(Icons.remove_rounded),
+                    ),
+                ],
+              ),
+              tileColor: _highlightFocused
+                  ? Theme.of(context).focusColor
+                  : null,
+              onTap: activate,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

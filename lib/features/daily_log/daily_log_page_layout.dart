@@ -522,7 +522,9 @@ extension _DailyLogPageLayout on _DailyLogPageState {
                                     ? null
                                     : (type) {
                                         _openDiaryMeal(type);
-                                        _openFoodSearchAfterBuild();
+                                        _openFoodSearchAfterBuild(
+                                          preferBasket: true,
+                                        );
                                       },
                                 onQuickMacroAdd: mutationBusy
                                     ? null

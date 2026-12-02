@@ -114,3 +114,39 @@ test('rejects member shares if download association lacks its bounded query', as
   );
   assert.equal(response.status, 503);
 });
+
+test('reserved recipe routes use a constant private response before asset routing', async () => {
+  const identifier = 'SYNTHETIC_INVALID_REFERENCE';
+  const env = { ASSETS: { fetch: async () => { throw Error('Unexpected asset access'); } } };
+  const invalid = [
+    '/recipeShare', '/recipe-share/', '/p', '/p/' + identifier,
+    '/recipeShare/' + identifier + '?x=1', '/recipe-share/' + identifier,
+    '/RECIPEshare/' + identifier, '/%70/' + identifier, '/p/%zz',
+  ];
+  for (const path of invalid) {
+    for (const method of ['GET', 'HEAD', 'POST']) {
+      const response = await worker.fetch(new Request('https://site.test' + path, { method }), env);
+      assert.equal(response.status, 404);
+      assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+      assert.match(response.headers.get('x-robots-tag'), /noindex/);
+      assert.match(response.headers.get('cache-control'), /no-store/);
+      assert.match(response.headers.get('content-security-policy'), /default-src 'none'/);
+      const body = await response.text();
+      if (method === 'HEAD') assert.equal(body, '');
+      else assert.match(body, /Page not found/);
+      assert.ok(!body.includes(identifier));
+    }
+  }
+});
+
+test('non-reserved paths still pass through to the normal public site', async () => {
+  for (const path of ['/', '/download?utm_source=fixture', '/profile', '/privacy-info', '/pancakes']) {
+    const response = await worker.fetch(new Request('https://site.test' + path), {
+      ASSETS: { fetch: async request => {
+        assert.equal(new URL(request.url).pathname, new URL('https://site.test' + path).pathname);
+        return new Response('normal site asset');
+      } },
+    });
+    assert.equal(await response.text(), 'normal site asset');
+  }
+});

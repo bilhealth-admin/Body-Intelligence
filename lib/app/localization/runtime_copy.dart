@@ -88,6 +88,20 @@ abstract final class RuntimeCopy {
     ...RuntimeCopyCuisines.values,
     ...DietRuntimeCopy.values,
     ...CorePagesRuntimeCopy.values,
+    'Videos & routines': {
+      'en': 'Videos & routines',
+      'ar': 'فيديوهات وروتينات',
+      'fr': 'Vidéos et routines',
+      'es': 'Videos y rutinas',
+      'tr': 'Videolar ve rutinler',
+    },
+    'Restore default meal name': {
+      'en': 'Restore default meal name',
+      'ar': 'استعادة اسم الوجبة الافتراضي',
+      'fr': 'Rétablir le nom par défaut du repas',
+      'es': 'Restaurar el nombre predeterminado de la comida',
+      'tr': 'Varsayılan öğün adını geri yükle',
+    },
     'Nutrition': {
       'ar': 'التغذية',
       'en': 'Nutrition',

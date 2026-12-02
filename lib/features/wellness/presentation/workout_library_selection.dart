@@ -321,9 +321,14 @@ extension _WorkoutLibrarySelection on _WorkoutLibraryPageState {
                     onPressed: saving
                         ? null
                         : () async {
-                            final saved = await _saveWorkout();
-                            if (saved && sheetContext.mounted) {
+                            final pending = _saveWorkout();
+                            setSheetState(() {});
+                            final saved = await pending;
+                            if (!sheetContext.mounted) return;
+                            if (saved) {
                               Navigator.of(sheetContext).pop();
+                            } else {
+                              setSheetState(() {});
                             }
                           },
                     icon: const Icon(Icons.check_rounded),
@@ -345,7 +350,6 @@ extension _WorkoutLibrarySelection on _WorkoutLibraryPageState {
     try {
       await _appendWorkouts([(workout: workout, minutes: minutes.round())]);
       if (!mounted) return true;
-      _updateState(() => saving = false);
       await _loadHistory();
       if (!mounted) return true;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -361,13 +365,14 @@ extension _WorkoutLibrarySelection on _WorkoutLibraryPageState {
       return true;
     } catch (_) {
       if (!mounted) return false;
-      _updateState(() => saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(tr('Could not save workout.', 'تعذر حفظ التمرين.')),
         ),
       );
       return false;
+    } finally {
+      if (mounted) _updateState(() => saving = false);
     }
   }
 
@@ -376,7 +381,7 @@ extension _WorkoutLibrarySelection on _WorkoutLibraryPageState {
   ) async {
     final date = DateTime.now();
     final repository = ref.read(dailyLogRepositoryProvider);
-    final recordedAt = DateTime.now().toUtc().toIso8601String();
+    final recordedAt = date.toUtc().toIso8601String();
     final encoded = entries
         .map((entry) {
           final estimate = _manualEnergyEstimate(entry.workout, entry.minutes);

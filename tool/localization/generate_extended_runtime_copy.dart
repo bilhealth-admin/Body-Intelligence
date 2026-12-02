@@ -2198,6 +2198,7 @@ Future<Set<String>> _notificationSettingsEnglishValues() async {
     [
       'lib/features/notifications/presentation/notification_settings_page.dart',
       'lib/features/notifications/presentation/notification_settings_actions.dart',
+      'lib/features/notifications/presentation/notification_settings_delivery_controls.dart',
     ].map((path) => File(path).readAsString()),
   ).then((parts) => parts.join('\n'));
   values.addAll(

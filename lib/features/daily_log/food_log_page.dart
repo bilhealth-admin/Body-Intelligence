@@ -10,6 +10,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart' show ChangeNotifierProvider;
+import 'package:uuid/uuid.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -21,6 +23,8 @@ import '../../app/localization/bil_locale_policy.dart';
 import '../../app/theme/bil_semantic_icons.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/database/app_database.dart';
+import '../../data/database/database_scope.dart';
+import '../../data/database/date_keys.dart';
 import '../../data/repositories/food_repository.dart';
 import '../../data/repositories/meal_repository.dart';
 import '../commerce/presentation/premium_barcode_access.dart';
@@ -30,6 +34,7 @@ import '../profile/providers/user_profile_provider.dart';
 import '../commerce/providers/commerce_providers.dart';
 import '../foods/providers/food_provider.dart';
 import '../nutrition/domain/unified_food.dart';
+import '../nutrition/domain/serving_measure.dart';
 import '../nutrition/presentation/barcode_food_review_dialog.dart';
 import '../nutrition/presentation/meal_image_review_dialog.dart';
 import '../nutrition/presentation/meal_photo_capture.dart';
@@ -57,6 +62,7 @@ import 'presentation/food_camera_permission.dart';
 import 'providers/daily_log_provider.dart';
 
 part 'food_log_actions.dart';
+part 'food_log_basket.dart';
 part 'food_log_quick_add.dart';
 part 'food_log_photo_actions.dart';
 part 'food_log_popular_actions.dart';
@@ -88,6 +94,7 @@ class FoodLogPage extends ConsumerStatefulWidget {
   const FoodLogPage({
     super.key,
     this.initialMealType,
+    this.initialQuery = '',
     this.startGuide = false,
     this.initialAction,
     this.directPhotoCapture = false,
@@ -97,6 +104,7 @@ class FoodLogPage extends ConsumerStatefulWidget {
   });
 
   final String? initialMealType;
+  final String initialQuery;
   final bool startGuide;
   final String? initialAction;
   final bool directPhotoCapture;
@@ -113,6 +121,8 @@ class _FoodLogPageState extends ConsumerState<FoodLogPage> {
   final voiceDraft = MealVoiceSearchDraft();
   final _searchGuideIcon = GlobalKey();
   String mealType = 'breakfast';
+  bool? _multiAddOverride;
+  bool _basketExpanded = false;
   SavedNutritionLibraryTab? _savedLibraryTab;
   _FoodLogPopularOptions _popularOptions = _defaultPopularOptions;
   StreamSubscription<NutritionPreviewSearchResult>? _progressiveSearch;
@@ -151,6 +161,10 @@ class _FoodLogPageState extends ConsumerState<FoodLogPage> {
     );
     search.addListener(() => voiceDraft.queryChanged(search.text));
     mealType = normalizeFoodLogMealType(widget.initialMealType);
+    if (widget.initialQuery.trim().isNotEmpty) {
+      search.text = widget.initialQuery;
+      _scheduleSearch(search.text);
+    }
     _scheduleInitialCaptureAction();
     WidgetsBinding.instance.addPostFrameCallback((_) => _restoreFoodTour());
   }
@@ -158,6 +172,12 @@ class _FoodLogPageState extends ConsumerState<FoodLogPage> {
   @override
   void didUpdateWidget(covariant FoodLogPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialMealType != widget.initialMealType) {
+      mealType = normalizeFoodLogMealType(widget.initialMealType);
+      _openingPreview = null;
+      voiceDraft.invalidate();
+      _clearSavedMealReceipt();
+    }
     if (oldWidget.startGuide != widget.startGuide) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _restoreFoodTour());
     }
@@ -294,8 +314,19 @@ class _FoodLogPageState extends ConsumerState<FoodLogPage> {
 
   String _t(BuildContext context, String value) => context.strings.text(value);
 
-  String _mealTitle(BuildContext context, String type) =>
-      _t(context, foodLogMealTitle(type));
+  String _mealTitle(
+    BuildContext context,
+    String type, [
+    AsyncValue<List<String?>>? names,
+  ]) {
+    final AsyncValue<List<String?>> current =
+        names ?? ref.read(diaryMealNamesProvider);
+    return configuredFoodLogMealName(
+          type,
+          current.isLoading ? null : current.asData?.value,
+        ) ??
+        _t(context, foodLogMealTitle(type));
+  }
 
   void _updateState(VoidCallback update) => setState(update);
 
@@ -352,6 +383,13 @@ class _FoodLogPageState extends ConsumerState<FoodLogPage> {
 
   @override
   Widget build(BuildContext context) {
+    final names = ref.watch(diaryMealNamesProvider);
+    final basket = ref.watch(_foodBasketProvider(_basketScope));
+    final defaultMode = ref.watch(_multiAddByDefaultProvider);
+    final multiAdd =
+        basket.rows.isNotEmpty ||
+        (_multiAddOverride ??
+            (!defaultMode.isLoading && defaultMode.asData?.value == true));
     final foods = ref.watch(foodsProvider);
     final favorites = ref.watch(favoriteFoodsProvider);
     final recents = ref.watch(recentFoodsProvider);
@@ -368,6 +406,7 @@ class _FoodLogPageState extends ConsumerState<FoodLogPage> {
           );
     ref.listen(databaseProvider, (previous, next) {
       if (!identical(previous, next)) {
+        _multiAddOverride = null;
         voiceDraft.invalidate();
         search.clear();
         _scheduleSearch('');
@@ -428,7 +467,11 @@ class _FoodLogPageState extends ConsumerState<FoodLogPage> {
                     for (final type in foodLogMealTypes)
                       DropdownMenuItem(
                         value: type,
-                        child: Text(_mealTitle(context, type)),
+                        child: Text(
+                          _mealTitle(context, type, names),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                   ],
                 ),
@@ -438,9 +481,25 @@ class _FoodLogPageState extends ConsumerState<FoodLogPage> {
               '${date.day}/${date.month}',
               style: Theme.of(context).textTheme.bodySmall,
             ),
+            IconButton(
+              key: const Key('food-log-basket-mode'),
+              tooltip: _basketLabel(context),
+              isSelected: multiAdd,
+              selectedIcon: const Icon(Icons.shopping_basket),
+              icon: const Icon(Icons.shopping_basket_outlined),
+              onPressed:
+                  basket.busy ||
+                      basket.rows.isNotEmpty ||
+                      addingFoodIds.isNotEmpty
+                  ? null
+                  : () => setState(() => _multiAddOverride = !multiAdd),
+            ),
           ],
         ),
       ),
+      bottomNavigationBar: multiAdd || basket.receipt != null
+          ? _basketBar(context, basket, multiAdd)
+          : null,
       body: mealImageBusy
           ? Center(
               key: const Key('food-log-meal-analysis-progress'),

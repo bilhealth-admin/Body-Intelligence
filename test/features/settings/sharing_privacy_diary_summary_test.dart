@@ -5,6 +5,7 @@ import 'package:body_intelligence_log/app/localization/runtime_copy.dart';
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/database/database_provider.dart';
 import 'package:body_intelligence_log/data/repositories/preferences_repository.dart';
+import 'package:body_intelligence_log/features/cloud_platform/presentation/cloud_restore_scope_controls.dart';
 import 'package:body_intelligence_log/features/settings/reference_preferences_pages.dart';
 import 'package:body_intelligence_log/features/settings/sharing_privacy_settings_page.dart';
 import 'package:body_intelligence_log/shared/widgets/bil_pearl_alert_dialog.dart';
@@ -77,20 +78,25 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
+      final locale = ValueNotifier(const Locale('en'));
+      addTearDown(locale.dispose);
 
       await tester.pumpWidget(
         ProviderScope(
           overrides: [databaseProvider.overrideWithValue(database)],
-          child: MaterialApp.router(
-            locale: const Locale('en'),
-            routerConfig: router,
-            supportedLocales: AppLocalizations.supportedLocales,
-            localizationsDelegates: const [
-              AppLocalizations.delegate,
-              GlobalMaterialLocalizations.delegate,
-              GlobalWidgetsLocalizations.delegate,
-              GlobalCupertinoLocalizations.delegate,
-            ],
+          child: ValueListenableBuilder<Locale>(
+            valueListenable: locale,
+            builder: (_, activeLocale, _) => MaterialApp.router(
+              locale: activeLocale,
+              routerConfig: router,
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                GlobalMaterialLocalizations.delegate,
+                GlobalWidgetsLocalizations.delegate,
+                GlobalCupertinoLocalizations.delegate,
+              ],
+            ),
           ),
         ),
       );
@@ -98,6 +104,21 @@ void main() {
 
       Finder diaryTile() =>
           find.byKey(const Key('sharing-privacy-diary-sharing'));
+
+      locale.value = const Locale('ar');
+      await tester.pumpAndSettle();
+      final chevron = find.descendant(
+        of: diaryTile(),
+        matching: find.byIcon(Icons.chevron_right_rounded),
+      );
+      expect(chevron, findsOneWidget);
+      final chevronContext = tester.element(chevron);
+      expect(Localizations.localeOf(chevronContext).languageCode, 'ar');
+      expect(Directionality.of(chevronContext), TextDirection.rtl);
+      expect(tester.widget<Icon>(chevron).icon!.matchTextDirection, isTrue);
+
+      locale.value = const Locale('en');
+      await tester.pumpAndSettle();
 
       void expectSummary(String copy) {
         expect(
@@ -129,6 +150,24 @@ void main() {
       await tester.pumpAndSettle();
       expect(diaryTile(), findsOneWidget);
       expectSummary('Private');
+
+      final restore = find.byKey(
+        const PageStorageKey('sharing-privacy-restore-options'),
+      );
+      final scopes = find.descendant(
+        of: restore,
+        matching: find.byType(CloudRestoreScopeControls),
+      );
+      await tester.scrollUntilVisible(
+        restore,
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(scopes, findsNothing);
+      await tester.tap(restore);
+      await tester.pumpAndSettle();
+      expect(scopes, findsOneWidget);
+
       await tester.tap(find.byKey(const Key('bil-safe-return')));
       await tester.pumpAndSettle();
       expect(find.text('More origin'), findsOneWidget);

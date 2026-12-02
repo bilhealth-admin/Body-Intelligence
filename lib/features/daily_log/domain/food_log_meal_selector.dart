@@ -5,6 +5,13 @@
 /// types consumed by the meal repository.
 const foodLogMealTypes = <String>['breakfast', 'lunch', 'dinner', 'snack'];
 
+String? configuredFoodLogMealName(String type, List<String?>? names) {
+  final index = foodLogMealTypes.indexOf(type);
+  if (names == null || index < 0 || index >= names.length) return null;
+  final name = names[index]?.trim();
+  return name == null || name.isEmpty ? null : name;
+}
+
 String normalizeFoodLogMealType(String? value) {
   return foodLogMealTypes.contains(value) ? value! : foodLogMealTypes.first;
 }

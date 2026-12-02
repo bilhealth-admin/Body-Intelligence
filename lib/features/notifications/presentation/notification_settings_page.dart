@@ -63,6 +63,7 @@ class _NotificationSettingsPageState
   bool _pushSaving = false;
   bool _pushLoadError = false;
   bool _pushLoading = false;
+  bool _sensitivePreviewNeedsVerification = false;
   NotificationCategory? _savingCategory;
 
   void _updateState(VoidCallback update) => setState(update);
@@ -151,14 +152,16 @@ class _NotificationSettingsPageState
     );
   }
 
-  String _ui(String en, String ar, String fr, String es, String tr) =>
-      switch (_languageCode) {
-        'ar' => ar,
-        'fr' => fr,
-        'es' => es,
-        'tr' => tr,
-        _ => RuntimeCopy.resolve(en, _languageCode) ?? en,
-      };
+  String _ui(String en, String ar, String fr, String es, String tr) {
+    final locale = Localizations.localeOf(context);
+    return switch (locale.languageCode) {
+      'ar' => ar,
+      'fr' => fr,
+      'es' => es,
+      'tr' => tr,
+      _ => RuntimeCopy.resolve(en, locale.toLanguageTag()) ?? en,
+    };
+  }
 
   @override
   void initState() {

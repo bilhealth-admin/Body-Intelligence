@@ -68,6 +68,7 @@ import '../global_platform/runtime/global_product_composition_root.dart';
 import 'daily_log_capture_providers.dart';
 import 'domain/daily_exercise_notes_codec.dart';
 import 'providers/daily_log_provider.dart';
+import 'food_log_page.dart';
 import 'presentation/daily_log_summary_widgets.dart';
 import 'presentation/daily_log_input_sections.dart';
 import 'presentation/daily_log_meals_list.dart';
@@ -135,6 +136,7 @@ class _DailyLogPageState extends ConsumerState<DailyLogPage>
   final voiceDraft = MealVoiceSearchDraft();
   int? selectedVoiceDraftRevision;
   bool mealSearchOpenScheduled = false;
+  bool preferredFoodSearchOpening = false;
   int mealSearchGeneration = 0;
   List<NutritionPickerSearchRow> _mealSearchVisible = const [];
   FoodRuntimeSearchAuthority? _mealResultsAuthority;

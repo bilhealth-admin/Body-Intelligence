@@ -213,21 +213,13 @@ class DailyLogRepository {
     }
     try {
       final value = jsonDecode(entry);
-      if (value is! Map<String, dynamic> ||
-          value.keys.toSet().difference({
-            'id',
-            'name',
-            'minutes',
-            'recordedAt',
-          }).isNotEmpty ||
-          value.length != 4) {
-        return false;
-      }
+      if (value is! Map<String, dynamic>) return false;
       final id = value['id'];
       final name = value['name'];
       final minutes = value['minutes'];
       final recordedAt = value['recordedAt'];
-      return id is String &&
+      final validWorkout =
+          id is String &&
           id.trim().isNotEmpty &&
           id.length <= 128 &&
           name is String &&
@@ -238,6 +230,21 @@ class DailyLogRepository {
           minutes <= 120 &&
           recordedAt is String &&
           DateTime.tryParse(recordedAt) != null;
+      if (!validWorkout) return false;
+      if (value.length == 4) return true;
+      if (value.length != 8) return false;
+
+      final estimatedCalories = value['estimatedCaloriesKcal'];
+      final met = value['met'];
+      return estimatedCalories is int &&
+          estimatedCalories > 0 &&
+          estimatedCalories <= 25_000 &&
+          value['calorieEstimate'] == 'met' &&
+          met is num &&
+          met.isFinite &&
+          met >= 1 &&
+          met <= 25 &&
+          value['affectsCalorieBudget'] == false;
     } catch (_) {
       return false;
     }

@@ -42,6 +42,20 @@ Examples:
 
 Rejected rows remain counted in the build report. Depending on severity, source rows may remain in master quarantine.
 
+## USDA offline diary search
+
+Text search and empty-query browse require finite, nonnegative energy, protein,
+carbohydrate and fat per 100 g. A measured zero qualifies. A missing or negative
+amount remains unknown in the app. Direct FDC ID and barcode lookups retain
+the food identity, source and usable amounts for review. A row missing any of
+the four amounts cannot carry the USDA verified badge. Source SQLite values
+remain available for audit, and catalog reads never rewrite a logged meal.
+
+In `usda-core-2026-04-v3-fndds`, ten Foundation rows have negative carbohydrate.
+The policy excludes these ten from the 13,601 indexed records with all four
+source amounts present, leaving 13,591 eligible before query ranking, identity
+deduplication and result limits.
+
 ## Deduplication rules
 
 ### Safe automatic merge

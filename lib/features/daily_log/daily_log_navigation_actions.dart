@@ -121,16 +121,90 @@ extension _DailyLogNavigationActions on _DailyLogPageState {
     foodSearch.openView();
   }
 
-  void _openFoodSearchAfterBuild([int attempt = 0]) {
+  Future<void> _openPreferredFoodSearch() async {
+    if (!mounted ||
+        preferredFoodSearchOpening ||
+        mealSaving ||
+        selectedFood != null ||
+        !mealSearchActive ||
+        !foodSearch.isAttached ||
+        foodSearch.isOpen)
+      return;
+    final visit = ref.read(diaryDateVisitProvider);
+    final destination = mealType;
+    bool current() =>
+        mounted &&
+        identical(visit, ref.read(diaryDateVisitProvider)) &&
+        destination == mealType &&
+        mealSearchActive &&
+        selectedFood == null &&
+        (ModalRoute.of(context)?.isCurrent ?? true);
+    preferredFoodSearchOpening = true;
+    try {
+      String? enabled;
+      try {
+        enabled = await ref
+            .read(preferencesRepositoryProvider)
+            .get('diary.multiAddByDefault');
+      } on Object {
+        if (current()) _openFoodSearchView();
+        return;
+      }
+      if (!current()) return;
+      if (enabled != 'true') {
+        _openFoodSearchView();
+        return;
+      }
+      final query = foodSearch.text;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => Consumer(
+            builder: (routeContext, routeRef, _) {
+              if (!identical(visit, routeRef.watch(diaryDateVisitProvider))) {
+                final route = ModalRoute.of(routeContext);
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (route != null && route.isActive)
+                    route.navigator?.removeRoute(route);
+                });
+                return const SizedBox.shrink();
+              }
+              return FoodLogPage(
+                initialMealType: destination,
+                initialQuery: query,
+                preferNavigatorPop: true,
+              );
+            },
+          ),
+        ),
+      );
+    } on Object {
+      if (current()) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.strings.text('Could not add food'))),
+        );
+      }
+    } finally {
+      preferredFoodSearchOpening = false;
+    }
+  }
+
+  void _openFoodSearchAfterBuild({int attempt = 0, bool preferBasket = false}) {
     if (mealSearchOpenScheduled) return;
     mealSearchOpenScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       mealSearchOpenScheduled = false;
       if (!mounted || selectedFood != null || !mealSearchActive) return;
       if (foodSearch.isAttached) {
-        _openFoodSearchView();
+        if (preferBasket) {
+          _openPreferredFoodSearch();
+        } else {
+          _openFoodSearchView();
+        }
       } else if (attempt < 3) {
-        _openFoodSearchAfterBuild(attempt + 1);
+        _openFoodSearchAfterBuild(
+          attempt: attempt + 1,
+          preferBasket: preferBasket,
+        );
       }
     });
   }

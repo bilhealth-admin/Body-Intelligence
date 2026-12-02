@@ -67,7 +67,7 @@ void main() {
     expect(source, contains('class _MorePremiumIcon'));
     expect(source, isNot(contains('const Color(0xFF0869E8)')));
     expect(source, contains('minTileHeight: protectedEntry ? 60 : 54'));
-    expect(source, contains('leading: showIcon'));
+    expect(source, contains('leading: _MorePremiumIcon('));
     expect(
       source,
       contains('CupertinoColors.systemGroupedBackground.resolveFrom('),

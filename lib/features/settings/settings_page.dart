@@ -6,7 +6,8 @@ import '../community/presentation/community_attention_scope.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/cupertino.dart' show CupertinoColors, CupertinoTheme;
+import 'package:flutter/cupertino.dart'
+    show CupertinoColors, CupertinoIcons, CupertinoTheme;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -544,40 +545,41 @@ class _MoreRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final path = Uri.parse(route).path;
-    // Community and Coach entrances keep their established semantic icons.
-    // Other destinations show a flat glyph only when it adds wayfinding value.
     final protectedEntry = const <String>{
       '/intelligence-center',
       '/community',
       '/community/connections',
       '/community/messages',
     }.contains(path);
-    final showIcon =
-        protectedEntry ||
-        const <String>{
-          '/goals',
-          '/history',
-          '/weekly-report',
-          '/analytics/nutrition',
-          '/nutrition',
-          '/wellness/fasting',
-          '/wellness/sleep',
-          '/wellness/recipes',
-          '/wellness/workouts/routines',
-          '/connected-health',
-          '/connected-health/steps',
-          '/notification-settings',
-        }.contains(path);
-    final semanticKind = BilSemanticIcons.kindForRoute(route) ?? _fallbackKind;
+    final kind = BilSemanticIcons.kindForRoute(route) ?? _fallbackKind;
+    final (materialIcon, appleIcon) = switch (path) {
+      '/nutrition' => (Icons.room_service_outlined, CupertinoIcons.tray),
+      '/settings/ai-coach' => (
+        Icons.tune_rounded,
+        CupertinoIcons.slider_horizontal_3,
+      ),
+      '/connected-health/steps' => (
+        Icons.directions_walk_rounded,
+        Icons.directions_walk_rounded,
+      ),
+      '/community/connections' => (
+        Icons.person_add_alt_1_outlined,
+        CupertinoIcons.person_crop_circle_badge_plus,
+      ),
+      _ => (null, null),
+    };
     return Column(
       children: [
         ListTile(
           minTileHeight: protectedEntry ? 60 : 54,
           contentPadding: const EdgeInsets.symmetric(horizontal: 16),
           horizontalTitleGap: 8,
-          leading: showIcon
-              ? _MorePremiumIcon(kind: semanticKind, danger: _isDanger)
-              : null,
+          leading: _MorePremiumIcon(
+            kind: kind,
+            danger: _isDanger,
+            materialIcon: materialIcon,
+            appleIcon: appleIcon,
+          ),
           title: Text(
             label,
             style: _moreRowTitleStyle(context, danger: _isDanger),
@@ -612,7 +614,7 @@ class _MoreRow extends StatelessWidget {
           Divider(
             height: 1,
             thickness: .7,
-            indent: showIcon ? 58 : 16,
+            indent: 58,
             endIndent: 16,
             color: CupertinoColors.separator.resolveFrom(context),
           ),

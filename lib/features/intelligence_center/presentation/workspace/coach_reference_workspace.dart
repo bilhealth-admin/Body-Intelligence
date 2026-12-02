@@ -99,13 +99,16 @@ class CoachReferenceWorkspace extends ConsumerWidget {
       return (amount / n).clamp(0.0, 1.0);
     }
 
-    final nutrientRows = <(String, String, String, Color, double)>[
+    const nutritionRoute = '/analytics/nutrition';
+    const macrosRoute = '$nutritionRoute?tab=macros';
+    final nutrientRows = <(String, String, String, Color, double, String)>[
       (
         t('Calories', 'السعرات'),
         value(today?.calories, 'caloriesKcal'),
         target('caloriesKcal'),
         BilProgressPalette.color(BilProgressTone.calories, scheme.brightness),
         progress(today?.calories, 'caloriesKcal'),
+        nutritionRoute,
       ),
       (
         t('Protein', 'البروتين'),
@@ -113,6 +116,7 @@ class CoachReferenceWorkspace extends ConsumerWidget {
         '${target('proteinG')} g',
         BilProgressPalette.color(BilProgressTone.protein, scheme.brightness),
         progress(today?.protein, 'proteinG'),
+        macrosRoute,
       ),
       (
         t('Carbs', 'الكربوهيدرات'),
@@ -120,6 +124,7 @@ class CoachReferenceWorkspace extends ConsumerWidget {
         '${target('carbsG')} g',
         BilProgressPalette.color(BilProgressTone.carbs, scheme.brightness),
         progress(today?.carbs, 'carbsG'),
+        macrosRoute,
       ),
       (
         t('Fat', 'الدهون'),
@@ -127,6 +132,7 @@ class CoachReferenceWorkspace extends ConsumerWidget {
         '${target('fatG')} g',
         BilProgressPalette.color(BilProgressTone.fat, scheme.brightness),
         progress(today?.fat, 'fatG'),
+        macrosRoute,
       ),
     ];
     return Scaffold(
@@ -173,7 +179,7 @@ class CoachReferenceWorkspace extends ConsumerWidget {
                               accent: row.$4,
                               progress: row.$5,
                               locked: !unlocked,
-                              onTap: () => onRoute('/analytics/nutrition'),
+                              onTap: () => onRoute(row.$6),
                             ),
                           ),
                       ],

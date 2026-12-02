@@ -1,7 +1,12 @@
+import 'dart:async';
+
+import 'package:body_intelligence_log/features/notifications/domain/community_push_delivery_categories.dart';
+import 'package:body_intelligence_log/features/notifications/domain/community_push_preferences.dart';
 import 'package:body_intelligence_log/features/notifications/domain/daily_reminder.dart';
 import 'package:body_intelligence_log/features/notifications/domain/notification_delivery_preferences.dart';
 import 'package:body_intelligence_log/features/notifications/presentation/notification_settings_page.dart';
 import 'package:body_intelligence_log/features/notifications/services/bil_notification_service.dart';
+import 'package:body_intelligence_log/features/notifications/services/community_push_service.dart';
 import 'package:body_intelligence_log/features/notifications/services/daily_reminder_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -76,6 +81,123 @@ void main() {
     );
     expect(find.text('Scheduled on this phone'), findsOneWidget);
   });
+
+  testWidgets('sensitive preview stays in place until the server verifies it', (
+    tester,
+  ) async {
+    final pushService = _PreviewPushService();
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: NotificationSettingsPage(
+            reminderStore: _ReminderStore(),
+            deliveryStore: _DeliveryStore(),
+            notificationService: _NotificationService(),
+            communityPushService: pushService,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final row = find.byKey(const Key('sensitive-lock-screen-preview'));
+    final toggle = find.descendant(of: row, matching: find.byType(Switch));
+    final messageCategory = find.descendant(
+      of: find.byKey(const Key('notification-category-newMessage')),
+      matching: find.byType(CheckboxListTile),
+    );
+    final unavailable = find.descendant(
+      of: row,
+      matching: find.byTooltip('Saved preference unavailable'),
+    );
+    await tester.scrollUntilVisible(
+      row,
+      350,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    final rowRect = tester.getRect(row);
+    expect(tester.widget<Switch>(toggle).value, isFalse);
+
+    final write = Completer<void>();
+    final readback = Completer<CommunityPushPreferences>();
+    pushService.pendingWrite = write.future;
+    pushService.pendingRead = readback.future;
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(pushService.writes, [true]);
+    expect(tester.widget<Switch>(toggle).onChanged, isNull);
+    expect(tester.getRect(row), rowRect);
+
+    write.complete();
+    await tester.pump();
+    expect(pushService.readCount, 2);
+    expect(tester.widget<Switch>(toggle).value, isFalse);
+    expect(tester.widget<Switch>(toggle).onChanged, isNull);
+    expect(tester.widget<CheckboxListTile>(messageCategory).value, isTrue);
+    expect(tester.widget<CheckboxListTile>(messageCategory).onChanged, isNull);
+    expect(tester.getRect(row), rowRect);
+
+    readback.complete(
+      const CommunityPushPreferences(
+        enabled: false,
+        timeZone: 'UTC',
+        providerReady: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(unavailable, findsOneWidget);
+    expect(tester.widget<Switch>(toggle).onChanged, isNull);
+    expect(pushService.writes, [true]);
+
+    pushService.pendingRead = Future.value(
+      const CommunityPushPreferences(
+        enabled: false,
+        timeZone: 'Asia/Amman',
+        sensitivePreviewAllowed: true,
+      ),
+    );
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(toggle).value, isTrue);
+    expect(tester.widget<Switch>(toggle).onChanged, isNull);
+    expect(unavailable, findsNothing);
+    expect(pushService.writes, [true]);
+  });
+}
+
+class _PreviewPushService implements CommunityPushService {
+  final writes = <bool>[];
+  int readCount = 0;
+  Future<void>? pendingWrite;
+  Future<CommunityPushPreferences>? pendingRead;
+
+  @override
+  Future<CommunityPushPreferences> loadPreferences() async {
+    readCount++;
+    return await pendingRead ??
+        const CommunityPushPreferences(
+          enabled: true,
+          timeZone: 'Asia/Amman',
+          deliveryCategories: CommunityPushDeliveryCategories(
+            ownerId: 'owner',
+            initialized: true,
+            revision: 1,
+            desired: {NotificationCategory.newMessage},
+            effective: {NotificationCategory.newMessage},
+            synchronized: true,
+          ),
+        );
+  }
+
+  @override
+  Future<void> setSensitivePreviewAllowed(bool allowed) async {
+    writes.add(allowed);
+    await pendingWrite;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _ReminderStore extends DailyReminderStore {

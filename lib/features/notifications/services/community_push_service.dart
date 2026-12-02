@@ -262,19 +262,20 @@ class CommunityPushService {
   );
 
   Future<CommunityPushPreferences> loadPreferences() async {
+    const unavailable = CommunityPushPreferences(
+      enabled: false,
+      timeZone: 'UTC',
+      providerReady: false,
+    );
     final user = _client.auth.currentUser;
     if (user == null || !_availability()) {
-      return const CommunityPushPreferences(enabled: false, timeZone: 'UTC');
+      return unavailable;
     }
     return _forOwner((operation) async {
       final capability = await _tokenProvider.capability();
       operation.check();
       if (!capability.ready) {
-        return const CommunityPushPreferences(
-          enabled: false,
-          timeZone: 'UTC',
-          providerReady: false,
-        );
+        return unavailable;
       }
       final response = await _client.rpc('bil_get_push_preferences');
       operation.check();
