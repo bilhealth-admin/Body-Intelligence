@@ -1,659 +1,499 @@
-name: BIL ios 38 signed artifact preparation
-run-name: "BIL ios 38 exact-source signed artifact; no store upload"
+name: BIL iOS 51 App Store Connect processing and manual QA readback
 on:
   workflow_dispatch:
-    inputs:
-      internal_testflight_existing_evidence:
-        description: 'Explicit owner-approved internal TestFlight only; byte-identical prior app evidence, no full CI repeat'
-        type: boolean
-        default: false
-      expected_source_sha:
-        description: Final committed SHA that passed every candidate prerequisite
-        required: true
-        type: string
-      qa_run_ids:
-        description: Complete exact-source lane-id to successful run-id JSON
-        required: true
-        type: string
 permissions:
   contents: read
-  actions: read
-  security-events: read
-concurrency:
-  group: bil-ios-38-artifact-${{ github.ref }}
-  cancel-in-progress: false
-env:
-  BIL_INTERNAL_TESTFLIGHT: ${{ inputs.internal_testflight_existing_evidence }}
-  BIL_VALIDATION_MODE: ${{ inputs.internal_testflight_existing_evidence && 'owner_authorized_internal_prior_app_evidence' || 'all_exact_source_ci' }}
-  BIL_INTERNAL_TESTFLIGHT_AUTHORIZATION: ${{ inputs.internal_testflight_existing_evidence && 'OWNER_APPROVED_INTERNAL_ONLY_20261023' || '' }}
-  BIL_TESTED_SOURCE_SHA: ${{ inputs.expected_source_sha }}
-  BIL_RELEASE_MANIFEST_PATH: ${{ inputs.internal_testflight_existing_evidence && 'docs/release/BIL_IOS38_INTERNAL_TESTFLIGHT_FREEZE_2026-10-23.md' || 'docs/release/BIL_IOS_V38_CANDIDATE_2026-10-22.md' }}
-  BIL_ORIGINAL_SHA: 31554b3e078667a38bd3c53aa105f5f1d2a4dc96
 jobs:
-  signed-ios-release:
-    runs-on: macos-26
-    timeout-minutes: 120
+  asc-read-only:
+    if: ${{ 'REVIEWED_READ_ONLY' == 'REVIEWED_READ_ONLY' && github.repository == 'bilhealth-admin/Body-Intelligence' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/bil-1.1.0-ios51-asc-qa-read-46959907753' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
     steps:
-      - name: Checkout the exact dispatched and tested candidate
+      - name: Check out exact reviewed R5 source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.expected_source_sha }}
-          fetch-depth: 0
+          ref: 6068ac932376da07c15a9589d08a75a1a788e4b8
           persist-credentials: false
-      - name: Require complete exact-source CI, security and accepted manifest before credentials
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          QA_RUN_IDS: ${{ inputs.qa_run_ids }}
-        run: |
-          set -euo pipefail
-          if [[ "$BIL_INTERNAL_TESTFLIGHT" == true ]]; then
-            python3 tools/qa/bil_internal_testflight_source.py --expected-head "$BIL_TESTED_SOURCE_SHA" --output BIL-internal-testflight-authorization.json
-          else
-            python3 tools/qa/bil_candidate_release.py --verify-ci --platform ios --expected-head "$BIL_TESTED_SOURCE_SHA"
-          fi
-          echo "BIL_AUDITED_FREEZE_MANIFEST_SHA256=$(python3 -c 'import hashlib,pathlib,os;print(hashlib.sha256(pathlib.Path(os.environ["BIL_RELEASE_MANIFEST_PATH"]).read_bytes()).hexdigest())')" >> "$GITHUB_ENV"
-      - name: Verify selected Xcode 26+ and iOS SDK 26+
-        id: apple_toolchain_gate
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            tool/apple_store_connect/asc_catalog_sync.mjs
+            tool/apple_store_connect/apple_catalog_policy.json
+            tool/shared/trusted_https_url.mjs
+      - name: Verify exact source and stage the bounded processing and manual QA readback
         shell: bash
         run: |
           set -euo pipefail
-          # Do not guess or switch Xcode installations. The runner-selected
-          # toolchain itself must satisfy the store gate.
-          python3 tool/release/verify_apple_release_toolchain.py \
-            --text-evidence BIL-apple-release-toolchain.txt \
-            --json-evidence BIL-apple-release-toolchain.json
+          umask 077
+          run_area="$(mktemp -d "$RUNNER_TEMP/bil-asc-read-only.XXXXXXXX")"
+          python3 -B - '6068ac932376da07c15a9589d08a75a1a788e4b8' '6e0b95d6804f02dbf2c734c014e8f4ca1031386b' '{"tool/apple_store_connect/asc_catalog_sync.mjs":"bbf25cde6096e2292a5c96a3018d99522aef718bedb703d20f858da544df3779","tool/apple_store_connect/apple_catalog_policy.json":"ee9c3c6818dcde2286409faec1bffc428ace89408698edcde68211b1892ad74b","tool/shared/trusted_https_url.mjs":"ff60bc2a32229008905010c65e74b0e0a39bc310df0fdc9fc51159196579c303"}' "$run_area" <<'PY_FROZEN'
+          import hashlib, json, pathlib, subprocess, sys
+          app, tree, expected = sys.argv[1:4]
+          output = pathlib.Path(sys.argv[4])
+          source = pathlib.Path.cwd()
+          assert subprocess.check_output(['git', 'rev-parse', 'HEAD', 'HEAD^{tree}']).decode().splitlines() == [app, tree]
+          for name, sha256 in json.loads(expected).items():
+              path = source / name
+              assert path.is_file() and not path.is_symlink()
+              raw = path.read_bytes()
+              assert hashlib.sha256(raw).hexdigest() == sha256
+              target = output / name
+              target.parent.mkdir(exist_ok=True, parents=True)
+              target.write_bytes(raw)
+          PY_FROZEN
+          cat > "$run_area/asc_transport_probe.mjs" <<'JS_FROZEN'
+          import { createHash } from 'node:crypto';
+          import { writeFileSync } from 'node:fs';
+          import { pathToFileURL } from 'node:url';
+          import { AscClient, clientFromEnvironment } from './tool/apple_store_connect/asc_catalog_sync.mjs';
 
-      - name: Upload Apple toolchain version evidence
-        if: ${{ always() && steps.apple_toolchain_gate.outcome != 'skipped' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: bil-ios38-preview-toolchain-${{ github.run_id }}
-          if-no-files-found: error
-          retention-days: 14
-          path: |
-            BIL-apple-release-toolchain.txt
-            BIL-apple-release-toolchain.json
+          const origin = 'https://api.appstoreconnect.apple.com';
+          const appId = '6805349703';
+          const bundleId = 'com.bilhealth.bodyintelligencelog';
+          const protectedBuildId = '21c017d5-2f6b-4191-9cdb-daf28e5e2f37';
+          const qaGroupId = 'e1282b4b-d51a-4c6e-bcd1-91ef3490b0c4';
+          const qaGroupName = 'BIL Internal QA';
+          const marketingVersion = '1.1.0';
+          const buildNumber = '51';
+          const protectedVersion = '1.0.0';
+          const protectedBuildNumber = '50';
+          const appPath = '/v1/apps/' + appId;
+          const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
-      - name: Install Flutter stable
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
-        with:
-          flutter-version: 3.44.6
-          cache: true
+          class CheckFailed extends Error {}
+          function need(condition, code) {
+            if (!condition) throw new CheckFailed(code);
+          }
 
-      - name: Validate release build number and Apple team
-        shell: bash
-        env:
-          BUILD_NUMBER: '38'
-          UPLOAD_TO_TESTFLIGHT: 'false'
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          set -euo pipefail
-          [[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]] || {
-            echo 'build_number must be a positive integer.' >&2
-            exit 1
+          function route(path, params) {
+            return path + '?' + new URLSearchParams(params);
           }
-          (( BUILD_NUMBER == 38 )) || {
-            echo 'build_number must be exactly 38 for the iOS release candidate; build 36 and earlier must never be selected.' >&2
-            exit 1
-          }
-          [[ "$UPLOAD_TO_TESTFLIGHT" == 'true' || "$UPLOAD_TO_TESTFLIGHT" == 'false' ]] || {
-            echo 'upload_to_testflight must be a boolean.' >&2
-            exit 1
-          }
-          test -n "${APPLE_TEAM_ID:-}" || {
-            echo 'OWNER_INPUT_REQUIRED: APPLE_TEAM_ID' >&2
-            exit 1
-          }
-          grep -Eq "DEVELOPMENT_TEAM = \"?${APPLE_TEAM_ID}\"?;" \
-            ios/Runner.xcodeproj/project.pbxproj || {
-              echo 'Xcode DEVELOPMENT_TEAM does not match APPLE_TEAM_ID.' >&2
-              exit 1
+
+          function samePath(resource, expectedPath) {
+            need(typeof resource === 'string' && resource.length < 16384, 'PAGINATION_SCOPE');
+            let url;
+            try {
+              url = new URL(resource, origin + expectedPath);
+            } catch {
+              throw new CheckFailed('PAGINATION_SCOPE');
             }
+            need(url.origin === origin && url.pathname === expectedPath && !url.username &&
+                !url.password && !url.hash, 'PAGINATION_SCOPE');
+            return url.href;
+          }
 
-      - name: Require Apple signing inputs
-        shell: bash
-        env:
-          CERTIFICATE_BASE64: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_BASE64 }}
-          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD }}
-          PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          MOBILE_INTEGRITY_BACKEND_RELEASE_ID: ${{ secrets.BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID }}
-        run: |
-          set -euo pipefail
-          test -n "${CERTIFICATE_BASE64:-}" || { echo 'OWNER_INPUT_REQUIRED: APPLE_DISTRIBUTION_CERTIFICATE_BASE64'; exit 1; }
-          test -n "${CERTIFICATE_PASSWORD:-}" || { echo 'OWNER_INPUT_REQUIRED: APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD'; exit 1; }
-          test -n "${PROVISIONING_PROFILE_BASE64:-}" || { echo 'OWNER_INPUT_REQUIRED: APPLE_PROVISIONING_PROFILE_BASE64'; exit 1; }
-          test -n "${APPLE_TEAM_ID:-}" || { echo 'OWNER_INPUT_REQUIRED: APPLE_TEAM_ID'; exit 1; }
-          [[ "${MOBILE_INTEGRITY_BACKEND_RELEASE_ID:-}" =~ [^[:space:]] ]] || { echo 'OWNER_INPUT_REQUIRED: BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID (set only after the migration, app-attest/play-integrity functions, guarded functions, and production server configuration are verified)'; exit 1; }
-
-      - name: Import distribution certificate
-        uses: apple-actions/import-codesign-certs@63fff01cd422d4b7b855d40ca1e9d34d2de9427d
-        with:
-          p12-file-base64: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_BASE64 }}
-          p12-password: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD }}
-
-      - name: Install provisioning profile
-        shell: bash
-        env:
-          PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
-          PROFILE="$HOME/Library/MobileDevice/Provisioning Profiles/BIL.mobileprovision"
-          python3 - "$PROFILE" <<'PY'
-          import base64
-          import binascii
-          import os
-          import pathlib
-          import sys
-
-          try:
-              decoded = base64.b64decode(os.environ['PROFILE_BASE64'], validate=True)
-          except (KeyError, ValueError, binascii.Error) as error:
-              raise SystemExit(f'Invalid provisioning-profile Base64: {error}')
-          pathlib.Path(sys.argv[1]).write_bytes(decoded)
-          PY
-          security cms -D -i "$PROFILE" > "$RUNNER_TEMP/BIL-profile.plist"
-          python3 - "$RUNNER_TEMP/BIL-profile.plist" "$APPLE_TEAM_ID" <<'PY'
-          import datetime as dt
-          import plistlib
-          import sys
-
-          profile_path, team_id = sys.argv[1:]
-          with open(profile_path, 'rb') as handle:
-              profile = plistlib.load(handle)
-          entitlements = profile.get('Entitlements', {})
-          expected_app_id = f'{team_id}.com.bilhealth.bodyintelligencelog'
-          if entitlements.get('application-identifier') != expected_app_id:
-              raise SystemExit('Provisioning profile has the wrong application identifier.')
-          if entitlements.get('com.apple.developer.healthkit') is not True:
-              raise SystemExit('Provisioning profile does not authorize HealthKit.')
-          if 'Default' not in entitlements.get('com.apple.developer.applesignin', []):
-              raise SystemExit('Provisioning profile does not authorize Sign in with Apple.')
-          associated_domains = entitlements.get(
-              'com.apple.developer.associated-domains',
-              [],
-          )
-          if isinstance(associated_domains, str):
-              associated_domain_values = {associated_domains}
-          elif isinstance(associated_domains, list):
-              associated_domain_values = {
-                  value for value in associated_domains if isinstance(value, str)
+          async function pages(client, first, path, type, visit, requireAttributes = true) {
+            const seen = new Set();
+            let next = first;
+            while (next != null) {
+              const link = samePath(next, path);
+              need(seen.size < 100 && !seen.has(link), 'PAGINATION_CYCLE_OR_LIMIT');
+              seen.add(link);
+              const page = await client.request('GET', link);
+              need(Array.isArray(page?.data), 'INCOMPLETE_LIST');
+              if (page.links?.next != null) need(typeof page.links.next === 'string' && page.links.next.length, 'PAGINATION_SCOPE');
+              for (const row of page.data) {
+                need(row?.type === type && typeof row.id === 'string' && (!requireAttributes || !!row.attributes), 'INCOMPLETE_RECORD');
+                visit(row, page.included ?? []);
               }
-          else:
-              associated_domain_values = set()
-          if not (
-              '*' in associated_domain_values
-              or 'applinks:www.bilhealth.com' in associated_domain_values
-          ):
-              raise SystemExit(
-                  'Provisioning profile does not authorize '
-                  'applinks:www.bilhealth.com.'
-              )
-          if entitlements.get('aps-environment') != 'production':
-              raise SystemExit('Provisioning profile does not authorize production push.')
-          app_attest = entitlements.get(
-              'com.apple.developer.devicecheck.appattest-environment'
-          )
-          if isinstance(app_attest, str):
-              app_attest_environments = {app_attest}
-          elif isinstance(app_attest, list):
-              app_attest_environments = {
-                  value for value in app_attest if isinstance(value, str)
-              }
-          else:
-              app_attest_environments = set()
-          if 'production' not in app_attest_environments:
-              raise SystemExit(
-                  'Provisioning profile does not authorize production App Attest.'
-              )
-          if entitlements.get('get-task-allow', False) is not False:
-              raise SystemExit('Provisioning profile unexpectedly enables get-task-allow.')
-          expiry = profile.get('ExpirationDate')
-          now = dt.datetime.now(dt.timezone.utc)
-          if expiry is None or expiry.replace(tzinfo=dt.timezone.utc) <= now:
-              raise SystemExit('Provisioning profile is expired.')
-          print('APPLE_PROVISIONING_PROFILE_GATE=PASS')
-          PY
-
-      - name: Resolve and validate source
-        env:
-          BIL_RELEASE_PRODUCTION: true
-          BIL_RELEASE_PLATFORM: ios
-          BIL_RELEASE_APPLICATION_ID: com.bilhealth.bodyintelligencelog
-          BIL_USE_SUPABASE: true
-          SUPABASE_URL: https://tgmanzhqulksykhslrzb.supabase.co
-          SUPABASE_ANON_KEY: sb_publishable_eMoUVfgwfU0RpQOwPJr-yw_ZgtStgld
-          BIL_RECEIPT_SERVER_URL: https://tgmanzhqulksykhslrzb.supabase.co/functions/v1/verify-store-purchase
-          BIL_PAYMENTS_ENABLED: true
-          BIL_STORE_CONFIGURED: true
-          BIL_FACEBOOK_REQUIRED: true
-          BIL_FACEBOOK_LOGIN_ENABLED: true
-          BIL_FACEBOOK_LOGIN_READY: true
-          BIL_ADS_ENABLED: true
-          BIL_AD_PROVIDER_READY: true
-          BIL_ADMOB_PRODUCTION_READY: true
-          BIL_ADMOB_PUBLISHER_ID: pub-9688223318643509
-          BIL_ADMOB_ANDROID_APP_ID: ca-app-pub-9688223318643509~2357875410
-          BIL_ADMOB_ANDROID_BANNER_ID: ca-app-pub-9688223318643509/9430375211
-          BIL_ADMOB_IOS_APP_ID: ca-app-pub-9688223318643509~4090504347
-          BIL_ADMOB_IOS_BANNER_ID: ca-app-pub-9688223318643509/6445204944
-          BIL_PUSH_ENABLED: true
-          BIL_PUSH_PROVIDER_READY: true
-          BIL_MOBILE_INTEGRITY_REQUIRED: true
-          BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID: ${{ secrets.BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID }}
-          BIL_SOURCE_COMMIT: ${{ github.sha }}
-          BIL_AUDITED_SOURCE_COMMIT: ${{ github.sha }}
-          BIL_COUNTERPART_AUDITED_SOURCE_COMMIT: ${{ github.sha }}
-          BIL_RELEASE_EXPECTED_BUILD_NUMBER: '38'
-        run: |
-          flutter pub get --enforce-lockfile
-          dart run tool/release/validate_release_configuration.dart
-          if [[ "$BIL_INTERNAL_TESTFLIGHT" != true ]]; then
-          flutter analyze --no-pub
-          # The owner comprehensive suite already runs independently.
-          flutter test --no-pub --concurrency 1 --timeout 30s \
-            --dart-define=BIL_SMART_PLAN_CLOUD_ENABLED=true --dart-define=BIL_PAYMENTS_ENABLED=true \
-            test/features/commerce/app_purchase_confirmation_test.dart \
-            test/features/commerce/app_subscription_confirmation_test.dart
-          fi
-          flutter test --no-pub \
-            test/launch_readiness/system_crypto_export_compliance_contract_test.dart \
-            --timeout 2m
-          plutil -lint ios/Runner/Info.plist
-          plutil -lint ios/Runner/PrivacyInfo.xcprivacy
-          plutil -lint ios/Runner/Runner.entitlements
-          plutil -lint ios/Runner/RunnerDebug.entitlements
-
-      - name: Select exact CocoaPods in an isolated job gem home
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -m unittest discover -s .github/scripts -p test_install_isolated_cocoapods.py -v
-          python3 .github/scripts/install_isolated_cocoapods.py \
-            --output BIL-ios-cocoapods-installation.json
-
-      - name: Upload isolated CocoaPods installation receipt
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: bil-ios38-preview-pods-${{ github.run_id }}
-          path: BIL-ios-cocoapods-installation.json
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Run native AES-GCM gate on iOS Simulator
-        id: native_crypto_runtime_gate
-        if: ${{ !inputs.internal_testflight_existing_evidence }}
-        shell: bash
-        env:
-          BIL_NATIVE_TARGET: system-crypto
-        run: |
-          set -euo pipefail
-          test -n "${FLUTTER_ROOT:-}"
-          test -f "$FLUTTER_ROOT/packages/integration_test/example/test_driver/integration_test.dart"
-          OUT=artifacts/qa/text18/ios37-simulators
-          mkdir -p "$OUT"
-          python3 .github/scripts/bil_native_bounded_command.py \
-            --label signed-crypto-plugin-prep --log "$OUT/signed-crypto-plugin-prep.log" \
-            --receipt "$OUT/signed-crypto-plugin-prep-result.json" --timeout-seconds 120 -- \
-            dart run tool/release/sanitize_flutter_release_plugins.dart --platform=ios --preserve-dev-native-plugins
-          python3 .github/scripts/bil_native_bounded_command.py \
-            --label signed-crypto-pods --log "$OUT/signed-crypto-pods.log" \
-            --receipt "$OUT/signed-crypto-pods-result.json" --timeout-seconds 900 -- \
-            pod install --project-directory=ios
-          # system-crypto executes integration_test/system_crypto_bridge_integration_test.dart
-          # The shared script owns fresh simulator creation, bounded commands and cleanup.
-          bash .github/scripts/bil_ios37_native_integration.sh
-
-      - name: Preserve bounded native cryptography diagnostics
-        if: ${{ always() && steps.native_crypto_runtime_gate.outcome != 'skipped' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: bil-ios38-native-crypto-${{ github.run_id }}
-          path: artifacts/qa/text18/ios37-simulators/
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Require successful native iOS cryptography without a waiver
-        if: ${{ !inputs.internal_testflight_existing_evidence }}
-        shell: bash
-        env:
-          NATIVE_CRYPTO_OUTCOME: ${{ steps.native_crypto_runtime_gate.outcome }}
-        run: |
-          set -euo pipefail
-          test "$NATIVE_CRYPTO_OUTCOME" = success
-          printf '%s\n' 'NATIVE_CRYPTO_RUNTIME_GATE=PASS' > BIL-ios-native-crypto-gate.txt
-
-      - name: Record owner-approved prior evidence without repeating simulator tests
-        if: ${{ inputs.internal_testflight_existing_evidence }}
-        shell: bash
-        env:
-          NATIVE_CRYPTO_OUTCOME: ${{ steps.native_crypto_runtime_gate.outcome }}
-        run: |
-          set -euo pipefail
-          test "$BIL_INTERNAL_TESTFLIGHT_AUTHORIZATION" = OWNER_APPROVED_INTERNAL_ONLY_20261023
-          test "$NATIVE_CRYPTO_OUTCOME" = skipped
-          printf '%s\n' \
-            'NATIVE_CRYPTO_RUNTIME_GATE=NOT_RERUN_OWNER_APPROVED_INTERNAL_PRIOR_EVIDENCE' \
-            'FRESH_NATIVE_RUNTIME_PASS=NOT_CLAIMED' \
-            'OWNER_SKIP_RETEST_AUTHORIZATION=2026-10-24' \
-            > BIL-ios-native-crypto-gate.txt
-
-      - name: Preserve production AdMob plugin and validate configuration
-        shell: bash
-        env:
-          BIL_ADMOB_PRODUCTION_READY: true
-          BIL_ADMOB_PUBLISHER_ID: pub-9688223318643509
-          BIL_ADMOB_ANDROID_APP_ID: ca-app-pub-9688223318643509~2357875410
-          BIL_ADMOB_ANDROID_BANNER_ID: ca-app-pub-9688223318643509/9430375211
-          BIL_ADMOB_IOS_APP_ID: ca-app-pub-9688223318643509~4090504347
-          BIL_ADMOB_IOS_BANNER_ID: ca-app-pub-9688223318643509/6445204944
-        run: |
-          set -euo pipefail
-          dart run tool/release/sanitize_flutter_release_plugins.dart --platform=ios
-          python3 tool/release/test_validate_admob_production_configuration.py
-          python3 tool/release/validate_admob_production_configuration.py \
-            | tee BIL-ios-production-admob-source.txt
-          printf '%s\n' \
-            'BIL_ADMOB_IOS_APP_ID=ca-app-pub-9688223318643509~4090504347' \
-            > ios/Flutter/ReleaseAdMob.xcconfig
-          grep -Fqx $'\t<key>GADApplicationIdentifier</key>' ios/Runner/Info.plist
-          grep -Fqx $'\t<string>$(BIL_ADMOB_IOS_APP_ID)</string>' ios/Runner/Info.plist
-          grep -Fq 'google_mobile_ads' .flutter-plugins-dependencies
-          # GeneratedPluginRegistrant.m is checked after flutter build ipa,
-          # where Flutter/Xcode must actually regenerate it.
-
-      - name: Configure manual App Store distribution signing
-        shell: bash
-        env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          set -euo pipefail
-          PROFILE_PLIST="$RUNNER_TEMP/BIL-profile.plist"
-          EXPORT_OPTIONS="$RUNNER_TEMP/BIL-export-options.plist"
-          test -s "$PROFILE_PLIST" || {
-            echo 'Decoded provisioning-profile metadata is missing.' >&2
-            exit 1
-          }
-          PROFILE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :Name' "$PROFILE_PLIST")"
-          PROFILE_UUID="$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$PROFILE_PLIST")"
-          test -n "$PROFILE_NAME" || {
-            echo 'Provisioning profile name is missing.' >&2
-            exit 1
-          }
-          test -n "$PROFILE_UUID" || {
-            echo 'Provisioning profile UUID is missing.' >&2
-            exit 1
+              next = page.links?.next;
+            }
           }
 
-          {
-            printf '\n// CI App Store distribution signing\n'
-            printf 'CODE_SIGN_STYLE = Manual\n'
-            printf 'CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Distribution\n'
-            printf 'DEVELOPMENT_TEAM = %s\n' "$APPLE_TEAM_ID"
-            printf 'PROVISIONING_PROFILE_SPECIFIER = %s\n' "$PROFILE_NAME"
-            printf 'PROVISIONING_PROFILE = %s\n' "$PROFILE_UUID"
-          } >> ios/Flutter/Release.xcconfig
+          export function stableReceiptDigest(receipt) {
+            const ordered = Object.fromEntries(Object.entries(receipt).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+            return createHash('sha256').update(JSON.stringify(ordered), 'utf8').digest('hex');
+          }
 
-          python3 - "$EXPORT_OPTIONS" "$APPLE_TEAM_ID" "$PROFILE_UUID" <<'PY'
-          import pathlib
-          import plistlib
-          import sys
+          export async function readProtectedReview(client) {
+            const app = await client.request('GET', samePath(appPath, appPath));
+            need(app?.data?.type === 'apps' && app.data.id === appId &&
+                app.data.attributes?.bundleId === bundleId, 'APP_IDENTITY');
 
-          output_path, team_id, profile_uuid = sys.argv[1:]
-          options = {
-              'method': 'app-store-connect',
-              'signingStyle': 'manual',
-              'teamID': team_id,
-              'signingCertificate': 'Apple Distribution',
-              'provisioningProfiles': {
-                  'com.bilhealth.bodyintelligencelog': profile_uuid,
+            const reviewPath = appPath + '/appStoreVersions';
+            const review = await client.request('GET', samePath(route(reviewPath, {
+              'filter[platform]': 'IOS', 'filter[versionString]': protectedVersion, include: 'build',
+            }), reviewPath));
+            need(!review?.links?.next && Array.isArray(review?.data) && review.data.length === 1 &&
+                Array.isArray(review.included), 'REVIEW_INCOMPLETE');
+            const version = review.data[0];
+            const buildId = version.relationships?.build?.data?.id;
+            const buildRows = review.included.filter(row => row.type === 'builds' && row.id === buildId);
+            const state = version.attributes?.appVersionState ?? version.attributes?.appStoreState;
+            need(version.type === 'appStoreVersions' && uuid.test(version.id) &&
+                version.attributes?.versionString === protectedVersion && version.attributes?.platform === 'IOS' &&
+                buildRows.length === 1 && buildRows[0].attributes?.version === protectedBuildNumber &&
+                buildId === protectedBuildId && typeof state === 'string' && /^[A-Z][A-Z_]{2,79}$/.test(state),
+            'PROTECTED_REVIEW_ID_OR_BUILD_CHANGED');
+            return { version, buildId, state };
+          }
+
+          const expectedReviewVersionId = '7a132506-d5a8-4810-a51f-b2dc2bd636cf';
+          const expectedReviewState = 'WAITING_FOR_REVIEW';
+          const preflightPassUtc = '2026-12-02T17:32:43.848Z';
+          const validationStepStartedUtc = '2026-12-02T17:41:43.866Z';
+          const collisionUtc = '2026-12-02T17:42:50.880Z';
+          const uploadStates = new Set(['AWAITING_UPLOAD', 'PROCESSING', 'FAILED', 'COMPLETE']);
+          const processingStates = new Set(['PROCESSING', 'FAILED', 'INVALID', 'VALID']);
+
+          function timestamp(value, code, nullable = false) {
+            if (nullable && value == null) return null;
+            need(typeof value === 'string' &&
+                /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(value) &&
+                Number.isFinite(Date.parse(value)), code);
+            return new Date(value).toISOString();
+          }
+
+          function detailSummary(state, key) {
+            const detail = state[key] ?? [];
+            need(Array.isArray(detail) && detail.length <= 500, 'UPLOAD_STATE_DETAILS_UNKNOWN');
+            for (const item of detail) need(item && typeof item === 'object' && !Array.isArray(item), 'UPLOAD_STATE_DETAILS_UNKNOWN');
+            const codes = detail.map(item => item.code).filter(code => typeof code === 'string' && /^[A-Za-z0-9_.-]{1,100}$/.test(code));
+            return { count: detail.length, codes: [...new Set(codes)].sort() };
+          }
+
+          function belongsTo(row, name, type) {
+            const id = row.relationships?.[name]?.data;
+            if (id == null) return null;
+            need(id?.type === type && uuid.test(id.id), 'UNKNOWN_BUILD_UPLOAD_RELATION');
+            return id.id;
+          }
+
+          function keepReview(confirmed) {
+            need(confirmed.version.id === expectedReviewVersionId && confirmed.buildId === protectedBuildId &&
+                confirmed.state === expectedReviewState, 'PROTECTED_REVIEW_VERSION_BUILD_OR_STATE_CHANGED');
+            return { version: protectedVersion, id: confirmed.version.id,
+              build_number: 50, build_id: confirmed.buildId, state: confirmed.state };
+          }
+
+          async function readTransport(client, now = () => new Date()) {
+            const buildPath = '/v1/builds';
+            const uploadPath = appPath + '/buildUploads';
+            const buildsFilter = { 'filter[app]': appId, 'filter[version]': buildNumber };
+            const uploadsFilter = { 'filter[platform]': 'IOS',
+              'filter[cfBundleShortVersionString]': marketingVersion, 'filter[cfBundleVersion]': buildNumber };
+            const reader = Object.freeze({
+              request(method, href) {
+                need(method === 'GET', 'READ_ONLY_GET_REQUIRED');
+                const url = new URL(href);
+                const filters = url.pathname === buildPath ? buildsFilter :
+                  url.pathname === uploadPath ? uploadsFilter : null;
+                if (filters) for (const [key, value] of Object.entries(filters)) {
+                  const actual = url.searchParams.getAll(key);
+                  need(actual.length === 1 && actual[0] === value, 'PAGINATION_FILTER_SCOPE');
+                }
+                return client.request(method, href);
               },
-              'manageAppVersionAndBuildNumber': False,
-              'uploadSymbols': True,
-              'stripSwiftSymbols': True,
+            });
+            const protectedReview = keepReview(await readProtectedReview(reader));
+            const buildRecords = new Map();
+            const uploadRecords = new Map();
+            await Promise.all([
+              pages(reader, route(buildPath, {
+                ...buildsFilter, include: 'preReleaseVersion',
+                'fields[builds]': 'version,uploadedDate,expired,processingState,buildAudienceType,preReleaseVersion,buildUpload',
+                'fields[preReleaseVersions]': 'version,platform', limit: '100',
+              }), buildPath, 'builds', (row, included) => {
+                const matchId = row.relationships?.preReleaseVersion?.data?.id;
+                need(typeof matchId === 'string' && Array.isArray(included) &&
+                    row.attributes.version === buildNumber, 'BUILD_VERSION_UNKNOWN');
+                const prereleases = included.filter(r => r.type === 'preReleaseVersions' && r.id === matchId);
+                need(prereleases.length === 1 && typeof prereleases[0].attributes?.version === 'string' &&
+                    typeof prereleases[0].attributes?.platform === 'string', 'BUILD_VERSION_UNKNOWN');
+                const prerelease = prereleases[0].attributes;
+                if (prerelease.platform !== 'IOS' || prerelease.version !== marketingVersion) return;
+                const { uploadedDate, expired, processingState, buildAudienceType } = row.attributes;
+                need(uuid.test(row.id) && !buildRecords.has(row.id) && typeof expired === 'boolean' &&
+                    processingStates.has(processingState) &&
+                    (buildAudienceType == null || /^[A-Z][A-Z_]{2,79}$/.test(buildAudienceType)), 'TARGET_BUILD_RECORD_UNKNOWN');
+                buildRecords.set(row.id, {
+                  build_id: row.id, uploaded_utc: timestamp(uploadedDate, 'TARGET_BUILD_UPLOAD_DATE_UNKNOWN', true),
+                  processing_state: processingState, expired, audience_type: buildAudienceType ?? null,
+                  transport_upload_id: belongsTo(row, 'buildUpload', 'buildUploads'),
+                });
+              }),
+              pages(reader, route(uploadPath, {
+                ...uploadsFilter, include: 'build',
+                'fields[buildUploads]': 'platform,cfBundleShortVersionString,cfBundleVersion,state,createdDate,uploadedDate,build',
+                'fields[builds]': 'version', limit: '100',
+              }), uploadPath, 'buildUploads', row => {
+                const attrs = row.attributes;
+                need(uuid.test(row.id) && !uploadRecords.has(row.id) && attrs.platform === 'IOS' &&
+                    attrs.cfBundleShortVersionString === marketingVersion && attrs.cfBundleVersion === buildNumber &&
+                    typeof attrs.state === 'object' && attrs.state !== null && uploadStates.has(attrs.state.state),
+                'TARGET_TRANSPORT_RECORD_UNKNOWN');
+                const created = timestamp(attrs.createdDate, 'TARGET_TRANSPORT_CREATED_DATE_UNKNOWN');
+                const uploaded = timestamp(attrs.uploadedDate, 'TARGET_TRANSPORT_UPLOAD_DATE_UNKNOWN', true);
+                uploadRecords.set(row.id, {
+                  upload_id: row.id, state: attrs.state.state, created_utc: created, uploaded_utc: uploaded,
+                  created_between_ci_validation_and_collision: created >= validationStepStartedUtc && created <= collisionUtc,
+                  associated_build_id: belongsTo(row, 'build', 'builds'),
+                  errors: detailSummary(attrs.state, 'errors'), warnings: detailSummary(attrs.state, 'warnings'),
+                  infos: detailSummary(attrs.state, 'infos'),
+                });
+              }),
+            ]);
+            keepReview(await readProtectedReview(reader));
+            const receipt = {
+              type: 'BIL_IOS51_ASC_TRANSPORT_COLLISION_OBSERVATION',
+              app_id: appId, bundle_id: bundleId, version: marketingVersion, build: Number(buildNumber),
+              observed_utc: now().toISOString(), protected_review: protectedReview, read_only_get: true,
+              candidate_signing_run: 46932789496, candidate_signing_job: 143646080801,
+              ci_preflight_pass_utc: preflightPassUtc, ci_validation_step_started_utc: validationStepStartedUtc,
+              ci_transport_collision_utc: collisionUtc,
+              builds: [...buildRecords.values()].sort((x, y) => x.build_id.localeCompare(y.build_id)),
+              transport_records: [...uploadRecords.values()].sort((x, y) => x.upload_id.localeCompare(y.upload_id)),
+              artifact_ownership_inferred: false, private_tester_assignment_verified: false,
+            };
+            return { ...receipt, official_readback_sha256: stableReceiptDigest(receipt) };
           }
-          with pathlib.Path(output_path).open('wb') as handle:
-              plistlib.dump(options, handle, sort_keys=True)
-          PY
-          plutil -lint "$EXPORT_OPTIONS"
 
-          # Do not invoke `xcodebuild -showBuildSettings` here. Immediately
-          # before this step the deferred-plugin graph is intentionally
-          # sanitized; Xcode 26 aborts while resolving that transient graph.
-          # `flutter build ipa` regenerates the graph in the next step and is
-          # the authoritative resolved-settings and signing gate.
-          grep -Fqx 'CODE_SIGN_STYLE = Manual' ios/Flutter/Release.xcconfig
-          grep -Fqx 'CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Distribution' ios/Flutter/Release.xcconfig
-          grep -Fqx "DEVELOPMENT_TEAM = $APPLE_TEAM_ID" ios/Flutter/Release.xcconfig
-          grep -Fqx "PROVISIONING_PROFILE_SPECIFIER = $PROFILE_NAME" ios/Flutter/Release.xcconfig
-          grep -Fqx "PROVISIONING_PROFILE = $PROFILE_UUID" ios/Flutter/Release.xcconfig
-          test "$(/usr/libexec/PlistBuddy -c 'Print :signingStyle' "$EXPORT_OPTIONS")" = 'manual'
-          test "$(/usr/libexec/PlistBuddy -c 'Print :teamID' "$EXPORT_OPTIONS")" = "$APPLE_TEAM_ID"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :provisioningProfiles:com.bilhealth.bodyintelligencelog' "$EXPORT_OPTIONS")" = "$PROFILE_UUID"
-          printf '%s\n' 'IOS_MANUAL_DISTRIBUTION_SIGNING_GATE=PASS'
+          function otherGroupHasNoAutomaticAccess(attributes) {
+            const internal = attributes?.isInternalGroup;
+            const automatic = attributes?.hasAccessToAllBuilds;
+            return (internal === true || internal === false) &&
+                (automatic === false || (internal === false && automatic === null));
+          }
 
-      - name: Build signed archive
+          async function linkageIds(client, path, type) {
+            const ids = new Set();
+            await pages(client, route(path, { limit: '200' }), path, type, ({ id }) => {
+              need(uuid.test(id) && !ids.has(id), 'INCOMPLETE_OR_DUPLICATE_LINKAGE');
+              ids.add(id);
+            }, false);
+            return [...ids].sort();
+          }
+
+          async function snapshot(client, approved) {
+            const review = await readProtectedReview(client);
+            need(review.version.id === approved.reviewVersionId && review.state === approved.reviewState &&
+                review.buildId === protectedBuildId, 'PROTECTED_REVIEW_CHANGED');
+
+            const buildPath = '/v1/builds';
+            const matches = [];
+            const otherIds = new Set();
+            await pages(client, route(buildPath, {
+              'filter[app]': appId, 'filter[version]': buildNumber, include: 'preReleaseVersion', limit: '100',
+            }), buildPath, 'builds', (candidate, included) => {
+              need(uuid.test(candidate.id) && !otherIds.has(candidate.id) && candidate.attributes.version === buildNumber &&
+                  Array.isArray(included), 'BUILD_INVENTORY_AMBIGUOUS');
+              otherIds.add(candidate.id);
+              const versionId = candidate.relationships?.preReleaseVersion?.data?.id;
+              const release = included.filter(row => row.type === 'preReleaseVersions' && row.id === versionId);
+              need(typeof versionId === 'string' && release.length === 1 &&
+                  typeof release[0].attributes?.platform === 'string' &&
+                  typeof release[0].attributes?.version === 'string', 'BUILD_VERSION_UNKNOWN');
+              if (release[0].attributes.platform === 'IOS' && release[0].attributes.version === marketingVersion) matches.push(candidate);
+            });
+            need(matches.length === 1 && matches[0].id === approved.appleBuildId, 'EXACT_PROCESSED_BUILD_NOT_UNIQUE');
+            const build = matches[0];
+            const uploadedAt = Date.parse(build.attributes.uploadedDate);
+            need(build.attributes.processingState === 'VALID' && build.attributes.expired === false &&
+                build.attributes.buildAudienceType === 'APP_STORE_ELIGIBLE' &&
+                Number.isFinite(uploadedAt) && uploadedAt >= approved.start && uploadedAt <= approved.end,
+            'BUILD_UNPROCESSED_INELIGIBLE_OR_WRONG_UPLOAD_WINDOW');
+
+            const detailPath = buildPath + '/' + build.id + '/buildBetaDetail';
+            const detail = await client.request('GET', samePath(detailPath, detailPath));
+            need(detail?.data?.type === 'buildBetaDetails' &&
+                ['READY_FOR_BETA_TESTING', 'IN_BETA_TESTING'].includes(detail.data.attributes?.internalBuildState),
+            'BUILD_NOT_READY_FOR_INTERNAL_TESTING');
+            const direct = await linkageIds(client, buildPath + '/' + build.id + '/relationships/individualTesters', 'betaTesters');
+            need(direct.length === 0, 'DIRECT_BUILD_TESTER_FOUND');
+
+            const groups = new Map();
+            await pages(client, route(betaGroupsPath, {
+              'fields[betaGroups]': 'name,isInternalGroup,hasAccessToAllBuilds', limit: '200',
+            }), betaGroupsPath, 'betaGroups', ({ id, attributes }) => {
+              need(uuid.test(id) && !groups.has(id) && typeof attributes.name === 'string' && attributes.name.length,
+              'GROUP_INVENTORY_AMBIGUOUS');
+              if (id === qaGroupId || attributes.name === qaGroupName) {
+                need(id === qaGroupId && attributes.name === qaGroupName && attributes.isInternalGroup === true &&
+                    typeof attributes.hasAccessToAllBuilds === 'boolean', 'EXACT_INTERNAL_QA_GROUP_CHANGED');
+              } else {
+                need(otherGroupHasNoAutomaticAccess(attributes), 'OTHER_GROUP_AUTO_ACCESS_OR_UNKNOWN');
+              }
+              groups.set(id, { id, internal: attributes.isInternalGroup, automatic: attributes.hasAccessToAllBuilds });
+            });
+            need(groups.has(qaGroupId), 'EXACT_INTERNAL_QA_GROUP_MISSING');
+
+            const listings = [];
+            for (const group of [...groups.values()].sort((a, b) => a.id < b.id ? -1 : 1)) {
+              const ids = await linkageIds(client, '/v1/betaGroups/' + group.id + '/relationships/builds', 'builds');
+              need(group.id === qaGroupId || !ids.includes(build.id), 'BUILD_ALREADY_IN_OTHER_GROUP');
+              listings.push({ ...group, builds: ids });
+            }
+            return { buildId: build.id, uploadedAt, reviewVersionId: review.version.id, reviewState: review.state, listings };
+          }
+
+          const signingRun = 46959907753;
+          const signingJob = 143744674495;
+          const signingController = '0cd682665e98fc8369019ec726c51df776f1b560';
+          const signingWorkflowSha = '72d544c4c4f44a6625088dbfbed9b5ffe7d5e0888f6483b24c59c79495bef5c6';
+          const staleReservation = '75872a44-3fc6-43a1-a7d4-2a5c37938f19';
+          const accepted = {"schema":"bil.ios51.official-guarded-clean-upload.v1","signing_run":46959907753,"signing_job":143744674495,"controller":"0cd682665e98fc8369019ec726c51df776f1b560","workflow_sha256":"72d544c4c4f44a6625088dbfbed9b5ffe7d5e0888f6483b24c59c79495bef5c6","source":"6068ac932376da07c15a9589d08a75a1a788e4b8","attempt":1,"upload_step_conclusion":"success","vacancy_marker":"BIL_ASC_STALE_RESERVATION_CLEARED","removed_upload_id":"75872a44-3fc6-43a1-a7d4-2a5c37938f19","vacancy_confirmed":true,"upload_marker":"BIL_ASC_ORIGINAL_IPA_UPLOAD=ACCEPTED","review_after_marker":"BIL_ASC_AFTER=PASS","vacancy_utc":"2026-12-02T20:33:06.251923Z","upload_accepted_utc":"2026-12-02T20:34:09.911418Z","review_verified_utc":"2026-12-02T20:34:11.237189Z","ipa_sha256":"104f4fa507aa2ece160c24f579b26ba72acdc59e0685d573f7cb14806f57682e","ipa_bytes":140236974,"protected_review_build_id":"21c017d5-2f6b-4191-9cdb-daf28e5e2f37","protected_review_state":"WAITING_FOR_REVIEW","qa_group_id":"e1282b4b-d51a-4c6e-bcd1-91ef3490b0c4","evidence_sha256":"93fc42728eee639bcda2ed65a27862ea174a1c7cfa3069113bccf9d72f804236"};
+          const betaGroupsPath = appPath + '/betaGroups';
+
+          function trustedAcceptance(evidence) {
+            const hex = /^[a-f0-9]{64}$/;
+            const start = Date.parse(evidence?.vacancy_utc);
+            const end = Date.parse(evidence?.upload_accepted_utc);
+            need(evidence?.signing_run === signingRun && evidence.signing_job === signingJob &&
+              evidence.controller === signingController && evidence.workflow_sha256 === signingWorkflowSha &&
+              evidence.attempt === 1 && evidence.upload_step_conclusion === 'success' &&
+              evidence.vacancy_marker === 'BIL_ASC_STALE_RESERVATION_CLEARED' &&
+              evidence.removed_upload_id === staleReservation && evidence.vacancy_confirmed === true &&
+              evidence.upload_marker === 'BIL_ASC_ORIGINAL_IPA_UPLOAD=ACCEPTED' &&
+              evidence.review_after_marker === 'BIL_ASC_AFTER=PASS' &&
+              hex.test(evidence.ipa_sha256 ?? '') && hex.test(evidence.evidence_sha256 ?? '') &&
+              Number.isFinite(start) && Number.isFinite(end) && start < end,
+            'EXACT_SIGNER_VACANCY_AND_UPLOAD_EVIDENCE_REQUIRED');
+            return { start, end, ipaSha: evidence.ipa_sha256, proofSha: evidence.evidence_sha256 };
+          }
+
+          export function candidateReadback(observation, window) {
+            const transports = observation.transport_records;
+            const builds = observation.builds;
+            need(Array.isArray(transports) && transports.length <= 1 &&
+              Array.isArray(builds) && builds.length <= 1 &&
+              transports.every(t => t.upload_id !== staleReservation && uuid.test(t.upload_id)),
+            'EXACT_BUILD_AND_NEW_TRANSPORT_REQUIRED');
+            if (transports.length === 0) return { status: 'AWAITING_APPLE_TRANSPORT_READBACK' };
+            const upload = transports[0];
+            const created = Date.parse(upload.created_utc);
+            need(Number.isFinite(created) && created >= window.start - 1500 && created <= window.end + 1500,
+              'UNEXPECTED_TRANSPORT_CREATION_WINDOW');
+            if (upload.state === 'FAILED') return { status: 'APPLE_TRANSPORT_FAILED', upload };
+            if (upload.state !== 'COMPLETE' || builds.length === 0) {
+              return { status: 'APPLE_PUBLISH_PROCESSING', upload };
+            }
+            const build = builds[0];
+            need(uuid.test(build.build_id) && build.build_id !== protectedBuildId &&
+              upload.associated_build_id === build.build_id &&
+              (!build.transport_upload_id || build.transport_upload_id === upload.upload_id),
+            'PROCESSED_BUILD_AND_TRANSPORT_LINK_MISMATCH');
+            const when = Date.parse(build.uploaded_utc);
+            need(Number.isFinite(when) && when >= window.start && when <= window.end && build.expired === false,
+              'CANDIDATE_UPLOAD_WINDOW_OR_EXPIRATION_MISMATCH');
+            if (['FAILED', 'INVALID'].includes(build.processing_state)) return { status: 'APPLE_BUILD_FAILED', upload, build };
+            if (build.processing_state !== 'VALID') return { status: 'APPLE_BUILD_PROCESSING', upload, build };
+            need(build.audience_type === 'APP_STORE_ELIGIBLE', 'STANDARD_TESTFLIGHT_AUDIENCE_REQUIRED');
+            return { status: 'APPLE_PROCESSED_BUILD_VALID', upload, build };
+          }
+
+          function groupReader(client, buildId) {
+            const buildPath = '/v1/builds';
+            const exact = new Set([appPath, appPath + '/appStoreVersions', betaGroupsPath, buildPath,
+              buildPath + '/' + buildId + '/buildBetaDetail',
+              buildPath + '/' + buildId + '/relationships/individualTesters']);
+            return {
+              request(method, resource) {
+                need(method === 'GET', 'OFFICIAL_APPLE_GET_ONLY');
+                const url = new URL(resource);
+                const matching = /^\/v1\/betaGroups\/([^/]+)\/relationships\/builds$/.exec(url.pathname);
+                need(exact.has(url.pathname) || (matching && uuid.test(matching[1])), 'APPLE_READBACK_PATH_SCOPE');
+                if (url.pathname === buildPath) {
+                  const ids = url.searchParams.getAll('filter[app]');
+                  const versions = url.searchParams.getAll('filter[version]');
+                  need(ids.length === 1 && ids[0] === appId && versions.length === 1 &&
+                    versions[0] === buildNumber, 'APPLE_BUILD_QUERY_SCOPE');
+                }
+                return client.request('GET', samePath(url.href, url.pathname));
+              },
+            };
+          }
+
+          export async function probe(client) {
+            const binding = trustedAcceptance(accepted);
+            let status;
+            for (const delay of [0, 12000, 22000, 35000, 45000]) {
+              if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+              const source = await readTransport(client);
+              status = candidateReadback(source, binding);
+              if (status.status.endsWith('_FAILED')) break;
+              if (status.status !== 'APPLE_PROCESSED_BUILD_VALID') continue;
+              const selected = status.build.build_id;
+              const read = groupReader(client, selected);
+              const detailsPath = '/v1/builds/' + selected + '/buildBetaDetail';
+              const details = await read.request('GET', samePath(detailsPath, detailsPath));
+              const betaState = details?.data?.attributes?.internalBuildState;
+              need(details?.data?.type === 'buildBetaDetails' && typeof betaState === 'string' &&
+                 /^[A-Z_]{3,70}$/.test(betaState), 'APPLE_BETA_READINESS_UNKNOWN');
+              status = { ...status, status: 'APPLE_STANDARD_BUILD_AWAITING_INTERNAL_READINESS', internal_beta_state: betaState };
+              if (!['READY_FOR_BETA_TESTING', 'IN_BETA_TESTING'].includes(betaState)) continue;
+              const approved = { appleBuildId: selected, start: binding.start, end: binding.end,
+                reviewVersionId: expectedReviewVersionId, reviewState: expectedReviewState };
+              const access = await snapshot(read, approved);
+              const qa = access.listings.find(group => group.id === qaGroupId);
+              need(qa?.internal === true && qa.automatic === false, 'EXACT_QA_GROUP_MUST_REMAIN_MANUAL');
+              status = { ...status, status: qa.builds.includes(selected) ?
+                'EXACT_BUILD_ALREADY_IN_MANUAL_INTERNAL_QA' : 'READY_FOR_MANUAL_INTERNAL_QA_ASSIGNMENT',
+                qa_group_id: qaGroupId, qa_already_has_build: qa.builds.includes(selected),
+                other_group_build_memberships: 0, individual_direct_testers: 0,
+                protected_review_version_id: access.reviewVersionId, protected_review_build_id: protectedBuildId,
+                protected_review_state: access.reviewState };
+              break;
+            }
+            const receipt = { ...status, observation_run_signing_source: signingRun, signer_workflow_sha256: signingWorkflowSha,
+              official_signing_evidence_sha256: binding.proofSha, ipa_sha256: binding.ipaSha,
+              app_id: appId, version: marketingVersion, build_number: Number(buildNumber),
+              protected_review_version_id: expectedReviewVersionId, protected_review_build_id: protectedBuildId,
+              protected_review_state: expectedReviewState, written_to_apple: false, observed_utc: new Date().toISOString() };
+            return { ...receipt, official_readback_sha256: stableReceiptDigest(receipt) };
+          }
+
+          function makeClient(env) {
+            need(env.NODE_TLS_REJECT_UNAUTHORIZED !== '0', 'TLS_REQUIRED');
+            need(/^[A-Z0-9]+$/.test(env.ASC_KEY_ID ?? '') && uuid.test(env.ASC_ISSUER_ID ?? ''),
+            'EXISTING_ASC_AUTH_REQUIRED');
+            const value = env.ASC_PRIVATE_KEY_BASE64;
+            const path = env.ASC_PRIVATE_KEY_PATH;
+            need(Boolean(value) !== Boolean(path), 'EXISTING_ASC_AUTH_REQUIRED');
+            if (path) return clientFromEnvironment();
+            need(value.length <= 16384 && /^[A-Za-z0-9+/]+={0,2}$/.test(value), 'EXISTING_ASC_AUTH_REQUIRED');
+            const raw = Buffer.from(value, 'base64');
+            const privateKey = raw.toString('utf8');
+            need(raw.toString('base64') === value && privateKey.startsWith('-----BEGIN PRIVATE KEY-----'),
+            'EXISTING_ASC_AUTH_REQUIRED');
+            delete env.ASC_PRIVATE_KEY_BASE64;
+            raw.fill(0);
+            return new AscClient({ keyId: env.ASC_KEY_ID, issuerId: env.ASC_ISSUER_ID, privateKey });
+          }
+
+          async function main() {
+            const args = process.argv.slice(2);
+            need((args.length === 1 && args[0] === '--stdout') || (args.length === 2 && args[0] === '--output'),
+            'OUTPUT_ARGUMENT_REQUIRED');
+            const timer = setTimeout(() => {
+              process.stderr.write('ASC_READ_ONLY_FAILED=TIMEOUT\n');
+              process.exit(1);
+            }, 180000);
+            try {
+              const client = makeClient(process.env);
+              const receipt = await probe(client);
+              const bytes = JSON.stringify(receipt, null, 2) + '\n';
+              if (args[0] === '--stdout') process.stdout.write(bytes);
+              else writeFileSync(args[1], bytes, { flag: 'wx', mode: 0o600 });
+            } finally {
+              clearTimeout(timer);
+            }
+          }
+
+          if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+            main().catch(error => {
+              const code = error instanceof CheckFailed ? error.message : 'OFFICIAL_GET_OR_OUTPUT_FAILED';
+              process.stderr.write('ASC_READ_ONLY_FAILED=' + code + '\n');
+              process.exitCode = 1;
+            });
+          }
+          JS_FROZEN
+          printf '%s  %s\n' '80d7b6c1ee2e7e189d8b5e0b3ee04d5fac4840af5594d421cd174b441331b786' "$run_area/asc_transport_probe.mjs" | sha256sum --check --status
+          printf 'BIL_ASC_READ_ONLY_HELPER=%s\n' "$run_area/asc_transport_probe.mjs" >> "$GITHUB_ENV"
+      - name: Read only the reviewed Apple App Store Connect endpoints
+        shell: bash
         env:
-          BUILD_NUMBER: '38'
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          BIL_ADMOB_IOS_APP_ID: ca-app-pub-9688223318643509~4090504347
-        shell: bash
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_PRIVATE_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY_BASE64 }}
         run: |
           set -euo pipefail
-          flutter build ipa --release --no-pub \
-            --target lib/main.dart \
-            --export-options-plist "$RUNNER_TEMP/BIL-export-options.plist" \
-            --build-number "$BUILD_NUMBER" \
-            --dart-define=BIL_ENVIRONMENT=production \
-            --dart-define=BIL_MOBILE_INTEGRITY_REQUIRED=true \
-            --dart-define=BIL_SMART_PLAN_CLOUD_ENABLED=true --dart-define=BIL_PAYMENTS_ENABLED=true \
-            --dart-define=BIL_TERMS_URL=https://www.bilhealth.com/terms \
-            --dart-define=BIL_PRIVACY_URL=https://www.bilhealth.com/privacy \
-            --dart-define=BIL_MEAL_VISION_ENDPOINT=https://tgmanzhqulksykhslrzb.supabase.co/functions/v1/analyze-meal \
-            --dart-define=BIL_WELLNESS_MANIFEST_URL=https://workouts.bilhealth.com/v2/manifest/wellness-workouts-v2-af6082ff28856f9154216067f16fe6a7147548c9a29f8e205b43bb81bc34efe8.json \
-            --dart-define=BIL_RECIPE_IMAGE_DELIVERY_ENABLED=true \
-            --dart-define=BIL_FACEBOOK_LOGIN_ENABLED=true \
-            --dart-define=BIL_FACEBOOK_LOGIN_READY=true \
-            --dart-define=BIL_PUSH_ENABLED=true \
-            --dart-define=BIL_PUSH_PROVIDER_READY=true \
-            --dart-define=BIL_ADS_ENABLED=true \
-            --dart-define=BIL_AD_PROVIDER_READY=true \
-            --dart-define=BIL_ADMOB_PUBLISHER_ID=pub-9688223318643509 \
-            --dart-define=BIL_ADMOB_ANDROID_APP_ID=ca-app-pub-9688223318643509~2357875410 \
-            --dart-define=BIL_ADMOB_ANDROID_BANNER_ID=ca-app-pub-9688223318643509/9430375211 \
-            --dart-define=BIL_ADMOB_IOS_APP_ID=ca-app-pub-9688223318643509~4090504347 \
-            --dart-define=BIL_ADMOB_IOS_BANNER_ID=ca-app-pub-9688223318643509/6445204944 \
-            --dart-define=BIL_ENABLE_CATALOG_TEST_ACCESS=false
-
-      - name: Verify regenerated iOS production AdMob plugin graph
-        shell: bash
-        run: |
-          set -euo pipefail
-          grep -Fq 'google_mobile_ads' .flutter-plugins-dependencies
-          grep -Fq 'FLTGoogleMobileAdsPlugin' ios/Runner/GeneratedPluginRegistrant.m
-          printf '%s\n' 'ADMOB_IOS_NATIVE_SDK_GRAPH_GATE=PASS' \
-            | tee BIL-ios-production-admob-plugin-graph.txt
-
-      - name: Capture signed IPA evidence
-        shell: bash
-        env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          BUILD_NUMBER: '38'
-        run: |
-          set -euo pipefail
-          IPA="$(find build/ios/ipa -maxdepth 1 -name '*.ipa' -print -quit)"
-          test -s "$IPA"
-
-          SIGNED_IPA_DIR="$(mktemp -d "$RUNNER_TEMP/bil-final-signed-ipa.XXXXXX")"
-          unzip -qq "$IPA" -d "$SIGNED_IPA_DIR"
-          SIGNED_APP_COUNT="$(find "$SIGNED_IPA_DIR/Payload" \
-            -mindepth 1 -maxdepth 1 -type d -name '*.app' | wc -l | tr -d '[:space:]')"
-          test "$SIGNED_APP_COUNT" = 1 || {
-            echo "Expected exactly one application in final IPA Payload; found $SIGNED_APP_COUNT." >&2
-            exit 1
-          }
-          SIGNED_APP="$(find "$SIGNED_IPA_DIR/Payload" \
-            -mindepth 1 -maxdepth 1 -type d -name '*.app' -print -quit)"
-          test -d "$SIGNED_APP"
-
-          BIL_ADMOB_PRODUCTION_READY=true \
-          BIL_ADMOB_PUBLISHER_ID=pub-9688223318643509 \
-          BIL_ADMOB_ANDROID_APP_ID=ca-app-pub-9688223318643509~2357875410 \
-          BIL_ADMOB_ANDROID_BANNER_ID=ca-app-pub-9688223318643509/9430375211 \
-          BIL_ADMOB_IOS_APP_ID=ca-app-pub-9688223318643509~4090504347 \
-          BIL_ADMOB_IOS_BANNER_ID=ca-app-pub-9688223318643509/6445204944 \
-          python3 tool/release/validate_admob_production_configuration.py \
-            --ios-info-plist "$SIGNED_APP/Info.plist" \
-            | tee BIL-ios-production-admob.txt
-
-          codesign --verify --deep --strict --verbose=4 "$SIGNED_APP" \
-            2>&1 | tee BIL-ios-codesign-verify.txt
-          printf '%s\n' 'SIGNED_IPA_CODESIGN_GATE=PASS' \
-            | tee -a BIL-ios-codesign-verify.txt
-          codesign -dv --verbose=4 "$SIGNED_APP" 2> BIL-ios-codesign.txt
-          codesign --display --entitlements - --xml \
-            "$SIGNED_APP" \
-            | plutil -convert xml1 -o BIL-ios-entitlements.plist -
-          test -s BIL-ios-entitlements.plist
-
-          EMBEDDED_PROFILE="$SIGNED_APP/embedded.mobileprovision"
-          test -s "$EMBEDDED_PROFILE" || {
-            echo 'Final IPA app has no embedded provisioning profile.' >&2
-            exit 1
-          }
-          security cms -D -i "$EMBEDDED_PROFILE" \
-            > BIL-ios-embedded-profile.plist
-          plutil -lint BIL-ios-embedded-profile.plist
-          python3 tool/release/verify_signed_ios_entitlements.py \
-            --entitlements BIL-ios-entitlements.plist \
-            --embedded-profile BIL-ios-embedded-profile.plist \
-            --team-id "$APPLE_TEAM_ID" \
-            --bundle-id com.bilhealth.bodyintelligencelog
-          python3 -m unittest discover -s tool/release \
-            -p test_verify_final_artifact_identity.py -v
-          python3 tool/release/verify_final_artifact_identity.py \
-            --ipa "$IPA" \
-            --package com.bilhealth.bodyintelligencelog \
-            --version 1.0.0 --build "$BUILD_NUMBER" \
-            --output BIL-ios-final-artifact-inventory.json
-          python3 tool/release/verify_ios_app_icon.py --ipa "$IPA" --output BIL-ios-final-icon-inventory.json
-          shasum -a 256 "$IPA" | tee BIL-ios-ipa.sha256
-          stat -f '%z' "$IPA" | tee BIL-ios-ipa.size
-          git rev-parse HEAD | tee BIL-source-head.txt
-          printf '%s\n' "BUILD_NUMBER=$BUILD_NUMBER" > BIL-build-number.txt
-
-      - name: Reject forbidden bundled crypto implementations in signed IPA
-        shell: bash
-        run: |
-          set -euo pipefail
-          IPA="$(find build/ios/ipa -maxdepth 1 -name '*.ipa' -print -quit)"
-          SCAN_DIR="$RUNNER_TEMP/bil-ios-crypto-scan"
-          rm -rf "$SCAN_DIR"
-          mkdir -p "$SCAN_DIR"
-          unzip -qq "$IPA" -d "$SCAN_DIR"
-          if find "$SCAN_DIR/Payload" -type f -perm -0111 \
-            -exec strings {} + 2>/dev/null \
-            | grep -Eiq 'pointycastle|PcAESEngine|PcPBKDF2KeyDerivator|PcHMac|GCMBlockCipher|ZipCrypto'; then
-            echo 'Forbidden non-OS crypto implementation marker found in signed IPA.' >&2
-            exit 1
-          fi
-          printf '%s\n' 'SIGNED_IPA_FORBIDDEN_CRYPTO_MARKERS=0' \
-            | tee BIL-ios-crypto-scan.txt
-
-      - name: Record code and physical-device gate boundary
-        shell: bash
-        run: |
-          printf '%s\n' \
-            'CODE_GATE=SIGNED_IPA_ARTIFACT_ONLY' \
-            'FACEBOOK_LOGIN_COMPILED_GATE=SUPABASE_BROWSER_OAUTH_SOURCE_PRESENT' \
-            'FACEBOOK_LOGIN_SIGNED_DEVICE_GATE=REQUIRED' \
-            'ADS_COMPILED_GATE=ENABLED_PRODUCTION' \
-            'ADMOB_IOS_PRODUCTION_CONFIGURATION_GATE=PASS' \
-            'ADMOB_IOS_UMP_CONFIGURATION_GATE=SOURCE_CONFIG_VALIDATED' \
-            'ADMOB_IOS_NATIVE_SDK_ARTIFACT_GATE=NOT_VERIFIED_IN_IPA_BY_THIS_JOB' \
-            'IOS_STARTUP_DEVICE_GATE=REQUIRED_AFTER_OWNER_INSTALL_OR_UPLOAD' \
-            'MOBILE_INTEGRITY_CLIENT_GATE=ENABLED' \
-            'MOBILE_INTEGRITY_BACKEND_GATE=OWNER_EVIDENCE_PRESENT_NOT_LIVE_VERIFIED' \
-            'PHYSICAL_DEVICE_GATE=REQUIRED' \
-            'PHYSICAL_DEVICE_SCOPE=Facebook OAuth browser flow and Supabase token exchange,App Attest JIT registration/assertion/replay denial,HealthKit,Apple Watch via HealthKit,fitness BLE,StoreKit sandbox,AdMob consent and served ad review' \
-            'TESTFLIGHT=NOT_RUN' \
-            > BIL-ios-gate-status.txt
-
-      - name: Generate signed IPA-only receipt after codesign and entitlements PASS
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$BIL_TESTED_SOURCE_SHA"
-          grep -Fq 'SIGNED_IPA_CODESIGN_GATE=PASS' BIL-ios-codesign-verify.txt
-          grep -Fq 'SIGNED_IPA_FORBIDDEN_CRYPTO_MARKERS=0' BIL-ios-crypto-scan.txt
-          test -s BIL-ios-final-artifact-inventory.json
-          test -s BIL-ios-entitlements.plist
-          test -s BIL-ios-embedded-profile.plist
-          test -s BIL-ios-ipa.sha256
-          python3 - <<'PY'
-          import hashlib,json,os,pathlib,subprocess
-          files=list(pathlib.Path('build/ios/ipa').glob('*.ipa'))
-          if len(files)!=1 or not files[0].is_file() or files[0].stat().st_size<=0:
-              raise SystemExit('Exactly one signed IPA required')
-          digest=hashlib.sha256(files[0].read_bytes()).hexdigest()
-          if pathlib.Path('BIL-ios-ipa.sha256').read_text().split()[0]!=digest:
-              raise SystemExit('IPA hash readback mismatch')
-          githead=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
-          if githead!=os.environ['BIL_TESTED_SOURCE_SHA']:
-              raise SystemExit('Built source differs from audited candidate')
-          native_status=('NOT_RERUN_OWNER_APPROVED_INTERNAL_PRIOR_EVIDENCE'
-              if os.environ['BIL_INTERNAL_TESTFLIGHT']=='true' else 'PASS')
-          if ('NATIVE_CRYPTO_RUNTIME_GATE='+native_status) not in pathlib.Path('BIL-ios-native-crypto-gate.txt').read_text():
-              raise SystemExit('Native runtime evidence scope mismatch')
-          pathlib.Path('BIL-ios-build-only-receipt.json').write_text(json.dumps({
-              'status':'SIGNED_IPA_BUILT_AND_LOCALLY_VERIFIED','source_sha':githead,
-              'workflow_sha':os.environ['GITHUB_SHA'],'build':38,
-              'validation_mode':os.environ['BIL_VALIDATION_MODE'],'public_release_approved':False,
-              'native_crypto_runtime_status':native_status,
-              'ipa_sha256':digest,'ipa_bytes':files[0].stat().st_size,
-              'testflight_upload':'NOT_RUN','app_store_connect':'NOT_RUN',
-              'production_deploy':'NOT_RUN','physical_device':'NOT_RUN',
-              'release_certification':'NOT_CLAIMED'
-          },indent=2)+'\n')
-          print('SIGNED_IPA_BUILD_ONLY_PASS; NO_TESTFLIGHT_UPLOAD')
-          PY
-
-      - name: Upload signed IPA and validation evidence
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: bil-ios38-signed-only-${{ github.run_id }}
-          if-no-files-found: error
-          retention-days: 14
-          path: |
-            build/ios/ipa/*.ipa
-            BIL-ios-codesign.txt
-            BIL-ios-codesign-verify.txt
-            BIL-ios-entitlements.plist
-            BIL-ios-final-artifact-inventory.json
-            BIL-ios-final-icon-inventory.json
-            BIL-ios-embedded-profile.plist
-            BIL-ios-ipa.sha256
-            BIL-ios-ipa.size
-            BIL-ios-crypto-scan.txt
-            BIL-ios-native-crypto-gate.txt
-            BIL-ios-production-admob-source.txt
-            BIL-ios-production-admob.txt
-            BIL-ios-production-admob-plugin-graph.txt
-            BIL-ios-gate-status.txt
-            BIL-build-number.txt
-            BIL-source-head.txt
-            BIL-ios-build-only-receipt.json
-            BIL-internal-testflight-authorization.json
-            BIL-apple-release-toolchain.txt
-            BIL-apple-release-toolchain.json
-
-      - name: Remove temporary Apple distribution profile and export options
-        if: always()
-        shell: bash
-        run: |
-          rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/BIL.mobileprovision"
-          rm -f "$RUNNER_TEMP/BIL-profile.plist" "$RUNNER_TEMP/BIL-export-options.plist"
+          node "$BIL_ASC_READ_ONLY_HELPER" --stdout
