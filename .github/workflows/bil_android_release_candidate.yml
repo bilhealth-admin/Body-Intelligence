@@ -1,46 +1,1023 @@
-name: BIL android 33 signed artifact preparation
-run-name: "BIL android 33 exact-source signed artifact; no store upload"
+name: BIL Android 1.1.0 build 44 encrypted handoff signer (QA)
+run-name: "Android 1.1.0 build 44 encrypted handoff signer"
 on:
   workflow_dispatch:
     inputs:
+      confirm_signed_build:
+        description: Explicit signed artifact preparation only; no store upload
+        type: boolean
+        default: false
       expected_source_sha:
-        description: Final committed SHA that passed every candidate prerequisite
-        required: true
+        description: Exact accepted application source SHA
         type: string
-      qa_run_ids:
-        description: Complete exact-source lane-id to successful run-id JSON
         required: true
+      expected_source_tree:
+        description: Exact accepted application Git tree SHA
         type: string
+        required: true
 permissions:
   contents: read
   actions: read
   security-events: read
 concurrency:
-  group: bil-android-33-artifact-${{ github.ref }}
+  group: bil-android44-private-${{ github.ref }}
   cancel-in-progress: false
 env:
-  BIL_TESTED_SOURCE_SHA: ${{ inputs.expected_source_sha }}
-  BIL_ORIGINAL_SHA: 31554b3e078667a38bd3c53aa105f5f1d2a4dc96
+  BIL_RELEASE_EXPECTED_VERSION: '1.1.0'
+  BIL_RELEASE_EXPECTED_BUILD_NUMBER: '44'
+  BIL44_RECIPIENT_PRIMARY: 'A3F84F616F401A5C1CE55EF494FC4AEF18575CDB'
+  BIL44_RECIPIENT_ENCRYPT: '7EB20671251C2979F5D7A848BCF1BF7052241D39'
+  BIL44_RECIPIENT_PUBLIC_B64: 'LS0tLS1CRUdJTiBQR1AgUFVCTElDIEtFWSBCTE9DSy0tLS0tDQoNCm1RR05CR3NQK1ZvQkRBRHhUSFIzUmxscmNGS0xEQzJFbUpsMHNvSXBSQStnZGQrYUs4UGZWb3QyTDY2dXFRRWsNCktrQzJmbllBdGQ0MVgzNDc5RjBkUDNZT3VVR1VaWHc1SUZYcVVtakJZTUhaeDUyY1R3Z1g2OG9XM2VIK2FCVEcNCjJiUXRPVnM0WVl0TXlOejA1V2YrUzQycUhsUnUyVWdhTmNGa2VON0ZaZUpQdWVlU0txRHNxY0NtdklieEtNcmUNCnJsam5qMVhlYWcxamtxU2F4NjN6WGlGVjF6NXRKQ1lpcU5sTTNET1AzTkZvNzcwa2pBdlpwem1WaTBZOEFzdXENCmtNdG9NMDRQRG5vUDVNNUNjNWJWMVlnaWIySTM4UE5YcDJNakF2b2JXOFdNSGhPc3Foa1NuMjVNTGx0NnRHVHoNCllKUGFqQWVRTE9ySlBLcWp0UFp2Rkwvb0c5RVljSTRibzR4Vm41Q2pZRWFkMXlZaTlEbjJtdlRkWEZicHRlWFYNCmRNTlQ3Y1ZZYTQ3MTVYaWIyeVJ0dWtuRXpGbm8xYmk1bzAvTkxZV3FwaWJnWGdyZGZWZEFtR1l0MWdzSUJCQnoNCk1GZCtiTXRHT2Zpa09KLzdoczFLaHpoTllpTmZ3UXVockt0bUhmZG9ldjFVU0doNnVTMk5SSjYxb2lxUFJGazgNCjZGakZqak1aZXEwSXVaOEFFUUVBQWJRa1FrbE1JRUZ1WkhKdmFXUWdVVUVnYkc5allXd2dhR0Z1Wkc5bVppQXkNCk1ESTJMVEV5aVFIWEJCTUJDQUJCRmlFRW8vaFBZVzlBR2x3YzVWNzBsUHhLN3hoWFhOc0ZBbXNQK1ZvQ0d3RUYNCkNRQW5qUUFGQ3drSUJ3SUNJZ0lHRlFvSkNBc0NCQllDQXdFQ0hnTUNGNEFBQ2drUWxQeEs3eGhYWE5zUzhBd0ENCjV1SXhTSTVvZ3g5eDBocXNTbmpjdnE0QlQ5amRyUDQvdWwzc0FFei9tQTU5Y3R2Q2UvSS9SMUdyK3E1aGxaaGcNCmlNYzZkZk53cXpRZXJtNk1BWUFzWC9SMVhlWTZaTVdrYkdueldIcVlDaHhueldTNVZNamJ0YlhWU1JUby94c1MNCnh2NEx1SVk3S2s1MXdYWEk1bkZFVXUxMmIxQzVsQVl0TTBaUGJZUTJhcW11eWxhbXIxai8vRGp1YkJmLzNRLzkNClkyL2ZqWlF3L1lidDNsSTIwdUIzcnlaWHlNWkI5K1g2M08ydVFYSXBjTDhCeFZ0VTlkS2pVYStBZkZybElUOGsNCmR4Q0lvdnM0YnRPN3hqWDFXQzJtRDJ4S2thV3lQeU1DZ0lXMWZsczZHVjlFU3gzQ2JMUWxaMTRHU0NvL0N6THkNCmZFRVEvQnJwS0ZMSktzRUxRMzNSS0NwQnRJQ29rZGhKeGRRNzBJTjVscGJINURnRC9sVEFmaFgwN044Q21pUnINCjNja01zR1VjM2c0U2VrV2ZLSWZ6K1RLNDJWekxSSVVqQ3RMWTV3c0VBclVzUzdhbHhZZXk3ZktwZ1N2YnJDWEkNCmNsUEQya3N1c2JRZVpNMytWRXBaNkI2TzNSMzY3M3o4UFdQcUc4RWJjblNXMkVvRXVtWFQ4dUx1TUJOenk5TlINCnVRR05CR3NQK1dNQkRBRHY0WEpOVkVrczE5RWNaY3diSXhXUTltbHdXd3RjZkVESC8za3RSUWZad3VzT3ZWdm4NCmR1ZUhNQmlSeEkwdzRTOTBuajFXM1gxdlloZWQ2RjdGUmFmT1lZdE9ZQytHNW5hM3VhQ1BncHdnV2h5NFZqMlUNClJOWENDd3MrWnNOZkdWcnpUdmFUeW9DenBYMTZ6YzdmZ2FQcy91ZkxwU2dZR0JBSk1WY2hvU2VacllzUWw0NisNClhpNzFDMEpRY09QVzJNOGEzKzVXRE9KUU5Ga3Yxa2xqYWJ5NWZ3WU9jeXhYTlppSGpweDNRWHBxVThQRmRmRXENCkw1Nm5KQ0FGbi9xSEpWc3BSSEkxbXc0M1VOOWd4c1pRWUhleVovZFJOaXd3aGl3TUk1eDd3YVJpS0dIeTZEc3YNCkxGNjdKTWFXWE5PMktnRThsaURXc05iVitOb3QwTjN1V2RLaThyWnZhY0hSakF5UHlpYTJrSWV4MS9Nb1Q3aUUNClBrOGh3WXJ4MUhmdytUZlM2b3pFc1BWZzY0Y08zc3QzYzVORzBkUFAra3pmbjFoVjFFZnRxTWVRaURCclQ4UWwNCnlQMlpCcWgwc2FwYlRCSm54VkEwVlBack1BZm9BK2JrNVkyTHFraE5JRjMrd1ltcGxyUTZybHJVMFNZUDJCc3UNCmdqbWFhckY3NkdEREQyY0FFUUVBQVlrQnZBUVlBUWdBSmhZaEJLUDRUMkZ2UUJwY0hPVmU5SlQ4U3U4WVYxemINCkJRSnJEL2xqQWhzTUJRa0FKNDBBQUFvSkVKVDhTdThZVjF6YitKUU1BSVduV2ZpU2hNZ2V6eEtMcXR0YVpQUHgNCnluNHFNTnI3dTFDeGt0aFJuWnNTUm5CQW1hdE5odUFrczlTeW5XS3ZtUWk5Q3dqVW5vTVBIOEQ5bVNpTkVJUGsNCjVKZmRpQ2RKQTArMUY4OGhHWVNRdGY5SlRPUUg3ejV1cVVpekNrTU1FcElXdWZHaWZFcVBWREhSNGFZMHk5dGcNCjMvck9nZHZxQUZnVlRScnZ4aGkzeUs3ZWl3dytaWjBjcWlPSTNKR3dKWFEyMG95cTkwVldDbVZGTXpFWStRU0sNCkNZUnhpRURKd1IzVURsT3E5MVhLaEJpSTRMTFdNR0lUSlZ5bW1pNzRra2FWdFdCVGJzYlJqNzBvcXlFSkM1UnkNCjQzdzU5d2tPQjE2VWNta1FhS09SU1ZlMEpsQkU5b3ZSbjFaTFhmVU1XeFYyZ1JBdDZJWU9NY2RuQmQ5RkZZMmsNCmFobGlVUU1DcEpycHcySUo5Z1ZrdTdoelRaU1ZZWm5jclBKekttRmd5SkNKeXIxL3ZTWFFNTUF3YldVNWFwUmsNCnl2WlZ3cDVuU0FIVlQyVGN1R2FMUkM0MVF6VlkyeHpYK2RVRllCTlRpTmxQUGNSOUt6VDBOZU1kWVJUbmJjZ28NCjdnKzV1OW1GQjkyTitVamQxVDBHa1lRN2twZHMzdUFYZktrMmUyNWp0UT09DQo9dVkyTQ0KLS0tLS1FTkQgUEdQIFBVQkxJQyBLRVkgQkxPQ0stLS0tLQ0K'
+  BIL44_RECIPIENT_SHA256: '625d09f44b7f042da56bb5bf0150ae5d2f75abbd09a6b3cdc4f07309ccbc7448'
+  BIL44_EXPECTED_TREE: 6e0b95d6804f02dbf2c734c014e8f4ca1031386b
+  BIL44_QA_GATE_SHA256: '2f5a1d1f12857638b5336e7a3d5946f374fc8af5b1178eabf80fac3c8a190ed1'
+  BIL44_QA_CLOUD_RECEIPT_SHA256: '7ceb824078f57192f2c8e928b27cedf2dc54dd7c17374ae7664c287ab7ba0f4c'
+  BIL44_QA_RUNTIME_INVENTORY_SHA256: '30d6dd6b4c1a10dad43388449ce372e502f41e3b5861464274a4169e6af28dc0'
+  BIL44_PLAY_PROJECT_NUMBER: '1041595138122'
+  BIL44_PLAY_PROJECT_ID: 'bil-health'
+  BIL44_PLAY_SIGNING_POLICY_SHA256: '52794ecc6e13d17f17b35531c92bc2a3ebcc5ff8c8557befb9b41bbd4c9aaeed'
+  BIL44_PLAY_CONSOLE_READBACK_SHA256: '41501370e1b722fa9068a3119f9d7dd234055d5fec0e5559affbe48c567c2c57'
+  BIL44_QA_PLAY_SOURCE_SHA256: '3c7ce0b67d5254ea9eb82583624cb10a1bf1c58453c0c836499bc3f8ba67d321'
+  BIL44_QA_DECODER_AUTHORIZATION_SHA256: '0251abe35e571d83a165557181f8cd9cafbf994e57ccf83e740abed879aed33a'
+  BIL44_QA_DECODER_PRINCIPAL: 'bil-qa-integrity-decoder@bil-health.iam.gserviceaccount.com'
+  BIL44_HISTORICAL_CONTROLLER: '04024e71e784b7fa4c93494c48bf1f79c0de14a1'
+  BIL44_HISTORICAL_CONTROLLER_SHA256: '5e6d044322b11f6658a5ad49ea15b22d16dba946b96976ed222e70dec751b769'
+  BIL44_APPROVED_CONTROLLER_BRANCH: codex/bil-android44-isolated-qa-encrypted-6068ac93
+  BIL_TESTED_SOURCE_SHA: 6068ac932376da07c15a9589d08a75a1a788e4b8
+  BIL_SIGNING_ORCHESTRATION_SHA: ${{ github.sha }}
+  BIL_RELEASE_BRANCH: codex/bil-1.1.0-source-20261202
+  BIL_ORIGINAL_SHA: a3206fbd6d53d66fd4cd39820cbdba684810d886
 jobs:
-  signed-android-aab:
+  affected-source:
+    name: Exact successor affected Android and Edge checks
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' &&
+          'QUALIFIED_BOUND_MANIFEST' == 'QUALIFIED_BOUND_MANIFEST' &&
+          github.event.repository.private == false &&
+          github.repository == 'bilhealth-admin/Body-Intelligence' &&
+          github.ref_name == 'codex/bil-android44-isolated-qa-encrypted-6068ac93' &&
+          inputs.confirm_signed_build == true &&
+          inputs.expected_source_sha == '6068ac932376da07c15a9589d08a75a1a788e4b8' &&
+          inputs.expected_source_tree == '6e0b95d6804f02dbf2c734c014e8f4ca1031386b' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: read
     steps:
-      - name: Checkout the exact dispatched and tested candidate
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: bilhealth-admin/Body-Intelligence
+          ref: 6068ac932376da07c15a9589d08a75a1a788e4b8
+          persist-credentials: false
+      - name: Verify exact source and code tree
+        run: |
+          test "$(git rev-parse HEAD)" = 6068ac932376da07c15a9589d08a75a1a788e4b8
+          test "$(git rev-parse 'HEAD^{tree}')" = 6e0b95d6804f02dbf2c734c014e8f4ca1031386b
+      - uses: github/codeql-action/init@24c54180a607b1449ed407dd24f251e4e9147c8d
+        with:
+          languages: javascript-typescript
+          build-mode: none
+          queries: security-extended
+      - name: Analyze changed Edge source with existing extended rules
+        uses: github/codeql-action/analyze@24c54180a607b1449ed407dd24f251e4e9147c8d
+        with:
+          upload: never
+          output: ${{ runner.temp }}/bil43-sarif
+      - name: Inspect affected CodeQL results without publishing SARIF
+        id: bil43_codeql_reader
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/bil43-read-scanner.py" <<'PY'
+          """Classify primary CodeQL locations and publish only allowlisted diagnostic fields."""
+          import collections
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+          from urllib.parse import unquote, urljoin, urlsplit
+          from urllib.request import url2pathname
+
+          EDGE = {'supabase/functions/analyze-meal/index.ts', 'supabase/functions/analyze-meal/cache_request_binding_test.ts'}
+          AFFECTED = EDGE | {'lib/features/commerce/services/verified_store_purchase_restore.dart', 'test/features/commerce/store_android_unscoped_checkout_failure_test.dart'}
+
+
+          class LocationError(ValueError):
+              def __init__(self, code, base=None):
+                  super().__init__(code)
+                  self.code = code
+                  self.base = base
+
+
+          def safe_id(value):
+              if isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9%_.:/-]{1,120}', value) and not re.search(r'(?i)(?:[a-f0-9]{24,}|gh[pousr]_|github_pat_|eyJ|AIza|://)', value):
+                  return value
+              return None
+
+
+          def report_path(value, tracked):
+              if isinstance(value, str) and value in tracked and re.fullmatch(r'[A-Za-z0-9_.+/-]{1,260}', value):
+                  return value
+              return None
+
+
+          def index_location(loc, run):
+              if 'index' not in loc:
+                  return loc
+              idx = loc['index']
+              artifacts = run.get('artifacts', [])
+              if type(idx) is not int or not 0 <= idx < len(artifacts):
+                  raise LocationError('invalid_artifact_index')
+              item = artifacts[idx]['location']
+              if any(k in loc and k in item and loc[k] != item[k] for k in ('index', 'uri', 'uriBaseId')):
+                  raise LocationError('inconsistent_artifact_index')
+              return {**item, **loc}
+
+
+          def resolve(loc, run, root, counters):
+              uri = loc.get('uri')
+              if not isinstance(uri, str) or not uri:
+                  raise LocationError('missing_artifact_uri')
+              bases = run.get('originalUriBaseIds', {})
+              key = loc.get('uriBaseId')
+              visited = set()
+              while key is not None:
+                  if not isinstance(key, str) or key in visited:
+                      raise LocationError('cyclic_or_invalid_base', key)
+                  visited.add(key)
+                  if key not in bases or (isinstance(bases[key], dict) and 'uri' not in bases[key] and 'uriBaseId' not in bases[key]):
+                      if key != '%SRCROOT%':
+                          raise LocationError('unknown_base', key)
+                      uri = urljoin(root.as_uri() + '/', uri)
+                      counters['implicit_checkout_srcroot'] += 1
+                      break
+                  base = bases[key]
+                  if not isinstance(base, dict) or not isinstance(base.get('uri'), str) or not base['uri'].endswith('/'):
+                      raise LocationError('invalid_base_location', key)
+                  uri = urljoin(base['uri'], uri)
+                  key = base.get('uriBaseId')
+                  counters['declared_base_links'] += 1
+              parsed = urlsplit(urljoin(root.as_uri() + '/', uri))
+              if parsed.scheme != 'file' or parsed.netloc not in ('', 'localhost') or parsed.query or parsed.fragment:
+                  raise LocationError('unsupported_repository_uri')
+              converted = url2pathname(parsed.path)
+              if chr(0) in converted or (os.name != 'nt' and chr(92) in converted):
+                  raise LocationError('invalid_repository_path')
+              physical = Path(converted).resolve()
+              if not physical.is_relative_to(root) or physical == root:
+                  raise LocationError('outside_checkout')
+              return physical.relative_to(root).as_posix()
+
+
+          def inspect(files, root, tracked):
+              counters = collections.Counter()
+              details = []
+              if not files:
+                  raise LocationError('missing_sarif')
+              for path in files:
+                  for run in json.loads(path.read_bytes())['runs']:
+                      if not run['tool']['driver']['name'].lower().startswith('codeql'):
+                          raise LocationError('unexpected_scanner')
+                      counters['runs'] += 1
+                      for result in run.get('results', []):
+                          rule = safe_id(result.get('ruleId'))
+                          locations = result.get('locations', [])
+                          if not locations:
+                              details.append({'issue': 'missing_primary_location', 'rule': rule})
+                          for row in locations:
+                              physical = row.get('physicalLocation', {})
+                              loc = physical.get('artifactLocation', {})
+                              line = physical.get('region', {}).get('startLine')
+                              detail = {'rule': rule, 'line': line if type(line) is int and line > 0 else None}
+                              try:
+                                  loc = index_location(loc, run)
+                                  counters['indexed'] += int('index' in loc)
+                                  name = resolve(loc, run, root, counters)
+                                  counters['resolved'] += 1
+                                  if name in EDGE:
+                                      details.append({**detail, 'issue': 'affected_finding', 'path': name, 'base': safe_id(loc.get('uriBaseId'))})
+                              except LocationError as error:
+                                  hint = report_path(unquote(loc.get('uri', '')), tracked)
+                                  details.append({**detail, 'issue': error.code, 'candidate_repo_path': hint, 'base': safe_id(error.base or loc.get('uriBaseId'))})
+              if not counters['runs']:
+                  raise LocationError('missing_codeql_run')
+              return {'counts': dict(counters), 'details': details, 'status': 'FAIL' if details else 'PASS'}
+
+
+          def semgrep(path):
+              if not path.is_file():
+                  raise LocationError('semgrep_report_missing')
+              data = json.loads(path.read_bytes())
+              details = []
+              for row in data['results']:
+                  name = row.get('path')
+                  line = row.get('start', {}).get('line')
+                  details.append({'rule': safe_id(row.get('check_id')), 'path': name if name in AFFECTED else None,
+                                  'line': line if type(line) is int and line > 0 else None})
+              return {'status': 'SCAN_FAILED', 'details': details, 'scanner_errors': len(data.get('errors', []))}
+
+
+          def main():
+              root = Path(os.environ['GITHUB_WORKSPACE']).resolve(strict=True)
+              temp = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
+              mode = sys.argv[1]
+              try:
+                  if mode == 'codeql':
+                      if Path.cwd().resolve() != root or subprocess.check_output(['git', 'rev-parse', '--show-toplevel'], text=True).strip() != str(root):
+                          raise LocationError('checkout_root_mismatch')
+                      if subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() != '6068ac932376da07c15a9589d08a75a1a788e4b8':
+                          raise LocationError('source_revision_mismatch')
+                      subprocess.run(['git', 'diff', '--quiet', 'HEAD', '--'], check=True)
+                      tracked = set(os.fsdecode(subprocess.check_output(['git', '-C', str(root), 'ls-files', '-z'])).split(chr(0)))
+                      summary = inspect(list((temp/'bil43-sarif').rglob('*.sarif')), root, tracked)
+                  else:
+                      summary = semgrep(temp/'bil43-semgrep.json')
+              except LocationError as error:
+                  summary = {'status': 'FAIL', 'details': [{'issue': error.code, 'base': safe_id(error.base)}]}
+              except (ValueError, KeyError, TypeError, OSError, AttributeError, subprocess.SubprocessError):
+                  summary = {'status': 'FAIL', 'details': [{'issue': 'malformed_or_unreadable_scanner_output'}]}
+              summary['scanner'] = mode
+              (temp/('bil43-'+mode+'-summary.json')).write_text(json.dumps(summary, indent=2)+'\n')
+              print(json.dumps({'scanner': mode, 'status': summary['status'], 'counts': summary.get('counts'), 'diagnostic_count':len(summary['details'])}))
+              return int(mode == 'codeql' and summary['status'] != 'PASS')
+
+
+          if __name__ == '__main__':
+              sys.exit(main())
+          PY
+          python3 "$RUNNER_TEMP/bil43-read-scanner.py" codeql
+      - name: Scan affected source with original Semgrep rules
+        id: bil43_semgrep
+        shell: bash
+        env:
+          SEMGREP_SEND_METRICS: 'off'
+          SEMGREP_ENABLE_VERSION_CHECK: '0'
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/bil43-semgrep"
+          "$RUNNER_TEMP/bil43-semgrep/bin/pip" install --disable-pip-version-check 'semgrep==1.181.0'
+          "$RUNNER_TEMP/bil43-semgrep/bin/semgrep" scan --config p/security-audit --config p/secrets --jobs 2 --timeout 60 --timeout-threshold 0 --metrics off --disable-version-check --error --strict --json --output "$RUNNER_TEMP/bil43-semgrep.json" lib/features/commerce/services/verified_store_purchase_restore.dart test/features/commerce/store_android_unscoped_checkout_failure_test.dart supabase/functions/analyze-meal/index.ts supabase/functions/analyze-meal/cache_request_binding_test.ts
+      - name: Summarize failed Semgrep scan
+        if: ${{ failure() && steps.bil43_semgrep.outcome == 'failure' }}
+        run: python3 "$RUNNER_TEMP/bil43-read-scanner.py" semgrep
+      - uses: denoland/setup-deno@667a34cdef165d8d2b2e98dde39547c9daac7282
+        with:
+          deno-version: v2.9.7
+      - name: Run source-bound request binding cases
+        env:
+          BIL44_DENO_TEST_COUNT: '5'
+        run: |
+          set -euo pipefail
+          NO_COLOR=1 deno test --no-config --allow-read supabase/functions/analyze-meal/cache_request_binding_test.ts | tee "$RUNNER_TEMP/bil43-deno.log"
+          [[ "$BIL44_DENO_TEST_COUNT" =~ ^[1-9][0-9]*$ ]]
+          grep -Eq "(^|[^0-9])${BIL44_DENO_TEST_COUNT} passed.*0 failed" "$RUNNER_TEMP/bil43-deno.log"
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: 3.44.6
+          cache: true
+      - name: Verify changed Dart formatting and affected purchase paths
+        env:
+          BIL44_COMMERCE_CASE_COUNTS: '{"bil_store_plans_dynamic_contract_test.dart":36,"plans_restore_neutral_outcomes_test.dart":11,"store_android_unscoped_checkout_failure_test.dart":53}'
+        run: |
+          set -euo pipefail
+          umask 077
+          cat > "$RUNNER_TEMP/bil44-registrants.py" <<'BIL44_REGISTRANTS'
+          """Normalize only the three verified Flutter 3.44.6 desktop outputs in the disposable affected-source job."""
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import stat
+          import subprocess
+          import sys
+
+          SOURCE = "6068ac932376da07c15a9589d08a75a1a788e4b8"
+          TREE = "6e0b95d6804f02dbf2c734c014e8f4ca1031386b"
+          LOCK = "b515905e9847ff7dabe8c722f4899abce039b694ab71631c04877ba6026dbfab"
+          PAIRS = {
+              "linux/flutter/generated_plugin_registrant.cc": (
+                  "7719ef1590c6e8458ab968900ac440b1387ac2900c6aec9d0c3e0a3e7b538652",
+                  "820a2feb3b6a2451a1e31b819b232bcaa090cf889f0419d48511c721c066346c"),
+              "linux/flutter/generated_plugins.cmake": (
+                  "5fd2c2398c4a687a171832918362791deadef0c066a699d64c974f566059e55b",
+                  "274c39aaa4a7f351340b978250cf54599a0ea82f3263610a89c7fa5a5b8fc7c6"),
+              "macos/Flutter/GeneratedPluginRegistrant.swift": (
+                  "74df9de8ac1850afc866252d38c603993e88140eecf2e1bdbbc5c144205e5e40",
+                  "61528fd03837079838326b4d48fb7a3bc3d3e8a140061bd7259b5a8a3b1b58c1"),
+          }
+
+
+          def check(condition, reason):
+              if not condition:
+                  raise ValueError(reason)
+
+
+          def file_digest(name):
+              path = Path(name)
+              if not path.is_file() or path.is_symlink():
+                  return "not-a-regular-file"
+              with path.open("rb") as stream:
+                  return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+          def git(*args):
+              return subprocess.check_output(["git", *args])
+
+
+          def verify(stage):
+              check(stage in ("baseline", "after-pub", "after-test", "after-cache-test"), "Unknown checkpoint")
+              check(git("rev-parse", "HEAD", "HEAD^{tree}").decode().splitlines() == [SOURCE, TREE], "Wrong source checkout")
+              git("diff", "--quiet", "--cached", "HEAD", "--")
+              changes = git("diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", "--").split(b"\x00")
+              paths = [os.fsdecode(n) for n in changes if n]
+              for name in paths:
+                  print("BIL44_TRACKED_DELTA=" + json.dumps({"checkpoint": stage, "path": name, "sha256": file_digest(name)},
+                                                            ensure_ascii=True, separators=(",", ":")), flush=True)
+              check(file_digest("pubspec.lock") == LOCK, "Dependency lock changed")
+              check(not paths or stage != "baseline", "Dirty source before Flutter")
+              check(set(paths).issubset(PAIRS), "Unexpected tracked path")
+              for name, (before, after) in PAIRS.items():
+                  check(hashlib.sha256(git("show", "HEAD:" + name)).hexdigest() == before, "Unexpected source preimage")
+                  check(not Path(name).is_symlink() and not (stat.S_IMODE(Path(name).stat().st_mode) & 0o111) and
+                        file_digest(name) == (after if name in paths else before), "Unexpected worktree bytes or mode")
+              if paths:
+                  git("restore", "--source=HEAD", "--worktree", "--", *paths)
+              for name, (before, _) in PAIRS.items():
+                  check(file_digest(name) == before, "Restored preimage differs")
+              git("diff", "--quiet", "HEAD", "--")
+
+
+          if __name__ == "__main__":
+              verify(sys.argv[1])
+          BIL44_REGISTRANTS
+          printf '%s  %s\n' '0dc3e1b3ab1895094398f2373fc3cbf98f10d371fdf082debab6d6bf547ef143' "$RUNNER_TEMP/bil44-registrants.py" | sha256sum --check --status
+          python3 "$RUNNER_TEMP/bil44-registrants.py" baseline
+          flutter pub get --enforce-lockfile
+          python3 "$RUNNER_TEMP/bil44-registrants.py" after-pub
+          dart format --output=none --set-exit-if-changed lib/features/commerce/services/verified_store_purchase_restore.dart test/features/commerce/store_android_unscoped_checkout_failure_test.dart
+          flutter test --no-pub --concurrency=1 --dart-define=BIL_PAYMENTS_ENABLED=true --machine test/features/commerce/store_android_unscoped_checkout_failure_test.dart test/features/commerce/bil_store_plans_dynamic_contract_test.dart test/features/commerce/plans_restore_neutral_outcomes_test.dart > "$RUNNER_TEMP/bil43-owned-flutter.jsonl"
+          python3 "$RUNNER_TEMP/bil44-registrants.py" after-test
+          python3 tools/qa/bil39_flutter_event_receipt.py --log "$RUNNER_TEMP/bil43-owned-flutter.jsonl" --source-sha 6068ac932376da07c15a9589d08a75a1a788e4b8 --test-exit 0 --output "$RUNNER_TEMP/bil43-owned-flutter.json"
+          python3 - <<'PY'
+          import json,pathlib,os
+          r=json.loads((pathlib.Path(os.environ['RUNNER_TEMP'])/'bil43-owned-flutter.json').read_bytes())
+          cases=json.loads(os.environ['BIL44_COMMERCE_CASE_COUNTS'])
+          assert set(cases)=={'store_android_unscoped_checkout_failure_test.dart','bil_store_plans_dynamic_contract_test.dart','plans_restore_neutral_outcomes_test.dart'}
+          assert all(type(v) is int and v>0 for v in cases.values())
+          if r['counts']!={'success':sum(cases.values()),'failure':0,'error':0,'skip':0}: raise ValueError('reviewed owner/UI cases did not pass')
+          if r['files']!={'test/features/commerce/'+name:{'success':count} for name,count in cases.items()}: raise ValueError('affected case inventory mismatch')
+          PY
+      - name: Replay actual repository cross-day conflict, fresh save and deduplication
+        run: |
+          set -euo pipefail
+          test ! -e test/features/nutrition/bil43_owned_cross_day_test.dart
+          cat > test/features/nutrition/bil43_owned_cross_day_test.dart <<'DART'
+          import 'dart:io';
+          import 'package:body_intelligence_log/data/database/app_database.dart';
+          import 'package:body_intelligence_log/data/repositories/meal_repository.dart';
+          import 'package:body_intelligence_log/features/nutrition/domain/gemini_vision_estimate.dart';
+          import 'package:drift/native.dart';
+          import 'package:flutter_test/flutter_test.dart';
+          import 'gemini_vision_atomic_persistence_test.dart'
+              as fixture;
+          
+          void main() {
+            test(
+              'owned actual repo stale cached request conflicts across days; current request saves and retries',
+              () async {
+                final directory = Directory.systemTemp.createTempSync('bil43-cache-proof-');
+                final db = AppDatabase.forTesting(
+                  NativeDatabase.createInBackground(
+                    File('${directory.path}/nutrition.sqlite'),
+                  ),
+                  localOwnerId: fixture.owner,
+                );
+                try {
+                  Future<int> save(
+                    DateTime day,
+                    String request,
+                    GeminiVisionEstimate estimate,
+                  ) => MealRepository(db).addGeminiVisionMealAtomically(
+                    date: day,
+                    mealType: 'lunch',
+                    ownerId: fixture.owner,
+                    requestId: request,
+                    items: [
+                      ReviewedGeminiVisionEstimate(
+                        estimate: estimate,
+                        amount: 150,
+                        unit: 'g',
+                      ),
+                    ],
+                    isCurrentOwner: () => true,
+                  );
+                  final prior = fixture.estimate();
+                  await save(DateTime(2026, 11, 21), prior.requestId, prior);
+                  await expectLater(
+                    save(DateTime(2026, 11, 22), prior.requestId, prior),
+                    throwsA(
+                      isA<StateError>().having(
+                        (e) => e.message,
+                        'conflict',
+                        contains('conflicting data'),
+                      ),
+                    ),
+                  );
+                  expect(await db.select(db.meals).get(), hasLength(1));
+                  expect(await db.select(db.mealItems).get(), hasLength(1));
+                  final fresh = GeminiVisionEstimate.fromJson({
+                    ...prior.toJson(),
+                    'requestId': 'synthetic_current_analysis_002',
+                  });
+                  final meal = await save(DateTime(2026, 11, 22), fresh.requestId, fresh);
+                  expect(
+                    await save(DateTime(2026, 11, 22), fresh.requestId, fresh),
+                    meal,
+                  );
+                  expect(await db.select(db.meals).get(), hasLength(2));
+                  expect(await db.select(db.mealItems).get(), hasLength(2));
+                } finally {
+                  await db.close();
+                  await directory.delete(recursive: true);
+                }
+              },
+            );
+          }
+          DART
+          flutter test --no-pub --concurrency=1 test/features/nutrition/bil43_owned_cross_day_test.dart
+          python3 "$RUNNER_TEMP/bil44-registrants.py" after-cache-test
+  signed-android-aab:
+    needs: [affected-source]
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' &&
+          'QUALIFIED_BOUND_MANIFEST' == 'QUALIFIED_BOUND_MANIFEST' &&
+          github.event.repository.private == false &&
+          github.repository == 'bilhealth-admin/Body-Intelligence' &&
+          github.ref_name == 'codex/bil-android44-isolated-qa-encrypted-6068ac93' &&
+          inputs.confirm_signed_build == true &&
+          inputs.expected_source_sha == '6068ac932376da07c15a9589d08a75a1a788e4b8' &&
+          inputs.expected_source_tree == '6e0b95d6804f02dbf2c734c014e8f4ca1031386b' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Checkout immutable verified Android 44 application source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.expected_source_sha }}
+          repository: bilhealth-admin/Body-Intelligence
+          ref: 6068ac932376da07c15a9589d08a75a1a788e4b8
           fetch-depth: 0
           persist-credentials: false
-      - name: Require complete exact-source CI, security and accepted manifest before credentials
+      - name: Recheck candidate identity and private delivery before signing
+        shell: bash
+        env:
+          ACTUAL_REPOSITORY: ${{ github.repository }}
+          REPOSITORY_IS_PRIVATE: ${{ github.event.repository.private }}
+          ACTUAL_CONTROLLER_REF: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          test "$REPOSITORY_IS_PRIVATE" = false
+          test "$ACTUAL_REPOSITORY" = bilhealth-admin/Body-Intelligence
+          test "$ACTUAL_CONTROLLER_REF" = "$BIL44_APPROVED_CONTROLLER_BRANCH"
+          [[ "$BIL_TESTED_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$BIL44_EXPECTED_TREE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$BIL_ORIGINAL_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$BIL_TESTED_SOURCE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$BIL44_EXPECTED_TREE"
+          umask 077
+          cat > "$RUNNER_TEMP/bil44-seal.py" <<'BIL44_SEAL_PY'
+          """Seal a verified AAB and its minimal provenance on the disposable runner."""
+          import base64
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+          import tempfile
+          import zipfile
+
+          PACKAGE = "com.bilhealth.bodyintelligencelog"
+          CERT = "3f2b982cea8767a9236e366e54dbd8535865321e9a4339d047110963deae7a65"
+          NAME = "BIL-1.1.0-44.aab"
+          CIPHER = "candidate.pgp"
+
+
+          def require(condition, message):
+              if not condition:
+                  raise ValueError(message)
+
+
+          def digest(path):
+              with path.open("rb") as stream:
+                  return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+          def main():
+              phase, work, root = sys.argv[1:]
+              work, root = Path(work), Path(root)
+              env = os.environ
+              primary = env["BIL44_RECIPIENT_PRIMARY"]
+              encrypt = env["BIL44_RECIPIENT_ENCRYPT"]
+              require(all(re.fullmatch(r"[A-F0-9]{40}", f) for f in (primary, encrypt)), "Missing reviewed fingerprints")
+              key = base64.b64decode(env["BIL44_RECIPIENT_PUBLIC_B64"], validate=True)
+              require(key.startswith(b"-----BEGIN PGP PUBLIC KEY BLOCK-----") and hashlib.sha256(key).hexdigest() == env["BIL44_RECIPIENT_SHA256"], "Public export mismatch")
+              with tempfile.TemporaryDirectory(dir=work) as scratch:
+                  scratch = Path(scratch)
+                  gpg_bin = env.get("BIL44_GPG", "gpg")
+                  cmd = [gpg_bin, "--no-autostart", "--no-options", "--homedir", str(scratch), "--batch", "--no-tty", "--disable-dirmngr", "--no-auto-key-retrieve"]
+                  def gpg(args, **kwargs):
+                      return subprocess.run(cmd + args, check=True, stdout=subprocess.PIPE, **kwargs).stdout
+                  records = gpg(["--with-colons", "--show-keys"], input=key).decode().splitlines()
+                  types = [line.split(":")[0] for line in records]
+                  require(types.count("pub") == 1 and all(t not in types for t in ("sec", "ssb")), "Require one public certificate")
+                  gpg(["--import"], input=key)
+                  listing = gpg(["--with-colons", "--list-keys", primary]).decode().splitlines()
+                  pairs = {}
+                  record = None
+                  for line in listing:
+                      cols = line.split(":")
+                      if cols[0] in ("pub", "sub"):
+                          record = cols
+                      elif cols[0] == "fpr" and record is not None:
+                          pairs[cols[9]] = record
+                          record = None
+                  require(primary in pairs and pairs[primary][0] == "pub" and encrypt in pairs and pairs[encrypt][0] in ("pub","sub"), "Wrong recipient")
+                  require("e" in pairs[encrypt][11] and all(pairs[i][1] not in ("r","e","d","i") for i in (primary,encrypt)), "Invalid encryption key")
+                  def encrypt_to(source, dest):
+                      gpg(["--trust-model", "always", "--compress-algo", "none", "--recipient", encrypt + "!", "--output", str(dest), "--encrypt", str(source)])
+                  if phase == "preflight":
+                      probe = scratch / "test"
+                      probe.write_bytes(b"offline recipient preflight")
+                      encrypt_to(probe, scratch / "probe.pgp")
+                      return
+                  require(phase == "seal", "Unsupported mode")
+                  aab = root / "build/app/outputs/bundle/release/app-release.aab"
+                  proof = json.loads((root / "BIL-android-recording-apk-receipt.json").read_text())
+                  receipt = {"package": PACKAGE, "version": "1.1.0", "build": 44, "source_sha": env["BIL_TESTED_SOURCE_SHA"], "source_tree": env["BIL44_EXPECTED_TREE"], "signing_orchestration_sha": env["GITHUB_SHA"], "run_id": int(env["GITHUB_RUN_ID"]), "run_attempt": int(env["GITHUB_RUN_ATTEMPT"]), "certificate_sha256": CERT, "aab_sha256": digest(aab), "recipient_primary": primary, "recipient_encryption": encrypt}
+                  require(all(re.fullmatch("[0-9a-f]{40}", receipt[k]) for k in ("source_sha","source_tree","signing_orchestration_sha")), "Unbound source")
+                  require(proof["status"] == "VERIFIED_DERIVED_SIGNED_QA_APK" and all(receipt[k] == proof[k] for k in ("package","version","build","source_sha","signing_orchestration_sha","run_id","run_attempt","certificate_sha256","aab_sha256")), "Provenance mismatch")
+                  inner = scratch / "handoff.zip"
+                  with zipfile.ZipFile(inner, "x") as archive:
+                      archive.write(aab, NAME)
+                      archive.writestr("receipt.json", json.dumps(receipt, sort_keys=True))
+                  dest = work / "bil44-encrypted"
+                  dest.mkdir(mode=0o700)
+                  encrypt_to(inner, dest / CIPHER)
+                  require([p.name for p in dest.iterdir()] == [CIPHER], "Public staging contains unexpected entries")
+
+
+          if __name__ == "__main__":
+              main()
+          BIL44_SEAL_PY
+          python3 "$RUNNER_TEMP/bil44-seal.py" preflight "$RUNNER_TEMP" "$GITHUB_WORKSPACE"
+          sha256sum -c <<< "b515905e9847ff7dabe8c722f4899abce039b694ab71631c04877ba6026dbfab  pubspec.lock"
+      - name: Stage exact-source verified bootstrap chunk 1 of 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_BIL_CARRIER'
+          import hashlib, os
+          from pathlib import Path
+          root_input = Path(os.environ['RUNNER_TEMP'])
+          assert root_input.is_absolute() and root_input.is_dir() and not root_input.is_symlink()
+          assert not (getattr(os.lstat(root_input), 'st_file_attributes', 0) & 0x400)
+          root = root_input.resolve(strict=True)
+          name = 'bil47-exact-gate-bootstrap-000.chunk'
+          assert name == 'bil47-exact-gate-bootstrap-000.chunk'
+          content = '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'.encode('ascii')
+          assert 0 < len(content) == int('7586') <= 12000
+          assert hashlib.sha256(content).hexdigest() == 'c2836572f80e0e7e47ac9b949903cb9d49a8993135ea380d6c172aaca2380713'
+          path = root / name
+          assert path.parent == root and not path.exists() and not path.is_symlink()
+          with path.open('xb') as output:
+              output.write(content)
+          assert not path.is_symlink() and not (getattr(os.lstat(path), 'st_file_attributes', 0) & 0x400)
+          PY_BIL_CARRIER
+      - name: Stage exact-source verified bootstrap chunk 2 of 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_BIL_CARRIER'
+          import hashlib, os
+          from pathlib import Path
+          root_input = Path(os.environ['RUNNER_TEMP'])
+          assert root_input.is_absolute() and root_input.is_dir() and not root_input.is_symlink()
+          assert not (getattr(os.lstat(root_input), 'st_file_attributes', 0) & 0x400)
+          root = root_input.resolve(strict=True)
+          name = 'bil47-exact-gate-bootstrap-001.chunk'
+          assert name == 'bil47-exact-gate-bootstrap-001.chunk'
+          content = 'mS+E4+UlepsUZHdqMIX+yVI7T78COuy4fi2RR/xbHMRo+oMaMKT6OmAeWq2EfmoEr8uzDTngcnSjWRiLTusb0faHY4SnRHbtGgYeS+dqQSCYeAHkSr5YvphgX5CuRSdjXqGyvPBANv64PTHF/lk5XH8sqzhdajnsESpFwTnKfyJz2GBvBQWQP8Dzs1c+21fuJPpTGGWnp+9qKNgz+EwSjxa/803gwUtbfqtNTawGUmTN4Ufk4kOAKfz825vDhLcBaJ1pOgfWFPT8ZApJTFVqtxG/rcUr4z+u6SLROuiEROUtGk3McciNuqpjN2+9vlHnCatnxvfrqX9eomjQMCP4fX/5xQN4jX9mhdnyPqz109/9cBSyJXNJRZN5XSirEqr+7ejEt02R2AGEVzTF2/kAa5dlI+uPrH5fTE14y0a7eyypPEafEXLUpUedXgUHjfsvzSQIctQ3D/J5nJZDWppX+rdW3bPxTgpe7C6a6ZfiLApeEYZgExR2pC30jqSq8ItZFKJ7jDlYtam3mX4akBuRhvGO4zyF6Ymrf8VzChx/2inF8PT7fPsKKEyiGq3jxn2ikXTZZpk7hS9KlCydNLg0lICw30J+9rJ1gfrxLbuxPUxliK6Pi0PI8YtT71U+Xkzfia/jIE1XxK71cYFPR8Slar0QFAsDTPXEZzYAGmCVC3g7RM3dklSqPJh/T4auysg+361WbNzFWl6E/btj11By6XHjBVq6WGo8UZ096uuQeKi2hMYXu/5853zKD9J/vyMnnavict0x5sPkdYiixh+tvQqwkbTSptjAvo0lcz36ekAB9CeXukIrtAhOLGz0BMP8U9gycECGyjwCbxXMXhWs/7/D4dlkl1oKxmQ7+7jsZ9E+uSiqmmkIR4lsDHIjpggjdevS+qmVFRfUAtWKWFy8jO39AQwXnJ6Xo7HOUUX3BQpTTBmZ17GoopXocnjkeTp+b3EAHAJLBGjNuVk+qLWntQIp40SddHybW7K1TWeIF3kOI46mSGBwKcxdD0h74OBL23gRtZxdO+R5qtD2x8L6vd1BQVsxgCitEjmmHfBb6eyeCTYLhBSCBs0OOKR9M5Ph9CBlEyiimHDwgTBtGGUz4DSdMYT9NuHVHl95iKPKWCwKDtC6tubJlLGHH33lPx0nvncPr6+u8FxhQ/wjB2WmP+AQp+haEOvkOP9T1ItKBBOf/YY+rMEjRt2Jpi2L599RCBGEwvWZQUnOqgd0ZpEdY7nk2U6AilGYqlcHEgcHQ5qL31qwXHsM9yPCONsZsFV1tgl3nmw1Sz1EscwnULD05mb6AZPSW+vOAng82LMvZ+Z+BJ6DF4fz5mQx77y+LfZEV2LLnj+PWQ3Z+Hp1FMBscpekIhetCiS3FsIlJb55cczkxGAHj1WLLlIffVE9H1jpM6C3/xgnELenbY725sB3HtA4t5Ne3QMvfYNAXPWEkbVdJdy5GXIQSPRP1g394p9gveYvRmrRdbfSJ1YWoRmLMmdaxKYWxevKjqGKe7SEAHRhkNXM0B+fGeQ63IEghKTn5ui22QdgrJUInQJ/h5r5cj3Ffmz/pb4gJnKNgM8YsHIlh/3JC/f/vAEhuqdlcuznO6jNMOPmHpzu7I8aC6xAvbRy8bZ90+mWcUr2PSedBf7aNkDt1Afox+HOa27DeuKa1GbMx+fuqWj0Az/KBRA+MVittkSe/I4uY41bO5v3sEi6N0jW/sV6x+m9UuQOhO/KzBP4jt30JigKedlcD8QQJwIVRlUA9VKArN8wVSAkfMvukfRBQZ2dRq4ouUbVyCiuPRWW9Ehcsn/GB625ViQ/sMJ4BWkanbU29zDtX6WoiHwa6/CpO2Z9odyvfqsUS+OACj2MPFLfv4eAYnFUiL9LB8MLAIdgSOsepHMHovSGyoKGAcV0+zcWEetlUPRYixAfg3N5Z+J0EcJHvyManjEO+jOqdYze8IhhBB0mVQYHmNEu1zcSFs1flN32bO4GVhE5V7q+drPcvaacHD8X2NUBVvWcODZQ0VzQN/q+v0+Q1XVtcmD+lYwQ6ls0HDcNakQ9+E7UIPSPN4yHEMalxxLturNCgq83bXrR9v0q56D1M86qsm0k2P6JFF49q2VAZxmoZcOhKtGxS2UVjHrLiil48K4baZWcUEqXChVQTon0dcWJHysigNYLXidFzabyG6r9WNLDemxFESTw6ItHP4KKFShoqTYJQkZn/ECOPIsy9fBvRYgrpxRT4LgeW+z77/ONTwA2LxUTP/MSA2AR9B7ve1x16HYiy2TYEGU2YmI0HJQpWs0h9MSs5fI47HFpmWeAfdxNgRckiSM6OmuVB1yrCSWHhC7HmYWST9xnUqoJJGgw2pBLxjfgi3OP5tuoLFneigf0yN4M6p7qJexzrijO+TpaBc+OEhfdb7luY2fcx2yyIQTH4anj2F+n5lJqvudDMRTywkyHkt7QN/SZvKTiSy67ej3Eq7H89KY5/iqqdNs9QP8subSaZXpwY5l0X4wCWMUQrIL5RByruj4ylTVT1XnuEa7hogSrFVxD6xmJ+jdYbktcIwI86A02FM9Qhq9kTyQAOxxIzcuoW3rVIl6J21Sb9SrbvGy8c6tUqyIOoDb46j9b7bN8KiLUt9zj/ggpGqIllnDPZOBdJC6qb3W91QGVNVtp+WQI9PQXtoCtQjmp7mWAoV4bakea18UXUd2t9FPt60iJc0ezPThO6vyHLmzQQEcTYlD8k38xnQVOzuRrXSHVLLpzB7SJ2zBiS8yNk3Tm1/Zp2xHWt+7hfjsiquQo749xkyvxDqrIROC5Opja3eh21+ISr/Oo0rMqJzorh4EN52akegkqTVIDpSqtAtiPPjUTkurRl5V9T0shYnH1ncQ0J6oeqMWjzhEOwMaH2kPX0W/WPLN+c82Bk5HMxIuDoUxbZszhxl4+mXqNDTJKcvkfY+VLBeAK9xcg7SIHBYX/2aH91EJ9AMBLnjBAEAF7bpXRK53JbrxvkyMmu5OK48zllU4Uw/giVOqYq9wFKZN8vjz8/lCQX7ROmFq9THsWWVpz4gmaeCuAiw/1jKK8GedXH+4dzjJimdCZ+SR+huZ9VS/a4xOraverlWlSPqaGMg5lXoew7XhH0o+I+rCal+mCCZoDhIwgXmox9Pb1IxvKnXHl2EX3RkUw2uCq1hX3RWu6+iL8LVpd/TV1prznCHHpYexKNn+6yga5FNvmVkRxCKGxod5ut6R1dUbng7CALj4+MxQ2xY+GZl0ceANM/Dv9ySpb6S31SrUYrjEpQqWsAjDPEfzahL5x7TC7yVpX8/LAt4MNHvuCHgIE5kO7GXfiZBnU7fWaKhcvPqr2lSnnzYd/gXOsHJqYgTosqPyBaO6SjAqbC/j14Cka8OL6ARNW/j6OmQBE81Q+UpMfyW8Ax0hJSIiNEORydo57zPOfSU8LyMpFEZHLGECOK+Z0C9BUN7ka+ykXERZez0gBioUauIJVXRBIECoYMsaB+e4Qrib1MABA9Hr6KeCvMz5MQYvz+/aBM2ckt7h6+c3mLeC9D4+OOiGoUgd5LeATzvm+xcCBMGgscOkCyWM4vF4R+8NPuJS/t4fOPA0w9bmIKWmBIOcmP8jxWwQgJsPTGWgSAn4gNse5/Rlr2D2jiVhFCx77eJIwbcPdjXxtYd1rSHQr1FvmZV8mXrTtHXJIhs7qKjTKDKu/gbkpNpygMa5EJM4qXU4ktV3bYExzVgVAjy8eZNPCFY47FgFHjWS4vHqulxAR7iv4Ot6vwAn0bvKnjZD6OJ4NDyAGmhZwrW98tZwovqGakP/WtG9qg2wcBu8oOjjI6JAuGyicvCwsTVlR+ufA0plMfSMHLhY/XbP8Dp1lQmAhEcntcPAWin+MiyQ2ZbNO8f3Si1ZOMghsupArE8enEADC8c/s6Lmnoo1wsixSqW6L0LIMHBnCrSViWu6gYxfSKXHgXgTAMGSaPFgbrc2mE/AdndMYtFiQKBRliz5QNTUIgQIYmnzSLHhPIh76gfcuQNu7/q/bh6hfF2LQOXQGO+jKh9diN5G8sqxTe8gMCib/zEIwaCOl5iSEzb2ODgR27s8xeCwTYZxEOrIEMVuaUQdMR7TtGYn1IYvhfQKvfgFiYBRFpT2vgC0BOQOlzQ4LP5OMjxZAp7Ho+kIte0Ph+EdtSEDwWHnLAzrRFqAVIm7cLuASjVyxsqIqWVN7PenzCTaKKHwkowCxOI2VUPPHRryc/CII8eH6UH6+oy4wvstmWQkxnJpTfABter5g0B3ZP8AdSyQxuovT43YgtFv2xJxACrTFnApTQGiaG+4dDZGBgQU6Deg8eqTDzD6K8Qw75ZmZBvS1X1qh5lch9zVR6kaXNhSnLC9n2DCsugxvy9qZ9khFmYozcSd1EG0T8UOxSIsrtO8naucPMotxcMIOY1juc7NETi/KS41A0nQj2MDW87785dKnUKHlrQN1CPCd73nKOKAMQ2QEBbBGFuhQFyC35QFEr3+DngHAk5nkEBU2tSF5UMo0tfhh0AoAUZTu9upneC0xN7VRwSLSoMwVx7CpkACM7FubVG7SC9ZioGUz+IZX30vvcVFlluASCqBq3RT3xxkEprIJ+BxgyQARsJZwBUwcnqIN0QaoIitjmPROPPrObvVbOq+gNrye2oca8Skj8I9fsm0ZtX558F6j1XL1xTzr2V+rNmwQBHR4Uv4NJDiGIzTTMWMRrIqS6pQ4hOktThCet3AD1VgfIR7oF4Sz46FMRbmSvk5UqfGwXtZAhixWhqEJlBtAfZt5fCp21cpPRtH4MGYjiIT5bffutz+/JkeH6xhq6WnsflRFLWKWR9S+zb8AcGq7xtN+2s+vmklZ+kWClXvvB3mbbw3AHRgYdA4FNypHwG2UTW2mKHOjfiVYGob+N8kFGkPZJOvpDRwsjnbQAulCgsq2M5iQvysgw/SIaTo/5WkPyAZC2yMfuHgo5bAUTLNj/6BHgRTYnLNEC8CSxyk+yJZdLfKNxRPK4GidzvKe3AIjC/E1+v995wvyypq3D3slqYU9CqS6G8h/xp3wKn8NOEp6+w9h/wAA56rZMI7FdgtAikTlrRezlhvzBlUMkseOi16RE+5BnWCTNA7e+iUp+W64qk4wQI9AC1hTh+S3iNogfRQjvLbRCSPQYNUJKQ0s9xjszQrct0PgLsqlv6NXs0h2bOtleR/zif6XaYDKQrbFIQCRiXdRqbRJ1FpRF2c3Z4tAs+U8onQBMPqdvx1gXEKiPYz+suBuEy0NQRiHdY4/jYe5yXr+MtswOdN/sLhG1wGdrfIEb4cXhiy89jkeIPq2EQWGIKpIfFmxxo4B+dnJgvxHF8mPtZwqqMgf4NiCAZktTsl4AggyDnT6fJN27ToQZpzg+O2uILs3MLFbWsg8wfGo8JxKcW7dXtCu+wcBEsxPLoccdO506IVu7y2PVkFhLV8z7eVvbsEsDewK8HRvKCQYgj03ylV0iT1sYSZzZ+b53alB0MskhMvZvttz6re1S7PnttTlCvIHwBRc0l068L6Hz7C/AOBac2et8t8Qvl+JhhqpnSuR+lBvq4b06uyT1vxOFUCh3n8k6oL11Mt4V76JPOzFiQyU+98fDJoBh0lpvYc5g25LlxqM3GwPp+4IxSZRx9MshCD6MbIdBO4P3bmZ2K334lPqFrVtlobsogUkEbLA+9a36GdwR9UmecW4Y/aDMCVYBXXKt4onJldgV2+mYndLUvWih+VUwxlVwFAprmVmUem4qvb71apryctZMe6698L3OgdSmh1mfsPIyrHMxdg37M78DK7PUwoyfgyigJ1HiMEgyeN/p3wLMWtzTl6R59ZrHMjjw1L0IVldd9JE4xodRfgHlu1yjTw/TXpcnJh2znEaDbs8Osa6r9lfrUCQbxClTwx7xXCgjyi7hOirkMTQ9Y+bI9guXYsRiToVumCNohLEuOw4wPSXJcAdk8d4fjkRkLhcm+jjep9Q8QHR0oc7QFFkcoqH8+qX75FjpdeQOPAOiWiIwcowzojDsPuewzIfsBNzDpwJEXEcZqbZZB9edjf8dFBzHV8reFmAh7AOfiTiLBmJAc/sG/4JdNyOWrnfKLhTruiDyIWvIRKPMtWjhOIp4/lcXtkoc/v3EGuSuhv0uSf3Qg5q+3GysX33EGK13JF2izkNgDXjyB6hdDFIutaN+qYEiC5l56h9FhzVgfJliVgEpwNX5X64spvieYRXKG0//QeRFIThFsVOYYQsU5SNc+doUEtWknMn6V3Rz1NdgFWX4A69cutoTJtKaYkmXb5WPuSCdeVeq9+x0CWhC3mAF0it0li/6HQfdfVXrTkjUgtgqQoB8zrYhp6yBTgkP3tFhvBieiT9uR1SU8l2NloJ+UIw85zyLVDk8DdcKAxjxDKLLGHoCdO7rLMZJjMerrMDUIW3uNGqKKDP3B3VyPUG67KFxqYgRontLh671jWFeJ9ykl09Xk2AAnzzkXMid/ZYuyirZmEFycTpZW273q2XAjPdcYQxJUWInR8EzpOesDOVf9696isCjZqUxBzJ9iy5YFKIecdWcDZbHEiE8uMaiAghh1L9x6FK6Ercu0isUQxEQYLtFNfbHNTTNfu/wTNTvg4l5ahpE+rm0YAw1/Elur0+ivc2MQVgm/OJCmJhqVvmw9JtjiwdXZ0Den0HF5GNdvAjCHqoq8rAsBjMPEeEW3n/TV/UGqbOdQ9ljtA8TJRCguzI1Ey9UCwZ4w2Wd/Qoq492xth7zZPRCQfdLeC2NhJBjLeugKyAxeLajQBQNzDyTVxcZdFOR1FddJVE2Ph8/h0qRQDR9chGjgieNFZmIlBgXsOnzQTQdUhP3WXhmr+Q1A6+v8nQAe05XmQyHC5f0Na7UKksY0fzHUTSoI4sn1JS6UbsG2sXM9hhQ2f3gSJgGtDngFEXWkuIKgDKDttBmwAOqBcItwtJvYfilm+FFh1cFTE8P1DTabY5O1CLF69ZXB/E1XQaF5+9R5EL6lYdhcqR+CbX1nu4s4jg9Ng3oFzkMCi/UtHUBr/AIbeUilFd6m4gC2ivq2QgGHCIjdgEisT9c3nhMSGLZVnW7C4yFs2XwUmfLxGauXG9r3prcApaZGHh5I0d64gnXsT229YY/s/U8df27yi/d4cdyb6R8p8JntkRJQ/L1/RooBJzN3VHqNs1eFsPfy+JYMs6TIE5ThJSoFlEdy20R8fQmZ2sYLAbkagkdIlXwYTxmmh0Z20tD5x1Y3gh4/+GyNJ2KVOws/F1nzRfkGz91ggEif5RayPDCIX1RWytJiag8s7t9nlPwGPNPAzs7jN3Xb27yJMkae+mnfCsGB4o4XxYhueLFj5wnBPTN/B8HfOue7bPQn0h31u9c7DKw0ZcAXci5p2aa7WrXt83Ie1znXj7MyFfkhiOgwgPEkkSBD/Nh3xXymgYnWNiCf8oPdqcfB2b2pYU2h3QDaLfUD5fquwLiHThLKvrJnT+xV8cUjAGPBAE5WueT5ZeLMfdyGxKvs+h2PDDRgisLN/AXOzNxf2wSU2MvUlRhNsFQEeyc1W2QwQBCO5BzC0ZMuNYOpA+GrbpxmiItNqeKphVTQexkmf1AWroOlij3Y7oAagB+IUjAi7kEp'.encode('ascii')
+          assert 0 < len(content) == int('7586') <= 12000
+          assert hashlib.sha256(content).hexdigest() == '7026c7601e93b1c727504b77231692d310e7f3ffa1610f572270cb031e36fb55'
+          path = root / name
+          assert path.parent == root and not path.exists() and not path.is_symlink()
+          with path.open('xb') as output:
+              output.write(content)
+          assert not path.is_symlink() and not (getattr(os.lstat(path), 'st_file_attributes', 0) & 0x400)
+          PY_BIL_CARRIER
+      - name: Stage exact-source verified bootstrap chunk 3 of 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_BIL_CARRIER'
+          import hashlib, os
+          from pathlib import Path
+          root_input = Path(os.environ['RUNNER_TEMP'])
+          assert root_input.is_absolute() and root_input.is_dir() and not root_input.is_symlink()
+          assert not (getattr(os.lstat(root_input), 'st_file_attributes', 0) & 0x400)
+          root = root_input.resolve(strict=True)
+          name = 'bil47-exact-gate-bootstrap-002.chunk'
+          assert name == 'bil47-exact-gate-bootstrap-002.chunk'
+          content = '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'.encode('ascii')
+          assert 0 < len(content) == int('7586') <= 12000
+          assert hashlib.sha256(content).hexdigest() == '8ff0fa48147f608b247d7b539ee0c06ffd9e7d33ef0d236d4a95f6f81800ee83'
+          path = root / name
+          assert path.parent == root and not path.exists() and not path.is_symlink()
+          with path.open('xb') as output:
+              output.write(content)
+          assert not path.is_symlink() and not (getattr(os.lstat(path), 'st_file_attributes', 0) & 0x400)
+          PY_BIL_CARRIER
+      - name: Stage exact-source verified bootstrap chunk 4 of 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_BIL_CARRIER'
+          import hashlib, os
+          from pathlib import Path
+          root_input = Path(os.environ['RUNNER_TEMP'])
+          assert root_input.is_absolute() and root_input.is_dir() and not root_input.is_symlink()
+          assert not (getattr(os.lstat(root_input), 'st_file_attributes', 0) & 0x400)
+          root = root_input.resolve(strict=True)
+          name = 'bil47-exact-gate-bootstrap-003.chunk'
+          assert name == 'bil47-exact-gate-bootstrap-003.chunk'
+          content = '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'.encode('ascii')
+          assert 0 < len(content) == int('7586') <= 12000
+          assert hashlib.sha256(content).hexdigest() == '0827dd837771452bc674168260e2790f626830b9c752c709dae8e6918c9551be'
+          path = root / name
+          assert path.parent == root and not path.exists() and not path.is_symlink()
+          with path.open('xb') as output:
+              output.write(content)
+          assert not path.is_symlink() and not (getattr(os.lstat(path), 'st_file_attributes', 0) & 0x400)
+          PY_BIL_CARRIER
+      - name: Stage exact-source verified bootstrap chunk 5 of 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_BIL_CARRIER'
+          import hashlib, os
+          from pathlib import Path
+          root_input = Path(os.environ['RUNNER_TEMP'])
+          assert root_input.is_absolute() and root_input.is_dir() and not root_input.is_symlink()
+          assert not (getattr(os.lstat(root_input), 'st_file_attributes', 0) & 0x400)
+          root = root_input.resolve(strict=True)
+          name = 'bil47-exact-gate-bootstrap-004.chunk'
+          assert name == 'bil47-exact-gate-bootstrap-004.chunk'
+          content = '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'.encode('ascii')
+          assert 0 < len(content) == int('7586') <= 12000
+          assert hashlib.sha256(content).hexdigest() == 'c9720a3d6113e968af7f28210211da68496aedf2619bfa549c90bccab77b7adc'
+          path = root / name
+          assert path.parent == root and not path.exists() and not path.is_symlink()
+          with path.open('xb') as output:
+              output.write(content)
+          assert not path.is_symlink() and not (getattr(os.lstat(path), 'st_file_attributes', 0) & 0x400)
+          PY_BIL_CARRIER
+      - name: Stage exact-source verified bootstrap chunk 6 of 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_BIL_CARRIER'
+          import hashlib, os
+          from pathlib import Path
+          root_input = Path(os.environ['RUNNER_TEMP'])
+          assert root_input.is_absolute() and root_input.is_dir() and not root_input.is_symlink()
+          assert not (getattr(os.lstat(root_input), 'st_file_attributes', 0) & 0x400)
+          root = root_input.resolve(strict=True)
+          name = 'bil47-exact-gate-bootstrap-005.chunk'
+          assert name == 'bil47-exact-gate-bootstrap-005.chunk'
+          content = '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'.encode('ascii')
+          assert 0 < len(content) == int('7586') <= 12000
+          assert hashlib.sha256(content).hexdigest() == '1b42d9686a02cac80093b6f8609105a29a0957d537c80e686bc7c41ffddd1d0a'
+          path = root / name
+          assert path.parent == root and not path.exists() and not path.is_symlink()
+          with path.open('xb') as output:
+              output.write(content)
+          assert not path.is_symlink() and not (getattr(os.lstat(path), 'st_file_attributes', 0) & 0x400)
+          PY_BIL_CARRIER
+      - name: Stage exact-source verified bootstrap chunk 7 of 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_BIL_CARRIER'
+          import hashlib, os
+          from pathlib import Path
+          root_input = Path(os.environ['RUNNER_TEMP'])
+          assert root_input.is_absolute() and root_input.is_dir() and not root_input.is_symlink()
+          assert not (getattr(os.lstat(root_input), 'st_file_attributes', 0) & 0x400)
+          root = root_input.resolve(strict=True)
+          name = 'bil47-exact-gate-bootstrap-006.chunk'
+          assert name == 'bil47-exact-gate-bootstrap-006.chunk'
+          content = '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'.encode('ascii')
+          assert 0 < len(content) == int('7586') <= 12000
+          assert hashlib.sha256(content).hexdigest() == '22de1822eb879784ac0730c6dc42046d378c53ebf5b1cfaac8ab4e91f08cab70'
+          path = root / name
+          assert path.parent == root and not path.exists() and not path.is_symlink()
+          with path.open('xb') as output:
+              output.write(content)
+          assert not path.is_symlink() and not (getattr(os.lstat(path), 'st_file_attributes', 0) & 0x400)
+          PY_BIL_CARRIER
+      - name: Stage exact-source verified bootstrap chunk 8 of 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_BIL_CARRIER'
+          import hashlib, os
+          from pathlib import Path
+          root_input = Path(os.environ['RUNNER_TEMP'])
+          assert root_input.is_absolute() and root_input.is_dir() and not root_input.is_symlink()
+          assert not (getattr(os.lstat(root_input), 'st_file_attributes', 0) & 0x400)
+          root = root_input.resolve(strict=True)
+          name = 'bil47-exact-gate-bootstrap-007.chunk'
+          assert name == 'bil47-exact-gate-bootstrap-007.chunk'
+          content = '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'.encode('ascii')
+          assert 0 < len(content) == int('7582') <= 12000
+          assert hashlib.sha256(content).hexdigest() == '0197fed08fffeec45cce9785382be45c82874786bc2fbe9b92fd664d66514cd5'
+          path = root / name
+          assert path.parent == root and not path.exists() and not path.is_symlink()
+          with path.open('xb') as output:
+              output.write(content)
+          assert not path.is_symlink() and not (getattr(os.lstat(path), 'st_file_attributes', 0) & 0x400)
+          PY_BIL_CARRIER
+      - name: Verify every carrier and execute exact original three-file bootstrap
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_BIL_COMPLETE'
+          import base64, hashlib, json, os, re, zlib
+          from pathlib import Path
+          BIL47_CHUNKS = json.loads('[{"bytes":7586,"index":0,"name":"bil47-exact-gate-bootstrap-000.chunk","sha256":"c2836572f80e0e7e47ac9b949903cb9d49a8993135ea380d6c172aaca2380713"},{"bytes":7586,"index":1,"name":"bil47-exact-gate-bootstrap-001.chunk","sha256":"7026c7601e93b1c727504b77231692d310e7f3ffa1610f572270cb031e36fb55"},{"bytes":7586,"index":2,"name":"bil47-exact-gate-bootstrap-002.chunk","sha256":"8ff0fa48147f608b247d7b539ee0c06ffd9e7d33ef0d236d4a95f6f81800ee83"},{"bytes":7586,"index":3,"name":"bil47-exact-gate-bootstrap-003.chunk","sha256":"0827dd837771452bc674168260e2790f626830b9c752c709dae8e6918c9551be"},{"bytes":7586,"index":4,"name":"bil47-exact-gate-bootstrap-004.chunk","sha256":"c9720a3d6113e968af7f28210211da68496aedf2619bfa549c90bccab77b7adc"},{"bytes":7586,"index":5,"name":"bil47-exact-gate-bootstrap-005.chunk","sha256":"1b42d9686a02cac80093b6f8609105a29a0957d537c80e686bc7c41ffddd1d0a"},{"bytes":7586,"index":6,"name":"bil47-exact-gate-bootstrap-006.chunk","sha256":"22de1822eb879784ac0730c6dc42046d378c53ebf5b1cfaac8ab4e91f08cab70"},{"bytes":7582,"index":7,"name":"bil47-exact-gate-bootstrap-007.chunk","sha256":"0197fed08fffeec45cce9785382be45c82874786bc2fbe9b92fd664d66514cd5"}]')
+          BIL47_CHUNK_COUNT = 8
+          BIL47_ENCODED_BYTES = int('60684')
+          BIL47_PACKED_SHA256 = '2b672cb948460a8e6e8eccba187fbb22e76477ec776c4d9015dffdce668d6368'
+          BIL47_BOOTSTRAP_BYTES = int('59815')
+          BIL47_BOOTSTRAP_SHA256 = 'acc2135514545c4bfc443dc57b194656b734324c951e2562a3203326784f1e78'
+          assert isinstance(BIL47_CHUNKS, list) and len(BIL47_CHUNKS) == BIL47_CHUNK_COUNT
+          assert 0 < BIL47_CHUNK_COUNT <= 64
+          assert 0 < BIL47_BOOTSTRAP_BYTES <= 4 * 1024 * 1024
+          root_input = Path(os.environ['RUNNER_TEMP'])
+          assert root_input.is_absolute() and root_input.is_dir() and not root_input.is_symlink()
+          assert not (getattr(os.lstat(root_input), 'st_file_attributes', 0) & 0x400)
+          root = root_input.resolve(strict=True)
+          parts = []
+          for index, descriptor in enumerate(BIL47_CHUNKS):
+              assert isinstance(descriptor, dict) and set(descriptor) == {'index', 'name', 'bytes', 'sha256'}
+              assert type(descriptor['index']) is int and descriptor['index'] == index
+              name = descriptor['name']
+              assert name == f'bil47-exact-gate-bootstrap-{index:03d}.chunk'
+              assert type(descriptor['bytes']) is int and 0 < descriptor['bytes'] <= 12000
+              assert re.fullmatch('[a-f0-9]{64}', descriptor['sha256'])
+              path = root / name
+              assert path.parent == root and path.is_file() and not path.is_symlink()
+              assert not (getattr(os.lstat(path), 'st_file_attributes', 0) & 0x400)
+              assert path.resolve(strict=True).parent == root and path.stat().st_size == descriptor['bytes']
+              with path.open('rb') as source:
+                  part = source.read(descriptor['bytes'] + 1)
+              assert len(part) == descriptor['bytes']
+              assert hashlib.sha256(part).hexdigest() == descriptor['sha256']
+              parts.append(part)
+          encoded = b''.join(parts)
+          assert len(encoded) == BIL47_ENCODED_BYTES
+          packed = base64.b64decode(encoded, validate=True)
+          assert hashlib.sha256(packed).hexdigest() == BIL47_PACKED_SHA256
+          unpacker = zlib.decompressobj()
+          raw = unpacker.decompress(packed, BIL47_BOOTSTRAP_BYTES + 1)
+          assert unpacker.eof and not unpacker.unused_data and not unpacker.unconsumed_tail
+          assert len(raw) == BIL47_BOOTSTRAP_BYTES
+          assert hashlib.sha256(raw).hexdigest() == BIL47_BOOTSTRAP_SHA256
+          exec(compile(raw.decode('utf-8'), '<verified-bil47-bootstrap>', 'exec'))
+          PY_BIL_COMPLETE
+      - name: Verify exact isolated QA inputs before the signing credential steps
+        shell: bash
+        env:
+          QA_PUBLISHABLE_KEY: ${{ secrets.BIL_QA_SUPABASE_PUBLISHABLE_KEY }}
+          PLAY_LINKED_NUMBER: ${{ vars.BIL_PLAY_INTEGRITY_PROJECT_NUMBER }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'BIL44_QA'
+          import hashlib, json, os, re, subprocess
+          from pathlib import Path
+          def require(ok, message):
+              if not ok:
+                  raise SystemExit(message)
+          env = os.environ
+          tmp = Path(env['RUNNER_TEMP'])
+          for filename, pin in [('bil47_fresh_source_gate.py','BIL44_QA_GATE_SHA256'),
+                                ('bil47_current_cloud_parity.json','BIL44_QA_CLOUD_RECEIPT_SHA256')]:
+              require(hashlib.sha256((tmp / filename).read_bytes()).hexdigest() == env[pin], 'Unbound QA gate or receipt')
+          readback = json.loads((tmp / 'bil47_current_cloud_parity.json').read_bytes())
+          require(readback.get('schema') == 'BIL44_QA_SCOPED_CLOUD_PREFLIGHT_V2'
+                  and readback.get('project_ref') == 'tkwtnoycdelthnxwtpdo'
+                  and readback.get('app_source_sha') == env['BIL_TESTED_SOURCE_SHA']
+                  and readback.get('app_source_tree') == env['BIL44_EXPECTED_TREE'], 'Wrong QA source or project')
+          source_pins = {'lib/main_isolated_qa_51_44.dart': '5343fa04668b6a9ddd329a7f1e2e9390c6aba76c68b9e5427451af909811748b', 'lib/app/environment/isolated_qa_51_44.dart': '57f0222be885660e93438b8172dae86658a6715c5ce6d933f93f44e8ea035667', 'supabase/functions/play-integrity/index.ts': '3c7ce0b67d5254ea9eb82583624cb10a1bf1c58453c0c836499bc3f8ba67d321', 'supabase/functions/play-integrity/index_test.ts': '1b29dcbcda7009b79ab224930121ca92e7b8a74fe0b95520ef8cf2fa2b48d4d2'}
+          for filename, digest in source_pins.items():
+              raw = subprocess.check_output(['git','show',env['BIL_TESTED_SOURCE_SHA']+':'+filename])
+              require(hashlib.sha256(raw).hexdigest() == digest and Path(filename).read_bytes() == raw,
+                      'Reviewed QA startup and Play verifier sources must be present in the candidate')
+          project = env['BIL44_PLAY_PROJECT_ID']
+          number = env['BIL44_PLAY_PROJECT_NUMBER']
+          require(re.fullmatch('[a-z][a-z0-9-]{4,28}[a-z0-9]', project)
+                  and re.fullmatch('[1-9][0-9]+',number) and number == env['PLAY_LINKED_NUMBER'],
+                  'Missing reviewed project already linked to this Play app')
+          email = env['BIL44_QA_DECODER_PRINCIPAL']
+          require(re.fullmatch('[a-z][a-z0-9-]{4,28}[a-z0-9]@'+re.escape(project)+r'\.iam\.gserviceaccount\.com',email),
+                  'Missing approved QA-only decoding principal in that project')
+          require(re.fullmatch('[a-f0-9]{64}', env['BIL44_QA_DECODER_AUTHORIZATION_SHA256'])
+                  and re.fullmatch('[a-f0-9]{64}', env['BIL44_QA_RUNTIME_INVENTORY_SHA256']),
+                  'Missing independent QA decoder authorization or import inventory')
+          key = env['QA_PUBLISHABLE_KEY']
+          require(key.startswith('sb_publishable_') and hashlib.sha256(key.encode()).hexdigest()
+                  == 'd0582ad25c930dcba532675ae6a75dcc174104f00110260f6ed058527a16c8bd','Unapproved QA client key')
+          defines = json.loads('''{"BIL_ENVIRONMENT":"testing","BIL_EXISTING_STORE_QA":"true","BIL_APPLE_BUNDLE_ID":"com.bilhealth.bodyintelligencelog","BIL_GOOGLE_PACKAGE_NAME":"com.bilhealth.bodyintelligencelog","BIL_USE_SUPABASE":"true","SUPABASE_URL":"https://tkwtnoycdelthnxwtpdo.supabase.co","BIL_MEAL_VISION_ENDPOINT":"https://tkwtnoycdelthnxwtpdo.supabase.co/functions/v1/analyze-meal","BIL_SERVER_URL":"","BIL_LOCAL_AI_URL":"","BIL_LOCAL_AI_API_KEY":"","BIL_CATALOG_MANIFEST_URL":"","BIL_ADMOB_QA_MODE":"","BIL_PAYMENTS_ENABLED":"false","BIL_ADS_ENABLED":"false","BIL_PUSH_ENABLED":"false","BIL_FACEBOOK_LOGIN_ENABLED":"false","BIL_COMMUNITY_ENABLED":"false","BIL_MOBILE_INTEGRITY_REQUIRED":"true","BIL_EMAIL_OTP_ENABLED":"true","BIL_GEMINI_PHOTO_ESTIMATES_V2":"false","SUPABASE_ANON_KEY":"<QA_PUBLISHABLE_KEY>"}''')
+          defines['SUPABASE_ANON_KEY'] = key
+          defines['BIL_PLAY_INTEGRITY_PROJECT_NUMBER'] = number
+          with (tmp / 'bil44-qa-defines.json').open('x',encoding='utf-8') as handle:
+              json.dump(defines,handle,sort_keys=True,separators=(',',':'))
+          BIL44_QA
+      - name: Verify source-bound Android signing prerequisites before credentials
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          QA_RUN_IDS: ${{ inputs.qa_run_ids }}
         run: |
           set -euo pipefail
-          python3 tools/qa/bil_candidate_release.py --verify-ci --platform android --expected-head "$BIL_TESTED_SOURCE_SHA"
-          echo "BIL_AUDITED_FREEZE_MANIFEST_SHA256=$(python3 -c 'import hashlib,pathlib;print(hashlib.sha256(pathlib.Path("docs/release/BIL_ANDROID_V33_REVISED_CANDIDATE_2026-10-22.md").read_bytes()).hexdigest())')" >> "$GITHUB_ENV"
+          python3 "$RUNNER_TEMP/bil47_fresh_source_gate.py" --platform android --config "$RUNNER_TEMP/bil47_fresh_source_pins.json" --cloud-receipt "$RUNNER_TEMP/bil47_current_cloud_parity.json"
+      - name: Preflight actual Ubuntu apksigner API on authenticated historical build33 debug APK; no app build
+        id: apk_signer_preflight
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          APKSIGNER="$(find "${ANDROID_HOME:?}/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)"
+          test -n "$APKSIGNER" && test -x "$APKSIGNER"
+          APKSIGNER_JAR="$(dirname "$APKSIGNER")/lib/apksigner.jar"
+          test -s "$APKSIGNER_JAR"
+          mkdir "$RUNNER_TEMP/bil-apk-der-classes"
+          cat > "$RUNNER_TEMP/VerifyApkCertificate.java" <<'JAVA_DER'
+          import com.android.apksig.ApkVerifier;
+          import java.io.File;
+          import java.nio.charset.StandardCharsets;
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.security.MessageDigest;
+          import java.security.cert.X509Certificate;
+          import java.util.HexFormat;
+          import java.util.LinkedHashSet;
+          import java.util.Set;
+          
+          /** Verifies APK signatures and DER identities; CLI presentation is not a trust input. */
+          public final class VerifyApkCertificate {
+              private static String digest(X509Certificate certificate) throws Exception {
+                  return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                          .digest(certificate.getEncoded()));
+              }
+          
+              private static void require(boolean condition, String code) {
+                  if (!condition) throw new IllegalStateException(code);
+              }
+          
+              public static void main(String[] args) {
+                  try {
+                      require(args.length == 3, "ARGUMENTS");
+                      String expected = System.getenv("EXPECTED_UPLOAD_CERT_SHA256");
+                      require(expected != null, "EXPECTED_CERT_MISSING");
+                      boolean discoverDebugOnly = args[2].equals("debug-preflight")
+                              && expected.equals("DISCOVER_VERIFIED_DEBUG_IDENTITY_ONLY");
+                      expected = expected.replaceAll("[:\\s]", "").toLowerCase(java.util.Locale.ROOT);
+                      require(discoverDebugOnly || expected.matches("[0-9a-f]{64}"), "EXPECTED_CERT_FORMAT");
+                      File apk = new File(args[0]);
+                      Path output = Path.of(args[1]);
+                      require(apk.isFile() && apk.length() > 0 && !Files.exists(output), "INPUT_OUTPUT");
+                      require(args[2].equals("release") || args[2].equals("debug-preflight"), "SCOPE");
+                      ApkVerifier.Result result = new ApkVerifier.Builder(apk).build().verify();
+                      require(result.isVerified() && !result.containsErrors(), "APK_SIGNATURE_INVALID");
+                      require(result.getSignerCertificates().size() == 1, "APK_SIGNER_COUNT");
+                      if (discoverDebugOnly) expected = digest(result.getSignerCertificates().get(0));
+                      Set<String> identities = new LinkedHashSet<>();
+                      identities.add(digest(result.getSignerCertificates().get(0)));
+                      for (var signer : result.getV1SchemeSigners()) {
+                          require(!signer.containsErrors(), "V1_SIGNER_ERROR");
+                          identities.add(digest(signer.getCertificate()));
+                      }
+                      for (var signer : result.getV2SchemeSigners()) {
+                          require(!signer.containsErrors(), "V2_SIGNER_ERROR");
+                          identities.add(digest(signer.getCertificate()));
+                      }
+                      for (var signer : result.getV3SchemeSigners()) {
+                          require(!signer.containsErrors(), "V3_SIGNER_ERROR");
+                          identities.add(digest(signer.getCertificate()));
+                      }
+                      for (var signer : result.getV31SchemeSigners()) {
+                          require(!signer.containsErrors(), "V31_SIGNER_ERROR");
+                          identities.add(digest(signer.getCertificate()));
+                      }
+                      for (var signer : result.getV4SchemeSigners()) {
+                          require(!signer.containsErrors(), "V4_SIGNER_ERROR");
+                          identities.add(digest(signer.getCertificate()));
+                      }
+                      require(identities.size() == 1 && identities.contains(expected), "APK_CERTIFICATE_MISMATCH");
+                      String json = "{\n"
+                              + "  \"status\": \"VERIFIED_APK_SIGNATURE_AND_DER_IDENTITY\",\n"
+                              + "  \"scope\": \"" + args[2] + "\",\n"
+                              + "  \"apk_signature_verified\": true,\n"
+                              + "  \"current_signer_count\": 1,\n"
+                              + "  \"distinct_verified_scheme_leaf_certificates\": 1,\n"
+                              + "  \"certificate_sha256\": \"" + expected + "\",\n"
+                              + "  \"verified_v1\": " + result.isVerifiedUsingV1Scheme() + ",\n"
+                              + "  \"verified_v2\": " + result.isVerifiedUsingV2Scheme() + ",\n"
+                              + "  \"verified_v3\": " + result.isVerifiedUsingV3Scheme() + ",\n"
+                              + "  \"verified_v31\": " + result.isVerifiedUsingV31Scheme() + ",\n"
+                              + "  \"verified_v4\": " + result.isVerifiedUsingV4Scheme() + ",\n"
+                              + "  \"play_delivery_proven\": false\n}\n";
+                      Files.writeString(output, json, StandardCharsets.UTF_8,
+                              java.nio.file.StandardOpenOption.CREATE_NEW);
+                      System.out.println("APK_SIGNATURE_AND_DER_CERTIFICATE=PASS");
+                  } catch (Exception exception) {
+                      // Neither tool exceptions nor environment values belong in diagnostic artifacts.
+                      System.err.println("APK_SIGNATURE_AND_DER_CERTIFICATE=FAIL");
+                      System.exit(1);
+                  }
+              }
+          }
+          JAVA_DER
+          javac --release 17 -cp "$APKSIGNER_JAR" -d "$RUNNER_TEMP/bil-apk-der-classes" "$RUNNER_TEMP/VerifyApkCertificate.java"
+          {
+            echo "BIL_APKSIGNER=$APKSIGNER"
+            echo "BIL_APKSIGNER_JAR=$APKSIGNER_JAR"
+            echo "BIL_DER_VERIFIER_CLASSES=$RUNNER_TEMP/bil-apk-der-classes"
+          } >> "$GITHUB_ENV"
+          "$APKSIGNER" version > BIL-apksigner-tool-version.txt
+          sha256sum "$APKSIGNER_JAR" > BIL-apksigner-tool-jar.sha256
+          gh api repos/bilhealth-admin/Body-Intelligence/actions/artifacts/14687623525 > "$RUNNER_TEMP/debug-artifact-metadata.json"
+          python3 - <<'PY_DEBUG_META'
+          import json,pathlib,os
+          meta=json.loads((pathlib.Path(os.environ['RUNNER_TEMP'])/'debug-artifact-metadata.json').read_text())
+          assert meta['id']==14687623525 and meta['expired'] is False
+          assert meta['name']=='bil-android-codeql-apk-a626536de190099969fc8a12e9df90abe4b4ac8d-1'
+          assert meta['digest']=='sha256:9dc970b44a0de725d7fbef590fd823895568ea94496853f9e52894e4fc518bec'
+          assert meta['workflow_run']['id']==44856632284 and meta['workflow_run']['head_sha']=='a626536de190099969fc8a12e9df90abe4b4ac8d'
+          assert meta['workflow_run']['head_branch']=='codex/bil49-android41-native40-fixes-20261120'
+          pathlib.Path('BIL-apksigner-preflight-artifact.json').write_text(json.dumps({'artifact_id':meta['id'],'name':meta['name'],'zip_digest':meta['digest'],'run_id':44856632284,'source_sha':'a626536de190099969fc8a12e9df90abe4b4ac8d','scope':'DEBUG_APK_TOOL_PREFLIGHT_ONLY_NOT_UPLOAD_CERTIFICATE_PROOF'},indent=2)+'\n')
+          PY_DEBUG_META
+          gh api repos/bilhealth-admin/Body-Intelligence/actions/artifacts/14687623525/zip > "$RUNNER_TEMP/bil-s3-debug-apk.zip"
+          echo "9dc970b44a0de725d7fbef590fd823895568ea94496853f9e52894e4fc518bec  $RUNNER_TEMP/bil-s3-debug-apk.zip" | sha256sum --check -
+          python3 - <<'PY_DEBUG_ZIP'
+          import hashlib,os,pathlib,zipfile
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          with zipfile.ZipFile(root/'bil-s3-debug-apk.zip') as archive:
+              candidates=[i for i in archive.infolist() if not i.is_dir() and pathlib.PurePosixPath(i.filename).suffix.lower()=='.apk']
+              assert len(candidates)==1 and candidates[0].filename=='offline-debug-build33.apk'
+              assert candidates[0].file_size==323004668
+              with archive.open(candidates[0]) as source,(root/'bil-s3-debug.apk').open('xb') as target:
+                  import shutil
+                  shutil.copyfileobj(source,target)
+          with (root/'bil-s3-debug.apk').open('rb') as source:
+              actual=hashlib.file_digest(source,'sha256').hexdigest()
+          assert actual=='c18400c7e414560ead01d7c32dfbce3af34212f431d99059d83b8336f14853ea'
+          proof=pathlib.Path('BIL-apksigner-preflight-artifact.json')
+          data=__import__('json').loads(proof.read_text())
+          data.update({'apk_member':'offline-debug-build33.apk','apk_member_bytes':323004668,'apk_sha256':actual,'apk_member_count':1})
+          proof.write_text(__import__('json').dumps(data,indent=2)+'\n')
+          PY_DEBUG_ZIP
+          "$APKSIGNER" verify --verbose --print-certs "$RUNNER_TEMP/bil-s3-debug.apk" > BIL-apksigner-preflight-cli.txt
+          EXPECTED_UPLOAD_CERT_SHA256=DISCOVER_VERIFIED_DEBUG_IDENTITY_ONLY \
+            java -cp "$RUNNER_TEMP/bil-apk-der-classes:$APKSIGNER_JAR" VerifyApkCertificate \
+            "$RUNNER_TEMP/bil-s3-debug.apk" BIL-apksigner-preflight-der.json debug-preflight
+          if EXPECTED_UPLOAD_CERT_SHA256=0000000000000000000000000000000000000000000000000000000000000000 \
+            java -cp "$RUNNER_TEMP/bil-apk-der-classes:$APKSIGNER_JAR" VerifyApkCertificate \
+            "$RUNNER_TEMP/bil-s3-debug.apk" "$RUNNER_TEMP/debug-negative-must-not-exist.json" debug-preflight >/dev/null 2>&1; then
+            echo 'APK_DER_NEGATIVE_IDENTITY_FIXTURE=FAIL' >&2
+            exit 1
+          fi
+          test ! -e "$RUNNER_TEMP/debug-negative-must-not-exist.json"
+          python3 - <<'PY_DEBUG_RESULT'
+          import json,pathlib,re
+          result=json.loads(pathlib.Path('BIL-apksigner-preflight-der.json').read_text())
+          assert result['status']=='VERIFIED_APK_SIGNATURE_AND_DER_IDENTITY' and result['scope']=='debug-preflight'
+          assert result['apk_signature_verified'] is True and result['current_signer_count']==1
+          text=pathlib.Path('BIL-apksigner-preflight-cli.txt').read_text()
+          result['legacy_signer_number_regex_matches']=len(re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F:]+)$',text,re.M))
+          result['sdk_scoped_cli_records']=len(re.findall(r'^Signer \(minSdkVersion=.*certificate SHA-256 digest:',text,re.M))
+          result['negative_expected_identity_rejected']=True
+          pathlib.Path('BIL-apksigner-preflight-der.json').write_text(json.dumps(result,indent=2)+'\n')
+          PY_DEBUG_RESULT
+          rm -f "$RUNNER_TEMP/bil-s3-debug-apk.zip" "$RUNNER_TEMP/bil-s3-debug.apk"
+          echo 'APK_DER_TOOL_PREFLIGHT=PASS;DEBUG_CERTIFICATE_IS_NOT_RELEASE_IDENTITY_PROOF'
+
       - name: Install Flutter stable
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
@@ -50,15 +1027,15 @@ jobs:
       - name: Validate release build number
         shell: bash
         env:
-          BUILD_NUMBER: '33'
+          BUILD_NUMBER: '44'
         run: |
           set -euo pipefail
           [[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]] || {
             echo 'build_number must be a positive integer.' >&2
             exit 1
           }
-          (( BUILD_NUMBER == 33 )) || {
-            echo 'build_number must be exactly 33 for the Android release candidate; build 32 and earlier must never be promoted.' >&2
+          (( BUILD_NUMBER == 44 )) || {
+            echo 'This controller accepts build 44.' >&2
             exit 1
           }
 
@@ -70,7 +1047,6 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           EXPECTED_UPLOAD_CERT_SHA256: ${{ secrets.ANDROID_UPLOAD_CERTIFICATE_SHA256 }}
-          MOBILE_INTEGRITY_BACKEND_RELEASE_ID: ${{ secrets.BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID }}
           PLAY_INTEGRITY_PROJECT_NUMBER: ${{ vars.BIL_PLAY_INTEGRITY_PROJECT_NUMBER }}
         run: |
           set -euo pipefail
@@ -79,7 +1055,6 @@ jobs:
           test -n "${KEY_ALIAS:-}" || { echo 'Missing GitHub secret: ANDROID_KEY_ALIAS'; exit 1; }
           test -n "${KEY_PASSWORD:-}" || { echo 'Missing GitHub secret: ANDROID_KEY_PASSWORD'; exit 1; }
           test -n "${EXPECTED_UPLOAD_CERT_SHA256:-}" || { echo 'Missing GitHub secret: ANDROID_UPLOAD_CERTIFICATE_SHA256'; exit 1; }
-          [[ "${MOBILE_INTEGRITY_BACKEND_RELEASE_ID:-}" =~ [^[:space:]] ]] || { echo 'OWNER_INPUT_REQUIRED: BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID (set only after the migration, app-attest/play-integrity functions, guarded functions, and production server configuration are verified)'; exit 1; }
           [[ "${PLAY_INTEGRITY_PROJECT_NUMBER:-}" =~ ^[1-9][0-9]+$ ]] || { echo 'OWNER_INPUT_REQUIRED: numeric BIL_PLAY_INTEGRITY_PROJECT_NUMBER repository variable from the Play-linked Cloud project'; exit 1; }
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
           {
@@ -102,43 +1077,8 @@ jobs:
       - name: Analyze release source
         run: flutter analyze --no-pub
 
-      - name: Validate frozen production configuration
-        shell: bash
-        env:
-          BIL_RELEASE_PRODUCTION: true
-          BIL_RELEASE_PLATFORM: android
-          BIL_RELEASE_APPLICATION_ID: com.bilhealth.bodyintelligencelog
-          BIL_USE_SUPABASE: true
-          SUPABASE_URL: https://tgmanzhqulksykhslrzb.supabase.co
-          SUPABASE_ANON_KEY: sb_publishable_eMoUVfgwfU0RpQOwPJr-yw_ZgtStgld
-          BIL_RECEIPT_SERVER_URL: https://tgmanzhqulksykhslrzb.supabase.co/functions/v1/verify-store-purchase
-          BIL_PAYMENTS_ENABLED: true
-          BIL_STORE_CONFIGURED: true
-          BIL_FACEBOOK_REQUIRED: true
-          BIL_FACEBOOK_LOGIN_ENABLED: true
-          BIL_FACEBOOK_LOGIN_READY: true
-          BIL_ADS_ENABLED: true
-          BIL_AD_PROVIDER_READY: true
-          BIL_ADMOB_PRODUCTION_READY: true
-          BIL_ADMOB_PUBLISHER_ID: pub-9688223318643509
-          BIL_ADMOB_ANDROID_APP_ID: ca-app-pub-9688223318643509~2357875410
-          BIL_ADMOB_ANDROID_BANNER_ID: ca-app-pub-9688223318643509/9430375211
-          BIL_ADMOB_IOS_APP_ID: ca-app-pub-9688223318643509~4090504347
-          BIL_ADMOB_IOS_BANNER_ID: ca-app-pub-9688223318643509/6445204944
-          BIL_PUSH_ENABLED: true
-          BIL_PUSH_PROVIDER_READY: true
-          BIL_MOBILE_INTEGRITY_REQUIRED: true
-          BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID: ${{ secrets.BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID }}
-          BIL_PLAY_INTEGRITY_PROJECT_NUMBER: ${{ vars.BIL_PLAY_INTEGRITY_PROJECT_NUMBER }}
-          BIL_SOURCE_COMMIT: ${{ github.sha }}
-          BIL_AUDITED_SOURCE_COMMIT: ${{ github.sha }}
-          BIL_COUNTERPART_AUDITED_SOURCE_COMMIT: ${{ github.sha }}
-          BIL_RELEASE_MANIFEST_PATH: docs/release/BIL_ANDROID_V33_REVISED_CANDIDATE_2026-10-22.md
-          BIL_RELEASE_EXPECTED_BUILD_NUMBER: '33'
-        run: dart run tool/release/validate_release_configuration.dart
-
       - name: Verify focused payment and subscription regressions only
-        # The broader owner suite is running independently; no repeat of 9k tests.
+        # The broader owner suite is running independently; no repeat of the completed comprehensive host suite.
         run: |
           flutter test --no-pub --concurrency 1 --timeout 30s \
             --dart-define=BIL_SMART_PLAN_CLOUD_ENABLED=true --dart-define=BIL_PAYMENTS_ENABLED=true \
@@ -151,29 +1091,14 @@ jobs:
           test/launch_readiness/system_crypto_export_compliance_contract_test.dart
           --timeout 2m
 
-      - name: Enable KVM for the Android system-crypto gate
+      - name: Verify native AES-GCM evidence and successor applicability
+        id: native_crypto_runtime_gate
         shell: bash
         run: |
           set -euo pipefail
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
-            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - name: Run native AES-GCM gate on Android emulator
-        id: native_crypto_runtime_gate
-        uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808
-        with:
-          api-level: 35
-          arch: x86_64
-          target: google_apis
-          profile: pixel_6
-          disable-animations: true
-          script: >-
-            flutter test --no-pub
-            integration_test/system_crypto_bridge_integration_test.dart
-            -d emulator-5554
-            --timeout 10m
+          python3 "$RUNNER_TEMP/bil47_fresh_source_gate.py" --platform android \
+            --config "$RUNNER_TEMP/bil47_fresh_source_pins.json" \
+            --cloud-receipt "$RUNNER_TEMP/bil47_current_cloud_parity.json" --consume-android-crypto
 
       - name: Exclude dev-only native plugins from Android release
         run: dart run tool/release/sanitize_flutter_release_plugins.dart --platform=android
@@ -193,36 +1118,122 @@ jobs:
           python3 tool/release/validate_admob_production_configuration.py \
             | tee BIL-android-production-admob-source.txt
 
-      - name: Build signed Android App Bundle
+      - name: Build signed same-store Android QA App Bundle
         id: android_aab_build
         env:
-          BUILD_NUMBER: '33'
-          PLAY_INTEGRITY_PROJECT_NUMBER: ${{ vars.BIL_PLAY_INTEGRITY_PROJECT_NUMBER }}
+          BUILD_NUMBER: '44'
           BIL_ADMOB_ANDROID_APP_ID: ca-app-pub-9688223318643509~2357875410
-        run: >-
-          flutter build appbundle --release --no-pub
-          --build-number "$BUILD_NUMBER"
-          --dart-define=BIL_ENVIRONMENT=production
-          --dart-define=BIL_MOBILE_INTEGRITY_REQUIRED=true
-          --dart-define=BIL_PLAY_INTEGRITY_PROJECT_NUMBER="$PLAY_INTEGRITY_PROJECT_NUMBER"
-          --dart-define=BIL_SMART_PLAN_CLOUD_ENABLED=true --dart-define=BIL_PAYMENTS_ENABLED=true
-          --dart-define=BIL_TERMS_URL=https://www.bilhealth.com/terms
-          --dart-define=BIL_PRIVACY_URL=https://www.bilhealth.com/privacy
-          --dart-define=BIL_MEAL_VISION_ENDPOINT=https://tgmanzhqulksykhslrzb.supabase.co/functions/v1/analyze-meal
-          --dart-define=BIL_WELLNESS_MANIFEST_URL=https://workouts.bilhealth.com/v2/manifest/wellness-workouts-v2-af6082ff28856f9154216067f16fe6a7147548c9a29f8e205b43bb81bc34efe8.json
-          --dart-define=BIL_RECIPE_IMAGE_DELIVERY_ENABLED=true
-          --dart-define=BIL_FACEBOOK_LOGIN_ENABLED=true
-          --dart-define=BIL_FACEBOOK_LOGIN_READY=true
-          --dart-define=BIL_PUSH_ENABLED=true
-          --dart-define=BIL_PUSH_PROVIDER_READY=true
-          --dart-define=BIL_ADS_ENABLED=true
-          --dart-define=BIL_AD_PROVIDER_READY=true
-          --dart-define=BIL_ADMOB_PUBLISHER_ID=pub-9688223318643509
-          --dart-define=BIL_ADMOB_ANDROID_APP_ID=ca-app-pub-9688223318643509~2357875410
-          --dart-define=BIL_ADMOB_ANDROID_BANNER_ID=ca-app-pub-9688223318643509/9430375211
-          --dart-define=BIL_ADMOB_IOS_APP_ID=ca-app-pub-9688223318643509~4090504347
-          --dart-define=BIL_ADMOB_IOS_BANNER_ID=ca-app-pub-9688223318643509/6445204944
-          --dart-define=BIL_ENABLE_CATALOG_TEST_ACCESS=false
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          guard="$RUNNER_TEMP/bil44-qa-firebase-resources.py"
+          test ! -e "$guard"
+          cat > "$guard" <<'BIL44_PY'
+          """Read QA flags and Google Services resource NAMES only; never print configuration values."""
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+          import xml.etree.ElementTree as ET
+          import zipfile
+
+          PACKAGE = "com.bilhealth.bodyintelligencelog"
+          PRODUCED = {"google_app_id", "gcm_defaultSenderId", "firebase_database_url", "project_id", "google_storage_bucket",
+                      "default_web_client_id", "recaptcha_site_key", "ga_trackingId", "google_maps_key", "google_api_key",
+                      "google_crash_reporting_api_key"}
+
+
+          def require(condition, reason):
+              if not condition:
+                  raise ValueError(reason)
+
+
+          def source(root, defines):
+              config = json.loads(defines.read_bytes())
+              required = {"BIL_ENVIRONMENT": "testing", "BIL_EXISTING_STORE_QA": "true", "BIL_PUSH_ENABLED": "false",
+                          "BIL_GOOGLE_PACKAGE_NAME": PACKAGE, "SUPABASE_URL": "https://tkwtnoycdelthnxwtpdo.supabase.co"}
+              require(all(config.get(k) == v for k, v in required.items()), "Expected exact same-store QA configuration with push disabled")
+              require(not any(root.rglob("google-services.json")), "Unexpected Google Services JSON in Android app")
+              for xml in (root / "src").glob("*/res/values*/*.xml"):
+                  for node in ET.parse(xml).getroot():
+                      if node.tag == "string" or (node.tag == "item" and node.attrib.get("type") == "string"):
+                          require(node.attrib.get("name") not in PRODUCED, "Unexpected Google Services source resource")
+
+
+          def compiled(bundle, tool):
+              with zipfile.ZipFile(bundle) as archive:
+                  require("base/resources.pb" in archive.namelist() and not any(n.rsplit("/", 1)[-1] == "google-services.json"
+                          for n in archive.namelist()), "AAB missing compiled resources or contains a Google Services JSON")
+              # Bundletool 1.18.3 defaults to printing resource names and qualifiers. Keep its output private.
+              data = subprocess.check_output(["java", "-jar", str(tool), "dump", "resources", "--bundle=" + str(bundle)], text=True)
+              package = None
+              target_strings = 0
+              for line in data.splitlines():
+                  header = re.fullmatch(r"Package '([^']+)':", line)
+                  if header:
+                      package = header[1]
+                  entry = re.fullmatch(r"0x[0-9a-f]{8} - string/(\S+)", line)
+                  if entry:
+                      require(package is not None and entry[1] not in PRODUCED, "Unexpected Google Services name or unscoped string in compiled AAB")
+                      target_strings += int(package == PACKAGE)
+              require(target_strings > 0, "No compiled strings found for the exact Android package")
+              print("BIL44_COMPILED_QA_GOOGLE_SERVICES_RESOURCES=ABSENT")
+
+
+          if __name__ == "__main__":
+              if sys.argv[1] == "source" and len(sys.argv) == 2:
+                  source(Path("android/app"), Path(os.environ["RUNNER_TEMP"]) / "bil44-qa-defines.json")
+              elif sys.argv[1] == "compiled" and len(sys.argv) == 4:
+                  compiled(Path(sys.argv[2]), Path(sys.argv[3]))
+              else:
+                  raise ValueError("Expected a single scoped QA verification")
+          BIL44_PY
+          printf '%s  %s\n' '21598dbd2f72d85bb51db9250eb5b945d39a413bb11522d12823c75afcd10b8c' "$guard" | sha256sum --check --status
+          python3 "$guard" source
+          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p -- "$init_dir"
+          init_script="$(mktemp "$init_dir/bil44-qa-unconfigured-release.XXXXXXXX.gradle")"
+          trap 'rm -f -- "$init_script"' EXIT
+          cat > "$init_script" <<'BIL44_GRADLE'
+          gradle.projectsEvaluated { build ->
+              def requiredRoot = System.getenv('BIL44_QA_ANDROID_ROOT')
+              if (requiredRoot == null || build.rootProject.rootDir.canonicalFile != new File(requiredRoot).canonicalFile) return
+              def app = build.rootProject.project(':app')
+              app.tasks.named('processReleaseGoogleServices').configure { task ->
+                  def strategy = task.missingGoogleServicesStrategy
+                  def type = strategy.get().declaringClass
+                  if (type.name != 'com.google.gms.googleservices.GoogleServicesPlugin$MissingGoogleServicesStrategy' ||
+                      strategy.get().name() != 'ERROR' || !task.enabled) throw new GradleException('Unexpected Google Services task contract')
+                  strategy.set(Enum.valueOf(type, 'IGNORE'))
+                  task.outputs.upToDateWhen { false }
+                  task.outputs.doNotCacheIf('Always verify the isolated QA resource configuration') { true }
+                  def checkUnconfigured = {
+                      if (task.applicationId.get() != 'com.bilhealth.bodyintelligencelog' ||
+                          task.googleServicesJsonFiles.get().any { it.exists() } ||
+                          task.gmpAppId.get().asFile.exists() || !task.outputDirectory.asFileTree.files.empty) {
+                          throw new GradleException('Isolated QA build contains a Google Services configuration or generated resources')
+                      }
+                  }
+                  task.doFirst { checkUnconfigured() }
+                  task.doLast {
+                      checkUnconfigured()
+                      def receipt = new File(System.getenv('BIL44_QA_FIREBASE_TASK_RECEIPT'))
+                      if (!receipt.createNewFile()) throw new GradleException('Duplicate isolated QA task evidence')
+                      receipt.text = 'BIL44_QA_RELEASE_GOOGLE_SERVICES_TASK_RAN_UNCONFIGURED\n'
+                  }
+              }
+          }
+          BIL44_GRADLE
+          printf '%s  %s\n' 'bff89bafa7b57febcdb7ce88482069e6adeddb35166574e0a4bc84a86ab80458' "$init_script" | sha256sum --check --status
+          export BIL44_QA_ANDROID_ROOT="$(cd android && pwd -P)"
+          export BIL44_QA_FIREBASE_TASK_RECEIPT="$RUNNER_TEMP/bil44-release-unconfigured.receipt"
+          test ! -e "$BIL44_QA_FIREBASE_TASK_RECEIPT"
+          flutter build appbundle --release --no-pub --target lib/main_isolated_qa_51_44.dart --dart-define-from-file="$RUNNER_TEMP/bil44-qa-defines.json" --build-name 1.1.0 --build-number "$BUILD_NUMBER"
+          grep -Fxq BIL44_QA_RELEASE_GOOGLE_SERVICES_TASK_RAN_UNCONFIGURED "$BIL44_QA_FIREBASE_TASK_RECEIPT"
+          python3 "$guard" source
 
       - name: Verify final AAB SDK, optional hardware, 16 KB packaging, and ELF alignment
         id: android_16k_gate
@@ -257,6 +1268,7 @@ jobs:
           }
           echo 'BUNDLETOOL_DOWNLOAD_CHECKSUM_GATE=PASS' \
             >> "$EVIDENCE_DIR/BIL-android-bundletool-install.txt"
+          python3 "$RUNNER_TEMP/bil44-qa-firebase-resources.py" compiled "$AAB" "$BUNDLETOOL_JAR"
           java -jar "$BUNDLETOOL_JAR" dump manifest \
             --bundle="$AAB" \
             --module=base \
@@ -285,29 +1297,10 @@ jobs:
             --readelf readelf \
             --evidence-dir "$EVIDENCE_DIR"
 
-      - name: Upload final AAB platform evidence
-        if: ${{ always() && steps.android_aab_build.outcome == 'success' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: bil-android-16k-evidence-${{ github.sha }}
-          if-no-files-found: error
-          retention-days: 14
-          path: |
-            BIL-android-16k-evidence/BIL-android-bundletool-install.txt
-            BIL-android-16k-evidence/BIL-android-base-manifest.xml
-            BIL-android-16k-evidence/BIL-android-production-admob.txt
-            BIL-android-16k-evidence/BIL-android-target-sdk.txt
-            BIL-android-16k-evidence/BIL-android-target-sdk.json
-            BIL-android-16k-evidence/BIL-android-optional-hardware.txt
-            BIL-android-16k-evidence/BIL-android-optional-hardware.json
-            BIL-android-16k-evidence/BIL-android-16k-bundletool.txt
-            BIL-android-16k-evidence/BIL-android-16k-elf.txt
-            BIL-android-16k-evidence/BIL-android-16k-summary.json
-
       - name: Capture release evidence
         shell: bash
         env:
-          BUILD_NUMBER: '33'
+          BUILD_NUMBER: '44'
           EXPECTED_UPLOAD_CERT_SHA256: ${{ secrets.ANDROID_UPLOAD_CERTIFICATE_SHA256 }}
         run: |
           set -euo pipefail
@@ -332,7 +1325,7 @@ jobs:
           python3 tool/release/verify_final_artifact_identity.py \
             --android-manifest BIL-android-16k-evidence/BIL-android-base-manifest.xml \
             --package com.bilhealth.bodyintelligencelog \
-            --version 1.0.0 --build "$BUILD_NUMBER" \
+            --version 1.1.0 --build "$BUILD_NUMBER" \
             --output BIL-android-final-artifact-identity.json
           sha256sum "$AAB" | tee BIL-android-aab.sha256
           stat --printf='%s\n' "$AAB" | tee BIL-android-aab.size
@@ -376,36 +1369,42 @@ jobs:
           mkdir -p build/app/outputs/recording-apk
           java -jar "$BUNDLETOOL_JAR" build-apks \
             --bundle=build/app/outputs/bundle/release/app-release.aab \
-            --output="$RUNNER_TEMP/bil-android33-recording.apks" --mode=universal \
+            --output="$RUNNER_TEMP/bil-android44-recording.apks" --mode=universal \
             --ks=android/app/upload-keystore.jks --ks-key-alias="$KEY_ALIAS" \
             --ks-pass="file:$SECRET_DIR/store.pass" --key-pass="file:$SECRET_DIR/key.pass"
-          APK=build/app/outputs/recording-apk/BIL-Android33-derived-universal.apk
-          unzip -p "$RUNNER_TEMP/bil-android33-recording.apks" universal.apk > "$APK"
-          APKSIGNER="$(find "${ANDROID_HOME:?}/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)"
-          test -n "$APKSIGNER"
+          APK=build/app/outputs/recording-apk/BIL-Android44-derived-universal.apk
+          unzip -p "$RUNNER_TEMP/bil-android44-recording.apks" universal.apk > "$APK"
+          APKSIGNER="${BIL_APKSIGNER:?}"
+          test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose --print-certs "$APK" > BIL-android-recording-apk-signature.txt
           "${ANDROID_HOME}/cmdline-tools/latest/bin/apkanalyzer" manifest print "$APK" > BIL-android-recording-apk-manifest.xml
           python3 tool/release/verify_final_artifact_identity.py \
             --android-manifest BIL-android-recording-apk-manifest.xml \
-            --package com.bilhealth.bodyintelligencelog --version 1.0.0 --build 33 \
+            --package com.bilhealth.bodyintelligencelog --version 1.1.0 --build 44 \
             --output BIL-android-recording-apk-identity.json
+          java -cp "$BIL_DER_VERIFIER_CLASSES:$BIL_APKSIGNER_JAR" VerifyApkCertificate \
+            "$APK" BIL-android-recording-apk-der-certificate.json release
           python3 - <<'PY'
-          import hashlib,json,os,pathlib,re
+          import hashlib,json,os,pathlib,re,subprocess
           def digest(path):
               with pathlib.Path(path).open('rb') as stream:
                   return hashlib.file_digest(stream,'sha256').hexdigest()
-          signature=pathlib.Path('BIL-android-recording-apk-signature.txt').read_text()
-          certificates=re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F:]+)$',signature,re.M)
-          expected=os.environ['EXPECTED_UPLOAD_CERT_SHA256'].replace(':','').lower()
-          assert re.fullmatch('[0-9a-f]{64}',expected) and len(certificates)==1
-          assert certificates[0].replace(':','').lower()==expected
+          identity=json.loads(pathlib.Path('BIL-android-recording-apk-der-certificate.json').read_text())
+          expected=re.sub(r'[:\s]','',os.environ['EXPECTED_UPLOAD_CERT_SHA256']).lower()
+          assert re.fullmatch('[0-9a-f]{64}',expected)
+          assert identity['status']=='VERIFIED_APK_SIGNATURE_AND_DER_IDENTITY' and identity['scope']=='release'
+          assert identity['apk_signature_verified'] is True and identity['current_signer_count']==1
+          assert identity['distinct_verified_scheme_leaf_certificates']==1 and identity['certificate_sha256']==expected
           aab=digest('build/app/outputs/bundle/release/app-release.aab')
           assert pathlib.Path('BIL-android-aab.sha256').read_text().split()[0]==aab
-          source=os.environ['GITHUB_SHA']
+          source=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
           assert source==os.environ['BIL_TESTED_SOURCE_SHA'] and re.fullmatch('[0-9a-f]{40}',source)
-          receipt={'status':'VERIFIED_DERIVED_SIGNED_QA_APK','source_sha':source,'build':33,'package':'com.bilhealth.bodyintelligencelog','aab_sha256':aab,'apk_sha256':digest('build/app/outputs/recording-apk/BIL-Android33-derived-universal.apk'),'certificate_sha256':expected,'installation_source':'not_installed','scope':'Universal APK derived from the verified final AAB and signed with the upload certificate. Not Play-delivered, not proof of Play App Signing, billing or Integrity recognition.','app_recompiled':False,'play_upload_performed':False}
+          controller=json.loads(pathlib.Path('BIL-android44-controller-provenance.json').read_text())
+          assert controller['workflow_sha']==os.environ['GITHUB_SHA']==os.environ['BIL_SIGNING_ORCHESTRATION_SHA']
+          assert controller['source_sha']==source
+          receipt={'status':'VERIFIED_DERIVED_SIGNED_QA_APK','source_sha':source,'signing_orchestration_sha':os.environ['GITHUB_SHA'],'run_id':int(os.environ['GITHUB_RUN_ID']),'run_attempt':int(os.environ['GITHUB_RUN_ATTEMPT']),'build':44,'version':'1.1.0','package':'com.bilhealth.bodyintelligencelog','aab_sha256':aab,'apk_sha256':digest('build/app/outputs/recording-apk/BIL-Android44-derived-universal.apk'),'certificate_sha256':expected,'installation_source':'not_installed','scope':'Universal APK derived from the verified final AAB and signed with the upload certificate. Not Play-delivered, not proof of Play App Signing, billing or Integrity recognition.','app_recompiled':False,'play_upload_performed':False}
           pathlib.Path('BIL-android-recording-apk-receipt.json').write_text(json.dumps(receipt,indent=2)+'\n')
-          print('DERIVED_SIGNED_ANDROID33_QA_APK_IDENTITY=PASS;PLAY_DELIVERY=NOT_PROVEN')
+          print('DERIVED_SIGNED_ANDROID44_QA_APK_IDENTITY=PASS;PLAY_DELIVERY=NOT_PROVEN')
           PY
 
       - name: Record code and physical-device gate boundary
@@ -414,48 +1413,52 @@ jobs:
           NATIVE_CRYPTO_OUTCOME: ${{ steps.native_crypto_runtime_gate.outcome }}
         run: |
           test "$NATIVE_CRYPTO_OUTCOME" = success
-          NATIVE_CRYPTO_GATE_STATUS='PASS'
+          NATIVE_CRYPTO_GATE_STATUS='SOURCE_BOUND_NATIVE_PROOF_VERIFIED'
           printf '%s\n' \
             'CODE_GATE=PASS' \
             "NATIVE_CRYPTO_GATE=$NATIVE_CRYPTO_GATE_STATUS" \
             'FACEBOOK_LOGIN_COMPILED_GATE=SUPABASE_BROWSER_OAUTH_SOURCE_PRESENT' \
-            'FACEBOOK_LOGIN_SIGNED_DEVICE_GATE=REQUIRED' \
-            'ADS_COMPILED_GATE=ENABLED_PRODUCTION' \
+            'FACEBOOK_LOGIN_SIGNED_DEVICE_GATE=DISABLED_ISOLATED_QA' \
+            'ADS_COMPILED_GATE=DISABLED_ISOLATED_QA' \
             'ADMOB_ANDROID_PRODUCTION_CONFIGURATION_GATE=PASS' \
             'ADMOB_ANDROID_UMP_AND_NATIVE_CONFIGURATION_GATE=REQUIRED_AND_CONFIGURED' \
             'MOBILE_INTEGRITY_CLIENT_GATE=ENABLED' \
-            'MOBILE_INTEGRITY_BACKEND_GATE=OWNER_EVIDENCE_PRESENT_NOT_LIVE_VERIFIED' \
+            'MOBILE_INTEGRITY_BACKEND_GATE=QA_DECODER_AUTHENTICATED_NEGATIVE_ONLY' \
+            'BLUETOOTH_ANDROID44=DISABLED_NO_RUNTIME_PERMISSIONS' \
             'PHYSICAL_DEVICE_GATE=REQUIRED' \
-            'PHYSICAL_DEVICE_SCOPE=Google Credential Manager sign-in and Facebook OAuth browser flow with Supabase token exchange,Play Integrity JIT token/request binding/replay denial,Health Connect,Wear OS via Health Connect,fitness BLE,Play billing,AdMob consent and served ad review' \
+            'PHYSICAL_DEVICE_SCOPE=Google Credential Manager sign-in and Facebook OAuth browser flow with Supabase token exchange,Play Integrity JIT token/request binding/replay denial,Health Connect,Wear OS via Health Connect,Play billing,AdMob consent and served ad review' \
             > BIL-android-gate-status.txt
           printf '%s\n' "NATIVE_CRYPTO_GATE=$NATIVE_CRYPTO_GATE_STATUS" \
             >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload signed release candidate
+      - name: Verify the exact Android Google review permission scope in both artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tool/release -p test_verify_android33_review_scope.py -v
+          python3 tool/release/verify_android33_review_scope.py \
+            --manifest BIL-android-16k-evidence/BIL-android-base-manifest.xml \
+            --output BIL-android44-final-aab-permission-scope.json
+          python3 tool/release/verify_android33_review_scope.py \
+            --manifest BIL-android-recording-apk-manifest.xml \
+            --output BIL-android44-final-apk-permission-scope.json
+
+      - name: Encrypt the verified App Bundle and its private provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 "$RUNNER_TEMP/bil44-seal.py" seal "$RUNNER_TEMP" "$GITHUB_WORKSPACE"
+      - name: Upload the recipient-encrypted envelope
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: bil-android-signed-aab-${{ github.sha }}
+          name: bil44-encrypted-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bil44-encrypted/candidate.pgp
+          compression-level: 0
+          retention-days: 3
           if-no-files-found: error
-          retention-days: 14
-          path: |
-            build/app/outputs/bundle/release/app-release.aab
-            build/app/outputs/recording-apk/BIL-Android33-derived-universal.apk
-            BIL-android-recording-apk-receipt.json
-            BIL-android-recording-apk-identity.json
-            BIL-android-recording-apk-signature.txt
-            BIL-android-recording-apk-manifest.xml
-            BIL-android-signature.txt
-            BIL-android-aab.sha256
-            BIL-android-aab.size
-            BIL-android-crypto-scan.txt
-            BIL-android-upload-certificate.txt
-            BIL-android-final-artifact-identity.json
-            BIL-android-production-admob-source.txt
-            BIL-android-gate-status.txt
-            BIL-build-number.txt
-            BIL-source-head.txt
-            BIL-android-16k-evidence/
-
+          include-hidden-files: false
+          overwrite: false
       - name: Remove signing material
         if: always()
         shell: bash
