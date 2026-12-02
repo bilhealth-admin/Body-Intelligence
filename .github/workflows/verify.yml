@@ -73,7 +73,7 @@ jobs:
           def replay(root, workflow_file, artifact_file, output):
               data = workflow_file.read_bytes()
               require(sha256(data) == CONTROLLER_DIGEST, 'Original workflow SHA mismatch')
-              section = data.decode().split('- name: Prepare exact measured Flutter workload weights', 1)[1]
+              section = data.decode().replace("\r\n", "\n").split('- name: Prepare exact measured Flutter workload weights', 1)[1]
               match = re.search(r"""^[ ]+@'\r?\n(.*?)\r?\n[ ]+'@ \| Set-Content -LiteralPath \$entry -Encoding utf8""", section, re.S | re.M)
               require(match is not None, 'Original group workload profile missing')
               module = {'__name__': 'original_windows_planner'}
