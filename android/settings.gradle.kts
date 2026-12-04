@@ -19,12 +19,10 @@ pluginManagement {
 
 plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
-    // Keep this trio aligned with the Flutter 3.44 stable template. AGP 9.2
-    // requires Gradle 9.4.1, which is outside Kotlin 2.2.20's supported range.
-    id("com.android.application") version "9.0.1" apply false
-    // Flutter versions before 3.47 still use the temporary legacy-KGP bridge
-    // for plugins that have not completed their built-in Kotlin migration.
-    id("org.jetbrains.kotlin.android") version "2.3.20" apply false
+    // AGP 9.1.1 supports compile SDK 37 and requires Gradle 9.3.1.
+    id("com.android.application") version "9.1.1" apply false
+    // Keep the legacy Kotlin bridge on a compatible plugin while dependencies migrate.
+    id("org.jetbrains.kotlin.android") version "2.4.20" apply false
     id("com.google.gms.google-services") version "4.5.0" apply false
 }
 

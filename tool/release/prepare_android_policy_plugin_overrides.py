@@ -35,8 +35,8 @@ NOTIFICATIONS = "android/src/main/java/com/dexterous/flutterlocalnotifications/F
 RECEIVER = "android/src/main/java/com/dexterous/flutterlocalnotifications/ScheduledNotificationReceiver.java"
 JNI_CMAKE = "src/CMakeLists.txt"
 SPECS = {
-    "camera_android_camerax": ("0.7.6+3", {
-        CAMERA: "3e72d0b2b6ca4ce67c406e81702bac46df9f461d4394ee1ba39d07e0208a0dab",
+    "camera_android_camerax": ("0.7.6+4", {
+        CAMERA: "f96be90b8b366619b4685177f4cc0d35ec5981bcb50ba68d5e0d046f5cbf979c",
     }),
     "mobile_scanner": ("7.5.0", {
         SCANNER: "25a8903516848085c83ae93e3473bc58a8d724b2ac58e76457eb66f6e860990a",
@@ -45,8 +45,8 @@ SPECS = {
     "google_mobile_ads": ("9.2.0", {
         ADS: "0af93887703e87dde69a95fa9ec2c6aa431b4b7d3d4006f796952685aa7d980d",
     }),
-    "flutter_local_notifications": ("22.3.3", {
-        NOTIFICATIONS: "b83632a6de9325c54d9be6c644c6ac2d93135f384cc8ef0beb289ea5e9c6c457",
+    "flutter_local_notifications": ("23.0.4", {
+        NOTIFICATIONS: "af1839a916b7b8c7dcc60568f4f9845476797153d20d3182c024cf65edd14bc0",
         RECEIVER: "e2037fb296aa0900a1eef65111a78b2331b3c65cddb276b3c54f78c152e3814c",
     }),
     "jni": ("1.2.1", {
@@ -57,10 +57,10 @@ SPECS = {
 # SHA-256 of the sorted file-hash inventory from each pubspec.lock archive.
 # inventory() excludes the existing Gradle-generated android/.cxx directory.
 UPSTREAM_TREE_SHA256 = {
-    "camera_android_camerax": "af11d21fde2ba1535fb52a0b60fcfae02cc38cbbc22a01688f0c50f3a6e10533",
+    "camera_android_camerax": "003bb5abc034bbaace99aed16391d1cb86fe03028f0af6b71d7688995f238abc",
     "mobile_scanner": "d38efa3021e4f1d0da4d57a64d5a7e2ce14fc02c8e1f884181e8fd4b39e9448c",
     "google_mobile_ads": "ebe4e3e319bedd0c5061a189225adf26b4df5353c8af7ae2d054a50ce21f9cd0",
-    "flutter_local_notifications": "341f8ecf3164567994e1f043d5aef26c883f381835cf970abe2a53088fdc8a1c",
+    "flutter_local_notifications": "c6d6eebe4e00c022226a98d455572a8c3af574c3d02c4e070b9a7c71defa9c36",
     "jni": "65f6813feef9184d601061e9fc97074022ecb0b7bdb8149f2777bb32d9226dc8",
 }
 

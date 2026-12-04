@@ -33,7 +33,7 @@ if (hasReleaseSigning) {
 
 android {
     namespace = "com.bilhealth.bodyintelligencelog"
-    compileSdk = 36
+    compileSdk = 37
     sourceSets["main"].java.srcDir(rootProject.file("wear-common/src/main/kotlin"))
     ndkVersion = flutter.ndkVersion
 
