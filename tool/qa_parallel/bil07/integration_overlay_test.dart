@@ -40,7 +40,7 @@ Widget _actualGatedDestination(BuildContext context, String location) {
   final state = match.buildState(
     configuration,
     matches,
-    metadata: matches.metadataFor(match),
+    metadata: match.route.metadata ?? const <String, dynamic>{},
   );
   expect(state.uri, Uri.parse(location));
   expect(match.route.builder, isNotNull);

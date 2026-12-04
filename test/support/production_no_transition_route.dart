@@ -15,7 +15,7 @@ NoTransitionPage<dynamic> expectProductionNoTransitionRoute(
   final state = match.buildState(
     configuration,
     matches,
-    metadata: matches.metadataFor(match),
+    metadata: match.route.metadata ?? const <String, dynamic>{},
   );
   final context = tester.element(find.byKey(const Key('route-factory-host')));
   final page = match.route.pageBuilder!(context, state);

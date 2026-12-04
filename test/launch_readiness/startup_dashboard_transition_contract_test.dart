@@ -22,7 +22,7 @@ void main() {
     final state = dashboardMatch.buildState(
       configuration,
       matches,
-      metadata: matches.metadataFor(dashboardMatch),
+      metadata: dashboardMatch.route.metadata ?? const <String, dynamic>{},
     );
     final context = tester.element(find.byKey(const Key('route-factory-host')));
     final shell = configuration.routes.whereType<ShellRoute>().single;
