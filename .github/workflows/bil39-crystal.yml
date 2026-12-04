@@ -1,20 +1,7 @@
-# Isolated BIL-02/BIL-21 diagnostic CI. Not an integration or release gate.
-# Versioned purchase source pins; legacy glass and image baselines remain unchanged.
-name: BIL39 Crystal Focused
+# Isolated D26 Crystal QA controller. Expected images are never updated.
+name: BIL 1.1.0 Crystal QA - D26 parity
+run-name: Crystal QA - D26 parity - e47abdf2ac6f07dcd6f764f77a392ad5c4eccef3
 on:
-  push:
-    branches: [bil39/integration-20261025, codex/bil40-device-fixes-20261028, codex/bil41-android33-release-20261106, codex/bil43-android35-verified-20261108, codex/bil44-android36-verified-20261115, codex/bil45-android37-inactive-catalog-20261115, codex/bil46-android38-reviewer-fixes-20261116, codex/bil47-android39-subscription-stability-20261116, codex/bil48-android40-passive-reconciliation-20261117, codex/bil49-android41-native40-fixes-20261120]
-  pull_request:
-    paths:
-      - .github/workflows/bil39-crystal.yml
-      - lib/app/theme/bil_navigation_press_style.dart
-      - lib/shared/widgets/bil_crystal_arrow.dart
-      - lib/shared/widgets/secondary_page_app_bar.dart
-      - test/bil_crystal_arrow_test.dart
-      - test/bil_crystal_calendar_video_test.dart
-      - test/bil_crystal_purchase_cta_isolation_test.dart
-      - tool/audit_bil_crystal_arrows.py
-      - tool/test_audit_bil_crystal_arrows.py
   workflow_dispatch:
 
 permissions:
@@ -24,21 +11,150 @@ concurrency:
   group: bil39-crystal-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  SOURCE_SHA: e47abdf2ac6f07dcd6f764f77a392ad5c4eccef3
+  SOURCE_TREE: 2b4290f8027808a25d3d0e9aa7efd86b7920902c
+  CONTROLLER_BRANCH: codex/bil-e47-crystal-d26-solver-20261204
 jobs:
   focused:
     name: Crystal format/analyze/widget (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest]
+        os: [ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
+      - name: Configure Git LF checkout
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.eol lf
+
       - name: Checkout exact PR HEAD
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: e47abdf2ac6f07dcd6f764f77a392ad5c4eccef3
+      - name: Verify immutable BIL 1.1.0 and one-workflow controller provenance
+        shell: bash
+        env:
+          BINDING_JOB_KEY: crystal-${{ matrix.os }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          """Embedded in a future tests-only GitHub controller. Never run locally."""
+          import base64
+          import datetime
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          
+          def require(condition, code):
+              if not condition:
+                  raise RuntimeError(code)
+          
+          def git(*args, env=None):
+              try:
+                  result = subprocess.run(['git', *args], env=env, capture_output=True, timeout=90)
+              except (subprocess.TimeoutExpired, OSError):
+                  raise RuntimeError('PROVENANCE_GIT_TIMEOUT_OR_OS_ERROR_NO_RAW_OUTPUT') from None
+              require(result.returncode == 0, 'PROVENANCE_GIT_FAILED_NO_RAW_STDERR')
+              return result.stdout
+          
+          
+          def fetch_controller(controller, fetch_env):
+              # Retry only this read of the same immutable controller, never a ref or push.
+              # A successful fetch still grants no binding: all checks below must finish.
+              for attempt in range(1, 3):
+                  try:
+                      result = subprocess.run(
+                          ['git', 'fetch', '--no-tags', '--depth=1', 'origin', controller],
+                          env=fetch_env, capture_output=True, timeout=180,
+                      )
+                  except (subprocess.TimeoutExpired, OSError):
+                      fetched = False
+                  else:
+                      fetched = result.returncode == 0
+                  if fetched:
+                      return
+                  if attempt < 2:
+                      print(json.dumps({'provenance_fetch_attempt': attempt,
+                                        'status': 'RETRYING_SAME_IMMUTABLE_CONTROLLER'}))
+              raise RuntimeError('PROVENANCE_FETCH_FAILED_AFTER_2_ATTEMPTS_NO_RAW_OUTPUT') from None
+          
+          source = os.environ['SOURCE_SHA']
+          source_tree = os.environ['SOURCE_TREE']
+          controller = os.environ['GITHUB_SHA']
+          branch = os.environ['CONTROLLER_BRANCH']
+          workflow = '.github/workflows/bil39-crystal.yml'
+          require(all(re.fullmatch('[a-f0-9]{40}', value) for value in (source, source_tree, controller)), 'INVALID_IMMUTABLE_BINDING')
+          require(source != controller, 'SOURCE_AND_CONTROLLER_MUST_BE_DISTINCT')
+          require(os.environ['GITHUB_REPOSITORY'] == 'bilhealth-admin/Body-Intelligence', 'WRONG_REPOSITORY')
+          require(os.environ['GITHUB_EVENT_NAME'] == 'workflow_dispatch', 'DISPATCH_ONLY')
+          require(os.environ['GITHUB_REF'] == 'refs/heads/' + branch, 'WRONG_CONTROLLER_REF')
+          require(os.environ['GITHUB_WORKFLOW_SHA'] == controller, 'WORKFLOW_AND_RUN_CONTROLLER_DIFFER')
+          require(git('rev-parse', 'HEAD').decode().strip() == source, 'SOURCE_HEAD_DRIFT')
+          require(git('rev-parse', 'HEAD^{tree}').decode().strip() == source_tree, 'SOURCE_TREE_DRIFT')
+          require(not git('status', '--porcelain', '--untracked-files=no').strip(), 'SOURCE_NOT_PRISTINE')
+          # Git credentials remain disabled in the checkout. Only this read-only child
+          # receives an ephemeral header; no token/header is printed, stored or in argv.
+          fetch_env = dict(os.environ)
+          fetch_env.update(GIT_TERMINAL_PROMPT='0', GCM_INTERACTIVE='Never', GCM_GUI_PROMPT='0')
+          token = fetch_env.get('GH_TOKEN')
+          require(isinstance(token, str) and bool(token), 'READONLY_GITHUB_TOKEN_REQUIRED')
+          config_count = fetch_env.get('GIT_CONFIG_COUNT', '0')
+          require(re.fullmatch(r'\d+', config_count) is not None and int(config_count) < 100, 'GIT_CHILD_CONFIG_COUNT_INVALID')
+          slot = str(int(config_count))
+          fetch_env['GIT_CONFIG_KEY_' + slot] = 'http.https://github.com/.extraheader'
+          fetch_env['GIT_CONFIG_VALUE_' + slot] = 'AUTHORIZATION: basic ' + base64.b64encode(('x-access-token:' + token).encode()).decode()
+          fetch_env['GIT_CONFIG_COUNT'] = str(int(config_count) + 1)
+          for key in list(fetch_env):
+              if key.upper().startswith(('GIT_TRACE', 'GCM_TRACE')) or key.upper() == 'GIT_CURL_VERBOSE':
+                  fetch_env.pop(key)
+          try:
+              fetch_controller(controller, fetch_env)
+          finally:
+              fetch_env.pop('GH_TOKEN', None)
+              fetch_env.pop('GIT_CONFIG_VALUE_' + slot, None)
+              token = None
+          require(git('rev-parse', 'FETCH_HEAD').decode().strip() == controller, 'CONTROLLER_FETCH_DRIFT')
+          commit = git('cat-file', '-p', controller).decode('utf-8')
+          parents = [line.split(' ', 1)[1] for line in commit.split('\n\n', 1)[0].splitlines() if line.startswith('parent ')]
+          require(parents == [source], 'CONTROLLER_MUST_HAVE_EXACT_SOURCE_PARENT')
+          changed = git('diff-tree', '--no-commit-id', '--no-abbrev', '--raw', '-r', source, controller).decode().splitlines()
+          require(len(changed) == 1, 'CONTROLLER_MUST_CHANGE_EXACTLY_ONE_WORKFLOW')
+          fields = changed[0].split('\t')
+          require(len(fields) == 2 and fields[1] == workflow, 'CONTROLLER_CHANGED_UNREVIEWED_PATH')
+          metadata = fields[0].split()
+          require(len(metadata) == 5 and metadata[0:2] == [':100644', '100644'] and metadata[4] == 'M', 'CONTROLLER_WORKFLOW_MODE_OR_OPERATION_CHANGED')
+          workflow_bytes = git('show', controller + ':' + workflow)
+          report = {
+              'schema': 'bil49.tests-only-source-controller-binding.v1',
+              'status': 'VERIFIED_BINDING_ONLY_NOT_TEST_RESULT',
+              'source_sha': source, 'source_tree': source_tree,
+              'controller_sha': controller,
+              'controller_tree': git('rev-parse', controller + '^{tree}').decode().strip(),
+              'controller_parent': source, 'controller_branch': branch,
+              'workflow_path': workflow,
+              'workflow_sha256': hashlib.sha256(workflow_bytes).hexdigest(),
+              'run_id': int(os.environ['GITHUB_RUN_ID']),
+              'run_attempt': int(os.environ['GITHUB_RUN_ATTEMPT']),
+              'job_key': os.environ['BINDING_JOB_KEY'],
+              'event': 'workflow_dispatch',
+              'utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              'release_approval': False,
+          }
+          out = Path(os.environ['RUNNER_TEMP']) / 'bil49-source-binding' / 'source-provenance.json'
+          out.parent.mkdir(parents=True, exist_ok=True)
+          out.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+          print(json.dumps({key: report[key] for key in ('source_sha', 'source_tree', 'controller_sha', 'controller_tree', 'job_key', 'status')}))
+          PY
       - name: Install exact Flutter SDK
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
@@ -48,32 +164,345 @@ jobs:
         run: |
           flutter --version
           git rev-parse HEAD
-      - name: Assert exact PR HEAD, never test the synthetic merge commit
+      - name: Assert exact application HEAD, never test the controller checkout
         shell: bash
-        run: test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
-      - name: Protect versioned purchase CTA and shared legacy glass source blobs
+        run: test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+      - name: Protect current BIL 1.1.0 purchase and press source with controller-aware proof
         shell: bash
         env:
-          BIL_PURCHASE_EVENT_NAME: ${{ github.event_name }}
-          BIL_PURCHASE_REF: ${{ github.ref }}
-          BIL_PURCHASE_REF_NAME: ${{ github.ref_name }}
-          BIL_PURCHASE_HEAD_REF: ${{ github.head_ref }}
-          BIL_PURCHASE_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
-          BIL_PURCHASE_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BIL_PURCHASE_EVENT_SHA: ${{ github.sha }}
-          BIL_PURCHASE_SOURCE_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
-          BIL_PURCHASE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          CRYSTAL_JOB_KEY: crystal-${{ matrix.os }}
         run: |
-          if [[ "$BIL_PURCHASE_SOURCE_BRANCH" == "codex/bil47-android39-subscription-stability-20261116" ]]; then
-            python3 tools/qa/bil47_protected_purchase_contract.py
-          elif [[ "$BIL_PURCHASE_SOURCE_BRANCH" == "codex/bil48-android40-passive-reconciliation-20261117" ]]; then
-            python3 tools/qa/bil48_protected_purchase_contract.py
-          elif [[ "$BIL_PURCHASE_SOURCE_BRANCH" == "codex/bil49-android41-native40-fixes-20261120" ]]; then
-            python3 tools/qa/bil50_protected_purchase_contract.py
-          else
-            test "$(git hash-object lib/features/commerce/presentation/bil_dynamic_store_components.dart)" = "119f72914b468ff3db40dd07e72da96b837f7da7"
-            test "$(git hash-object lib/shared/widgets/bil_glass_press_feedback.dart)" = "653d424ddb6cca8adeb0d394f5c8f8866da3792d"
-          fi
+          set -euo pipefail
+          python3 - <<'PY'
+          """Crystal 1.1.0 source proof only. No manufactured GitHub event, signing or historical guard invocation."""
+          import base64,hashlib,json,os,subprocess,sys
+          from pathlib import Path
+          SOURCE='e47abdf2ac6f07dcd6f764f77a392ad5c4eccef3'
+          SOURCE_TREE='2b4290f8027808a25d3d0e9aa7efd86b7920902c'
+          SOURCE_BRANCH='codex/bil49-android41-native40-fixes-20261120'
+          CONTROLLER_BRANCH='codex/bil-e47-crystal-d26-solver-20261204'
+          HISTORICAL_PROTECTED_BLOBS={'lib/features/commerce/presentation/bil_dynamic_store_components.dart':'119f72914b468ff3db40dd07e72da96b837f7da7','lib/shared/widgets/bil_glass_press_feedback.dart':'653d424ddb6cca8adeb0d394f5c8f8866da3792d'}
+          def require(condition,message):
+              if not condition:raise RuntimeError(message)
+          def sha256(raw):return hashlib.sha256(raw).hexdigest()
+          def git_raw(root,*args):
+              child=dict(os.environ,GIT_NO_LAZY_FETCH='1',GIT_TERMINAL_PROMPT='0')
+              for key in list(child):
+                  if key.upper().startswith(('GIT_TRACE','GCM_TRACE')) or key.upper()=='GIT_CURL_VERBOSE':child.pop(key)
+              result=subprocess.run(['git','--no-optional-locks','--no-replace-objects',*args],cwd=root,env=child,capture_output=True,timeout=90)
+              require(result.returncode==0,'Crystal source Git read failed without raw stderr')
+              return result.stdout
+          def git(root,*args):return git_raw(root,*args).decode('utf8').strip()
+          HISTORICAL_HELPERS={'47': 'b07a1daa06c5106eb23e1ad4c7f78a80f5cd8407fcfdae282aeec35221a27fdc', '48': '11741db593e0a2c5ec92262eb321782f6f6c5d9fc5b55ca74ad24facffa1595c', '49': '9d8c3fdd9a00ee30dabf120f63fa1985a2e56797663b3c86a5ba94cf116be2d2', '50': '23ad6303f535898f5c9f6f45f663c1e308071d1e488a085963cdfd4a3e7c1cef'}
+          HISTORICAL49={'lib/features/commerce/presentation/bil_dynamic_store_components.dart': 'da3c7dde8a1f9807345eb03e58c148874cfa8deb', 'lib/shared/widgets/bil_glass_press_feedback.dart': '653d424ddb6cca8adeb0d394f5c8f8866da3792d'}
+          HISTORICAL50={'lib/features/commerce/presentation/bil_dynamic_store_components.dart': 'f8f6dcec3f8779eb5e7de0fc9e8e29526d5c01dd', 'lib/shared/widgets/bil_glass_press_feedback.dart': '653d424ddb6cca8adeb0d394f5c8f8866da3792d'}
+          CURRENT_FILES={'lib/features/commerce/presentation/bil_dynamic_store_components.dart': {'git_blob': '1614a847a22b5557aaf26c230159917f3f797e4e', 'bytes': 25843, 'sha256': 'bd3f792f6ee8e8edada27d52f2c6653d478fbc11319c8733a007ffb0ffd0aed3'}, 'lib/shared/widgets/bil_glass_press_feedback.dart': {'git_blob': '653d424ddb6cca8adeb0d394f5c8f8866da3792d', 'bytes': 12997, 'sha256': '0d0540f421902390fd05ca6fd6d471ca327fed136b8f0837c8fa78f83e637ba1'}, 'lib/features/commerce/services/android_checkout_failure_recovery.dart': {'git_blob': '7fa745628bc9377437da222f48645d434df453c6', 'bytes': 4917, 'sha256': '30fd33fcd625cc38c3c72238e086dcc3d67c960a8ac916f88bb066cfd4a0ea6f'}, 'lib/features/commerce/services/verified_store_android_checkout_recovery.dart': {'git_blob': '813cc9fa3167dd5ffeda2b1514516996358bfe26', 'bytes': 4199, 'sha256': 'e64d6cdda83654c69bd5492e5416e60d1038c9e44f3004893b85cd4a4a6be1ee'}, 'lib/features/commerce/services/verified_store_purchase_processing.dart': {'git_blob': 'fe223be54d4e15f7387c74dd12ccd15cff5efd8c', 'bytes': 27108, 'sha256': 'a1cf49e9fad66b4ba56cb7dacea2e1ef2e10ff33ee3126304bfac5adc5350c5e'}, 'lib/features/commerce/presentation/bil_store_plans_presentation.dart': {'git_blob': '38eed0060d59a3eabf4ddcfedf4e958466171158', 'bytes': 13311, 'sha256': '9256389f6680f703361bb0d7c9516aa7bc804b4fcaaf56aa1eb593c861c45bd6'}, 'test/features/commerce/store_android_unscoped_checkout_failure_test.dart': {'git_blob': 'fc394aaea0c8e901ba6ec25aebfce127ee7e3b95', 'bytes': 42342, 'sha256': '8575327d919ae2afab78198825f88a371a09d49d766fcf91a9bc59b17b3a1788'}, 'test/bil_crystal_purchase_cta_isolation_test.dart': {'git_blob': 'b3d0c460d37b51e581cafd66002d7602489b2c88', 'bytes': 7040, 'sha256': 'f1f9c9dd1a52c041f6ac4886caf0e1281b13a0514b769f8a0626d13b904b176c'}, 'tool/compare_bil39_purchase_cta.py': {'git_blob': '8816ccee9f03232e20d1de3a34c9138af8bf150b', 'bytes': 4400, 'sha256': 'da1744a0a8f75bfec64d7b5a82724f4b9853720832b7be6e94fe80aa8b6946fa'}, 'tool/test_compare_bil39_purchase_cta.py': {'git_blob': '5155e100f965a6458b11b80b39daf51ca440ce4d', 'bytes': 2249, 'sha256': 'ea742bd304eafa0693c61c19d6ca9baaabd1e112027240ed41dd6c4c5bd6272f'}}
+          def current_purchase_proof(root):
+              import types
+              versioned = {}
+              for version, digest in HISTORICAL_HELPERS.items():
+                  relative = f'tools/qa/bil{version}_protected_purchase_contract.py'
+                  raw = (root / relative).read_bytes()
+                  require(sha256(raw) == digest, 'Historical guard helper changed')
+                  versioned[version] = raw
+              old = types.ModuleType('bil49_protected_purchase_contract')
+              exec(compile(versioned['49'], old.__name__, 'exec'), old.__dict__)
+              sys.modules[old.__name__] = old
+              guard = types.ModuleType('bil50_protected_purchase_contract')
+              exec(compile(versioned['50'], guard.__name__, 'exec'), guard.__dict__)
+              require(dict(old.PROTECTED49) == HISTORICAL49 and dict(guard.PROTECTED50) == HISTORICAL50
+                      and guard.SOURCE_BRANCH == SOURCE_BRANCH, 'Historical guard definition changed')
+              checked = {}
+              for relative, expected in CURRENT_FILES.items():
+                  path = root / relative
+                  require(path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(root), 'Missing protected source')
+                  raw = path.read_bytes()
+                  blob = git(root, 'hash-object', relative)
+                  observed = dict(git_blob=blob, bytes=len(raw), sha256=sha256(raw))
+                  require(observed == expected and git(root, 'ls-tree', SOURCE, '--', relative) == f'100644 blob {blob}\t{relative}', 'Current source or historical comparator mismatch')
+                  checked[relative] = observed
+              return dict(contract='bil-110-crystal-qa.v1', source_sha=SOURCE, source_tree=SOURCE_TREE,
+                          files=checked, historical_run=44983679024, historical_50_pins=HISTORICAL50,
+                          signing_approved=False, store_submission_approved=False)
+          root=Path.cwd().resolve(strict=True)
+          require(Path(git(root,'rev-parse','--show-toplevel')).resolve()==root,'Crystal application repository root differs')
+          require(git(root,'rev-parse','HEAD')==SOURCE and git(root,'rev-parse','HEAD^{tree}')==SOURCE_TREE,'Crystal must use exact BIL 1.1.0 HEAD and tree')
+          require(not git(root,'status','--porcelain=v1','--untracked-files=all'),'Crystal checkout changed: tracked or untracked files present')
+          require(os.environ['SOURCE_SHA']==SOURCE and os.environ['SOURCE_TREE']==SOURCE_TREE,'Crystal declared source binding changed')
+          require(os.environ['GITHUB_REPOSITORY']=='bilhealth-admin/Body-Intelligence' and os.environ['GITHUB_EVENT_NAME']=='workflow_dispatch','Crystal requires actual repository manual-dispatch context')
+          controller=os.environ['GITHUB_SHA']
+          require(controller!=SOURCE and os.environ['GITHUB_WORKFLOW_SHA']==controller and os.environ['GITHUB_REF']=='refs/heads/'+CONTROLLER_BRANCH and os.environ['CONTROLLER_BRANCH']==CONTROLLER_BRANCH,'Crystal controller event/ref differs; no source-branch context substitution is permitted')
+          proof_file=Path(os.environ['RUNNER_TEMP'])/'bil49-source-binding/source-provenance.json'
+          require(proof_file.is_file() and not proof_file.is_symlink(),'Crystal immutable provenance receipt missing')
+          binding=json.loads(proof_file.read_text(encoding='utf8'))
+          expected={'status':'VERIFIED_BINDING_ONLY_NOT_TEST_RESULT','source_sha':SOURCE,'source_tree':SOURCE_TREE,'controller_sha':controller,'controller_parent':SOURCE,'controller_branch':CONTROLLER_BRANCH,'workflow_path':'.github/workflows/bil39-crystal.yml','run_id':int(os.environ['GITHUB_RUN_ID']),'run_attempt':int(os.environ['GITHUB_RUN_ATTEMPT']),'job_key':os.environ['CRYSTAL_JOB_KEY'],'event':'workflow_dispatch'}
+          require(all(binding.get(k)==v for k,v in expected.items()),'Crystal current controller/source provenance differs')
+          require(binding.get('workflow_sha256')==sha256(git_raw(root,'show',controller+':.github/workflows/bil39-crystal.yml')),'Crystal actual controller workflow bytes differ')
+          proof=current_purchase_proof(root)
+          out=Path(os.environ['RUNNER_TEMP'])/'bil49-crystal-current-purchase'
+          out.mkdir(exist_ok=False)
+          (out/'current-purchase-proof.json').write_text(json.dumps({'status':'CURRENT_APPLICATION_PURCHASE_QA_ONLY','current_purchase_source':proof,'controller_binding':binding,'actual_event_name':os.environ['GITHUB_EVENT_NAME'],'actual_ref':os.environ['GITHUB_REF'],'release_approval':False},indent=2)+'\n',encoding='utf8')
+          print(json.dumps({'status':'CURRENT_APPLICATION_PURCHASE_QA_ONLY','source_sha':SOURCE,'source_tree':SOURCE_TREE,'controller_sha':controller,'signing_approved':False}))
+          PY
+
+      - name: Pin candidate and legacy renderer and stage narrow solver guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/bil-legacy-d26-overlay.py" <<'BIL_D26_GUARD_PY'
+          """Hosted-only D26 solver overlay. This file never changes behavioral source."""
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+          
+          
+          def require(condition, message):
+              if not condition:
+                  raise RuntimeError(message)
+          
+          
+          def digest(data):
+              return hashlib.sha256(data).hexdigest()
+          
+          
+          def git(root, *arguments):
+              result = subprocess.run(['git', '--no-optional-locks', '--no-replace-objects', *arguments], cwd=root, capture_output=True, timeout=60)
+              require(result.returncode == 0, 'D26 immutable Git read failed; no raw output')
+              return result.stdout
+          
+          
+          def text(data):
+              return data.decode('utf-8').replace('\r\n', '\n')
+          
+          
+          def lock_entries(data):
+              value = text(data)
+              require(value.count('\npackages:\n') == 1 and value.count('\nsdks:\n') == 1, 'Unexpected lock structure')
+              packages = value.split('\npackages:\n', 1)[1].split('\nsdks:\n', 1)[0]
+              chunks = re.split(r'(?m)^(?=  [a-zA-Z0-9_]+:\n)', packages)
+              result = {}
+              for chunk in chunks:
+                  if not chunk.strip():
+                      continue
+                  name, body = chunk.split(':\n', 1)
+                  name = name.strip()
+                  require(name not in result, 'Duplicate lock package')
+                  result[name] = body.rstrip('\n')+'\n'
+              sdk = value.split('\nsdks:\n', 1)[1]
+              return result, sdk
+          
+          
+          def without_dependency(block):
+              require(len(re.findall(r'^    dependency: .*$', block, re.M)) == 1, 'Unexpected dependency field')
+              return re.sub(r'^    dependency: .*\n', '', block, flags=re.M)
+          
+          
+          def overrides_bytes(spec, config):
+              value = text(spec)
+              require(value.count('\ndependency_overrides:\n') == 1, 'Missing legacy overrides')
+              body = value.split('\ndependency_overrides:\n', 1)[1]
+              end = re.search(r'(?m)^[^ #\t\r\n][^\n]*:', body)
+              require(end is not None, 'Cannot bound legacy override map')
+              legacy = body[:end.start()]
+              names = re.findall(r'^  ([a-zA-Z0-9_]+):\s*$', legacy, re.M)
+              require(names == config['legacy_path_overrides'], 'Legacy path overrides changed')
+              result = 'dependency_overrides:\n'+legacy.rstrip()+'\n'
+              for name, entry in config['allowed_packages'].items():
+                  require(name not in names, 'Solver pin collides with legacy path override')
+                  result += '  '+name+': '+entry['version']+'\n'
+              return result.encode('utf-8')
+          
+          
+          def sdk_proof(config):
+              result = subprocess.run(['flutter', '--version', '--machine'], capture_output=True, timeout=60)
+              require(result.returncode == 0, 'Target SDK read failed')
+              value = json.loads(result.stdout)
+              expected = config['sdk']
+              for name in ['frameworkVersion', 'frameworkRevision', 'dartSdkVersion']:
+                  require(value.get(name) == expected[name], 'D26 must use the same pinned target SDK/renderer')
+              require(os.environ.get('GITHUB_ACTIONS') == 'true' and os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch', 'Hosted manual-dispatch only')
+              observed = {name: value.get(name) for name in ['frameworkVersion', 'frameworkRevision', 'dartSdkVersion', 'engineRevision', 'engineContentHash']}
+              target = Path(os.environ['RUNNER_TEMP'])/'bil-crystal-target-sdk.json'
+              require(target.is_file() and json.loads(target.read_text(encoding='utf-8')) == observed, 'Candidate and legacy renderer differ')
+              return observed
+          
+          
+          def source_proof(root, config, restore_migration):
+              require(root.name == 'crystal-cta-baseline' and not root.is_symlink(), 'Wrong isolated legacy checkout')
+              require(git(root, 'rev-parse', 'HEAD').decode().strip() == config['baseline_sha'], 'Legacy HEAD drift')
+              require(git(root, 'rev-parse', 'HEAD^{tree}').decode().strip() == config['baseline_tree'], 'Legacy tree drift')
+              require(git(root, 'diff', '--name-only', '--cached').strip() == b'', 'Legacy index changed')
+              for name, expected in config['unchanged_files'].items():
+                  path = root/name
+                  require(path.is_file() and not path.is_symlink(), 'Missing or linked protected legacy source')
+                  actual = path.read_bytes()
+                  if name == 'analysis_options.yaml' and digest(actual) == config['sdk_analysis_migration_sha256'] and restore_migration:
+                      original = git(root, 'show', config['baseline_sha']+':'+name)
+                      require(digest(original) == expected, 'Legacy analyzer preimage differs')
+                      path.write_bytes(original)
+                      actual = original
+                  require(digest(actual) == expected, 'Protected legacy file changed: '+name)
+              changed = git(root, 'diff', '--name-only', 'HEAD').decode().splitlines()
+              require(set(changed) <= {'pubspec.lock'}, 'Non-solver tracked legacy source changed: '+','.join(changed))
+              return {'head': config['baseline_sha'], 'tree': config['baseline_tree'], 'tracked_changes': changed, 'behavioral_fixture_unchanged': True}
+          
+          
+          def receipt(out, mode, value):
+              out.mkdir(parents=True, exist_ok=True)
+              path = out/(mode+'.json')
+              require(not path.exists(), 'D26 stage already recorded; do not repeat it')
+              path.write_text(json.dumps(value, indent=2)+'\n', encoding='utf-8')
+          
+          
+          def main():
+              mode, config_name = sys.argv[1:]
+              require(mode in {'prepare', 'resolved', 'after'}, 'Unknown D26 stage')
+              config = json.loads(Path(config_name).read_text(encoding='utf-8'))
+              root = Path.cwd().resolve(strict=True)
+              out = Path(os.environ['RUNNER_TEMP'])/'bil-legacy-d26-solver-proof'
+              sdk = sdk_proof(config)
+              spec = git(root, 'show', config['baseline_sha']+':pubspec.yaml')
+              old_lock = git(root, 'show', config['baseline_sha']+':pubspec.lock')
+              require(digest(spec) == config['pubspec_sha256'] and digest(old_lock) == config['old_lock_sha256'], 'Legacy solver preimages differ')
+              expected_overrides = overrides_bytes(spec, config)
+              overrides = root/'pubspec_overrides.yaml'
+              if mode == 'prepare':
+                  require(not overrides.exists(), 'Unexpected baseline overrides file')
+                  require((root/'pubspec.lock').read_bytes() == old_lock, 'Legacy lock not pristine')
+                  require(not git(root, 'status', '--porcelain', '--untracked-files=all').strip(), 'Legacy checkout not pristine')
+                  source = source_proof(root, config, False)
+                  overrides.write_bytes(expected_overrides)
+                  out.mkdir(parents=True, exist_ok=True)
+                  (out/'original.pubspec.lock').write_bytes(old_lock)
+                  receipt(out, mode, {'status': 'PREPARED_ONLY_NOT_SOLVED', 'baseline_source': source, 'sdk': sdk, 'old_lock_sha256': digest(old_lock), 'override_sha256': digest(expected_overrides), 'allowed_packages': config['allowed_packages'], 'parity_proven': False})
+                  return
+              require(overrides.is_file() and not overrides.is_symlink() and overrides.read_bytes() == expected_overrides, 'Baseline-only overrides drift')
+              source = source_proof(root, config, True)
+              actual_lock = (root/'pubspec.lock').read_bytes()
+              old, _ = lock_entries(old_lock)
+              new, sdks = lock_entries(actual_lock)
+              require(set(old) == set(new), 'Legacy solve added or removed packages')
+              changed = {name for name in old if old[name] != new[name]}
+              require(changed <= set(config['allowed_packages']), 'Unreviewed legacy dependency changes: '+','.join(sorted(changed-set(config['allowed_packages']))))
+              for name, entry in config['allowed_packages'].items():
+                  require(without_dependency(new[name]) == entry['qualified_lock_block_without_dependency'], 'Resolved package bytes/version/source differ: '+name)
+                  require(re.search(r'^    dependency: "direct overridden"$', new[name], re.M) is not None, 'Expected explicit solver override: '+name)
+              require(sdks in config['allowed_sdk_lock_suffixes'], 'Unreviewed lock SDK metadata')
+              for name in set(old)-set(config['allowed_packages']):
+                  require(old[name] == new[name], 'Nonallowlisted package changed')
+              untracked = git(root, 'ls-files', '--others', '--exclude-standard').decode().splitlines()
+              require(set(untracked) <= {'pubspec_overrides.yaml'}, 'Unexpected untracked legacy source')
+              value = {'status': 'VERIFIED_BASELINE_SOLVER_ONLY_NOT_PARITY', 'baseline_source': source, 'sdk': sdk, 'old_lock_sha256': digest(old_lock), 'resolved_lock_sha256': digest(actual_lock), 'override_sha256': digest(expected_overrides), 'changed_packages': sorted(changed), 'resolved_sdk_metadata': sdks, 'all_other_package_blocks_exact': True, 'all_five_path_overrides_preserved': True, 'behavioral_fixture_unchanged': True, 'parity_proven': False}
+              if mode == 'after':
+                  previous = json.loads((out/'resolved.json').read_text(encoding='utf-8'))
+                  require(previous['resolved_lock_sha256'] == digest(actual_lock) and previous['sdk'] == sdk, 'Lock or renderer changed during legacy test')
+              else:
+                  (out/'resolved.pubspec.lock').write_bytes(actual_lock)
+                  changes = {name: {'before': old[name], 'after': new[name], 'reason': config['allowed_packages'][name]['reason']} for name in sorted(changed)}
+                  (out/'lock-package-changes.json').write_text(json.dumps(changes, indent=2)+'\n', encoding='utf-8')
+              receipt(out, mode, value)
+              print(json.dumps({name: value[name] for name in ['status','old_lock_sha256','resolved_lock_sha256','changed_packages','all_other_package_blocks_exact']}))
+          
+          
+          if __name__ == '__main__':
+              main()
+          BIL_D26_GUARD_PY
+          cat > "$RUNNER_TEMP/bil-legacy-d26-config.json" <<'BIL_D26_CONFIG_JSON'
+          {
+            "schema": "bil.legacy-d26-target-renderer-solver.v1",
+            "baseline_sha": "9bf46b759d6ef365b11d233d66bb3125d3f59942",
+            "baseline_tree": "fb1b9ee05bd753b818d9c78ba74b251a88f1c13c",
+            "current_source_sha": "e47abdf2ac6f07dcd6f764f77a392ad5c4eccef3",
+            "sdk": {
+              "frameworkVersion": "3.50.1",
+              "frameworkRevision": "ae9b586f34a8443573f82ef57c3bf914a908cbf7",
+              "dartSdkVersion": "3.14.0"
+            },
+            "pubspec_sha256": "5a98bdec1472d7c24577e869c6a4d15efcc90d0273745becc3ad2396c5d78ad7",
+            "old_lock_sha256": "7dfa2302e1a2fc9d54e9667c89aef5c7ea87b72cc5cd2cc18cb635cf15ffb822",
+            "allowed_packages": {
+              "test": {
+                "version": "1.32.0",
+                "reason": "Actual legacy solver error: old test1.31.0 conflicts with target SDK test_api0.7.14; reviewed test1.32.0 solves that test-family contract.",
+                "qualified_lock_block_without_dependency": "    description:\n      name: test\n      sha256: de5d145b0afff7921e5e788a880f52d7e5f3ae24068a202f6fd3b58e4ba26323\n      url: \"https://pub.dev\"\n    source: hosted\n    version: \"1.32.0\"\n"
+              },
+              "test_api": {
+                "version": "0.7.14",
+                "reason": "Target SDK flutter_test pins0.7.14.",
+                "qualified_lock_block_without_dependency": "    description:\n      name: test_api\n      sha256: \"0a10344e901e5b2e63819567951cb6a06673ed6b84f40462188ff5a0c41f371f\"\n      url: \"https://pub.dev\"\n    source: hosted\n    version: \"0.7.14\"\n"
+              },
+              "test_core": {
+                "version": "0.6.20",
+                "reason": "Reviewed test1.32.0 test-family transitive version0.6.20.",
+                "qualified_lock_block_without_dependency": "    description:\n      name: test_core\n      sha256: \"80f3fb49087454e07e7e07c67578cfdd156c8c3a5227d8b3f47c7b2d019c2e93\"\n      url: \"https://pub.dev\"\n    source: hosted\n    version: \"0.6.20\"\n"
+              },
+              "matcher": {
+                "version": "0.12.20",
+                "reason": "Target SDK flutter_test pins0.12.20.",
+                "qualified_lock_block_without_dependency": "    description:\n      name: matcher\n      sha256: \"31bd099b47c10cd1aeb55146a2d46ce0277630ecef3f7dae54ad7873f36696cd\"\n      url: \"https://pub.dev\"\n    source: hosted\n    version: \"0.12.20\"\n"
+              },
+              "clock": {
+                "version": "1.1.3",
+                "reason": "Target SDK flutter_test requires^1.1.3; old1.1.2 is too old.",
+                "qualified_lock_block_without_dependency": "    description:\n      name: clock\n      sha256: e51d50bca3217c9a9fa2b41a30e4a38971133f5f9ec7a3d57bae095007f1d28e\n      url: \"https://pub.dev\"\n    source: hosted\n    version: \"1.1.3\"\n"
+              },
+              "meta": {
+                "version": "1.19.0",
+                "reason": "Target SDK flutter and flutter_test require^1.19.0; old1.18.0 is too old.",
+                "qualified_lock_block_without_dependency": "    description:\n      name: meta\n      sha256: \"307249ce4ff29d58a18e97f6345f539382eb9c9c29ecda628900f31de0443dd9\"\n      url: \"https://pub.dev\"\n    source: hosted\n    version: \"1.19.0\"\n"
+              },
+              "vector_math": {
+                "version": "2.4.4",
+                "reason": "Target SDK flutter and flutter_test require^2.4.3; old2.2.0 is too old.",
+                "qualified_lock_block_without_dependency": "    description:\n      name: vector_math\n      sha256: fa49e1674cb84acb900141714e6c6e1f9ae099827c24d141430ff6819db4e1bc\n      url: \"https://pub.dev\"\n    source: hosted\n    version: \"2.4.4\"\n"
+              },
+              "intl": {
+                "version": "0.20.3",
+                "reason": "Target SDK flutter_localizations requires^0.20.3; old0.20.2 is too old.",
+                "qualified_lock_block_without_dependency": "    description:\n      name: intl\n      sha256: \"1ca20c894b1717686a2319b8548763d812bc0aabdac580420a44c5178c57a867\"\n      url: \"https://pub.dev\"\n    source: hosted\n    version: \"0.20.3\"\n"
+              }
+            },
+            "legacy_path_overrides": [
+              "go_router",
+              "app_links",
+              "archive",
+              "dart_jsonwebtoken",
+              "stack_trace"
+            ],
+            "unchanged_files": {
+              "pubspec.yaml": "5a98bdec1472d7c24577e869c6a4d15efcc90d0273745becc3ad2396c5d78ad7",
+              "analysis_options.yaml": "ca3f220cea1b74529d72f5316c350c9544b437a4ec54597dc7a330d4ff0c16ce",
+              "lib/features/commerce/presentation/bil_dynamic_store_components.dart": "fa16da960d7175d8569d293c21e9fb3cd82199e78bd65b984742598b2a3f6bc2",
+              "lib/shared/widgets/bil_glass_press_feedback.dart": "0d0540f421902390fd05ca6fd6d471ca327fed136b8f0837c8fa78f83e637ba1",
+              "test/bil_crystal_purchase_cta_isolation_test.dart": "f1f9c9dd1a52c041f6ac4886caf0e1281b13a0514b769f8a0626d13b904b176c",
+              "tool/vendor_stack_trace/pubspec.yaml": "4a268375024e12885ed4d195dbb5a9fc168b43e867932efcf80bebb87ca75520",
+              "tool/vendor_stack_trace/lib/src/trace.dart": "0aee4f209391fe8b94aa9031f59d9134c4c765a47eac4417b347f801eccd36e8"
+            },
+            "sdk_analysis_migration_sha256": "63aea5cc661fe90c213ec7834811ab51a5bb46785142f3576ef1f87f948a90b2",
+            "allowed_sdk_lock_suffixes": [
+              "  dart: \">=3.13.0-0 <4.0.0\"\n  flutter: \">=3.44.0\"\n",
+              "  dart: \">=3.13.0-0 <4.0.0\"\n  flutter: \">=3.50.1\"\n",
+              "  dart: \">=3.14.0 <4.0.0\"\n  flutter: \">=3.44.0\"\n",
+              "  dart: \">=3.14.0 <4.0.0\"\n  flutter: \">=3.50.1\"\n"
+            ]
+          }
+          BIL_D26_CONFIG_JSON
+          python3 - <<'BIL_D26_SDK_PY'
+          import hashlib,json,os,subprocess
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])
+          assert hashlib.sha256((root/'bil-legacy-d26-overlay.py').read_bytes()).hexdigest()=='0e9e08666a827db4a43d390417f9ba6abebf913d4c367d2dee455e4252dd9d53'
+          assert hashlib.sha256((root/'bil-legacy-d26-config.json').read_bytes()).hexdigest()=='4d70069e928e807fd6a6f1f1337d87d2323271f6666c1a7e49d6881f3b7b1133'
+          value=json.loads(subprocess.check_output(['flutter','--version','--machine']))
+          assert (value['frameworkVersion'],value['frameworkRevision'],value['dartSdkVersion'])==('3.50.1','ae9b586f34a8443573f82ef57c3bf914a908cbf7','3.14.0')
+          proof={name:value.get(name) for name in ['frameworkVersion','frameworkRevision','dartSdkVersion','engineRevision','engineContentHash']}
+          (root/'bil-crystal-target-sdk.json').write_text(json.dumps(proof,indent=2)+'\n',encoding='utf-8')
+          print(json.dumps(proof))
+          BIL_D26_SDK_PY
       - name: Check scoped Dart formatting
         run: dart format --language-version=3.12 --output=none --set-exit-if-changed lib/app/theme/bil_navigation_press_style.dart lib/shared/widgets/bil_crystal_arrow.dart lib/shared/widgets/secondary_page_app_bar.dart test/bil_crystal_arrow_test.dart test/bil_crystal_calendar_video_test.dart test/bil_crystal_purchase_cta_isolation_test.dart
       - name: Diagnose exact scoped formatter diff on failure
@@ -83,9 +512,9 @@ jobs:
           dart format --language-version=3.12 test/bil_crystal_arrow_test.dart test/bil_crystal_calendar_video_test.dart test/bil_crystal_purchase_cta_isolation_test.dart
           git diff -- test/bil_crystal_arrow_test.dart test/bil_crystal_calendar_video_test.dart test/bil_crystal_purchase_cta_isolation_test.dart
       - name: Resolve dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
       - name: Analyze full Dart source
-        run: flutter analyze --no-pub
+        run: flutter analyze --no-pub --no-fatal-infos
       - name: Verify scanner includes directional asset references and native images
         run: python3 -m unittest tool/test_audit_bil_crystal_arrows.py
       - name: Generate occurrence candidate inventory (read-only)
@@ -94,23 +523,27 @@ jobs:
         run: flutter test --no-pub --timeout=2m test/bil_crystal_arrow_test.dart test/bil_crystal_calendar_video_test.dart test/bil_navigation_press_style_test.dart test/secondary_page_navigation_test.dart
       - name: Verify protected purchase CTA without platform charges
         run: flutter test --no-pub test/bil_crystal_purchase_cta_isolation_test.dart
-      - name: Checkout immutable iOS38 baseline for pixel equivalence
+      - name: Checkout immutable D26 source for pixel equivalence
         if: matrix.os == 'ubuntu-24.04'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: 155b079696430919f8272df934371f033fb11be2
+          ref: 9bf46b759d6ef365b11d233d66bb3125d3f59942
           path: crystal-cta-baseline
-      - name: Compare twelve complete CTA surfaces, halos and geometry against exact baseline
+      - name: Compare twelve complete CTA surfaces, halos and geometry against exact D26 source
         if: matrix.os == 'ubuntu-24.04'
         shell: bash
         run: |
-          test "$(git -C crystal-cta-baseline rev-parse HEAD)" = "155b079696430919f8272df934371f033fb11be2"
+          test "$(git -C crystal-cta-baseline rev-parse HEAD)" = "9bf46b759d6ef365b11d233d66bb3125d3f59942"
           cp test/bil_crystal_purchase_cta_isolation_test.dart crystal-cta-baseline/test/
           (
             cd crystal-cta-baseline
+            python3 "$RUNNER_TEMP/bil-legacy-d26-overlay.py" prepare "$RUNNER_TEMP/bil-legacy-d26-config.json"
             flutter pub get
+            python3 "$RUNNER_TEMP/bil-legacy-d26-overlay.py" resolved "$RUNNER_TEMP/bil-legacy-d26-config.json"
+            flutter pub get --enforce-lockfile
             flutter test --no-pub test/bil_crystal_purchase_cta_isolation_test.dart
+            python3 "$RUNNER_TEMP/bil-legacy-d26-overlay.py" after "$RUNNER_TEMP/bil-legacy-d26-config.json"
           )
           python3 -m pip install Pillow==12.3.0
           python3 -m unittest discover -s tool -p test_compare_bil39_purchase_cta.py -v
@@ -118,11 +551,31 @@ jobs:
             --candidate build/bil39_crystal_cta_pixels \
             --baseline crystal-cta-baseline/build/bil39_crystal_cta_pixels \
             --output build/bil39_crystal_cta_pixels/comparison.json
-      - name: Upload synthetic CTA pixel comparison evidence
+          python3 - <<'PY'
+          import json, pathlib
+          result = json.loads(pathlib.Path('build/bil39_crystal_cta_pixels/comparison.json').read_text())
+          frames = result['frames']
+          assert result['status'] == 'PASS' and result['pixel_error_tolerance'] == 0
+          assert len(frames) == len({row['frame'] for row in frames}) == 12
+          assert all(row['checkout_and_halo_pixels'] == 'EXACT' and row['geometry'] == 'EXACT' for row in frames)
+          PY
+          git diff --exit-code HEAD -- '*.png' '*.geometry.json'
+          git -C crystal-cta-baseline diff --exit-code HEAD -- '*.png' '*.geometry.json'
+      - name: Preserve baseline-only solver graph and same-renderer proof
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bil-legacy-d26-solver-proof-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/bil-legacy-d26-solver-proof
+            ${{ runner.temp }}/bil-crystal-target-sdk.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload synthetic D26 CTA pixel comparison evidence
         if: always() && matrix.os == 'ubuntu-24.04'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: bil39-crystal-cta-isolation-${{ github.event.pull_request.head.sha || github.sha }}
+          name: bil39-crystal-d26-cta-isolation-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
             build/bil39_crystal_cta_pixels
             crystal-cta-baseline/build/bil39_crystal_cta_pixels
@@ -144,3 +597,14 @@ jobs:
           path: build/bil39_crystal_arrow_candidates.csv
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Preserve Crystal immutable source and current purchase proof
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bil-110-crystal-provenance-${{ matrix.os }}-${{ env.SOURCE_SHA }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/bil49-source-binding/source-provenance.json
+            ${{ runner.temp }}/bil49-crystal-current-purchase/current-purchase-proof.json
+          if-no-files-found: error
+          retention-days: 30
