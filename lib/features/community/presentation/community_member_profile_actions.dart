@@ -52,14 +52,14 @@ extension _CommunityMemberProfileActions on _CommunityMemberProfilePageState {
               BilPearlMaterialAlertDialog(
                 title: Text(
                   communityText(
-                    context,
+                    dialogContext,
                     'Block this member?',
                     'حظر هذا العضو؟',
                   ),
                 ),
                 content: Text(
                   communityText(
-                    context,
+                    dialogContext,
                     'You will no longer see each other in Community or messages.',
                     'لن يتمكن أي منكما من رؤية الآخر في المجتمع أو الرسائل.',
                   ),
@@ -67,12 +67,12 @@ extension _CommunityMemberProfileActions on _CommunityMemberProfilePageState {
                 actions: [
                   TextButton(
                     onPressed: () => Navigator.of(dialogContext).pop(false),
-                    child: Text(communityText(context, 'Cancel', 'إلغاء')),
+                    child: Text(communityText(dialogContext, 'Cancel', 'إلغاء')),
                   ),
                   FilledButton(
                     key: const Key('community-member-confirm-block'),
                     onPressed: () => Navigator.of(dialogContext).pop(true),
-                    child: Text(communityText(context, 'Block', 'حظر')),
+                    child: Text(communityText(dialogContext, 'Block', 'حظر')),
                   ),
                 ],
               ),

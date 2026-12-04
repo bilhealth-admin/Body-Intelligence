@@ -74,16 +74,16 @@ class _PlanPageState extends ConsumerState<PlanPage> {
         final discard = await showDialog<bool>(
           context: context,
           builder: (dialogContext) => BilPearlMaterialAlertDialog(
-            title: Text(context.strings.text('Discard changes?')),
-            content: Text(context.strings.text('You have unsaved changes.')),
+            title: Text(dialogContext.strings.text('Discard changes?')),
+            content: Text(dialogContext.strings.text('You have unsaved changes.')),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext, false),
-                child: Text(context.strings.text('Keep editing')),
+                child: Text(dialogContext.strings.text('Keep editing')),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(dialogContext, true),
-                child: Text(context.strings.text('Discard')),
+                child: Text(dialogContext.strings.text('Discard')),
               ),
             ],
           ),
