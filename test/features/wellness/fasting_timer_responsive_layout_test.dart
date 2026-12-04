@@ -14,69 +14,81 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   for (final input in ['١٦', '۱۶', '16']) {
-    testWidgets('custom fasting accepts localized hours and retains invalid draft: $input', (tester) async {
-      await tester.binding.setSurfaceSize(const Size(390, 844));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      SharedPreferences.setMockInitialValues(const {});
-      final database = AppDatabase.forTesting(NativeDatabase.memory());
-      addTearDown(database.close);
-      addTearDown(() async {
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pumpAndSettle();
-      });
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            preferencesRepositoryProvider.overrideWithValue(PreferencesRepository(database)),
-            fastingNotificationServiceProvider.overrideWithValue(_TestFastingNotificationService()),
-          ],
-          child: MaterialApp(
-            supportedLocales: AppLocalizations.supportedLocales,
-            localizationsDelegates: const [
-              AppLocalizations.delegate,
-              ...GlobalMaterialLocalizations.delegates,
+    testWidgets(
+      'custom fasting accepts localized hours and retains invalid draft: $input',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(390, 844));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        SharedPreferences.setMockInitialValues(const {});
+        final database = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(database.close);
+        addTearDown(() async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+        });
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              preferencesRepositoryProvider.overrideWithValue(
+                PreferencesRepository(database),
+              ),
+              fastingNotificationServiceProvider.overrideWithValue(
+                _TestFastingNotificationService(),
+              ),
             ],
-            home: const FastingTimerPage(),
+            child: MaterialApp(
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                ...GlobalMaterialLocalizations.delegates,
+              ],
+              home: const FastingTimerPage(),
+            ),
           ),
-        ),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 700));
-      final initialWindow = find.widgetWithText(ChoiceChip, '13:11');
-      await tester.scrollUntilVisible(
-        initialWindow,
-        250,
-        scrollable: find.byType(Scrollable).last,
-      );
-      await tester.pump();
-      await tester.ensureVisible(initialWindow);
-      await tester.pump();
-      expect(initialWindow.hitTestable(), findsOneWidget);
-      await tester.tap(initialWindow);
-      await tester.pump();
-      expect(tester.widget<ChoiceChip>(initialWindow).selected, isTrue);
-      final custom = find.byKey(const Key('fasting-custom-window'));
-      await tester.ensureVisible(custom);
-      await tester.pump();
-      expect(custom.hitTestable(), findsOneWidget);
-      await tester.tap(custom);
-      await tester.pumpAndSettle();
-      final field = find.byType(TextField);
-      await tester.enterText(field, '١٦٫٥');
-      await tester.tap(find.text('Apply'));
-      await tester.pump();
-      expect(tester.widget<TextField>(field).controller!.text, '١٦٫٥');
-      await tester.enterText(field, input);
-      final submitted = tester.widget<TextField>(field).onSubmitted!;
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      // A second queued submit must not pop the underlying fasting page.
-      submitted(input);
-      await tester.pumpAndSettle();
-      expect(find.byType(FastingTimerPage), findsOneWidget);
-      expect(find.byType(TextField), findsNothing);
-      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '16:8')).selected, isTrue);
-      expect(tester.takeException(), isNull);
-    });
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 700));
+        final initialWindow = find.widgetWithText(ChoiceChip, '13:11');
+        await tester.scrollUntilVisible(
+          initialWindow,
+          250,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.pump();
+        await tester.ensureVisible(initialWindow);
+        await tester.pump();
+        expect(initialWindow.hitTestable(), findsOneWidget);
+        await tester.tap(initialWindow);
+        await tester.pump();
+        expect(tester.widget<ChoiceChip>(initialWindow).selected, isTrue);
+        final custom = find.byKey(const Key('fasting-custom-window'));
+        await tester.ensureVisible(custom);
+        await tester.pump();
+        expect(custom.hitTestable(), findsOneWidget);
+        await tester.tap(custom);
+        await tester.pumpAndSettle();
+        final field = find.byType(TextField);
+        await tester.enterText(field, '١٦٫٥');
+        await tester.tap(find.text('Apply'));
+        await tester.pump();
+        expect(tester.widget<TextField>(field).controller!.text, '١٦٫٥');
+        await tester.enterText(field, input);
+        final submitted = tester.widget<TextField>(field).onSubmitted!;
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        // A second queued submit must not pop the underlying fasting page.
+        submitted(input);
+        await tester.pumpAndSettle();
+        expect(find.byType(FastingTimerPage), findsOneWidget);
+        expect(find.byType(TextField), findsNothing);
+        expect(
+          tester
+              .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '16:8'))
+              .selected,
+          isTrue,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   for (final locale in const [Locale('en'), Locale('ar')]) {

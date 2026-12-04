@@ -258,7 +258,8 @@ class _CustomFastingWindowDialogState extends State<_CustomFastingWindowDialog>
   }
 
   void _finish(int? hours) {
-    if (!mounted || _closing || ModalRoute.of(context)?.isCurrent != true) return;
+    if (!mounted || _closing || ModalRoute.of(context)?.isCurrent != true)
+      return;
     _closing = true;
     Navigator.of(context).pop(hours);
   }
@@ -291,10 +292,7 @@ class _CustomFastingWindowDialogState extends State<_CustomFastingWindowDialog>
         onPressed: () => _finish(null),
         child: Text(tr('Cancel', 'إلغاء')),
       ),
-      FilledButton(
-        onPressed: _submit,
-        child: Text(tr('Apply', 'تطبيق')),
-      ),
+      FilledButton(onPressed: _submit, child: Text(tr('Apply', 'تطبيق'))),
     ],
   );
 }

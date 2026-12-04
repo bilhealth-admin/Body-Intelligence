@@ -173,54 +173,63 @@ extension _ProgressPhotoAlbumViews on _ProgressPhotoAlbumState {
     List<ProgressPhoto> photos,
     List<WeightEntry> weights,
     MeasurementSystem system,
-  ) => ListView(
+  ) => Column(
     key: const Key('progress-photo-comparison'),
-    padding: const EdgeInsets.all(12),
     children: [
-      Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 960),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final (index, photo) in photos.indexed) ...[
-                if (index > 0) const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _text(
-                          index == 0
-                              ? ProgressPhotoCopy.earlier
-                              : ProgressPhotoCopy.later,
+      Expanded(
+        child: ListView(
+          padding: const EdgeInsets.all(12),
+          children: [
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 960),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final (index, photo) in photos.indexed) ...[
+                      if (index > 0) const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _text(
+                                index == 0
+                                    ? ProgressPhotoCopy.earlier
+                                    : ProgressPhotoCopy.later,
+                              ),
+                            ),
+                            Text(
+                              MaterialLocalizations.of(
+                                context,
+                              ).formatMediumDate(photo.date),
+                            ),
+                            if (_linkedWeight(photo, weights, system)
+                                case final weight?)
+                              Text(weight),
+                            AspectRatio(aspectRatio: .75, child: _preview(photo)),
+                          ],
                         ),
                       ),
-                      Text(
-                        MaterialLocalizations.of(
-                          context,
-                        ).formatMediumDate(photo.date),
-                      ),
-                      if (_linkedWeight(photo, weights, system)
-                          case final weight?)
-                        Text(weight),
-                      AspectRatio(aspectRatio: .75, child: _preview(photo)),
                     ],
-                  ),
+                  ],
                 ),
-              ],
-            ],
-          ),
+              ),
+            ),
+          ],
         ),
       ),
-      Builder(
-        builder: (anchor) => TextButton.icon(
-          key: const Key('progress-photo-share-comparison'),
-          onPressed: _busy
-              ? null
-              : () => _shareComparison(photos, weights, system, anchor),
-          label: Text(_action('Share')),
-          icon: const Icon(Icons.ios_share_outlined),
+      SafeArea(
+        top: false,
+        child: Builder(
+          builder: (anchor) => TextButton.icon(
+            key: const Key('progress-photo-share-comparison'),
+            onPressed: _busy
+                ? null
+                : () => _shareComparison(photos, weights, system, anchor),
+            label: Text(_action('Share')),
+            icon: const Icon(Icons.ios_share_outlined),
+          ),
         ),
       ),
     ],

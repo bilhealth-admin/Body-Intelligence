@@ -570,9 +570,7 @@ class _AdvertisingPrivacyPageState
                         }
                       : umpCopy.title,
                 ),
-                subtitle: iosTrackingBlocked
-                    ? null
-                    : Text(umpCopy.blocked),
+                subtitle: iosTrackingBlocked ? null : Text(umpCopy.blocked),
                 trailing: TextButton(
                   onPressed: _umpBusy || !audienceEligible
                       ? null

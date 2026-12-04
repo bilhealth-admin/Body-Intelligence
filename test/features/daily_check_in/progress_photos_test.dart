@@ -317,7 +317,7 @@ void main() {
       expect(find.text('72.0 kg'), findsOneWidget);
 
       final share = find.byKey(const Key('progress-photo-share-comparison'));
-      await tester.ensureVisible(share);
+      expect(share.hitTestable(), findsOneWidget);
       final confirmShare = find.byKey(
         const ValueKey('progress-photo-confirm-Share'),
       );
