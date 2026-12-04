@@ -676,5 +676,82 @@ class VerifyBootBroadcastIdleTest(unittest.TestCase):
                 self.assertEqual(receipt["status"], "INVALID_IDLE_OUTPUT")
 
 
+class ProtectedStartupEvidenceTest(unittest.TestCase):
+    def setUp(self):
+        from verify_android_protected_startup import measured_denial, visible_secure_focus
+
+        self.visible_secure_focus = visible_secure_focus
+        self.measured_denial = measured_denial
+        self.marker = "bil_github_47325434459_1_29_1"
+        self.app = 'com.bilhealth.bodyintelligencelog'
+        self.window = f'Window{{8b1499f u0 {self.app}/{self.app}.MainActivity}}'
+        self.details = (
+            f'  Window #4 {self.window}:\n'
+            '    fl=LAYOUT_IN_SCREEN SECURE HARDWARE_ACCELERATED\n'
+            '    mHasSurface=true isReadyForDisplay()=true\n'
+            '    Surface: shown=true layer=0 alpha=1.0\n'
+            '    isOnScreen=true\n'
+            '    isVisible=true\n'
+        )
+        self.denial = '12-04 00:00:00.100  1234  1234 W SurfaceFlinger: FB is protected: PERMISSION_DENIED'
+        self.begin = f'12-04 00:00:00.090  1234  1234 I BILStartupProof: {self.marker}-begin'
+        self.end = f'12-04 00:00:00.110  1234  1234 I BILStartupProof: {self.marker}-end'
+
+    def focus_fixture(self, directory, details):
+        evidence = Path(directory) / 'window.txt'
+        evidence.write_text(
+            f'WINDOW MANAGER WINDOWS (dumpsys window windows)\n{details}'
+            f'  mCurrentFocus={self.window}\n',
+            encoding='utf-8',
+        )
+        return evidence
+
+    def test_proof_is_bound_to_the_focused_and_drawn_secure_surface(self):
+        with tempfile.TemporaryDirectory() as directory:
+            evidence = self.focus_fixture(directory, self.details)
+            self.assertEqual(self.visible_secure_focus(evidence), '8b1499f')
+            for mismatched in (
+                self.details.replace('SECURE ', ''),
+                self.details.replace('8b1499f', 'aaaaaaa'),
+                self.details.replace('Surface: shown=true', 'Surface: shown=false'),
+            ):
+                with self.subTest(details=mismatched):
+                    evidence = self.focus_fixture(directory, mismatched)
+                    with self.assertRaises(ValueError):
+                        self.visible_secure_focus(evidence)
+
+    def test_oreo_uses_draw_state_and_numeric_secure_window_flags(self):
+        details = (
+            f'  Window #4 {self.window}:\n'
+            '    mAttrs={(0,0)(fillxfill) ty=1 fl=#81002100 fmt=-3}\n'
+            '    mViewVisibility=0x0 mHaveFrame=true mObscured=false\n'
+            '    mHasSurface=true isReadyForDisplay()=true\n'
+            '    Surface: shown=true layer=0 alpha=1.0\n'
+            '    mDrawState=HAS_DRAWN     mLastHidden=false\n'
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            evidence = self.focus_fixture(directory, details)
+            self.assertEqual(self.visible_secure_focus(evidence, 26), '8b1499f')
+            for changed in (
+                details.replace('81002100', '81000100'),
+                details.replace('HAS_DRAWN', 'DRAW_PENDING'),
+                details.replace('mViewVisibility=0x0', 'mViewVisibility=0x8'),
+            ):
+                with self.subTest(details=changed):
+                    with self.assertRaises(ValueError):
+                        self.visible_secure_focus(self.focus_fixture(directory, changed), 26)
+
+    def test_proof_rejects_stale_denials_and_current_app_crashes(self):
+        self.measured_denial('\n'.join((self.begin, self.denial, self.end)), self.marker)
+        for events in (
+            (self.denial, self.begin, self.end),
+            (self.begin, self.denial, 'AndroidRuntime: FATAL EXCEPTION: main', self.end),
+            (self.begin, self.denial, self.end, self.end),
+        ):
+            with self.subTest(events=events), self.assertRaises(ValueError):
+                self.measured_denial('\n'.join(events), self.marker)
+
+
+
 if __name__ == "__main__":
     unittest.main()

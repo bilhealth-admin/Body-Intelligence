@@ -204,19 +204,48 @@ jobs:
 
       - name: Build iOS plugin sources for CodeQL
         if: matrix.flutter-build == 'ios'
-        # CocoaPods and simulator build settings are prepared before CodeQL;
-        # the plugin build remains traced, and Podfile.lock is not committed.
-        run: >-
-          flutter --verbose build ios --simulator --debug --no-codesign --no-pub
-          --build-number 37
-          --dart-define=BIL_ENVIRONMENT=testing
-          --dart-define=BIL_USE_SUPABASE=false
-          --dart-define=SUPABASE_URL=
-          --dart-define=SUPABASE_ANON_KEY=
-          --dart-define=BIL_PAYMENTS_ENABLED=false
-          --dart-define=BIL_ADS_ENABLED=false
-          --dart-define=BIL_COMMUNITY_ENABLED=false
-          --dart-define=BIL_PUSH_ENABLED=false
+        # The full build remains traced. Flutter requires a concrete iOS
+        # simulator destination when the application embeds a Watch target.
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT=artifacts/qa/text18/ios37-simulators
+          xcrun simctl list runtimes available -j > "$OUT/codeql-simulator-runtimes.json"
+          DEVICE_TYPE=com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro
+          RUNTIME="$(python3 - "$OUT/codeql-simulator-runtimes.json" "$DEVICE_TYPE" <<'PY_CODEQL_SIM'
+          import json
+          from pathlib import Path
+          import sys
+
+          rows = json.loads(Path(sys.argv[1]).read_text())['runtimes']
+          device_type = sys.argv[2]
+          supported = [
+              row for row in rows
+              if row.get('isAvailable')
+              and row['identifier'].startswith('com.apple.CoreSimulator.SimRuntime.iOS-')
+              and any(item.get('identifier') == device_type
+                      for item in row.get('supportedDeviceTypes', []))
+          ]
+          if not supported:
+              raise SystemExit('No CodeQL iOS runtime supports the reviewed iPhone simulator')
+          print(max(supported, key=lambda row: tuple(map(int, row['version'].split('.'))))['identifier'])
+          PY_CODEQL_SIM
+          )"
+          DEVICE="$(xcrun simctl create "BIL-CodeQL-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" "$DEVICE_TYPE" "$RUNTIME")"
+          [[ "$DEVICE" =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ ]]
+          trap 'xcrun simctl delete "$DEVICE"' EXIT
+          printf 'runtime=%s\ndevice_type=%s\ndevice_id=%s\n' "$RUNTIME" "$DEVICE_TYPE" "$DEVICE" \
+            > "$OUT/codeql-simulator-destination.txt"
+          flutter --verbose --device-id "$DEVICE" build ios --simulator --debug --no-codesign --no-pub \
+            --build-number 37 \
+            --dart-define=BIL_ENVIRONMENT=testing \
+            --dart-define=BIL_USE_SUPABASE=false \
+            --dart-define=SUPABASE_URL= \
+            --dart-define=SUPABASE_ANON_KEY= \
+            --dart-define=BIL_PAYMENTS_ENABLED=false \
+            --dart-define=BIL_ADS_ENABLED=false \
+            --dart-define=BIL_COMMUNITY_ENABLED=false \
+            --dart-define=BIL_PUSH_ENABLED=false
 
       - name: Verify the patched native StoreKit binding after the traced iOS build
         if: matrix.flutter-build == 'ios'

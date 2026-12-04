@@ -10,9 +10,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 HELPER = ROOT / ".github/scripts/bil_android_direct_vm_attach.py"
-# Exact 6068ac932376da07c15a9589d08a75a1a788e4b8:pubspec.lock bytes.
-APPROVED_LOCK = Path(__file__).with_name("fixtures") / "bil_android_direct_vm_6068ac93_pubspec.lock.gz"
-APPROVED_LOCK_SHA256 = "b515905e9847ff7dabe8c722f4899abce039b694ab71631c04877ba6026dbfab"
+# Exact 1b8452c4e757eb69d896649e46447ef95b1e834b:pubspec.lock bytes.
+APPROVED_LOCK = Path(__file__).with_name("fixtures") / "bil_android_direct_vm_1b8452c_pubspec.lock.gz"
+APPROVED_LOCK_SHA256 = "1cea672bdc3392aa1a0aa2e6adeb2e9b9caa9df33a963b4d51b41bbc9565f88a"
 GUARD_CODES = {
     "EXACT_SOURCE_AND_PUB_LOCK_REQUIRED",
     "SOURCE_PUB_LOCK_CHANGED_DURING_COMMAND",

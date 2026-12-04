@@ -229,6 +229,68 @@ verify_running_activity() {
   fi
 }
 
+verify_protected_legacy_startup() {
+  stage='verify-protected-default-startup-before-choosing-pixel-evidence'
+  local privacy="$evidence/protected-default"
+  local serial observed_api marker proved=false
+  mkdir -p "$privacy"
+  [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_RUN_ID:-}" =~ ^[0-9]+$ ]]
+  serial=$(timeout 10s adb get-serialno | tr -d '\r')
+  [[ "$serial" =~ ^emulator-[0-9]+$ ]]
+  [[ "$(timeout 10s adb -s "$serial" shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
+  observed_api=$(timeout 10s adb -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')
+  [[ "$observed_api" == "$api_level" ]]
+  [[ "$(timeout 10s adb -s "$serial" shell getprop ro.product.cpu.abi | tr -d '\r')" == x86_64 ]]
+  for trial in {1..12}; do
+    marker="bil_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT:-1}_${api_level}_${trial}"
+    if timeout 12s adb -s "$serial" shell uiautomator dump /sdcard/bil-startup-window.xml \
+        > "$privacy/uiautomator.txt" 2>&1 \
+        && timeout 10s adb -s "$serial" pull /sdcard/bil-startup-window.xml \
+          "$privacy/accessibility.xml" >/dev/null 2>&1 \
+        && timeout 10s adb -s "$serial" shell dumpsys window -a > "$privacy/window.txt"; then
+      timeout 10s adb -s "$serial" shell log -p i -t BILStartupProof "$marker-begin"
+      # Android may return an empty capture or an unusable blank viewport for FLAG_SECURE.
+      timeout 15s adb -s "$serial" exec-out screencap -p > "$privacy/capture.raw" \
+        2> "$privacy/capture-errors.txt" || true
+      timeout 10s adb -s "$serial" shell log -p i -t BILStartupProof "$marker-end"
+      timeout 10s adb -s "$serial" logcat -v threadtime -d -s \
+        BILStartupProof:I SurfaceFlinger:W AndroidRuntime:E ActivityManager:E > "$privacy/capture-events.txt"
+      if python3 tool/release/verify_android_protected_startup.py \
+          --api "$api_level" --window-state "$privacy/window.txt" \
+          --accessibility-tree "$privacy/accessibility.xml" --capture "$privacy/capture.raw" \
+          --events "$privacy/capture-events.txt" --marker "$marker" \
+          > "$privacy/result.partial.json" 2> "$privacy/verification-error.txt"; then
+        mv -- "$privacy/result.partial.json" "$privacy/result.json"
+        proved=true
+        break
+      fi
+    fi
+    sleep 2
+  done
+  if [[ "$proved" != true ]]; then
+    cat "$privacy/verification-error.txt" >&2 || true
+    echo 'Protected default startup was not proved. The app preference was not changed.' >&2
+    exit 1
+  fi
+
+  stage='choose-app-preview-preference-on-owned-disposable-guest'
+  python3 tool/release/select_android_qa_preview_preference.py \
+    --serial "$serial" --expected-api "$api_level" \
+    --evidence-dir "$privacy/preview-choice" --apk "$apk" \
+    --preinstall-packages "$evidence/preinstall-packages.txt"
+
+  stage='relaunch-same-guest-for-original-pixel-validation'
+  timeout 15s adb -s "$serial" shell am force-stop "$app_id"
+  timeout 20s adb -s "$serial" shell am start -n "$app_id/.MainActivity"
+  printf '%s\n' 'default_startup=protected-default/result.json' \
+    'startup.png=separate_relaunch_after_explicit_local_preview_preference' \
+    'default_startup_pixels_verified=false' > "$evidence/startup-phase-scope.txt"
+}
+
+if [[ "$api_level" == 26 || "$api_level" == 29 ]]; then
+  verify_protected_legacy_startup
+fi
+
 verify_running_activity
 
 if [[ "$api_level" == 26 ]]; then

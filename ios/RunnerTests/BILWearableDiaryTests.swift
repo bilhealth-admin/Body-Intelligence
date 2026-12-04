@@ -177,8 +177,8 @@ final class BILWearableDiaryTests: XCTestCase {
     XCTAssertEqual(try store.load(or: queue).pending, queue.pending)
     XCTAssertEqual(try store.url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
     XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
-    let attributes = try FileManager.default.attributesOfItem(atPath: store.url.path)
-    XCTAssertEqual(attributes[.protectionKey] as? FileProtectionType, .completeUntilFirstUserAuthentication)
+    let protection = try store.url.resourceValues(forKeys: [.fileProtectionKey]).fileProtection
+    XCTAssertEqual(protection, URLFileProtection.completeUntilFirstUserAuthentication)
   }
 
   func testNutritionCapabilityMaintainsLegacyRequestsAndNeverAppearsOnWater() throws {
