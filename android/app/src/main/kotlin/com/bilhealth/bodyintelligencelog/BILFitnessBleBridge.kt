@@ -7,6 +7,7 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.BluetoothLeScanner
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
@@ -156,15 +157,7 @@ class BILFitnessBleBridge(private val context: Context, messenger: BinaryMesseng
       return
     }
     handler.postDelayed({
-      activeScans.remove(callback)?.let { active ->
-        try {
-          active.stopScan(callback)
-        } catch (_: SecurityException) {
-          // Access may have been revoked while the bounded scan was active.
-        } catch (_: IllegalStateException) {
-          // The adapter may have been disabled while the scan was active.
-        }
-      }
+      activeScans.remove(callback)?.let { stopScanSafely(it, callback) }
       if (replied.compareAndSet(false, true)) {
         result.success(discoveredIds.mapNotNull(devices::get).map(::describe))
       }
@@ -235,6 +228,12 @@ class BILFitnessBleBridge(private val context: Context, messenger: BinaryMesseng
           )
         }
       }
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+      context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+    ) {
+      result.error("bluetooth_permission_denied", null, null)
+      return
     }
     val gatt = try {
       device.connectGatt(
@@ -328,6 +327,12 @@ class BILFitnessBleBridge(private val context: Context, messenger: BinaryMesseng
             return
           }
           if (replied.get()) return
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+          ) {
+            finish("bluetooth_permission_denied")
+            return
+          }
           connectedSessions[address] = gatt
           try {
             if (!gatt.discoverServices()) finish("service_discovery_start_failed")
@@ -401,6 +406,12 @@ class BILFitnessBleBridge(private val context: Context, messenger: BinaryMesseng
         readNext(gatt, pending, packets, awaitingNotification, ::finish)
       }
     }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+      context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+    ) {
+      result.error("bluetooth_permission_denied", null, null)
+      return
+    }
     val gatt = try {
       device.connectGatt(
         context,
@@ -447,6 +458,12 @@ class BILFitnessBleBridge(private val context: Context, messenger: BinaryMesseng
       else if (!awaitingNotification.get()) finish("no_measurement_received")
       return
     }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+      context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+    ) {
+      finish("bluetooth_permission_denied")
+      return
+    }
     val next = pending.removeAt(0)
     try {
       if ((next.properties and BluetoothGattCharacteristic.PROPERTY_READ) != 0) {
@@ -475,7 +492,13 @@ class BILFitnessBleBridge(private val context: Context, messenger: BinaryMesseng
       "unknown"
     }
     val name = try {
-      device.name ?: "Fitness device"
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+        context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+      ) {
+        device.name ?: "Fitness device"
+      } else {
+        "Fitness device"
+      }
     } catch (_: SecurityException) {
       "Fitness device"
     }
@@ -489,6 +512,9 @@ class BILFitnessBleBridge(private val context: Context, messenger: BinaryMesseng
   }
 
   private fun closeGattSafely(gatt: BluetoothGatt, disconnectFirst: Boolean = true) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+      context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+    ) return
     if (disconnectFirst) {
       try {
         gatt.disconnect()
@@ -507,16 +533,23 @@ class BILFitnessBleBridge(private val context: Context, messenger: BinaryMesseng
     }
   }
 
+  private fun stopScanSafely(scanner: BluetoothLeScanner, callback: ScanCallback) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+      context.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED
+    ) return
+    try {
+      scanner.stopScan(callback)
+    } catch (_: SecurityException) {
+      // Permission can be revoked after the check.
+    } catch (_: IllegalStateException) {
+      // The adapter may have been disabled while the scan was active.
+    }
+  }
+
   fun dispose() {
     handler.removeCallbacksAndMessages(null)
     activeScans.entries.toList().forEach { (callback, scanner) ->
-      try {
-        scanner.stopScan(callback)
-      } catch (_: SecurityException) {
-        // Permission can be revoked while the activity is shutting down.
-      } catch (_: IllegalStateException) {
-        // Adapter/scanner teardown races must not crash engine cleanup.
-      }
+      stopScanSafely(scanner, callback)
     }
     activeScans.clear()
     sessions.values.toSet().forEach { closeGattSafely(it) }

@@ -26,7 +26,6 @@
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowBackground">@color/bil_health_rationale_background</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:colorAccent">#0A84FF</item>
     </style>
     <!-- Before API 35, keep system bars legible on the dark rationale surface. -->
