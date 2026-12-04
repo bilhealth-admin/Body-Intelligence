@@ -250,11 +250,63 @@ class OverlayActualTests(unittest.TestCase):
   self.graph_path.with_name(self.graph_path.name+".bil-storekit-codec-new").write_bytes(b"preserve unknown temp");self.assert_rejected_no_writes()
 
 
+EXPECTED_OVERLAY_TESTS = {
+    "test_actual_cli_uses_the_same_prepare_function",
+    "test_destination_junction_is_rejected",
+    "test_duplicate_config_entry_fails_closed",
+    "test_duplicate_ios_fresh_fails_closed",
+    "test_duplicate_ios_reuse_fails_closed",
+    "test_duplicate_lock_package_block_fails_closed",
+    "test_duplicate_macos_fresh_fails_closed",
+    "test_duplicate_macos_reuse_fails_closed",
+    "test_exact_official_swift_preimage_is_required",
+    "test_exact_quoted_archive_hash_remains_supported",
+    "test_foreign_graph_path_fresh_fails_closed",
+    "test_foreign_graph_path_reuse_fails_closed",
+    "test_graph_junction_alias_cannot_be_hidden_by_resolve",
+    "test_graph_only_pub_get_reset_rebinds_canonical_origin",
+    "test_literal_percent_path_round_trips_once",
+    "test_marker_recipe_drift_is_rejected",
+    "test_missing_config_entry_fails_closed",
+    "test_missing_ios_fresh_fails_closed",
+    "test_missing_ios_reuse_fails_closed",
+    "test_optional_macos_absence_is_valid",
+    "test_original_cache_companion_drift_invalidates_reuse",
+    "test_overlay_companion_and_forged_marker_cannot_self_authorize",
+    "test_overlay_swift_drift_fails_closed",
+    "test_package_uri_fragment_fails_closed",
+    "test_parent_overlay_junction_is_rejected",
+    "test_prepare_changes_only_exact_swift_and_owned_metadata",
+    "test_project_junction_input_is_rejected",
+    "test_pub_get_reset_rebinds_verified_existing_overlay_without_recopy",
+    "test_relative_graph_path_fails_closed",
+    "test_remote_package_uri_fails_closed",
+    "test_repeat_is_byte_idempotent",
+    "test_source_ancestor_of_destination_is_rejected",
+    "test_source_equal_project_is_rejected",
+    "test_source_inside_project_is_rejected",
+    "test_source_junction_alias_cannot_be_hidden_by_resolve",
+    "test_stale_config_atomic_temp_rejects_before_any_write",
+    "test_stale_graph_atomic_temp_rejects_before_any_write",
+    "test_unmarked_existing_destination_is_not_overwritten",
+    "test_wrong_archive_hash_fails_closed",
+    "test_wrong_hash_cannot_be_hidden_by_matching_comment",
+    "test_wrong_lock_version_fails_closed",
+    "test_wrong_version_cannot_be_hidden_by_matching_comment",
+}
+
+
 def load_tests(loader,tests,pattern):
- suite=loader.loadTestsFromTestCase(OverlayActualTests)
- if suite.countTestCases()!=41:
-  raise RuntimeError("Expected exactly41 actual helper regressions; refusing empty/partial discovery")
- return suite
+    suite = loader.loadTestsFromTestCase(OverlayActualTests)
+    discovered = [case.id().rsplit(".", 1)[-1] for case in suite]
+    if len(discovered) != len(EXPECTED_OVERLAY_TESTS) or set(discovered) != EXPECTED_OVERLAY_TESTS:
+        missing = sorted(EXPECTED_OVERLAY_TESTS.difference(discovered))
+        unexpected = sorted(set(discovered).difference(EXPECTED_OVERLAY_TESTS))
+        raise RuntimeError(
+            "Unexpected StoreKit overlay regression discovery "
+            f"({len(discovered)} tests, missing={missing}, unexpected={unexpected})"
+        )
+    return suite
 
 if __name__=="__main__":
  unittest.main(verbosity=2)
