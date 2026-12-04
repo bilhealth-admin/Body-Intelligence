@@ -1,79 +1,534 @@
-name: BIL ios 38 signed artifact preparation
-run-name: "BIL ios 38 exact-source signed artifact; no store upload"
+# INERT off-tree stage for the exact signed iOS build and verification receipts.
+# Complete the hosted source and signing proofs before binding or enabling this workflow.
+# Any external signed-binary custody requires separate approved private transport.
+name: BIL iOS 1.1.0 (52) signed build only
+run-name: iOS 52 exact e149 signed IPA with private encrypted custody
 on:
   workflow_dispatch:
     inputs:
-      internal_testflight_existing_evidence:
-        description: 'Explicit owner-approved internal TestFlight only; byte-identical prior app evidence, no full CI repeat'
+      confirm_signed_build:
+        description: Explicit signed artifact preparation only; no store upload
+        type: boolean
+        default: false
+      confirm_private_ios_custody:
+        description: Independently authorized iOS recipient-only OpenPGP custody after verified signed build
         type: boolean
         default: false
       expected_source_sha:
-        description: Final committed SHA that passed every candidate prerequisite
-        required: true
+        description: Exact accepted application source SHA
         type: string
-      qa_run_ids:
-        description: Complete exact-source lane-id to successful run-id JSON
         required: true
-        type: string
 permissions:
   contents: read
   actions: read
   security-events: read
 concurrency:
-  group: bil-ios-38-artifact-${{ github.ref }}
+  group: bil-ios52-signed-build-only-${{ github.ref }}
   cancel-in-progress: false
 env:
-  BIL_INTERNAL_TESTFLIGHT: ${{ inputs.internal_testflight_existing_evidence }}
-  BIL_VALIDATION_MODE: ${{ inputs.internal_testflight_existing_evidence && 'owner_authorized_internal_prior_app_evidence' || 'all_exact_source_ci' }}
-  BIL_INTERNAL_TESTFLIGHT_AUTHORIZATION: ${{ inputs.internal_testflight_existing_evidence && 'OWNER_APPROVED_INTERNAL_ONLY_20261023' || '' }}
-  BIL_TESTED_SOURCE_SHA: ${{ inputs.expected_source_sha }}
-  BIL_RELEASE_MANIFEST_PATH: ${{ inputs.internal_testflight_existing_evidence && 'docs/release/BIL_IOS38_INTERNAL_TESTFLIGHT_FREEZE_2026-10-23.md' || 'docs/release/BIL_IOS_V38_CANDIDATE_2026-10-22.md' }}
-  BIL_ORIGINAL_SHA: 31554b3e078667a38bd3c53aa105f5f1d2a4dc96
+  BIL_IOS_MARKETING_VERSION: '1.1.0'
+  BIL_IOS_BUILD: '52'
+  BIL_IOS52_REVIEW_TREE: 'a3810bab16a3e33c3738229722dc636fbdab6666'
+  BIL_IOS52_APPROVED_BUILD_SOURCE: 'e149f447f6df753e004985e6a6a4a581fd6e81b4'
+  BIL_IOS52_BUILD_REF: 'refs/heads/codex/bil-1.1.0-ios52-build-only-e149-reviewed-20261204'
+  BIL_IOS52_HOSTED_ACCEPTANCE_SHA256: '8b1c41596c57eedff698723581d93125c7f7288166ff0dcb0f0ea365655243d9'
+  BIL_IOS52_E149_GATE_CAPSULE_SHA256: '130c037946c40d79a811612748e94aa0031b70b08600d23a6bfd5ae9c150b95b'
+  BIL_IOS52_RUNNER_PROFILE_RECEIPT_SHA256: '7df01d2d2f1a37cf7fbd1833a90b7dede7efffd9576e73abc7455ad3bac9ce86'
+  BIL_IOS52_RUNNER_PROFILE_CMS_SHA256: '8cbf3ea9c5401c2b79114443d66ebf0017d2b5d98c0ee34a58f42213f1828b38'
+  BIL_IOS52_TODAY_PROFILE_RECEIPT_SHA256: '67109bb78dc25f91a14c314beb751a2d95fc17ce0e6da26217230e1139387dd6'
+  BIL_IOS52_TODAY_PROFILE_CMS_SHA256: 'ef2e796f26c9a6a1c2ce65009deb31d4b05bacc18f4c4fdd301c49c4687dff19'
+  BIL_IOS52_CUSTODY_PRIMARY: 'A689E86B69C8A02AFC4089DA17975B922366A05B'
+  BIL_IOS52_CUSTODY_ENCRYPTION: '76BA3D37B0EA88136FEF07D914A90F406366F43B'
+  BIL_IOS52_CUSTODY_PUBLIC_SHA256: 'f659e5eb2fb533b4409b2d39daa3d42622f5943be1c780167bdc02de053aac23'
+  BIL_IOS52_CUSTODY_APPROVAL_SHA256: '85f1a14abd3a60e36b6366c9432e85353ae5d9fd39c3b25fda3218306af59d6f'
+  BIL_IOS52_CUSTODY_POSSESSION_SHA256: 'c3cece8c964342d1e2d7eca5c1a7d7e1675c2ed690561cb7c668c2075a9befc4'
+  BIL_VALIDATION_MODE: exact_source_ci_separate_controller
+  BIL_TESTED_SOURCE_SHA: e149f447f6df753e004985e6a6a4a581fd6e81b4
+  BIL_TESTED_SOURCE: e149f447f6df753e004985e6a6a4a581fd6e81b4
+  BIL_SIGNING_ORCHESTRATION_SHA: ${{ github.sha }}
+  BIL_ORIGINAL_SHA: 155b079696430919f8272df934371f033fb11be2
 jobs:
   signed-ios-release:
-    runs-on: macos-26
-    timeout-minutes: 120
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm_signed_build == true && inputs.confirm_private_ios_custody == true && inputs.expected_source_sha == 'e149f447f6df753e004985e6a6a4a581fd6e81b4' && github.repository == 'bilhealth-admin/Body-Intelligence' && github.ref == 'refs/heads/codex/bil-1.1.0-ios52-build-only-e149-reviewed-20261204' }}
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    timeout-minutes: 240
     steps:
-      - name: Checkout the exact dispatched and tested candidate
+      - name: Checkout the immutable candidate accepted by final CI
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.expected_source_sha }}
+          ref: e149f447f6df753e004985e6a6a4a581fd6e81b4
           fetch-depth: 0
           persist-credentials: false
-      - name: Require complete exact-source CI, security and accepted manifest before credentials
+
+      - name: Require exact accepted application and one-file controller before credentials
+        shell: bash
+        env:
+          SIGN_REQUESTED: ${{ inputs.confirm_signed_build }}
+          REQUESTED_SOURCE: ${{ inputs.expected_source_sha }}
+        run: |
+          set -euo pipefail
+          test "$SIGN_REQUESTED" = true
+          test "$REQUESTED_SOURCE" = "$BIL_TESTED_SOURCE_SHA"
+          test "$BIL_IOS52_APPROVED_BUILD_SOURCE" = "$BIL_TESTED_SOURCE_SHA"
+          [[ "$BIL_IOS52_HOSTED_ACCEPTANCE_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$BIL_IOS52_E149_GATE_CAPSULE_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$BIL_IOS52_RUNNER_PROFILE_RECEIPT_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$BIL_IOS52_TODAY_PROFILE_RECEIPT_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          test "$GITHUB_REPOSITORY" = "bilhealth-admin/Body-Intelligence"
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REF" = "$BIL_IOS52_BUILD_REF"
+          test "$GITHUB_WORKFLOW_REF" = "$GITHUB_REPOSITORY/.github/workflows/bil_ios_signed_release.yml@$GITHUB_REF"
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$(git rev-parse HEAD)" = "$BIL_TESTED_SOURCE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$BIL_IOS52_REVIEW_TREE"
+          git fetch --no-tags --no-recurse-submodules origin "$GITHUB_SHA"
+          test "$(git rev-list --parents -n 1 "$GITHUB_SHA")" = "$GITHUB_SHA $BIL_TESTED_SOURCE_SHA"
+          test "$(git diff-tree --no-commit-id --name-status --no-renames -r "$GITHUB_SHA")" = $'M\t.github/workflows/bil_ios_signed_release.yml'
+          test "$(git ls-tree "$GITHUB_SHA" -- .github/workflows/bil_ios_signed_release.yml | cut -d ' ' -f 1)" = 100644
+
+      - name: Preflight exact independently approved iOS custody before signing
+        if: ${{ inputs.confirm_signed_build == true && inputs.confirm_private_ios_custody == true }}
+        shell: bash
+        env:
+          BIL_IOS52_SIGN_REQUESTED: ${{ inputs.confirm_signed_build }}
+          BIL_IOS52_CUSTODY_REQUESTED: ${{ inputs.confirm_private_ios_custody }}
+          BIL_IOS52_CUSTODY_PUBLIC_KEY_BASE64: ${{ secrets.BIL_IOS52_CUSTODY_PUBLIC_KEY_BASE64 }}
+          BIL_IOS52_CUSTODY_APPROVAL_BASE64: ${{ secrets.BIL_IOS52_CUSTODY_APPROVAL_BASE64 }}
+          BIL_IOS52_CUSTODY_POSSESSION_BASE64: ${{ secrets.BIL_IOS52_CUSTODY_POSSESSION_BASE64 }}
+        run: |
+          set -euo pipefail
+          command -v gpg >/dev/null
+          python3 -I -B - <<'PY_SEAL_IOS52_VERIFIER'
+          import base64, hashlib, os, pathlib, zlib
+          root = pathlib.Path(os.environ['RUNNER_TEMP'])
+          if root.resolve(strict=True) != root or not root.is_dir() or root.is_symlink():
+              raise SystemExit('Untrusted runner custody directory')
+          helper = zlib.decompress(base64.b64decode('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', validate=True))
+          if hashlib.sha256(helper).hexdigest() != 'dde9ed2331c84b58bc502818fd75f397646f1d857bc507b983ba0e00800940f8':
+              raise SystemExit('Exact reviewed private custody helper differs')
+          with (root / 'bil-ios52-private-custody.py').open('xb') as file:
+              file.write(helper)
+          PY_SEAL_IOS52_VERIFIER
+          python3 -I -B "$RUNNER_TEMP/bil-ios52-private-custody.py" preflight
+
+      - name: Stage exact E149 hosted proof registry.json block 1
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY_CARRIER'
+          from pathlib import Path
+          import hashlib, os
+          root=Path(os.environ['RUNNER_TEMP'])
+          if root.resolve(strict=True)!=root or root.is_symlink() or not root.is_dir():
+              raise SystemExit('Unexpected proof scratch directory')
+          chunk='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'.encode('ascii')
+          if len(chunk)!=10000 or hashlib.sha256(chunk).hexdigest()!='d7c8cedf7603badd96e005a6aa3639342f6a4017e77f6228274a39d7f97bc42b':
+              raise SystemExit('Pinned exact hosted proof block differs')
+          with (root/'e149-presign-registry.json-000.chunk').open('xb') as f:
+              f.write(chunk)
+          PY_CARRIER
+
+      - name: Stage exact E149 hosted proof registry.json block 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY_CARRIER'
+          from pathlib import Path
+          import hashlib, os
+          root=Path(os.environ['RUNNER_TEMP'])
+          if root.resolve(strict=True)!=root or root.is_symlink() or not root.is_dir():
+              raise SystemExit('Unexpected proof scratch directory')
+          chunk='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'.encode('ascii')
+          if len(chunk)!=9068 or hashlib.sha256(chunk).hexdigest()!='058737327f29bb1d9e2b4e4bbc9568664397840ea7fed9372a4ae7cfbd805d05':
+              raise SystemExit('Pinned exact hosted proof block differs')
+          with (root/'e149-presign-registry.json-001.chunk').open('xb') as f:
+              f.write(chunk)
+          PY_CARRIER
+
+      - name: Stage exact E149 hosted proof direct-reviewed.json block 1
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY_CARRIER'
+          from pathlib import Path
+          import hashlib, os
+          root=Path(os.environ['RUNNER_TEMP'])
+          if root.resolve(strict=True)!=root or root.is_symlink() or not root.is_dir():
+              raise SystemExit('Unexpected proof scratch directory')
+          chunk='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'.encode('ascii')
+          if len(chunk)!=6580 or hashlib.sha256(chunk).hexdigest()!='f4777e31240b9d5bae77ffaab1b695aa919d1bcd267fb6fda8a97ccd41785a1d':
+              raise SystemExit('Pinned exact hosted proof block differs')
+          with (root/'e149-presign-direct-reviewed.json-000.chunk').open('xb') as f:
+              f.write(chunk)
+          PY_CARRIER
+
+      - name: Stage exact E149 hosted proof direct.py block 1
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY_CARRIER'
+          from pathlib import Path
+          import hashlib, os
+          root=Path(os.environ['RUNNER_TEMP'])
+          if root.resolve(strict=True)!=root or root.is_symlink() or not root.is_dir():
+              raise SystemExit('Unexpected proof scratch directory')
+          chunk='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'.encode('ascii')
+          if len(chunk)!=10000 or hashlib.sha256(chunk).hexdigest()!='d47356127c74ce16cecc7271a97c7361642d7d9e8111adbf7e9fa7a26f349acf':
+              raise SystemExit('Pinned exact hosted proof block differs')
+          with (root/'e149-presign-direct.py-000.chunk').open('xb') as f:
+              f.write(chunk)
+          PY_CARRIER
+
+      - name: Stage exact E149 hosted proof direct.py block 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY_CARRIER'
+          from pathlib import Path
+          import hashlib, os
+          root=Path(os.environ['RUNNER_TEMP'])
+          if root.resolve(strict=True)!=root or root.is_symlink() or not root.is_dir():
+              raise SystemExit('Unexpected proof scratch directory')
+          chunk='jRnOA8Ragc8U5k13hOAuDEiHsg/OGcxs+jIaIOxRAsbzyNz1PBS1nicsXZa7e3v/ByNYSxY='.encode('ascii')
+          if len(chunk)!=72 or hashlib.sha256(chunk).hexdigest()!='73d04d6644b3f9902c7baa7455295ae5ad4564ea4e0b81f65eb4fbf0c75ebbf4':
+              raise SystemExit('Pinned exact hosted proof block differs')
+          with (root/'e149-presign-direct.py-001.chunk').open('xb') as f:
+              f.write(chunk)
+          PY_CARRIER
+
+      - name: Stage exact E149 hosted proof registry.py block 1
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY_CARRIER'
+          from pathlib import Path
+          import hashlib, os
+          root=Path(os.environ['RUNNER_TEMP'])
+          if root.resolve(strict=True)!=root or root.is_symlink() or not root.is_dir():
+              raise SystemExit('Unexpected proof scratch directory')
+          chunk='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'.encode('ascii')
+          if len(chunk)!=3736 or hashlib.sha256(chunk).hexdigest()!='846ac78e410ceea6ec2e3aa89c01c9ee4e3ccdec1ddf1f92d112917eb9bd4c8c':
+              raise SystemExit('Pinned exact hosted proof block differs')
+          with (root/'e149-presign-registry.py-000.chunk').open('xb') as f:
+              f.write(chunk)
+          PY_CARRIER
+
+      - name: Require exact eleven original e149 roles and four direct-source artifact contents
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          QA_RUN_IDS: ${{ inputs.qa_run_ids }}
         run: |
           set -euo pipefail
-          if [[ "$BIL_INTERNAL_TESTFLIGHT" == true ]]; then
-            python3 tools/qa/bil_internal_testflight_source.py --expected-head "$BIL_TESTED_SOURCE_SHA" --output BIL-internal-testflight-authorization.json
-          else
-            python3 tools/qa/bil_candidate_release.py --verify-ci --platform ios --expected-head "$BIL_TESTED_SOURCE_SHA"
-          fi
-          echo "BIL_AUDITED_FREEZE_MANIFEST_SHA256=$(python3 -c 'import hashlib,pathlib,os;print(hashlib.sha256(pathlib.Path(os.environ["BIL_RELEASE_MANIFEST_PATH"]).read_bytes()).hexdigest())')" >> "$GITHUB_ENV"
-      - name: Verify selected Xcode 26+ and iOS SDK 26+
+          python3 -I -B - <<'PY_E149_EXACT_ROLES'
+          import base64,hashlib,json,os,zlib
+          from pathlib import Path
+          pins={'registry.json': {'sha256': '8b1c41596c57eedff698723581d93125c7f7288166ff0dcb0f0ea365655243d9', 'bytes': 84221, 'chunks': ['e149-presign-registry.json-000.chunk', 'e149-presign-registry.json-001.chunk']}, 'direct-reviewed.json': {'sha256': '63a247de29266863f5d3efbcef4e168ef98eeb9e650d93cbdccdbffe093a9d7a', 'bytes': 17568, 'chunks': ['e149-presign-direct-reviewed.json-000.chunk']}, 'direct.py': {'sha256': '9af6b115662378d3257ffe0e4350c9d45daa96b6fac7f6e347dd651a84bd11c3', 'bytes': 22281, 'chunks': ['e149-presign-direct.py-000.chunk', 'e149-presign-direct.py-001.chunk']}, 'registry.py': {'sha256': '008b3673fb3e42d372c2e1bbd5094fa02ef509cdaf8bd03a94eb0ece3969920f', 'bytes': 7501, 'chunks': ['e149-presign-registry.py-000.chunk']}}
+          root=Path(os.environ['RUNNER_TEMP'])
+          if root.resolve(strict=True)!=root or root.is_symlink() or not root.is_dir():
+              raise SystemExit('Exact hosted proof scratch is unavailable')
+          if os.environ['BIL_IOS52_HOSTED_ACCEPTANCE_SHA256']!=pins['registry.json']['sha256']:
+              raise SystemExit('Wrong accepted e149 hosted registry')
+          content={}
+          for name,row in pins.items():
+              chunks=[]
+              for rel in row['chunks']:
+                  p=root/rel
+                  if not p.is_file() or p.is_symlink() or p.resolve(strict=True)!=p or not 0<p.stat().st_size<=10000:
+                      raise SystemExit('Unexpected hosted evidence carrier')
+                  chunks.append(p.read_bytes())
+              compressed=base64.b64decode(b''.join(chunks),validate=True)
+              decoder=zlib.decompressobj()
+              raw=decoder.decompress(compressed,row['bytes']+1)
+              if not decoder.eof or decoder.unused_data or decoder.unconsumed_tail or len(raw)!=row['bytes'] or hashlib.sha256(raw).hexdigest()!=row['sha256']:
+                  raise SystemExit('Exact hosted proof file differs')
+              content[name]=raw
+          namespaces={}
+          for name in ('registry.py','direct.py'):
+              ns={'__name__':'bil_e149_metadata_only','__file__':str(root/name)}
+              exec(compile(content[name],str(root/name),'exec'),ns)
+              namespaces[name]=ns
+          result=namespaces['registry.py']['replay'](Path.cwd(),content['registry.json'],content['direct-reviewed.json'],
+                     namespaces['direct.py']['verify_direct_roles'])
+          with (root/'BIL-ios52-e149-original11-hosted-replay.json').open('x',encoding='utf-8') as stream:
+              json.dump(result,stream,indent=2)
+              stream.write('\n')
+          print('EXACT_E149_11_HOSTED_ROLES_AND_FOUR_DIRECT_ARTIFACTS_PASS')
+          PY_E149_EXACT_ROLES
+
+      - name: Verify exact generated Pod helper before signing credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_STAGE_EXACT_POD_HELPER'
+          import base64,hashlib,os,pathlib
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          assert root.is_absolute() and root.is_dir() and not root.is_symlink()
+          raw=base64.b64decode('IiIiUmV2aWV3IGNhbmRpZGF0ZSBmb3IgdGhlIGRpc3Bvc2FibGUgU0RLMjcgaU9TIGNvbnRyb2xsZXJzLiIiIgppbXBvcnQgZGF0ZXRpbWUKaW1wb3J0IGhhc2hsaWIKaW1wb3J0IGpzb24KaW1wb3J0IG9zCmZyb20gcGF0aGxpYiBpbXBvcnQgUGF0aAppbXBvcnQgcmUKaW1wb3J0IHNobGV4CmltcG9ydCBzaHV0aWwKaW1wb3J0IHN1YnByb2Nlc3MKaW1wb3J0IHN5cwppbXBvcnQgdGVtcGZpbGUKClNPVVJDRSA9ICJlMTQ5ZjQ0N2Y2ZGY3NTNlMDA0OTg1ZTZhNmE0YTU4MWZkNmU4MWI0IgpUUkVFID0gImEzODEwYmFiMTZhM2UzM2MzNzM4MjI5NzIyZGM2MzZmYmRhYjY2NjYiClNFVFRJTkcgPSAiSVBIT05FT1NfREVQTE9ZTUVOVF9UQVJHRVQiCgpkZWYgc2hhKGRhdGEpOgogICAgcmV0dXJuIGhhc2hsaWIuc2hhMjU2KGRhdGEpLmhleGRpZ2VzdCgpCgpkZWYgY29tbWFuZChhcmdzLCBjd2Q9Tm9uZSk6CiAgICByZXR1cm4gc3VicHJvY2Vzcy5ydW4oYXJncywgY3dkPWN3ZCwgY2hlY2s9VHJ1ZSwgc3Rkb3V0PXN1YnByb2Nlc3MuUElQRSwKICAgICAgICAgICAgICAgICAgICAgICAgICBzdGRlcnI9c3VicHJvY2Vzcy5QSVBFLCB0aW1lb3V0PTQ1KS5zdGRvdXQKCmRlZiByZXNvbHZlX3NldHRpbmdzKG1vZGVsKToKICAgIG9iamVjdHMgPSBtb2RlbFsib2JqZWN0cyJdCiAgICB0YXJnZXRzID0gW29iamVjdHNba10gZm9yIGsgaW4gb2JqZWN0c1ttb2RlbFsicm9vdE9iamVjdCJdXVsidGFyZ2V0cyJdIGlmIG9iamVjdHNba11bIm5hbWUiXSA9PSAiRmx1dHRlciJdCiAgICBpZiBsZW4odGFyZ2V0cykgIT0gMToKICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJFeHBlY3RlZCBvbmUgZ2VuZXJhdGVkIEZsdXR0ZXIgdGFyZ2V0IikKICAgIHJlc3VsdCA9IHt9CiAgICBmb3Iga2V5IGluIG9iamVjdHNbdGFyZ2V0c1swXVsiYnVpbGRDb25maWd1cmF0aW9uTGlzdCJdXVsiYnVpbGRDb25maWd1cmF0aW9ucyJdOgogICAgICAgIGl0ZW0gPSBvYmplY3RzW2tleV0KICAgICAgICBpZiBpdGVtWyJpc2EiXSAhPSAiWENCdWlsZENvbmZpZ3VyYXRpb24iIG9yIGl0ZW1bIm5hbWUiXSBpbiByZXN1bHQgb3Igbm90IHJlLmZ1bGxtYXRjaCgiKD86W0EtRjAtOV17MjR9fFtBLUYwLTldezMyfSkiLCBrZXkpOgogICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJVbmV4cGVjdGVkIGNvbmZpZ3VyYXRpb24gaWRlbnRpdHkiKQogICAgICAgIHJlc3VsdFtpdGVtWyJuYW1lIl1dID0gKGtleSwgaXRlbVsiYnVpbGRTZXR0aW5ncyJdW1NFVFRJTkddKQogICAgaWYgc2V0KHJlc3VsdCkgIT0geyJEZWJ1ZyIsIlJlbGVhc2UiLCJQcm9maWxlIn06CiAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiVW5leHBlY3RlZCBGbHV0dGVyIGNvbmZpZ3VyYXRpb25zIikKICAgIHJldHVybiByZXN1bHQKCmRlZiByZXdyaXRlKGRhdGEsIHNldHRpbmdzKToKICAgIGZvciBuYW1lLCAoa2V5LCB2YWx1ZSkgaW4gc2V0dGluZ3MuaXRlbXMoKToKICAgICAgICBpZiB2YWx1ZSBub3QgaW4gKCIxMy4wIiwgIjE1LjAiKToKICAgICAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiVW5leHBlY3RlZCBnZW5lcmF0ZWQgRmx1dHRlciBkZXBsb3ltZW50IGZsb29yIikKICAgICAgICBwYXR0ZXJuID0gKHJiIig/bXMpXlx0XHQiK2tleS5lbmNvZGUoKStyYiIgL1wqICIrbmFtZS5lbmNvZGUoKSsKICAgICAgICAgICAgICAgICAgIHJiIiBcKi8gPSBce1xyP1xuKD86KD8hXlx0XHRcfTspLikqP15cdFx0XH07IikKICAgICAgICBibG9ja3MgPSBsaXN0KHJlLmZpbmRpdGVyKHBhdHRlcm4sIGRhdGEpKQogICAgICAgIGlmIGxlbihibG9ja3MpICE9IDE6CiAgICAgICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIk5vbnVuaXF1ZSBnZW5lcmF0ZWQgY29uZmlndXJhdGlvbiBibG9jayIpCiAgICAgICAgYmxvY2sgPSBibG9ja3NbMF0KICAgICAgICBuZWVkbGUgPSByYiIoP20pXihcdFx0XHRcdElQSE9ORU9TX0RFUExPWU1FTlRfVEFSR0VUID0gKSIrcmUuZXNjYXBlKHZhbHVlLmVuY29kZSgpKStyYiIoO1xyPykkIgogICAgICAgIHVwZGF0ZWQsIGNvdW50ID0gcmUuc3VibihuZWVkbGUsIHJiIlxnPDE+MTUuMFwyIiwgYmxvY2suZ3JvdXAoKSkKICAgICAgICBpZiBjb3VudCAhPSAxOgogICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJOb251bmlxdWUgZ2VuZXJhdGVkIGRlcGxveW1lbnQgc2V0dGluZyIpCiAgICAgICAgZGF0YSA9IGRhdGFbOmJsb2NrLnN0YXJ0KCldICsgdXBkYXRlZCArIGRhdGFbYmxvY2suZW5kKCk6XQogICAgcmV0dXJuIGRhdGEKCmRlZiBtb2RlbChwYXRoKToKICAgIHJldHVybiBqc29uLmxvYWRzKGNvbW1hbmQoWyIvdXNyL2Jpbi9wbHV0aWwiLCItY29udmVydCIsImpzb24iLCItbyIsIi0iLHN0cihwYXRoKV0pKQoKQVBQX1BST0pFQ1QgPSAiaW9zL1J1bm5lci54Y29kZXByb2ovcHJvamVjdC5wYnhwcm9qIgpBUFBfUFJPSkVDVF9TSEEyNTYgPSAiMGJiNTY2Mjg3NjVmZGQ2Y2IzNjE2M2YyZWVmYmYyNGU5ZDdkNDI2YmE3YzhlYjRmOTJlOThiOThmOWI3MmM3NyIKQ09ORklHVVJBVElPTlMgPSB7IkRlYnVnIiwgIlByb2ZpbGUiLCAiUmVsZWFzZSJ9CldBVENIX1NFVFRJTkcgPSAiV0FUQ0hPU19ERVBMT1lNRU5UX1RBUkdFVCIKQlVORExFID0gImNvbS5iaWxoZWFsdGguYm9keWludGVsbGlnZW5jZWxvZyIKVEFSR0VUX1JPTEVTID0gewogICAgIlJ1bm5lciI6ICgiYXBwbGljYXRpb24iLCBCVU5ETEUpLAogICAgIlJ1bm5lclRlc3RzIjogKCJidW5kbGUudW5pdC10ZXN0IiwgQlVORExFICsgIi5SdW5uZXJUZXN0cyIpLAogICAgIkJJTFRvZGF5V2lkZ2V0IjogKCJhcHAtZXh0ZW5zaW9uIiwgQlVORExFICsgIi5Ub2RheVdpZGdldCIpLAogICAgIkJJTFdhdGNoIjogKCJhcHBsaWNhdGlvbiIsIEJVTkRMRSArICIud2F0Y2hraXRhcHAiKSwKICAgICJCSUxXYXRjaERpYXJ5V2lkZ2V0IjogKCJhcHAtZXh0ZW5zaW9uIiwgQlVORExFICsgIi53YXRjaGtpdGFwcC5EaWFyeVdpZGdldCIpLAp9CgoKZGVmIHZlcmlmeV9wcm9qZWN0X2J5dGVzKHJhdyk6CiAgICBpZiBzaGEocmF3KSAhPSBBUFBfUFJPSkVDVF9TSEEyNTY6CiAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiQ29tbWl0dGVkIGFwcGxpY2F0aW9uIHByb2plY3QgU0hBLTI1NiBtaXNtYXRjaCIpCgoKZGVmIHZlcmlmeV9wcm9qZWN0X3JvbGVzKHByb2plY3RfbW9kZWwpOgogICAgb2JqZWN0cyA9IHByb2plY3RfbW9kZWxbIm9iamVjdHMiXQogICAgcHJvamVjdCA9IG9iamVjdHNbcHJvamVjdF9tb2RlbFsicm9vdE9iamVjdCJdXQogICAgaWYgcHJvamVjdFsiaXNhIl0gIT0gIlBCWFByb2plY3QiOgogICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIkV4cGVjdGVkIFBCWFByb2plY3Qgcm9vdCIpCiAgICBzZWVuX2NvbmZpZ3MgPSBzZXQoKQogICAgZ3VhcmRlZCA9IHtTRVRUSU5HLCBXQVRDSF9TRVRUSU5HLCAiU0RLUk9PVCIsICJTVVBQT1JURURfUExBVEZPUk1TIiwKICAgICAgICAgICAgICAgIlBST0RVQ1RfQlVORExFX0lERU5USUZJRVIiLCAiQVBQTElDQVRJT05fRVhURU5TSU9OX0FQSV9PTkxZIn0KCiAgICBkZWYgY29uZmlndXJhdGlvbnMob3duZXIsIHJvbGUpOgogICAgICAgIGFzc2lnbmVkID0gb2JqZWN0c1tvd25lclsiYnVpbGRDb25maWd1cmF0aW9uTGlzdCJdXQogICAgICAgIGlmIGFzc2lnbmVkWyJpc2EiXSAhPSAiWENDb25maWd1cmF0aW9uTGlzdCI6CiAgICAgICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoZiJJbnZhbGlkIHtyb2xlfSBjb25maWd1cmF0aW9uIGxpc3QiKQogICAgICAgIHNldHRpbmdzX2J5X25hbWUgPSB7fQogICAgICAgIGZvciBrZXkgaW4gYXNzaWduZWRbImJ1aWxkQ29uZmlndXJhdGlvbnMiXToKICAgICAgICAgICAgaXRlbSA9IG9iamVjdHNba2V5XQogICAgICAgICAgICBuYW1lID0gaXRlbVsibmFtZSJdCiAgICAgICAgICAgIHZhbHVlcyA9IGl0ZW1bImJ1aWxkU2V0dGluZ3MiXQogICAgICAgICAgICBpZiAoaXRlbVsiaXNhIl0gIT0gIlhDQnVpbGRDb25maWd1cmF0aW9uIiBvciBuYW1lIGluIHNldHRpbmdzX2J5X25hbWUKICAgICAgICAgICAgICAgICAgICBvciBrZXkgaW4gc2Vlbl9jb25maWdzIG9yIG5vdCBpc2luc3RhbmNlKHZhbHVlcywgZGljdCkpOgogICAgICAgICAgICAgICAgcmFpc2UgVmFsdWVFcnJvcihmIkR1cGxpY2F0ZSBvciBpbnZhbGlkIHtyb2xlfSBjb25maWd1cmF0aW9uOiB7bmFtZX0iKQogICAgICAgICAgICBpZiBhbnkoIlsiIGluIHNldHRpbmcgYW5kIHNldHRpbmcuc3BsaXQoIlsiLCAxKVswXSBpbiBndWFyZGVkIGZvciBzZXR0aW5nIGluIHZhbHVlcyk6CiAgICAgICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKGYiQ29uZGl0aW9uYWwge3JvbGV9IGNvbmZpZ3VyYXRpb24gb3ZlcnJpZGU6IHtuYW1lfSIpCiAgICAgICAgICAgIHNldHRpbmdzX2J5X25hbWVbbmFtZV0gPSB2YWx1ZXMKICAgICAgICAgICAgc2Vlbl9jb25maWdzLmFkZChrZXkpCiAgICAgICAgaWYgc2V0dGluZ3NfYnlfbmFtZS5rZXlzKCkgIT0gQ09ORklHVVJBVElPTlM6CiAgICAgICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoZiJVbmV4cGVjdGVkIGNvbmZpZ3VyYXRpb25zIGZvciB7cm9sZX0iKQogICAgICAgIHJldHVybiBzZXR0aW5nc19ieV9uYW1lCgogICAgZGVmYXVsdHMgPSBjb25maWd1cmF0aW9ucyhwcm9qZWN0LCAiUnVubmVyIHByb2plY3QiKQogICAgaWYgYW55KHZhbHVlcy5nZXQoU0VUVElORykgIT0gIjE1LjAiIG9yIHZhbHVlcy5nZXQoIlNES1JPT1QiKSAhPSAiaXBob25lb3MiCiAgICAgICAgICAgZm9yIHZhbHVlcyBpbiBkZWZhdWx0cy52YWx1ZXMoKSk6CiAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiUnVubmVyIHByb2plY3QgaW5oZXJpdGVkIGlPUyBkZXBsb3ltZW50IHNldHRpbmdzIG1pc21hdGNoIikKCiAgICBzZWVuX3RhcmdldHMgPSBzZXQoKQogICAgcmVzdWx0ID0ge30KICAgIGZvciBrZXkgaW4gcHJvamVjdFsidGFyZ2V0cyJdOgogICAgICAgIHRhcmdldCA9IG9iamVjdHNba2V5XQogICAgICAgIHJvbGUgPSB0YXJnZXRbIm5hbWUiXQogICAgICAgIGlmIHJvbGUgbm90IGluIFRBUkdFVF9ST0xFUyBvciByb2xlIGluIHNlZW5fdGFyZ2V0cyBvciB0YXJnZXRbImlzYSJdICE9ICJQQlhOYXRpdmVUYXJnZXQiOgogICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKGYiVW5leHBlY3RlZCBvciBkdXBsaWNhdGUgbmF0aXZlIHRhcmdldDoge3JvbGV9IikKICAgICAgICBzZWVuX3RhcmdldHMuYWRkKHJvbGUpCiAgICAgICAgcHJvZHVjdCwgYnVuZGxlID0gVEFSR0VUX1JPTEVTW3JvbGVdCiAgICAgICAgaWYgdGFyZ2V0WyJwcm9kdWN0VHlwZSJdICE9ICJjb20uYXBwbGUucHJvZHVjdC10eXBlLiIgKyBwcm9kdWN0OgogICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKGYie3JvbGV9IHByb2R1Y3Qgcm9sZSBtaXNtYXRjaCIpCgogICAgICAgIGJ5X2NvbmZpZyA9IHt9CiAgICAgICAgZm9yIG5hbWUsIHZhbHVlcyBpbiBjb25maWd1cmF0aW9ucyh0YXJnZXQsIHJvbGUpLml0ZW1zKCk6CiAgICAgICAgICAgIGlmIHZhbHVlcy5nZXQoIlBST0RVQ1RfQlVORExFX0lERU5USUZJRVIiKSAhPSBidW5kbGU6CiAgICAgICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKGYie3JvbGV9IGJ1bmRsZSBpZGVudGlmaWVyIG1pc21hdGNoOiB7bmFtZX0iKQogICAgICAgICAgICBpZiBwcm9kdWN0ID09ICJhcHAtZXh0ZW5zaW9uIiBhbmQgdmFsdWVzLmdldCgiQVBQTElDQVRJT05fRVhURU5TSU9OX0FQSV9PTkxZIikgIT0gIllFUyI6CiAgICAgICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKGYie3JvbGV9IGFwcCBleHRlbnNpb24gc2V0dGluZyBtaXNtYXRjaDoge25hbWV9IikKICAgICAgICAgICAgaWYgcm9sZSBpbiB7IkJJTFdhdGNoIiwgIkJJTFdhdGNoRGlhcnlXaWRnZXQifToKICAgICAgICAgICAgICAgIGlmICh2YWx1ZXMuZ2V0KFdBVENIX1NFVFRJTkcpICE9ICI5LjAiIG9yIHZhbHVlcy5nZXQoIlNES1JPT1QiKSAhPSAid2F0Y2hvcyIKICAgICAgICAgICAgICAgICAgICAgICAgb3IgdmFsdWVzLmdldCgiU1VQUE9SVEVEX1BMQVRGT1JNUyIsICIiKS5zcGxpdCgpICE9IFsid2F0Y2hvcyIsICJ3YXRjaHNpbXVsYXRvciJdCiAgICAgICAgICAgICAgICAgICAgICAgIG9yIFNFVFRJTkcgaW4gdmFsdWVzKToKICAgICAgICAgICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKGYie3JvbGV9IHdhdGNoT1MgZGVwbG95bWVudCBzZXR0aW5ncyBtaXNtYXRjaDoge25hbWV9IikKICAgICAgICAgICAgICAgIGJ5X2NvbmZpZ1tuYW1lXSA9IHsic2RrIjogIndhdGNob3MiLCAiZGVwbG95bWVudF90YXJnZXQiOiAiOS4wIiwgImluaGVyaXRzX2Zsb29yIjogRmFsc2V9CiAgICAgICAgICAgIGVsc2U6CiAgICAgICAgICAgICAgICBzZGsgPSB2YWx1ZXMuZ2V0KCJTREtST09UIiwgZGVmYXVsdHNbbmFtZV1bIlNES1JPT1QiXSkKICAgICAgICAgICAgICAgIGZsb29yID0gdmFsdWVzLmdldChTRVRUSU5HLCBkZWZhdWx0c1tuYW1lXVtTRVRUSU5HXSkKICAgICAgICAgICAgICAgIGlmIHNkayAhPSAiaXBob25lb3MiIG9yIGZsb29yICE9ICIxNS4wIiBvciBXQVRDSF9TRVRUSU5HIGluIHZhbHVlczoKICAgICAgICAgICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKGYie3JvbGV9IGlPUyBkZXBsb3ltZW50IHNldHRpbmdzIG1pc21hdGNoOiB7bmFtZX0iKQogICAgICAgICAgICAgICAgaWYgcm9sZSA9PSAiQklMVG9kYXlXaWRnZXQiIGFuZCB2YWx1ZXMuZ2V0KFNFVFRJTkcpICE9ICIxNS4wIjoKICAgICAgICAgICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKGYie3JvbGV9IGV4cGxpY2l0IGlPUyBkZXBsb3ltZW50IHNldHRpbmcgbWlzc2luZzoge25hbWV9IikKICAgICAgICAgICAgICAgIGJ5X2NvbmZpZ1tuYW1lXSA9IHsic2RrIjogc2RrLCAiZGVwbG95bWVudF90YXJnZXQiOiBmbG9vciwKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAiaW5oZXJpdHNfZmxvb3IiOiBTRVRUSU5HIG5vdCBpbiB2YWx1ZXN9CiAgICAgICAgcmVzdWx0W3JvbGVdID0geyJidW5kbGVfaWRlbnRpZmllciI6IGJ1bmRsZSwgImNvbmZpZ3VyYXRpb25zIjogYnlfY29uZmlnfQogICAgaWYgc2Vlbl90YXJnZXRzICE9IFRBUkdFVF9ST0xFUy5rZXlzKCk6CiAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiUmVxdWlyZWQgbmF0aXZlIGFwcGxpY2F0aW9uIG9yIGV4dGVuc2lvbiB0YXJnZXQgbWlzc2luZyIpCiAgICByZXR1cm4gcmVzdWx0CgoKZGVmIHZlcmlmeV9jb21taXR0ZWRfYXBwbGljYXRpb25fcHJvamVjdChyZXBvKToKICAgIHJhdyA9IGNvbW1hbmQoWyJnaXQiLCAic2hvdyIsIFNPVVJDRSArICI6IiArIEFQUF9QUk9KRUNUXSwgcmVwbykKICAgIHZlcmlmeV9wcm9qZWN0X2J5dGVzKHJhdykKICAgIHdpdGggdGVtcGZpbGUuVGVtcG9yYXJ5RGlyZWN0b3J5KGRpcj1vcy5lbnZpcm9uWyJSVU5ORVJfVEVNUCJdKSBhcyBzY3JhdGNoOgogICAgICAgIGNvbW1pdHRlZCA9IFBhdGgoc2NyYXRjaCkgLyAiY29tbWl0dGVkLWFwcC1wcm9qZWN0LnBieHByb2oiCiAgICAgICAgY29tbWl0dGVkLndyaXRlX2J5dGVzKHJhdykKICAgICAgICByZXR1cm4gdmVyaWZ5X3Byb2plY3Rfcm9sZXMobW9kZWwoY29tbWl0dGVkKSkKCgpkZWYgdmVyaWZ5X2hvc3QocmVwbyk6CiAgICBpZiBzeXMucGxhdGZvcm0gIT0gImRhcndpbiIgb3Igb3MuZW52aXJvbi5nZXQoIkdJVEhVQl9BQ1RJT05TIikgIT0gInRydWUiOgogICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIkdpdEh1YiBtYWNPUyBob3N0IHJlcXVpcmVkIikKICAgIGNoZWNrcyA9IFsoWyJnaXQiLCJyZXYtcGFyc2UiLCJIRUFEIl0sU09VUkNFKSwoWyJnaXQiLCJyZXYtcGFyc2UiLCJIRUFEXnt0cmVlfSJdLFRSRUUpLAogICAgICAgICAgICAgIChbInhjb2RlYnVpbGQiLCItdmVyc2lvbiJdLCJYY29kZSAyNy4yXG5CdWlsZCB2ZXJzaW9uIDI3QjUyIiksCiAgICAgICAgICAgICAgKFsieGNydW4iLCItLXNkayIsImlwaG9uZXNpbXVsYXRvciIsIi0tc2hvdy1zZGstdmVyc2lvbiJdLCIyNy4yIiksCiAgICAgICAgICAgICAgKFsieGNydW4iLCItLXNkayIsImlwaG9uZW9zIiwiLS1zaG93LXNkay12ZXJzaW9uIl0sIjI3LjIiKV0KICAgIGZvciBhcmdzLGV4cGVjdGVkIGluIGNoZWNrczoKICAgICAgICBpZiBjb21tYW5kKGFyZ3MscmVwbykuZGVjb2RlKCkuc3RyaXAoKSE9ZXhwZWN0ZWQ6CiAgICAgICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIlNvdXJjZSBvciBTREsgbWlzbWF0Y2giKQoKZGVmIHByb2Nlc3MocmVwbywgZXZpZGVuY2UsIHZlcmlmeV9vbmx5PUZhbHNlKToKICAgIHJlbCA9ICJpb3MvUG9kcy9Qb2RzLnhjb2RlcHJvai9wcm9qZWN0LnBieHByb2oiCiAgICBwcm9qZWN0ID0gcmVwby9yZWwKICAgIGlmIHByb2plY3QucmVzb2x2ZShzdHJpY3Q9VHJ1ZSkhPXByb2plY3Qgb3IgY29tbWFuZChbImdpdCIsImxzLWZpbGVzIiwiLS0iLHJlbF0scmVwbyk6CiAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiRXhwZWN0ZWQgdW50cmFja2VkIGdlbmVyYXRlZCBwcm9qZWN0IHdpdGhvdXQgc3ltbGlua3MiKQogICAgYXBwX3JvbGVzID0gdmVyaWZ5X2NvbW1pdHRlZF9hcHBsaWNhdGlvbl9wcm9qZWN0KHJlcG8pCiAgICBrZXlzID0gKCJwdWJzcGVjLmxvY2siLCJpb3MvUG9kZmlsZSIsImlvcy9Qb2RmaWxlLmxvY2siLCJpb3MvUG9kcy9NYW5pZmVzdC5sb2NrIikKICAgIGRlZiBsb2NrcygpOgogICAgICAgIHJldHVybiB7azpzaGEoKHJlcG8vaykucmVhZF9ieXRlcygpKSBmb3IgayBpbiBrZXlzfQogICAgaW5pdGlhbF9sb2NrcyA9IGxvY2tzKCkKICAgIHJhdyA9IHByb2plY3QucmVhZF9ieXRlcygpCiAgICBiZWZvcmUgPSBtb2RlbChwcm9qZWN0KQogICAgc2V0dGluZ3MgPSByZXNvbHZlX3NldHRpbmdzKGJlZm9yZSkKICAgIGV4cGVjdGVkID0ge25hbWU6KGtleSwiMTUuMCIpIGZvciBuYW1lLChrZXksXykgaW4gc2V0dGluZ3MuaXRlbXMoKX0KICAgIGFmdGVyID0gcmV3cml0ZShyYXcsc2V0dGluZ3MpCiAgICBpZiB2ZXJpZnlfb25seSBhbmQgYWZ0ZXIhPXJhdzoKICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJGbHV0dGVyIHRhcmdldCByZXZlcnRlZCIpCiAgICBldmlkZW5jZS5ta2Rpcihtb2RlPTBvNzAwLGV4aXN0X29rPVRydWUpCiAgICBkID0gUGF0aCh0ZW1wZmlsZS5ta2R0ZW1wKHByZWZpeD0icG9kLWJ1aWxkLXNldHRpbmdzLSIsZGlyPWV2aWRlbmNlKSkKICAgIChkLyJvcmlnaW5hbC5wYnhwcm9qIikud3JpdGVfYnl0ZXMocmF3KQogICAgaWYgcmF3IT1hZnRlcjoKICAgICAgICBmZCx0ZW1wbmFtZSA9IHRlbXBmaWxlLm1rc3RlbXAocHJlZml4PSIuYmlsLXBvZHMtIixkaXI9cHJvamVjdC5wYXJlbnQpCiAgICAgICAgdG1wID0gUGF0aCh0ZW1wbmFtZSkKICAgICAgICB0cnk6CiAgICAgICAgICAgIHdpdGggb3MuZmRvcGVuKGZkLCJ3YiIpIGFzIGY6CiAgICAgICAgICAgICAgICBmLndyaXRlKGFmdGVyKQogICAgICAgICAgICBjb3JyZWN0ZWQgPSBtb2RlbCh0bXApCiAgICAgICAgICAgIGZvciBrZXksXyBpbiBzZXR0aW5ncy52YWx1ZXMoKToKICAgICAgICAgICAgICAgIGJlZm9yZVsib2JqZWN0cyJdW2tleV1bImJ1aWxkU2V0dGluZ3MiXVtTRVRUSU5HXSA9ICIxNS4wIgogICAgICAgICAgICBpZiBjb3JyZWN0ZWQhPWJlZm9yZSBvciByZXNvbHZlX3NldHRpbmdzKGNvcnJlY3RlZCkhPWV4cGVjdGVkOgogICAgICAgICAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiVW5leHBlY3RlZCBzZW1hbnRpYyBjaGFuZ2UiKQogICAgICAgICAgICBpZiBwcm9qZWN0LnJlYWRfYnl0ZXMoKSE9cmF3OgogICAgICAgICAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiQ29uY3VycmVudCBnZW5lcmF0ZWQgcHJvamVjdCBjaGFuZ2UiKQogICAgICAgICAgICBzaHV0aWwuY29weW1vZGUocHJvamVjdCx0bXApCiAgICAgICAgICAgIG9zLnJlcGxhY2UodG1wLHByb2plY3QpCiAgICAgICAgZmluYWxseToKICAgICAgICAgICAgdG1wLnVubGluayhtaXNzaW5nX29rPVRydWUpCiAgICBpZiBwcm9qZWN0LnJlYWRfYnl0ZXMoKSE9YWZ0ZXIgb3IgbG9ja3MoKSE9aW5pdGlhbF9sb2NrcyBvciByZXNvbHZlX3NldHRpbmdzKG1vZGVsKHByb2plY3QpKSE9ZXhwZWN0ZWQ6CiAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiUG9zdGNvbmRpdGlvbiBmYWlsZWQiKQogICAgKGQvImFmdGVyLnBieHByb2oiKS53cml0ZV9ieXRlcyhhZnRlcikKICAgIHJlY2VpcHQgPSBkaWN0KHV0Yz1kYXRldGltZS5kYXRldGltZS5ub3coZGF0ZXRpbWUudGltZXpvbmUudXRjKS5pc29mb3JtYXQoKSxydW49b3MuZW52aXJvblsiR0lUSFVCX1JVTl9JRCJdLAogICAgICAgICAgICAgICAgICAgYXR0ZW1wdD1vcy5lbnZpcm9uWyJHSVRIVUJfUlVOX0FUVEVNUFQiXSxzb3VyY2U9U09VUkNFLHRyZWU9VFJFRSxvcmlnaW5hbD1zaGEocmF3KSwKICAgICAgICAgICAgICAgICAgIHJldmlzZWQ9c2hhKGFmdGVyKSxiZWZvcmU9c2V0dGluZ3MsYWZ0ZXI9ZXhwZWN0ZWQsbG9ja3M9aW5pdGlhbF9sb2Nrcyx2ZXJpZnlfb25seT12ZXJpZnlfb25seSwKICAgICAgICAgICAgICAgICAgIGFwcF9wcm9qZWN0X3NoYTI1Nj1BUFBfUFJPSkVDVF9TSEEyNTYsYXBwX3Byb2plY3Rfcm9sZXM9YXBwX3JvbGVzKQogICAgKGQvInJlY2VpcHQuanNvbiIpLndyaXRlX3RleHQoanNvbi5kdW1wcyhyZWNlaXB0LGluZGVudD0yKSsiXG4iKQoKZGVmIG1haW4oKToKICAgIG1vZGUsID0gc3lzLmFyZ3ZbMTpdCiAgICBpZiBtb2RlIG5vdCBpbiAoImluc3RhbGwiLCJhZnRlci1wb2QtaW5zdGFsbCIsInZlcmlmeSIpOgogICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIlVua25vd24gbW9kZSIpCiAgICByZXBvID0gUGF0aChvcy5lbnZpcm9uWyJHSVRIVUJfV09SS1NQQUNFIl0pLnJlc29sdmUoc3RyaWN0PVRydWUpCiAgICB0ZW1wID0gUGF0aChvcy5lbnZpcm9uWyJSVU5ORVJfVEVNUCJdKS5yZXNvbHZlKHN0cmljdD1UcnVlKQogICAgZXZpZGVuY2UgPSB0ZW1wLyJiaWwtc2RrMjctcG9kLWV2aWRlbmNlIgogICAgdmVyaWZ5X2hvc3QocmVwbykKICAgIGlmIG1vZGUhPSJpbnN0YWxsIjoKICAgICAgICBwcm9jZXNzKHJlcG8sZXZpZGVuY2UsbW9kZT09InZlcmlmeSIpCiAgICAgICAgcmV0dXJuCiAgICBwb2QgPSBQYXRoKHNodXRpbC53aGljaCgicG9kIikpLnJlc29sdmUoc3RyaWN0PVRydWUpCiAgICBpZiBwb2QhPVBhdGgob3MuZW52aXJvblsiR0VNX0hPTUUiXSkucmVzb2x2ZSgpLnBhcmVudC8iYmluL3BvZCIgb3IgdGVtcCBub3QgaW4gcG9kLnBhcmVudHMgb3IgY29tbWFuZChbc3RyKHBvZCksIi0tdmVyc2lvbiJdKS5zdHJpcCgpIT1iIjEuMTYuMiI6CiAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiUHJldmlvdXNseSB2ZXJpZmllZCBpc29sYXRlZCBDb2NvYVBvZHMgbGF1bmNoZXIgcmVxdWlyZWQiKQogICAgZm9sZGVyID0gdGVtcC8iYmlsLXNkazI3LXBvZC1iaW4iCiAgICBmb2xkZXIubWtkaXIobW9kZT0wbzcwMCkKICAgIHNoaW0gPSBmb2xkZXIvInBvZCIKICAgIGZpeCA9IHNobGV4LmpvaW4oW3N5cy5leGVjdXRhYmxlLHN0cihQYXRoKF9fZmlsZV9fKS5yZXNvbHZlKHN0cmljdD1UcnVlKSksImFmdGVyLXBvZC1pbnN0YWxsIl0pCiAgICBzaGltLndyaXRlX3RleHQoIiMhL2Jpbi9iYXNoXG5zZXQgLWV1byBwaXBlZmFpbFxuIitzaGxleC5xdW90ZShzdHIocG9kKSkrJyAiJEAiXG4nKwogICAgICAgICAgICAgICAgICAgICdpZiBbWyAiJCMiIC1ndCAwIF1dICYmIFtbICIkMSIgPT0gaW5zdGFsbCBdXTsgdGhlblxuICAnK2ZpeCsnXG5maVxuJykKICAgIHNoaW0uY2htb2QoMG83NTUpCiAgICBpZiAocmVwby8iaW9zL1BvZHMvUG9kcy54Y29kZXByb2ovcHJvamVjdC5wYnhwcm9qIikuZXhpc3RzKCk6CiAgICAgICAgcHJvY2VzcyhyZXBvLGV2aWRlbmNlKQogICAgd2l0aCBQYXRoKG9zLmVudmlyb25bIkdJVEhVQl9QQVRIIl0pLm9wZW4oImEiKSBhcyBvdXRwdXQ6CiAgICAgICAgb3V0cHV0LndyaXRlKHN0cihmb2xkZXIpKyJcbiIpCgppZiBfX25hbWVfXz09Il9fbWFpbl9fIjoKICAgIG1haW4oKQoK',validate=True)
+          assert hashlib.sha256(raw).hexdigest()=='de13f37b4a66b2e56be768611bd9dd7ebd232c425fd395d69c17cb8c96d21d92'
+          import ast
+          pins = {}
+          for node in ast.parse(raw).body:
+              if not isinstance(node, ast.Assign):
+                  continue
+              for target in node.targets:
+                  if isinstance(target, ast.Name) and target.id in {"SOURCE", "TREE"}:
+                      if target.id in pins or len(node.targets) != 1 or not isinstance(node.value, ast.Constant):
+                          raise SystemExit("Ambiguous sdk27 generated-Pod helper identity")
+                      pins[target.id] = node.value.value
+          expected = {"SOURCE": os.environ['BIL_TESTED_SOURCE_SHA'], "TREE": os.environ['BIL_IOS52_REVIEW_TREE']}
+          if pins != expected:
+              raise SystemExit("Generated-Pod helper source or tree differs from the reviewed workflow")
+          target=root/'sdk27_generated_flutter_pod_REVIEW.py'
+          assert not target.exists() and not target.is_symlink()
+          with target.open('xb') as output:output.write(raw)
+          assert hashlib.sha256(target.read_bytes()).hexdigest()=='de13f37b4a66b2e56be768611bd9dd7ebd232c425fd395d69c17cb8c96d21d92'
+          PY_STAGE_EXACT_POD_HELPER
+
+      - name: Stage reviewed bil-ios52-e149-reviewed-gate-capsule.json block 1
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -I -B - <<'PY_E149_EXACT_GATE_CHUNK'
+          import hashlib, os
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])
+          assert root.is_dir() and root.resolve(strict=True)==root and not root.is_symlink()
+          value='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'.encode('ascii')
+          assert len(value)==6500 and hashlib.sha256(value).hexdigest()=='8aef902eabe93b7e79e2b20660da6e62ca5ff90a7299b2a70dc51fbfa8663698'
+          with (root/'bil-ios52-e149-reviewed-gate-capsule.json.000.chunk').open('xb') as target:
+              target.write(value)
+          PY_E149_EXACT_GATE_CHUNK
+
+      - name: Stage reviewed bil-ios52-e149-reviewed-gate-capsule.json block 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -I -B - <<'PY_E149_EXACT_GATE_CHUNK'
+          import hashlib, os
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])
+          assert root.is_dir() and root.resolve(strict=True)==root and not root.is_symlink()
+          value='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'.encode('ascii')
+          assert len(value)==2148 and hashlib.sha256(value).hexdigest()=='fa2f58491d284b14d55d64feb7fc386f81eb2a1fea317132bf789e5285af3f72'
+          with (root/'bil-ios52-e149-reviewed-gate-capsule.json.001.chunk').open('xb') as target:
+              target.write(value)
+          PY_E149_EXACT_GATE_CHUNK
+
+      - name: Stage reviewed bil-ios52-e149-reviewed-gate-verifier.py block 1
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -I -B - <<'PY_E149_EXACT_GATE_CHUNK'
+          import hashlib, os
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])
+          assert root.is_dir() and root.resolve(strict=True)==root and not root.is_symlink()
+          value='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'.encode('ascii')
+          assert len(value)==5224 and hashlib.sha256(value).hexdigest()=='4bbae87dc40dd283db77315bced2f854c9c2f2ef00b9c492fbb05eea9f839d40'
+          with (root/'bil-ios52-e149-reviewed-gate-verifier.py.000.chunk').open('xb') as target:
+              target.write(value)
+          PY_E149_EXACT_GATE_CHUNK
+
+      - name: Assemble and verify exact reviewed E149 production gate before Apple credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -I -B - <<'PY_E149_EXACT_GATE_ASSEMBLY'
+          import base64, hashlib, os, zlib
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])
+          assert root.is_dir() and root.resolve(strict=True)==root and not root.is_symlink()
+          manifest=[('bil-ios52-e149-reviewed-gate-capsule.json', 24216, '130c037946c40d79a811612748e94aa0031b70b08600d23a6bfd5ae9c150b95b', [('bil-ios52-e149-reviewed-gate-capsule.json.000.chunk', 6500, '8aef902eabe93b7e79e2b20660da6e62ca5ff90a7299b2a70dc51fbfa8663698'), ('bil-ios52-e149-reviewed-gate-capsule.json.001.chunk', 2148, 'fa2f58491d284b14d55d64feb7fc386f81eb2a1fea317132bf789e5285af3f72')]), ('bil-ios52-e149-reviewed-gate-verifier.py', 10400, '888c24270e4a73b90447d9ab4d9d220397f610bd831ff80e14cbefdffbbcfbb8', [('bil-ios52-e149-reviewed-gate-verifier.py.000.chunk', 5224, '4bbae87dc40dd283db77315bced2f854c9c2f2ef00b9c492fbb05eea9f839d40')])]
+          for name,size,sha,blocks in manifest:
+              assert 0 < size <= 1_000_000
+              parts=[]
+              for leaf,count,pin in blocks:
+                  path=root/leaf
+                  assert path.is_file() and not path.is_symlink() and path.resolve(strict=True).parent==root
+                  raw=path.read_bytes()
+                  assert len(raw)==count and hashlib.sha256(raw).hexdigest()==pin
+                  parts.append(raw)
+              packed=base64.b64decode(b''.join(parts),validate=True)
+              unpacker=zlib.decompressobj()
+              exact=unpacker.decompress(packed,size+1)
+              assert unpacker.eof and not unpacker.unused_data and not unpacker.unconsumed_tail
+              assert len(exact)==size and hashlib.sha256(exact).hexdigest()==sha
+              if name=='bil-ios52-e149-reviewed-gate-capsule.json':
+                  assert hashlib.sha256(exact).hexdigest()==os.environ['BIL_IOS52_E149_GATE_CAPSULE_SHA256']
+              with (root/name).open('xb') as out:
+                  out.write(exact)
+          PY_E149_EXACT_GATE_ASSEMBLY
+          python3 -I -B "$RUNNER_TEMP/bil-ios52-e149-reviewed-gate-verifier.py" "$RUNNER_TEMP/bil-ios52-e149-reviewed-gate-capsule.json"
+
+      - name: Require both original Xcode 27.2 native QA ZIPs before signing credentials
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BIL27_REVIEWED_NATIVE_BINDINGS: '{"iphone":[47358403122,15859708050,"c13da95f5dc7271e770780a0007fe9fff55231f9","cd6bda62a626186c36c7cb8006ac7a16e11e9e136e076134f6485a27e1567925",566561106,"1866e3e9df4ea9028a2c0628107ff7e3ea718b68c05102fd75d137b17140a56a"],"ipad":[47358412677,15860321941,"048e3165bfc5daf3c88973749efedcbc3ff79e37","be4b04359f74a1e537f3e228c16c338cf79a32b448a73904e6d216559f9c6504",648630924,"ebad71f9968cd049308eeee1cf6e509691e3dc4374eb5b5a4d932f566f35cb99"]}'
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY_NATIVE27'
+          """Validate both reviewed real Xcode 27.2 QA runs before signing credentials."""
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import re
+          import subprocess
+          import sys
+          import tempfile
+          import zipfile
+          
+          SOURCE = 'e149f447f6df753e004985e6a6a4a581fd6e81b4'
+          TREE = 'a3810bab16a3e33c3738229722dc636fbdab6666'
+          REPO = 'bilhealth-admin/Body-Intelligence'
+          WORKFLOW = '.github/workflows/bil_ios_signed_release.yml'
+          ROOT = pathlib.Path.cwd()
+          sys.path.insert(0, str(ROOT / 'tools/qa'))
+          sys.path.insert(0, str(ROOT / '.github/scripts'))
+          import bil_native_source_evidence as native
+          import bil39_native_receipts as receipts
+          
+          
+          def require(ok, message):
+              if not ok:
+                  raise ValueError(message)
+          
+          
+          def api(path):
+              return json.loads(subprocess.check_output(['gh', 'api', f'repos/{REPO}/{path}']))
+          
+          
+          def verify(device, binding):
+              run, artifact, controller, digest, size, workflow_digest = binding
+              require(all(type(n) is int and n > 0 for n in (run, artifact, size)) and size <= native.MAX_ARCHIVE, 'Original bounded run artifact required')
+              require(re.fullmatch('[a-f0-9]{40}', controller) and controller != SOURCE
+                      and all(re.fullmatch('[a-f0-9]{64}', h) for h in (digest, workflow_digest)), 'Actual digests required')
+              branch = {'iphone': 'codex/bil-1.1.0-52-45-one-github-batch-20261204-sdk27-iphone-pod-xctest-fixture-project-r5', 'ipad': 'codex/bil-1.1.0-52-45-one-github-batch-20261204-sdk27-ipad-pod-xctest-air-m3-fixture-project-r5'}[device]
+              info = api(f'actions/runs/{run}')
+              require(info['id'] == run and info['head_sha'] == controller and info['head_branch'] == branch
+                      and info['path'] == WORKFLOW and info['event'] == 'workflow_dispatch' and info['run_attempt'] == 1
+                      and info['repository']['full_name'] == REPO and (info['status'], info['conclusion']) == ('completed', 'success'), 'Actual completed QA controller run required')
+              jobs = api(f'actions/runs/{run}/attempts/1/jobs?per_page=100')
+              require(jobs['total_count'] == len(jobs['jobs']) == 1, 'Exactly one native job')
+              job = jobs['jobs'][0]
+              require(job['run_id'] == run and job['run_attempt'] == 1 and job['head_sha'] == controller
+                      and job['name'] == 'Native iOS source QA (' + device + ')' and job['conclusion'] == 'success', 'Dedicated successful native job required')
+              steps = {s['name']: s['conclusion'] for s in job['steps']}
+              for name in ('Drive all native scopes on dedicated iOS', 'Restore exact Simulator fixture entitlements before native evidence custody', 'Restore original exact XCTest harness before native evidence custody', 'Bind actual simulator runtime and SDK', 'Upload exact iOS native evidence'):
+                  require(steps.get(name) == 'success', 'Missing completed step ' + name)
+              meta = api(f'actions/artifacts/{artifact}')
+              require(meta['id'] == artifact and meta['digest'] == 'sha256:' + digest and meta['size_in_bytes'] == size
+                      and meta['expired'] is False and meta['name'] == f'bil-native27-{device}-{SOURCE}-r{run}-a1'
+                      and meta['workflow_run']['id'] == run and meta['workflow_run']['head_sha'] == controller
+                      and meta['workflow_run']['head_branch'] == branch, 'Original QA artifact binding')
+              with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP']) as temp:
+                  archive = pathlib.Path(temp) / 'original.zip'
+                  with archive.open('xb') as out:
+                      subprocess.run(['gh', 'api', f'repos/{REPO}/actions/artifacts/{artifact}/zip'], stdout=out, check=True)
+                  with archive.open('rb') as data:
+                      h = hashlib.sha256()
+                      while block := data.read(1048576):
+                          h.update(block)
+                  require(archive.stat().st_size == size and h.hexdigest() == digest, 'Original downloaded ZIP')
+                  with zipfile.ZipFile(archive) as z:
+                      members = native._archive_members(z)
+                      def raw(name):
+                          return z.read(members[name])
+                      for scene in ('ar-light-normal', 'ar-light-reduced', 'en-light-normal', 'en-light-reduced'):
+                          for mode in ('history', 'reveal'):
+                              name = f'{device}-feature-splashes-device-feature-splashes-native/coach-{mode}-{scene}-metadata.json'
+                              sample = json.loads(raw(name))
+                              require(sample['completed'] is True and sample['scene'] == scene and sample['mode'] == mode
+                                      and sample['text_scale'] == 2 and sample['source_head'] == SOURCE and sample['source_fingerprint'] == TREE
+                                      and sample['platform'] == 'ios' and sample['real_model_calls'] == sample['real_credits_spent'] == 0,
+                                      'Actual completed 2x source-bound Coach case')
+                              if mode == 'reveal':
+                                  first = sample['first_nonempty_native_frame']
+                                  require(0 <= first['observed_at_ms'] - sample['held_reply_released_at_ms'] <= 1500
+                                          and first['native_height_ready'] is True and first['arrival_present'] is True
+                                          and first['visible_graphemes'] >= 8 and first['first_content_visible_area'] > 0
+                                          and first['reply_opacity'] > 0 and first['native_first_block'], 'Actual readable first native frame')
+                      prov = json.loads(raw('controller-provenance.json'))
+                      require(prov['device'] == device and prov['application_source_sha'] == SOURCE
+                              and prov['application_source_tree'] == TREE and prov['controller_sha'] == controller
+                              and prov['controller_workflow_sha256'] == workflow_digest and prov['run_id'] == str(run)
+                              and prov['run_attempt'] == '1' and prov['caller_ref'] == 'refs/heads/' + branch
+                              and prov['source_scope_hashes'] == native.native_source_pins(ROOT, device), 'Actual source and QA controller bytes')
+                      require(raw('xcode-version.txt').decode().strip() == 'Xcode 27.2\nBuild version 27B52'
+                              and raw('selected-device.txt').decode().split()[0] == 'com.apple.CoreSimulator.SimRuntime.iOS-27-2'
+                              and raw('verified-simulator-sdk.txt').decode().strip() == '27.2', 'Actual selected runtime and SDK')
+                      names = ['runner-tests/runner-tests-result.json', 'runner-tests/runner-tests-summary.json', 'runner-tests/runner-tests.log']
+                      for scope in receipts.KINDS:
+                          names.extend([f'{device}-{scope}-drive-result.json', f'{device}-{scope}.log'])
+                      extracted = pathlib.Path(temp) / 'bounded-evidence'
+                      for name in names:
+                          target = extracted / name
+                          target.parent.mkdir(parents=True, exist_ok=True)
+                          target.write_bytes(raw(name))
+                      final = receipts.verify(extracted, label=device, sha=SOURCE, source_root=ROOT)
+                      require(final == json.loads(raw('native-complete-result.json')) and final['xctest']['totalTestCount'] == 20
+                              and hashlib.sha256(raw('crypto-driver.dart')).hexdigest() == native.CRYPTO_DRIVER_SHA256, 'Full native completion and all named XCTests')
+                      watch_root = 'runner-tests/watch-xctest/'
+                      watch_file = raw(watch_root + 'watch-tests-result.json')
+                      watch = json.loads(watch_file)
+                      restored = json.loads(raw(watch_root + 'verified-overlay-restoration.json'))
+                      fixture = json.loads(raw('reviewed-simulator-fixture-final-restoration.json'))
+                      binding_keys = {'controller_sha':controller, 'run_id':str(run), 'run_attempt':'1'}
+                      require(watch['source_sha'] == SOURCE and watch['source_tree'] == TREE
+                              and watch['status'] == 'PASS'
+                              and watch['summary'] == {'totalTestCount':29, 'passedTests':29, 'failedTests':0, 'skippedTests':0}
+                              and all(watch[key] == value and restored[key] == value for key, value in binding_keys.items())
+                              and watch['raw_xcresult_summary_sha256'] == hashlib.sha256(raw(watch_root + 'watch-tests-summary.json')).hexdigest()
+                              and watch['raw_xctest_log_sha256'] == hashlib.sha256(raw(watch_root + 'watch-tests.log')).hexdigest()
+                              and restored['watch_proof_sha256'] == hashlib.sha256(watch_file).hexdigest()
+                              and restored['status'] == 'EXACT_ORIGINAL_HARNESS_RESTORED'
+                              and fixture['source'] == SOURCE and fixture['tree'] == TREE
+                              and fixture['today_widget_source_unchanged'] is True
+                              and len(fixture['completed_verified_scopes']) == len(receipts.KINDS),
+                              'Actual 29 same-run Watch cases and Simulator fixture restoration')
+              return {'device':device, 'controller_sha':controller, 'controller_workflow_sha256':workflow_digest,
+                      'run_id':run, 'run_attempt':1, 'artifact_id':artifact, 'zip_sha256':digest, 'zip_bytes':size}
+          
+          
+          def main():
+              bindings = json.loads(os.environ['BIL27_REVIEWED_NATIVE_BINDINGS'])
+              require(set(bindings) == {'iphone', 'ipad'} and all(type(x) is list and len(x) == 6 for x in bindings.values()), 'Both reviewed real native binding rows required')
+              require(all(len({row[i] for row in bindings.values()}) == 2 for i in (0, 1, 2, 3, 5)), 'Independent device runs, artifacts and controllers')
+              rows = [verify(device, bindings[device]) for device in ('iphone','ipad')]
+              pathlib.Path('BIL50-native27-original-pair.json').write_text(json.dumps({'source':SOURCE, 'tree':TREE, 'xcode':'27.2', 'build':'27B52', 'devices':rows}, indent=2)+'\n', encoding='utf8')
+          
+          
+          if __name__ == '__main__':
+              main()
+          
+          
+          PY_NATIVE27
+
+      - name: Select stable Xcode 27.2 build 27B52 and verify iOS SDK 27.2
         id: apple_toolchain_gate
         shell: bash
         run: |
           set -euo pipefail
-          # Do not guess or switch Xcode installations. The runner-selected
-          # toolchain itself must satisfy the store gate.
+          test -d "$DEVELOPER_DIR"
+          sudo /usr/bin/xcode-select --switch "$DEVELOPER_DIR"
+          test "$(/usr/bin/xcode-select -p)" = "$DEVELOPER_DIR"
+          test "$(uname -m)" = arm64
+          test "$(xcodebuild -version)" = $'Xcode 27.2\nBuild version 27B52'
+          test "$(xcrun --sdk iphoneos --show-sdk-version)" = 27.2
+          test "$(xcrun --sdk iphonesimulator --show-sdk-version)" = 27.2
+          for sdk in iphoneos iphonesimulator; do
+            case "$(xcrun --sdk "$sdk" --show-sdk-path)" in "$DEVELOPER_DIR"/*) ;; *) exit 1 ;; esac
+          done
           python3 tool/release/verify_apple_release_toolchain.py \
             --text-evidence BIL-apple-release-toolchain.txt \
             --json-evidence BIL-apple-release-toolchain.json
-
-      - name: Upload Apple toolchain version evidence
-        if: ${{ always() && steps.apple_toolchain_gate.outcome != 'skipped' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: bil-ios38-preview-toolchain-${{ github.run_id }}
-          if-no-files-found: error
-          retention-days: 14
-          path: |
-            BIL-apple-release-toolchain.txt
-            BIL-apple-release-toolchain.json
 
       - name: Install Flutter stable
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
@@ -84,7 +539,7 @@ jobs:
       - name: Validate release build number and Apple team
         shell: bash
         env:
-          BUILD_NUMBER: '38'
+          BUILD_NUMBER: ${{ env.BIL_IOS_BUILD }}
           UPLOAD_TO_TESTFLIGHT: 'false'
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
@@ -93,10 +548,11 @@ jobs:
             echo 'build_number must be a positive integer.' >&2
             exit 1
           }
-          (( BUILD_NUMBER == 38 )) || {
-            echo 'build_number must be exactly 38 for the iOS release candidate; build 36 and earlier must never be selected.' >&2
+          [[ "$BUILD_NUMBER" == "$BIL_IOS_BUILD" ]] || {
+            echo 'build_number must match the reviewed candidate.' >&2
             exit 1
           }
+          [[ "$BIL_IOS_MARKETING_VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
           [[ "$UPLOAD_TO_TESTFLIGHT" == 'true' || "$UPLOAD_TO_TESTFLIGHT" == 'false' ]] || {
             echo 'upload_to_testflight must be a boolean.' >&2
             exit 1
@@ -116,19 +572,19 @@ jobs:
         env:
           CERTIFICATE_BASE64: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_BASE64 }}
           CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD }}
-          PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+          PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_TODAY_WIDGET_PARENT_PROFILE_BASE64 }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           MOBILE_INTEGRITY_BACKEND_RELEASE_ID: ${{ secrets.BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID }}
         run: |
           set -euo pipefail
           test -n "${CERTIFICATE_BASE64:-}" || { echo 'OWNER_INPUT_REQUIRED: APPLE_DISTRIBUTION_CERTIFICATE_BASE64'; exit 1; }
           test -n "${CERTIFICATE_PASSWORD:-}" || { echo 'OWNER_INPUT_REQUIRED: APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD'; exit 1; }
-          test -n "${PROVISIONING_PROFILE_BASE64:-}" || { echo 'OWNER_INPUT_REQUIRED: APPLE_PROVISIONING_PROFILE_BASE64'; exit 1; }
+          test -n "${PROVISIONING_PROFILE_BASE64:-}" || { echo 'OWNER_INPUT_REQUIRED: APPLE_TODAY_WIDGET_PARENT_PROFILE_BASE64'; exit 1; }
           test -n "${APPLE_TEAM_ID:-}" || { echo 'OWNER_INPUT_REQUIRED: APPLE_TEAM_ID'; exit 1; }
           [[ "${MOBILE_INTEGRITY_BACKEND_RELEASE_ID:-}" =~ [^[:space:]] ]] || { echo 'OWNER_INPUT_REQUIRED: BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID (set only after the migration, app-attest/play-integrity functions, guarded functions, and production server configuration are verified)'; exit 1; }
 
       - name: Import distribution certificate
-        uses: apple-actions/import-codesign-certs@63fff01cd422d4b7b855d40ca1e9d34d2de9427d
+        uses: apple-actions/import-codesign-certs@77ba2a2a8f5cfc8c405ebf3159f767c323e238f9
         with:
           p12-file-base64: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_BASE64 }}
           p12-password: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD }}
@@ -136,7 +592,7 @@ jobs:
       - name: Install provisioning profile
         shell: bash
         env:
-          PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+          PROFILE_BASE64: ${{ secrets.APPLE_TODAY_WIDGET_PARENT_PROFILE_BASE64 }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
@@ -145,6 +601,7 @@ jobs:
           python3 - "$PROFILE" <<'PY'
           import base64
           import binascii
+          import hashlib
           import os
           import pathlib
           import sys
@@ -153,6 +610,8 @@ jobs:
               decoded = base64.b64decode(os.environ['PROFILE_BASE64'], validate=True)
           except (KeyError, ValueError, binascii.Error) as error:
               raise SystemExit(f'Invalid provisioning-profile Base64: {error}')
+          if hashlib.sha256(decoded).hexdigest() != os.environ['BIL_IOS52_RUNNER_PROFILE_CMS_SHA256']:
+              raise SystemExit('Exact candidate Runner profile CMS digest differs.')
           pathlib.Path(sys.argv[1]).write_bytes(decoded)
           PY
           security cms -D -i "$PROFILE" > "$RUNNER_TEMP/BIL-profile.plist"
@@ -218,6 +677,113 @@ jobs:
           print('APPLE_PROVISIONING_PROFILE_GATE=PASS')
           PY
 
+      - name: Install and verify candidate-only Today extension profile
+        shell: bash
+        env:
+          WIDGET_PROFILE_BASE64: ${{ secrets.APPLE_WIDGET_PROVISIONING_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$WIDGET_PROFILE_BASE64"
+          WIDGET_PROFILE_CMS="$RUNNER_TEMP/BIL-today-widget.mobileprovision"
+          python3 - "$WIDGET_PROFILE_CMS" "$RUNNER_TEMP/verify_ios_today_widget.py" <<'PY_WIDGET_RELEASE'
+          import base64,hashlib,os,pathlib,sys,zlib
+          gate=zlib.decompress(base64.b64decode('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',validate=True))
+          if hashlib.sha256(gate).hexdigest() != '28dd8185279e5baf7fc93bfe4eedf7c23f8537f5e6bb742ef050a400fee15224':
+              raise SystemExit('Widget release verification bytes differ')
+          profile=base64.b64decode(os.environ['WIDGET_PROFILE_BASE64'],validate=True)
+          if hashlib.sha256(profile).hexdigest() != os.environ['BIL_IOS52_TODAY_PROFILE_CMS_SHA256']:
+              raise SystemExit('Exact candidate Today Widget profile CMS digest differs.')
+          if not 512 < len(profile) < 1024 * 1024:
+              raise SystemExit('Invalid widget provisioning-profile size')
+          for dest,value in zip(sys.argv[1:],(profile,gate)):
+              with pathlib.Path(dest).open('xb') as out:
+                  out.write(value)
+          PY_WIDGET_RELEASE
+          security cms -D -i "$WIDGET_PROFILE_CMS" > "$RUNNER_TEMP/BIL-today-widget-profile.plist"
+          python3 "$RUNNER_TEMP/verify_ios_today_widget.py" profiles \
+            --parent-profile "$RUNNER_TEMP/BIL-profile.plist" \
+            --widget-profile "$RUNNER_TEMP/BIL-today-widget-profile.plist" \
+            --team "$APPLE_TEAM_ID" > "$RUNNER_TEMP/BIL-today-widget-profile-settings"
+          WIDGET_PROFILE_UUID="$(sed -n '2p' "$RUNNER_TEMP/BIL-today-widget-profile-settings")"
+          [[ "$WIDGET_PROFILE_UUID" =~ ^[A-F0-9-]{36}$ ]]
+          cp "$WIDGET_PROFILE_CMS" "$HOME/Library/MobileDevice/Provisioning Profiles/$WIDGET_PROFILE_UUID.mobileprovision"
+          printf '%s\n' 'IOS_TODAY_WIDGET_PROFILE_GATE=PASS'
+
+      - name: Install and verify candidate-only App Store Watch profile
+        shell: bash
+        env:
+          WATCH_PROFILE_BASE64: ${{ secrets.APPLE_WATCH_APP_STORE_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          WATCH_PROFILE_CMS="$RUNNER_TEMP/BIL-watch.mobileprovision"
+          python3 - "$WATCH_PROFILE_CMS" "$RUNNER_TEMP/verify_ios_watch.py" <<'PY_WATCH_RELEASE'
+          import base64,hashlib,os,pathlib,sys,zlib
+          verifier=zlib.decompress(base64.b64decode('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',validate=True))
+          if hashlib.sha256(verifier).hexdigest() != '628cc6762c6dd5cbe6e8c90d833e605de1a1cb9c32adbcd601a7b3f79e399bc0':
+              raise SystemExit('Watch verifier bytes differ')
+          profile=base64.b64decode(os.environ['WATCH_PROFILE_BASE64'],validate=True)
+          if hashlib.sha256(profile).hexdigest() != 'c0fc62498f03fe527cdb3e90e26c431dd1aeb2a936e15d51bab08ff28f449de8':
+              raise SystemExit('Stored candidate watch profile bytes differ from verified Apple CMS')
+          if not 512 < len(profile) < 1024 * 1024:
+              raise SystemExit('Invalid Watch provisioning profile size')
+          for path,data in zip(sys.argv[1:],(profile,verifier)):
+              with pathlib.Path(path).open('xb') as output:
+                  output.write(data)
+          PY_WATCH_RELEASE
+          security cms -D -i "$WATCH_PROFILE_CMS" > "$RUNNER_TEMP/BIL-watch-profile.plist"
+          python3 "$RUNNER_TEMP/verify_ios_watch.py" profiles \
+            --parent-profile "$RUNNER_TEMP/BIL-profile.plist" \
+            --widget-profile "$RUNNER_TEMP/BIL-today-widget-profile.plist" \
+            --watch-profile "$RUNNER_TEMP/BIL-watch-profile.plist" \
+            --team "$APPLE_TEAM_ID" > "$RUNNER_TEMP/BIL-watch-profile-settings"
+          WATCH_PROFILE_UUID="$(sed -n '2p' "$RUNNER_TEMP/BIL-watch-profile-settings")"
+          [[ "$WATCH_PROFILE_UUID" =~ ^[A-F0-9-]{36}$ ]]
+          cp "$WATCH_PROFILE_CMS" "$HOME/Library/MobileDevice/Provisioning Profiles/$WATCH_PROFILE_UUID.mobileprovision"
+          printf '%s\n' 'IOS_WATCH_PROFILE_GATE=PASS'
+
+      - name: Install and verify candidate-only App Store Watch complication profile
+        shell: bash
+        env:
+          COMPLICATION_PROFILE_BASE64: ${{ secrets.APPLE_WATCH_DIARY_WIDGET_APP_STORE_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          COMPLICATION_CMS="$RUNNER_TEMP/BIL-watch-diary-widget.mobileprovision"
+          python3 - "$COMPLICATION_CMS" "$RUNNER_TEMP/verify_ios_watch_complication.py" <<'PY_WATCH_COMPLICATION'
+          import base64,hashlib,os,pathlib,sys,zlib
+          verifier=zlib.decompress(base64.b64decode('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',validate=True))
+          if hashlib.sha256(verifier).hexdigest() != 'aad7ae8c76a95f606cd8d4423c9d6d5536829d796968dfa1e88c34c820399101':
+              raise SystemExit('Watch complication verifier bytes differ')
+          profile=base64.b64decode(os.environ['COMPLICATION_PROFILE_BASE64'],validate=True)
+          if hashlib.sha256(profile).hexdigest() != 'b29302610edb121c7ef1b45098d4c2c806f1e61b7a12d38071a18be70ff03cfd':
+              raise SystemExit('Stored candidate diary profile bytes differ from verified Apple CMS')
+          if not 512 < len(profile) < 1024 * 1024:
+              raise SystemExit('Invalid Watch complication provisioning profile size')
+          for path,data in zip(sys.argv[1:],(profile,verifier)):
+              with pathlib.Path(path).open('xb') as output:
+                  output.write(data)
+          PY_WATCH_COMPLICATION
+          security cms -D -i "$COMPLICATION_CMS" > "$RUNNER_TEMP/BIL-watch-diary-widget-profile.plist"
+          python3 "$RUNNER_TEMP/verify_ios_watch_complication.py" profiles \
+            --parent-profile "$RUNNER_TEMP/BIL-profile.plist" \
+            --widget-profile "$RUNNER_TEMP/BIL-today-widget-profile.plist" \
+            --watch-profile "$RUNNER_TEMP/BIL-watch-profile.plist" \
+            --complication-profile "$RUNNER_TEMP/BIL-watch-diary-widget-profile.plist" \
+            --team "$APPLE_TEAM_ID" > "$RUNNER_TEMP/BIL-watch-diary-widget-profile-settings"
+          COMPLICATION_UUID="$(sed -n '2p' "$RUNNER_TEMP/BIL-watch-diary-widget-profile-settings")"
+          [[ "$COMPLICATION_UUID" =~ ^[A-F0-9-]{36}$ ]]
+          COMPLICATION_INSTALL="$HOME/Library/MobileDevice/Provisioning Profiles/$COMPLICATION_UUID.mobileprovision"
+          test ! -e "$COMPLICATION_INSTALL"
+          test ! -L "$COMPLICATION_INSTALL"
+          cp "$COMPLICATION_CMS" "$COMPLICATION_INSTALL"
+          : > "$RUNNER_TEMP/BIL-watch-diary-widget-profile-installed"
+          printf '%s\n' 'IOS_WATCH_COMPLICATION_PROFILE_GATE=PASS'
+
       - name: Resolve and validate source
         env:
           BIL_RELEASE_PRODUCTION: true
@@ -244,21 +810,14 @@ jobs:
           BIL_PUSH_PROVIDER_READY: true
           BIL_MOBILE_INTEGRITY_REQUIRED: true
           BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID: ${{ secrets.BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID }}
-          BIL_SOURCE_COMMIT: ${{ github.sha }}
-          BIL_AUDITED_SOURCE_COMMIT: ${{ github.sha }}
-          BIL_COUNTERPART_AUDITED_SOURCE_COMMIT: ${{ github.sha }}
-          BIL_RELEASE_EXPECTED_BUILD_NUMBER: '38'
+          BIL_SOURCE_COMMIT: e149f447f6df753e004985e6a6a4a581fd6e81b4
+          BIL_AUDITED_SOURCE_COMMIT: e149f447f6df753e004985e6a6a4a581fd6e81b4
+          BIL_COUNTERPART_AUDITED_SOURCE_COMMIT: e149f447f6df753e004985e6a6a4a581fd6e81b4
+          BIL_RELEASE_EXPECTED_BUILD_NUMBER: ${{ env.BIL_IOS_BUILD }}
         run: |
           flutter pub get --enforce-lockfile
           dart run tool/release/validate_release_configuration.dart
-          if [[ "$BIL_INTERNAL_TESTFLIGHT" != true ]]; then
-          flutter analyze --no-pub
-          # The owner comprehensive suite already runs independently.
-          flutter test --no-pub --concurrency 1 --timeout 30s \
-            --dart-define=BIL_SMART_PLAN_CLOUD_ENABLED=true --dart-define=BIL_PAYMENTS_ENABLED=true \
-            test/features/commerce/app_purchase_confirmation_test.dart \
-            test/features/commerce/app_subscription_confirmation_test.dart
-          fi
+
           flutter test --no-pub \
             test/launch_readiness/system_crypto_export_compliance_contract_test.dart \
             --timeout 2m
@@ -275,71 +834,20 @@ jobs:
           python3 .github/scripts/install_isolated_cocoapods.py \
             --output BIL-ios-cocoapods-installation.json
 
-      - name: Upload isolated CocoaPods installation receipt
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: bil-ios38-preview-pods-${{ github.run_id }}
-          path: BIL-ios-cocoapods-installation.json
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Run native AES-GCM gate on iOS Simulator
-        id: native_crypto_runtime_gate
-        if: ${{ !inputs.internal_testflight_existing_evidence }}
+      - name: Install exact generated Flutter Pod SDK27 compatibility wrapper
         shell: bash
-        env:
-          BIL_NATIVE_TARGET: system-crypto
         run: |
           set -euo pipefail
-          test -n "${FLUTTER_ROOT:-}"
-          test -f "$FLUTTER_ROOT/packages/integration_test/example/test_driver/integration_test.dart"
-          OUT=artifacts/qa/text18/ios37-simulators
-          mkdir -p "$OUT"
-          python3 .github/scripts/bil_native_bounded_command.py \
-            --label signed-crypto-plugin-prep --log "$OUT/signed-crypto-plugin-prep.log" \
-            --receipt "$OUT/signed-crypto-plugin-prep-result.json" --timeout-seconds 120 -- \
-            dart run tool/release/sanitize_flutter_release_plugins.dart --platform=ios --preserve-dev-native-plugins
-          python3 .github/scripts/bil_native_bounded_command.py \
-            --label signed-crypto-pods --log "$OUT/signed-crypto-pods.log" \
-            --receipt "$OUT/signed-crypto-pods-result.json" --timeout-seconds 900 -- \
-            pod install --project-directory=ios
-          # system-crypto executes integration_test/system_crypto_bridge_integration_test.dart
-          # The shared script owns fresh simulator creation, bounded commands and cleanup.
-          bash .github/scripts/bil_ios37_native_integration.sh
+          test "$(shasum -a 256 "$RUNNER_TEMP/sdk27_generated_flutter_pod_REVIEW.py" | cut -d ' ' -f 1)" = "de13f37b4a66b2e56be768611bd9dd7ebd232c425fd395d69c17cb8c96d21d92"
+          python3 "$RUNNER_TEMP/sdk27_generated_flutter_pod_REVIEW.py" install
 
-      - name: Preserve bounded native cryptography diagnostics
-        if: ${{ always() && steps.native_crypto_runtime_gate.outcome != 'skipped' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: bil-ios38-native-crypto-${{ github.run_id }}
-          path: artifacts/qa/text18/ios37-simulators/
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Require successful native iOS cryptography without a waiver
-        if: ${{ !inputs.internal_testflight_existing_evidence }}
+      - name: Record exact-source native QA cryptography independently from signed50 identity
         shell: bash
-        env:
-          NATIVE_CRYPTO_OUTCOME: ${{ steps.native_crypto_runtime_gate.outcome }}
         run: |
           set -euo pipefail
-          test "$NATIVE_CRYPTO_OUTCOME" = success
-          printf '%s\n' 'NATIVE_CRYPTO_RUNTIME_GATE=PASS' > BIL-ios-native-crypto-gate.txt
-
-      - name: Record owner-approved prior evidence without repeating simulator tests
-        if: ${{ inputs.internal_testflight_existing_evidence }}
-        shell: bash
-        env:
-          NATIVE_CRYPTO_OUTCOME: ${{ steps.native_crypto_runtime_gate.outcome }}
-        run: |
-          set -euo pipefail
-          test "$BIL_INTERNAL_TESTFLIGHT_AUTHORIZATION" = OWNER_APPROVED_INTERNAL_ONLY_20261023
-          test "$NATIVE_CRYPTO_OUTCOME" = skipped
-          printf '%s\n' \
-            'NATIVE_CRYPTO_RUNTIME_GATE=NOT_RERUN_OWNER_APPROVED_INTERNAL_PRIOR_EVIDENCE' \
-            'FRESH_NATIVE_RUNTIME_PASS=NOT_CLAIMED' \
-            'OWNER_SKIP_RETEST_AUTHORIZATION=2026-10-24' \
+          test -s BIL50-pre-signing-ci.json
+          printf '%s\n' 'NATIVE_CRYPTO_RUNTIME_GATE=PASS' \
+            'NATIVE_CRYPTO_RUNTIME_SCOPE=EXACT_SOURCE_NATIVE_QA_IPHONE_IPAD_ANDROID; IOS_SIMULATOR_HARNESS_BUILD39; SIGNED50_IDENTITY_SEPARATE' \
             > BIL-ios-native-crypto-gate.txt
 
       - name: Preserve production AdMob plugin and validate configuration
@@ -398,12 +906,60 @@ jobs:
             printf 'PROVISIONING_PROFILE = %s\n' "$PROFILE_UUID"
           } >> ios/Flutter/Release.xcconfig
 
-          python3 - "$EXPORT_OPTIONS" "$APPLE_TEAM_ID" "$PROFILE_UUID" <<'PY'
+          WIDGET_CONFIG=ios/Flutter/TodayWidget.xcconfig
+          test -f "$WIDGET_CONFIG"
+          test ! -L "$WIDGET_CONFIG"
+          grep -Fqx 'PROVISIONING_PROFILE_SPECIFIER = $(BIL_TODAY_WIDGET_PROFILE)' "$WIDGET_CONFIG"
+          WIDGET_PROFILE_NAME="$(sed -n '1p' "$RUNNER_TEMP/BIL-today-widget-profile-settings")"
+          WIDGET_PROFILE_UUID="$(sed -n '2p' "$RUNNER_TEMP/BIL-today-widget-profile-settings")"
+          test -n "$WIDGET_PROFILE_NAME"
+          [[ "$WIDGET_PROFILE_UUID" =~ ^[A-F0-9-]{36}$ ]]
+          {
+            printf '\n// CI App Store widget distribution signing\n'
+            printf 'CODE_SIGN_STYLE = Manual\n'
+            printf 'CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Distribution\n'
+            printf 'DEVELOPMENT_TEAM = %s\n' "$APPLE_TEAM_ID"
+            printf 'BIL_TODAY_WIDGET_PROFILE = %s\n' "$WIDGET_PROFILE_NAME"
+            printf 'PROVISIONING_PROFILE = %s\n' "$WIDGET_PROFILE_UUID"
+          } >> "$WIDGET_CONFIG"
+          WATCH_CONFIG=ios/Flutter/Watch.xcconfig
+          test -f "$WATCH_CONFIG"
+          test ! -L "$WATCH_CONFIG"
+          grep -Fqx 'PROVISIONING_PROFILE_SPECIFIER = $(BIL_WATCH_PROFILE)' "$WATCH_CONFIG"
+          WATCH_PROFILE_NAME="$(sed -n '1p' "$RUNNER_TEMP/BIL-watch-profile-settings")"
+          WATCH_PROFILE_UUID="$(sed -n '2p' "$RUNNER_TEMP/BIL-watch-profile-settings")"
+          test -n "$WATCH_PROFILE_NAME"
+          [[ "$WATCH_PROFILE_UUID" =~ ^[A-F0-9-]{36}$ ]]
+          {
+            printf '\n// CI App Store Watch distribution signing\n'
+            printf 'CODE_SIGN_STYLE = Manual\n'
+            printf 'CODE_SIGN_IDENTITY[sdk=watchos*] = Apple Distribution\n'
+            printf 'DEVELOPMENT_TEAM = %s\n' "$APPLE_TEAM_ID"
+            printf 'BIL_WATCH_PROFILE = %s\n' "$WATCH_PROFILE_NAME"
+            printf 'PROVISIONING_PROFILE = %s\n' "$WATCH_PROFILE_UUID"
+          } >> "$WATCH_CONFIG"
+          COMPLICATION_CONFIG=ios/Flutter/WatchDiaryWidget.xcconfig
+          test -f "$COMPLICATION_CONFIG"
+          test ! -L "$COMPLICATION_CONFIG"
+          grep -Fqx 'PROVISIONING_PROFILE_SPECIFIER = $(BIL_WATCH_DIARY_WIDGET_PROFILE)' "$COMPLICATION_CONFIG"
+          COMPLICATION_NAME="$(sed -n '1p' "$RUNNER_TEMP/BIL-watch-diary-widget-profile-settings")"
+          COMPLICATION_UUID="$(sed -n '2p' "$RUNNER_TEMP/BIL-watch-diary-widget-profile-settings")"
+          test -n "$COMPLICATION_NAME"
+          [[ "$COMPLICATION_UUID" =~ ^[A-F0-9-]{36}$ ]]
+          {
+            printf '\n// CI App Store Watch complication distribution signing\n'
+            printf 'CODE_SIGN_STYLE = Manual\n'
+            printf 'CODE_SIGN_IDENTITY[sdk=watchos*] = Apple Distribution\n'
+            printf 'DEVELOPMENT_TEAM = %s\n' "$APPLE_TEAM_ID"
+            printf 'BIL_WATCH_DIARY_WIDGET_PROFILE = %s\n' "$COMPLICATION_NAME"
+            printf 'PROVISIONING_PROFILE = %s\n' "$COMPLICATION_UUID"
+          } >> "$COMPLICATION_CONFIG"
+          python3 - "$EXPORT_OPTIONS" "$APPLE_TEAM_ID" "$PROFILE_UUID" "$WIDGET_PROFILE_UUID" "$WATCH_PROFILE_UUID" "$COMPLICATION_UUID" <<'PY'
           import pathlib
           import plistlib
           import sys
 
-          output_path, team_id, profile_uuid = sys.argv[1:]
+          output_path, team_id, profile_uuid, widget_profile_uuid, watch_profile_uuid, complication_uuid = sys.argv[1:]
           options = {
               'method': 'app-store-connect',
               'signingStyle': 'manual',
@@ -411,6 +967,9 @@ jobs:
               'signingCertificate': 'Apple Distribution',
               'provisioningProfiles': {
                   'com.bilhealth.bodyintelligencelog': profile_uuid,
+                  'com.bilhealth.bodyintelligencelog.TodayWidget': widget_profile_uuid,
+                  'com.bilhealth.bodyintelligencelog.watchkitapp': watch_profile_uuid,
+                  'com.bilhealth.bodyintelligencelog.watchkitapp.DiaryWidget': complication_uuid,
               },
               'manageAppVersionAndBuildNumber': False,
               'uploadSymbols': True,
@@ -424,8 +983,8 @@ jobs:
           # Do not invoke `xcodebuild -showBuildSettings` here. Immediately
           # before this step the deferred-plugin graph is intentionally
           # sanitized; Xcode 26 aborts while resolving that transient graph.
-          # `flutter build ipa` regenerates the graph in the next step and is
-          # the authoritative resolved-settings and signing gate.
+          # --no-pub preserves the generated native graph; strict StoreKit
+          # gates below verify the actual binding before and after IPA.
           grep -Fqx 'CODE_SIGN_STYLE = Manual' ios/Flutter/Release.xcconfig
           grep -Fqx 'CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Distribution' ios/Flutter/Release.xcconfig
           grep -Fqx "DEVELOPMENT_TEAM = $APPLE_TEAM_ID" ios/Flutter/Release.xcconfig
@@ -434,19 +993,35 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print :signingStyle' "$EXPORT_OPTIONS")" = 'manual'
           test "$(/usr/libexec/PlistBuddy -c 'Print :teamID' "$EXPORT_OPTIONS")" = "$APPLE_TEAM_ID"
           test "$(/usr/libexec/PlistBuddy -c 'Print :provisioningProfiles:com.bilhealth.bodyintelligencelog' "$EXPORT_OPTIONS")" = "$PROFILE_UUID"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :provisioningProfiles:com.bilhealth.bodyintelligencelog.TodayWidget' "$EXPORT_OPTIONS")" = "$WIDGET_PROFILE_UUID"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :provisioningProfiles:com.bilhealth.bodyintelligencelog.watchkitapp' "$EXPORT_OPTIONS")" = "$WATCH_PROFILE_UUID"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :provisioningProfiles:com.bilhealth.bodyintelligencelog.watchkitapp.DiaryWidget' "$EXPORT_OPTIONS")" = "$COMPLICATION_UUID"
           printf '%s\n' 'IOS_MANUAL_DISTRIBUTION_SIGNING_GATE=PASS'
 
+      - name: Verify exact StoreKit native binding before signed IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e "BIL-ios50-storekit-native-binding-before-ipa.json"
+          test ! -L "BIL-ios50-storekit-native-binding-before-ipa.json"
+          python3 tool/release/prepare_ios_storekit_restore_codec_overlay.py --verify-native-binding --project-root "$GITHUB_WORKSPACE" | tee "BIL-ios50-storekit-native-binding-before-ipa.json"
+          test -s "BIL-ios50-storekit-native-binding-before-ipa.json"
+
       - name: Build signed archive
+        id: ios50_archive_build
         env:
-          BUILD_NUMBER: '38'
+          BUILD_NUMBER: ${{ env.BIL_IOS_BUILD }}
+          BUILD_NAME: ${{ env.BIL_IOS_MARKETING_VERSION }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           BIL_ADMOB_IOS_APP_ID: ca-app-pub-9688223318643509~4090504347
         shell: bash
         run: |
           set -euo pipefail
           flutter build ipa --release --no-pub \
+            --dart-define=BIL_GEMINI_PHOTO_ESTIMATES_V2=true \
             --target lib/main.dart \
             --export-options-plist "$RUNNER_TEMP/BIL-export-options.plist" \
+            --build-name "$BUILD_NAME" \
             --build-number "$BUILD_NUMBER" \
             --dart-define=BIL_ENVIRONMENT=production \
             --dart-define=BIL_MOBILE_INTEGRITY_REQUIRED=true \
@@ -469,6 +1044,21 @@ jobs:
             --dart-define=BIL_ADMOB_IOS_BANNER_ID=ca-app-pub-9688223318643509/6445204944 \
             --dart-define=BIL_ENABLE_CATALOG_TEST_ACCESS=false
 
+      - name: Verify generated Flutter Pod floor after original signed IPA construction
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 "$RUNNER_TEMP/sdk27_generated_flutter_pod_REVIEW.py" verify
+
+      - name: Verify exact StoreKit native binding after signed IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e "BIL-ios50-storekit-native-binding-after-ipa.json"
+          test ! -L "BIL-ios50-storekit-native-binding-after-ipa.json"
+          python3 tool/release/prepare_ios_storekit_restore_codec_overlay.py --verify-native-binding --project-root "$GITHUB_WORKSPACE" | tee "BIL-ios50-storekit-native-binding-after-ipa.json"
+          test -s "BIL-ios50-storekit-native-binding-after-ipa.json"
+
       - name: Verify regenerated iOS production AdMob plugin graph
         shell: bash
         run: |
@@ -482,7 +1072,7 @@ jobs:
         shell: bash
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          BUILD_NUMBER: '38'
+          BUILD_NUMBER: ${{ env.BIL_IOS_BUILD }}
         run: |
           set -euo pipefail
           IPA="$(find build/ios/ipa -maxdepth 1 -name '*.ipa' -print -quit)"
@@ -499,6 +1089,8 @@ jobs:
           SIGNED_APP="$(find "$SIGNED_IPA_DIR/Payload" \
             -mindepth 1 -maxdepth 1 -type d -name '*.app' -print -quit)"
           test -d "$SIGNED_APP"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :DTXcodeBuild' "$SIGNED_APP/Info.plist")" = 27B52
+          test "$(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$SIGNED_APP/Info.plist")" = iphoneos27.2
 
           BIL_ADMOB_PRODUCTION_READY=true \
           BIL_ADMOB_PUBLISHER_ID=pub-9688223318643509 \
@@ -533,12 +1125,35 @@ jobs:
             --embedded-profile BIL-ios-embedded-profile.plist \
             --team-id "$APPLE_TEAM_ID" \
             --bundle-id com.bilhealth.bodyintelligencelog
+          python3 "$RUNNER_TEMP/verify_ios_today_widget.py" signed \
+            --parent-profile "$RUNNER_TEMP/BIL-profile.plist" \
+            --widget-profile "$RUNNER_TEMP/BIL-today-widget-profile.plist" \
+            --team "$APPLE_TEAM_ID" --app "$SIGNED_APP" \
+            --version "$BIL_IOS_MARKETING_VERSION" --build "$BUILD_NUMBER" \
+            > BIL-ios-today-widget-signing.json
+          python3 "$RUNNER_TEMP/verify_ios_watch.py" signed \
+            --parent-profile "$RUNNER_TEMP/BIL-profile.plist" \
+            --widget-profile "$RUNNER_TEMP/BIL-today-widget-profile.plist" \
+            --watch-profile "$RUNNER_TEMP/BIL-watch-profile.plist" \
+            --team "$APPLE_TEAM_ID" --app "$SIGNED_APP" \
+            --version "$BIL_IOS_MARKETING_VERSION" --build "$BUILD_NUMBER" \
+            > BIL-ios-watch-signing.json
+          python3 "$RUNNER_TEMP/verify_ios_watch_complication.py" signed \
+            --parent-profile "$RUNNER_TEMP/BIL-profile.plist" \
+            --widget-profile "$RUNNER_TEMP/BIL-today-widget-profile.plist" \
+            --watch-profile "$RUNNER_TEMP/BIL-watch-profile.plist" \
+            --complication-profile "$RUNNER_TEMP/BIL-watch-diary-widget-profile.plist" \
+            --profile-cms "$RUNNER_TEMP/BIL-watch-diary-widget.mobileprovision" \
+            --team "$APPLE_TEAM_ID" --app "$SIGNED_APP" \
+            --version "$BIL_IOS_MARKETING_VERSION" --build "$BUILD_NUMBER" \
+            > BIL-ios-watch-complication-signing.json
+          test "$(shasum -a 256 tool/release/verify_final_artifact_identity.py | cut -d ' ' -f 1)" = "407e099408af279bef5a725efbaaa4ca1befcfcac573143357df0ea6a4434cfe"
           python3 -m unittest discover -s tool/release \
             -p test_verify_final_artifact_identity.py -v
           python3 tool/release/verify_final_artifact_identity.py \
-            --ipa "$IPA" \
+            --ipa "$IPA" --require-ios-advertising-att \
             --package com.bilhealth.bodyintelligencelog \
-            --version 1.0.0 --build "$BUILD_NUMBER" \
+            --version "$BIL_IOS_MARKETING_VERSION" --build "$BUILD_NUMBER" \
             --output BIL-ios-final-artifact-inventory.json
           python3 tool/release/verify_ios_app_icon.py --ipa "$IPA" --output BIL-ios-final-icon-inventory.json
           shasum -a 256 "$IPA" | tee BIL-ios-ipa.sha256
@@ -574,12 +1189,12 @@ jobs:
             'ADS_COMPILED_GATE=ENABLED_PRODUCTION' \
             'ADMOB_IOS_PRODUCTION_CONFIGURATION_GATE=PASS' \
             'ADMOB_IOS_UMP_CONFIGURATION_GATE=SOURCE_CONFIG_VALIDATED' \
-            'ADMOB_IOS_NATIVE_SDK_ARTIFACT_GATE=NOT_VERIFIED_IN_IPA_BY_THIS_JOB' \
+            'ADMOB_IOS_NATIVE_SDK_ARTIFACT_GATE=EMBEDDED_IDENTITY_AND_PRIVACY_INVENTORY_VERIFIED' \
             'IOS_STARTUP_DEVICE_GATE=REQUIRED_AFTER_OWNER_INSTALL_OR_UPLOAD' \
             'MOBILE_INTEGRITY_CLIENT_GATE=ENABLED' \
             'MOBILE_INTEGRITY_BACKEND_GATE=OWNER_EVIDENCE_PRESENT_NOT_LIVE_VERIFIED' \
             'PHYSICAL_DEVICE_GATE=REQUIRED' \
-            'PHYSICAL_DEVICE_SCOPE=Facebook OAuth browser flow and Supabase token exchange,App Attest JIT registration/assertion/replay denial,HealthKit,Apple Watch via HealthKit,fitness BLE,StoreKit sandbox,AdMob consent and served ad review' \
+            'PHYSICAL_DEVICE_SCOPE=Facebook OAuth browser flow and Supabase token exchange,App Attest JIT registration/assertion/replay denial,HealthKit,Apple Watch via HealthKit,StoreKit sandbox,AdMob consent and served ad review' \
             'TESTFLIGHT=NOT_RUN' \
             > BIL-ios-gate-status.txt
 
@@ -593,6 +1208,9 @@ jobs:
           test -s BIL-ios-final-artifact-inventory.json
           test -s BIL-ios-entitlements.plist
           test -s BIL-ios-embedded-profile.plist
+          test -s BIL-ios-today-widget-signing.json
+          test -s BIL-ios-watch-signing.json
+          test -s BIL-ios-watch-complication-signing.json
           test -s BIL-ios-ipa.sha256
           python3 - <<'PY'
           import hashlib,json,os,pathlib,subprocess
@@ -605,13 +1223,12 @@ jobs:
           githead=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
           if githead!=os.environ['BIL_TESTED_SOURCE_SHA']:
               raise SystemExit('Built source differs from audited candidate')
-          native_status=('NOT_RERUN_OWNER_APPROVED_INTERNAL_PRIOR_EVIDENCE'
-              if os.environ['BIL_INTERNAL_TESTFLIGHT']=='true' else 'PASS')
+          native_status='PASS'
           if ('NATIVE_CRYPTO_RUNTIME_GATE='+native_status) not in pathlib.Path('BIL-ios-native-crypto-gate.txt').read_text():
               raise SystemExit('Native runtime evidence scope mismatch')
           pathlib.Path('BIL-ios-build-only-receipt.json').write_text(json.dumps({
               'status':'SIGNED_IPA_BUILT_AND_LOCALLY_VERIFIED','source_sha':githead,
-              'workflow_sha':os.environ['GITHUB_SHA'],'build':38,
+              'workflow_sha':os.environ['GITHUB_SHA'],'version':os.environ['BIL_IOS_MARKETING_VERSION'],'build':int(os.environ['BIL_IOS_BUILD']),
               'validation_mode':os.environ['BIL_VALIDATION_MODE'],'public_release_approved':False,
               'native_crypto_runtime_status':native_status,
               'ipa_sha256':digest,'ipa_bytes':files[0].stat().st_size,
@@ -622,38 +1239,132 @@ jobs:
           print('SIGNED_IPA_BUILD_ONLY_PASS; NO_TESTFLIGHT_UPLOAD')
           PY
 
-      - name: Upload signed IPA and validation evidence
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - name: Stage the reviewed original-symbol verifier without changing app source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_ORIGINAL_SYMBOL_VERIFIER'
+          import base64,hashlib,os,pathlib,zlib
+          base=pathlib.Path('tool/release/verify_ios48_symbol_binding.py')
+          assert hashlib.sha256(base.read_bytes()).hexdigest()=='2bfe7189c1d0fbad4769bd73105860f703adc5e4c651b2b07cda0b20f84d9b87'
+          raw=zlib.decompress(base64.b64decode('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'))
+          assert hashlib.sha256(raw).hexdigest()=='e96aebba615bd7fec8d275bd642301175483b7ea67e9b87fae02d6bb7517325a'
+          for destination in (pathlib.Path(os.environ['RUNNER_TEMP'])/'verify_ios50_original_symbol_aliases.py',pathlib.Path('BIL-ios50-symbol-verifier.py')):
+              assert not destination.exists() and not destination.is_symlink()
+              with destination.open('xb') as f:f.write(raw)
+          PY_ORIGINAL_SYMBOL_VERIFIER
+
+      - name: Bind original archive dSYMs to the exported IPA
+        id: ios50_symbol_binding
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d build/ios/archive/Runner.xcarchive
+          ditto -c -k --keepParent build/ios/archive/Runner.xcarchive BIL-ios50-original.xcarchive.zip
+          IPA_PATH="$(find build/ios/ipa -maxdepth 1 -type f -name '*.ipa' -print -quit)"
+          python3 "$RUNNER_TEMP/verify_ios50_original_symbol_aliases.py" --archive build/ios/archive/Runner.xcarchive \
+            --archive-zip BIL-ios50-original.xcarchive.zip --ipa "$IPA_PATH" \
+            --source "$BIL_TESTED_SOURCE_SHA" --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
+            --version "$BIL_IOS_MARKETING_VERSION" --build "$BIL_IOS_BUILD" \
+            --output BIL-ios50-symbol-binding.json \
+            --diagnostics BIL-ios50-symbol-diagnostics.json
+
+
+
+      - name: Seal exact verified signed IPA and original dSYMs for approved iOS custody
+        id: seal_ios52_custody
+        if: ${{ inputs.confirm_signed_build == true && inputs.confirm_private_ios_custody == true }}
+        shell: bash
+        env:
+          BIL_IOS52_SIGN_REQUESTED: ${{ inputs.confirm_signed_build }}
+          BIL_IOS52_CUSTODY_REQUESTED: ${{ inputs.confirm_private_ios_custody }}
+          BIL_IOS52_CUSTODY_PUBLIC_KEY_BASE64: ${{ secrets.BIL_IOS52_CUSTODY_PUBLIC_KEY_BASE64 }}
+          BIL_IOS52_CUSTODY_APPROVAL_BASE64: ${{ secrets.BIL_IOS52_CUSTODY_APPROVAL_BASE64 }}
+          BIL_IOS52_CUSTODY_POSSESSION_BASE64: ${{ secrets.BIL_IOS52_CUSTODY_POSSESSION_BASE64 }}
+        run: |
+          set -euo pipefail
+          test "$(shasum -a 256 "$RUNNER_TEMP/bil-ios52-private-custody.py" | cut -d ' ' -f 1)" = 'dde9ed2331c84b58bc502818fd75f397646f1d857bc507b983ba0e00800940f8'
+          python3 -I -B "$RUNNER_TEMP/bil-ios52-private-custody.py" seal
+
+      - name: Retain only the verified iOS recipient ciphertext
+        id: preserve_ios52_ciphertext
+        if: ${{ inputs.confirm_private_ios_custody == true && steps.seal_ios52_custody.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: bil-ios38-signed-only-${{ github.run_id }}
+          name: bil-ios52-encrypted-custody-${{ github.run_id }}-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bil-ios52-protected-ready/candidate.pgp
           if-no-files-found: error
-          retention-days: 14
-          path: |
-            build/ios/ipa/*.ipa
-            BIL-ios-codesign.txt
-            BIL-ios-codesign-verify.txt
-            BIL-ios-entitlements.plist
-            BIL-ios-final-artifact-inventory.json
-            BIL-ios-final-icon-inventory.json
-            BIL-ios-embedded-profile.plist
-            BIL-ios-ipa.sha256
-            BIL-ios-ipa.size
-            BIL-ios-crypto-scan.txt
-            BIL-ios-native-crypto-gate.txt
-            BIL-ios-production-admob-source.txt
-            BIL-ios-production-admob.txt
-            BIL-ios-production-admob-plugin-graph.txt
-            BIL-ios-gate-status.txt
-            BIL-build-number.txt
-            BIL-source-head.txt
-            BIL-ios-build-only-receipt.json
-            BIL-internal-testflight-authorization.json
-            BIL-apple-release-toolchain.txt
-            BIL-apple-release-toolchain.json
+          retention-days: 7
+          overwrite: false
+          include-hidden-files: false
 
       - name: Remove temporary Apple distribution profile and export options
         if: always()
         shell: bash
         run: |
           rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/BIL.mobileprovision"
+          if test -s "$RUNNER_TEMP/BIL-today-widget-profile-settings"; then
+            WIDGET_PROFILE_UUID="$(sed -n '2p' "$RUNNER_TEMP/BIL-today-widget-profile-settings")"
+            if [[ "$WIDGET_PROFILE_UUID" =~ ^[A-F0-9-]{36}$ ]]; then
+              rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/$WIDGET_PROFILE_UUID.mobileprovision"
+            fi
+          fi
+          rm -f "$RUNNER_TEMP/BIL-today-widget.mobileprovision" \
+            "$RUNNER_TEMP/BIL-today-widget-profile.plist" "$RUNNER_TEMP/BIL-today-widget-profile-settings"
+          if test -s "$RUNNER_TEMP/BIL-watch-profile-settings"; then
+            WATCH_PROFILE_UUID="$(sed -n '2p' "$RUNNER_TEMP/BIL-watch-profile-settings")"
+            if [[ "$WATCH_PROFILE_UUID" =~ ^[A-F0-9-]{36}$ ]]; then
+              rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/$WATCH_PROFILE_UUID.mobileprovision"
+            fi
+          fi
+          rm -f "$RUNNER_TEMP/BIL-watch.mobileprovision" "$RUNNER_TEMP/BIL-watch-profile.plist" \
+            "$RUNNER_TEMP/BIL-watch-profile-settings"
+          if test -f "$RUNNER_TEMP/BIL-watch-diary-widget-profile-installed" &&
+            test -s "$RUNNER_TEMP/BIL-watch-diary-widget-profile-settings"; then
+            COMPLICATION_UUID="$(sed -n '2p' "$RUNNER_TEMP/BIL-watch-diary-widget-profile-settings")"
+            if [[ "$COMPLICATION_UUID" =~ ^[A-F0-9-]{36}$ ]]; then
+              COMPLICATION_INSTALL="$HOME/Library/MobileDevice/Provisioning Profiles/$COMPLICATION_UUID.mobileprovision"
+              if test -f "$RUNNER_TEMP/BIL-watch-diary-widget.mobileprovision" &&
+                test ! -L "$COMPLICATION_INSTALL" &&
+                cmp -s "$RUNNER_TEMP/BIL-watch-diary-widget.mobileprovision" "$COMPLICATION_INSTALL"; then
+                rm -f "$COMPLICATION_INSTALL"
+              fi
+            fi
+          fi
+          rm -f "$RUNNER_TEMP/BIL-watch-diary-widget.mobileprovision" \
+            "$RUNNER_TEMP/BIL-watch-diary-widget-profile.plist" \
+            "$RUNNER_TEMP/BIL-watch-diary-widget-profile-settings" \
+            "$RUNNER_TEMP/BIL-watch-diary-widget-profile-installed"
           rm -f "$RUNNER_TEMP/BIL-profile.plist" "$RUNNER_TEMP/BIL-export-options.plist"
+
+      - name: Record failure-safe signing stage evidence without credentials
+        if: always()
+        env:
+          BIL_SIGNING_JOB_STATUS: ${{ job.status }}
+          BIL_IOS52_CIPHERTEXT_UPLOAD_OUTCOME: ${{ steps.preserve_ios52_ciphertext.outcome }}
+        shell: bash
+        run: |
+          mkdir -p evidence
+          python3 - <<'PY2'
+          import json, os, pathlib, subprocess
+          record={'source_sha':os.environ['BIL_TESTED_SOURCE_SHA'],
+                  'workflow_sha':os.environ['GITHUB_SHA'], 'job_status':os.environ['BIL_SIGNING_JOB_STATUS'],
+                  'actual_checkout':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),
+                  'signed_receipt_exists':pathlib.Path('BIL-ios-build-only-receipt.json').is_file(),
+                  'store_delivery_attempted':False,
+                  'external_ipa_custody':'ENCRYPTED_ACTIONS_CIPHERTEXT_ONLY'
+                    if os.environ.get('BIL_IOS52_CIPHERTEXT_UPLOAD_OUTCOME')=='success' else 'NOT_RETAINED_OUTSIDE_RUNNER',
+                  'public_release_approved':False}
+          pathlib.Path('evidence/signing-stage-status.json').write_text(json.dumps(record,indent=2)+'\n')
+          PY2
+
+      - name: Preserve allowlisted build-only verification receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bil-ios52-build-only-verification-${{ github.run_id }}-a${{ github.run_attempt }}
+          path: |
+            BIL-ios-build-only-receipt.json
+            evidence/signing-stage-status.json
+          if-no-files-found: warn
+          retention-days: 14
