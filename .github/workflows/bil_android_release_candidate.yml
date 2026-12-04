@@ -1,46 +1,422 @@
-name: BIL android 33 signed artifact preparation
-run-name: "BIL android 33 exact-source signed artifact; no store upload"
+# INERT. Await exact GitHub success and authorized build-only activation.
+# Produces only a recipient-encrypted AAB. Store upload is a separate workflow and decision.
+name: BIL Android 1.1.0 (45) original signed artifact only
+run-name: BIL Android 45 protected artifact - 1b8452c4e757eb69d896649e46447ef95b1e834b
 on:
   workflow_dispatch:
     inputs:
+      confirm_signed_build:
+        description: Explicit signed artifact preparation only; no store upload
+        type: boolean
+        default: false
+      confirm_protected_android_handoff:
+        description: Explicit handoff of the verified signed AAB to the pinned Android QA recipient
+        type: boolean
+        default: false
       expected_source_sha:
-        description: Final committed SHA that passed every candidate prerequisite
-        required: true
+        description: Exact accepted application source SHA
         type: string
-      qa_run_ids:
-        description: Complete exact-source lane-id to successful run-id JSON
         required: true
-        type: string
 permissions:
   contents: read
   actions: read
-  security-events: read
 concurrency:
-  group: bil-android-33-artifact-${{ github.ref }}
+  group: bil-android45-artifact-${{ github.ref }}
   cancel-in-progress: false
 env:
-  BIL_TESTED_SOURCE_SHA: ${{ inputs.expected_source_sha }}
-  BIL_ORIGINAL_SHA: 31554b3e078667a38bd3c53aa105f5f1d2a4dc96
+  BIL45_REVIEW_TREE: 'ac71396daef7d14835efa52951819aea7c0473fc'
+  BIL45_HANDOFF_SOURCE: '1b8452c4e757eb69d896649e46447ef95b1e834b'
+  BIL45_APPROVED_REVIEW_B64: 'ewogICJzY2hlbWEiOiAiYmlsLmFuZHJvaWQ0NS5pbnRlcm5hbC1hcnRpZmFjdC1hcHByb3ZhbC52MSIsCiAgInJlcG9zaXRvcnkiOiAiYmlsaGVhbHRoLWFkbWluL0JvZHktSW50ZWxsaWdlbmNlIiwKICAic291cmNlX3NoYSI6ICIxYjg0NTJjNGU3NTdlYjY5ZDg5NjY0OWU0NjQ0N2VmOTViMWU4MzRiIiwKICAic291cmNlX3RyZWUiOiAiYWM3MTM5NmRhZWY3ZDE0ODM1ZWZhNTI5NTE4MTlhZWE3YzA0NzNmYyIsCiAgInBhY2thZ2UiOiAiY29tLmJpbGhlYWx0aC5ib2R5aW50ZWxsaWdlbmNlbG9nIiwKICAidmVyc2lvbiI6ICIxLjEuMCIsCiAgImJ1aWxkIjogNDUsCiAgInByb2R1Y3Rpb25fY29tcGF0aWJpbGl0eV9yZXZpZXciOiAiUEFTU19GT1JfSU5URVJOQUxfQVJUSUZBQ1QiLAogICJwcm9kdWN0aW9uX2NvbXBhdGliaWxpdHlfcmVhZGJhY2tfc2hhMjU2IjogIjdiODI0YjhlYjI0MTBiZGRkMmRhMGQ5NmY2NWJkNTQ5NmI0NTI5NTZhYmMyMjcyM2FmZmUyMGQ5ZDM1NDVlZmQiLAogICJyZWNpcGllbnRfcG9zc2Vzc2lvbl9zaGEyNTYiOiAiN2M1ZGRjY2I5ZTcwNTE4OWQyYTcwZmE0M2I2NTlhMGMxZGYxNmRlMDNmOGZkNWUxMGU1ZThiODczY2EzMjAzZiIsCiAgInJlY2lwaWVudF9wdWJsaWNfc2hhMjU2IjogIjYyNWQwOWY0NGI3ZjA0MmRhNTZiYjViZjAxNTBhZTVkMmY3NWFiYmQwOWE2YjNjZGM0ZjA3MzA5Y2NiYzc0NDgiLAogICJyZWNpcGllbnRfY2hlY2tlZF9hdF91dGMiOiAiMjAyNi0xMi0wNFQwNzozODoyNS4yMzkwOTkwWiIsCiAgInB1YmxpY19yZWxlYXNlX2FwcHJvdmVkIjogZmFsc2UsCiAgInBsYXlfdXBsb2FkX2FwcHJvdmVkX2J5X3RoaXNfZ2F0ZSI6IGZhbHNlCn0K'
+  BIL45_APPROVED_REVIEW_SHA256: '939a74642729d5e2ca3cc54c41bb165969eae19c0fd945f39445605e703bb03a'
+  BIL45_RECIPIENT_POSSESSION_SHA256: '7c5ddccb9e705189d2a70fa43b659a0c1df16de03f8fd5e10e5e8b873ca3203f'
+  BIL45_RECIPIENT_PRIMARY: 'A3F84F616F401A5C1CE55EF494FC4AEF18575CDB'
+  BIL45_RECIPIENT_ENCRYPTION: '7EB20671251C2979F5D7A848BCF1BF7052241D39'
+  BIL45_RECIPIENT_PUBLIC_B64: 'LS0tLS1CRUdJTiBQR1AgUFVCTElDIEtFWSBCTE9DSy0tLS0tDQoNCm1RR05CR3NQK1ZvQkRBRHhUSFIzUmxscmNGS0xEQzJFbUpsMHNvSXBSQStnZGQrYUs4UGZWb3QyTDY2dXFRRWsNCktrQzJmbllBdGQ0MVgzNDc5RjBkUDNZT3VVR1VaWHc1SUZYcVVtakJZTUhaeDUyY1R3Z1g2OG9XM2VIK2FCVEcNCjJiUXRPVnM0WVl0TXlOejA1V2YrUzQycUhsUnUyVWdhTmNGa2VON0ZaZUpQdWVlU0txRHNxY0NtdklieEtNcmUNCnJsam5qMVhlYWcxamtxU2F4NjN6WGlGVjF6NXRKQ1lpcU5sTTNET1AzTkZvNzcwa2pBdlpwem1WaTBZOEFzdXENCmtNdG9NMDRQRG5vUDVNNUNjNWJWMVlnaWIySTM4UE5YcDJNakF2b2JXOFdNSGhPc3Foa1NuMjVNTGx0NnRHVHoNCllKUGFqQWVRTE9ySlBLcWp0UFp2Rkwvb0c5RVljSTRibzR4Vm41Q2pZRWFkMXlZaTlEbjJtdlRkWEZicHRlWFYNCmRNTlQ3Y1ZZYTQ3MTVYaWIyeVJ0dWtuRXpGbm8xYmk1bzAvTkxZV3FwaWJnWGdyZGZWZEFtR1l0MWdzSUJCQnoNCk1GZCtiTXRHT2Zpa09KLzdoczFLaHpoTllpTmZ3UXVockt0bUhmZG9ldjFVU0doNnVTMk5SSjYxb2lxUFJGazgNCjZGakZqak1aZXEwSXVaOEFFUUVBQWJRa1FrbE1JRUZ1WkhKdmFXUWdVVUVnYkc5allXd2dhR0Z1Wkc5bVppQXkNCk1ESTJMVEV5aVFIWEJCTUJDQUJCRmlFRW8vaFBZVzlBR2x3YzVWNzBsUHhLN3hoWFhOc0ZBbXNQK1ZvQ0d3RUYNCkNRQW5qUUFGQ3drSUJ3SUNJZ0lHRlFvSkNBc0NCQllDQXdFQ0hnTUNGNEFBQ2drUWxQeEs3eGhYWE5zUzhBd0ENCjV1SXhTSTVvZ3g5eDBocXNTbmpjdnE0QlQ5amRyUDQvdWwzc0FFei9tQTU5Y3R2Q2UvSS9SMUdyK3E1aGxaaGcNCmlNYzZkZk53cXpRZXJtNk1BWUFzWC9SMVhlWTZaTVdrYkdueldIcVlDaHhueldTNVZNamJ0YlhWU1JUby94c1MNCnh2NEx1SVk3S2s1MXdYWEk1bkZFVXUxMmIxQzVsQVl0TTBaUGJZUTJhcW11eWxhbXIxai8vRGp1YkJmLzNRLzkNClkyL2ZqWlF3L1lidDNsSTIwdUIzcnlaWHlNWkI5K1g2M08ydVFYSXBjTDhCeFZ0VTlkS2pVYStBZkZybElUOGsNCmR4Q0lvdnM0YnRPN3hqWDFXQzJtRDJ4S2thV3lQeU1DZ0lXMWZsczZHVjlFU3gzQ2JMUWxaMTRHU0NvL0N6THkNCmZFRVEvQnJwS0ZMSktzRUxRMzNSS0NwQnRJQ29rZGhKeGRRNzBJTjVscGJINURnRC9sVEFmaFgwN044Q21pUnINCjNja01zR1VjM2c0U2VrV2ZLSWZ6K1RLNDJWekxSSVVqQ3RMWTV3c0VBclVzUzdhbHhZZXk3ZktwZ1N2YnJDWEkNCmNsUEQya3N1c2JRZVpNMytWRXBaNkI2TzNSMzY3M3o4UFdQcUc4RWJjblNXMkVvRXVtWFQ4dUx1TUJOenk5TlINCnVRR05CR3NQK1dNQkRBRHY0WEpOVkVrczE5RWNaY3diSXhXUTltbHdXd3RjZkVESC8za3RSUWZad3VzT3ZWdm4NCmR1ZUhNQmlSeEkwdzRTOTBuajFXM1gxdlloZWQ2RjdGUmFmT1lZdE9ZQytHNW5hM3VhQ1BncHdnV2h5NFZqMlUNClJOWENDd3MrWnNOZkdWcnpUdmFUeW9DenBYMTZ6YzdmZ2FQcy91ZkxwU2dZR0JBSk1WY2hvU2VacllzUWw0NisNClhpNzFDMEpRY09QVzJNOGEzKzVXRE9KUU5Ga3Yxa2xqYWJ5NWZ3WU9jeXhYTlppSGpweDNRWHBxVThQRmRmRXENCkw1Nm5KQ0FGbi9xSEpWc3BSSEkxbXc0M1VOOWd4c1pRWUhleVovZFJOaXd3aGl3TUk1eDd3YVJpS0dIeTZEc3YNCkxGNjdKTWFXWE5PMktnRThsaURXc05iVitOb3QwTjN1V2RLaThyWnZhY0hSakF5UHlpYTJrSWV4MS9Nb1Q3aUUNClBrOGh3WXJ4MUhmdytUZlM2b3pFc1BWZzY0Y08zc3QzYzVORzBkUFAra3pmbjFoVjFFZnRxTWVRaURCclQ4UWwNCnlQMlpCcWgwc2FwYlRCSm54VkEwVlBack1BZm9BK2JrNVkyTHFraE5JRjMrd1ltcGxyUTZybHJVMFNZUDJCc3UNCmdqbWFhckY3NkdEREQyY0FFUUVBQVlrQnZBUVlBUWdBSmhZaEJLUDRUMkZ2UUJwY0hPVmU5SlQ4U3U4WVYxemINCkJRSnJEL2xqQWhzTUJRa0FKNDBBQUFvSkVKVDhTdThZVjF6YitKUU1BSVduV2ZpU2hNZ2V6eEtMcXR0YVpQUHgNCnluNHFNTnI3dTFDeGt0aFJuWnNTUm5CQW1hdE5odUFrczlTeW5XS3ZtUWk5Q3dqVW5vTVBIOEQ5bVNpTkVJUGsNCjVKZmRpQ2RKQTArMUY4OGhHWVNRdGY5SlRPUUg3ejV1cVVpekNrTU1FcElXdWZHaWZFcVBWREhSNGFZMHk5dGcNCjMvck9nZHZxQUZnVlRScnZ4aGkzeUs3ZWl3dytaWjBjcWlPSTNKR3dKWFEyMG95cTkwVldDbVZGTXpFWStRU0sNCkNZUnhpRURKd1IzVURsT3E5MVhLaEJpSTRMTFdNR0lUSlZ5bW1pNzRra2FWdFdCVGJzYlJqNzBvcXlFSkM1UnkNCjQzdzU5d2tPQjE2VWNta1FhS09SU1ZlMEpsQkU5b3ZSbjFaTFhmVU1XeFYyZ1JBdDZJWU9NY2RuQmQ5RkZZMmsNCmFobGlVUU1DcEpycHcySUo5Z1ZrdTdoelRaU1ZZWm5jclBKekttRmd5SkNKeXIxL3ZTWFFNTUF3YldVNWFwUmsNCnl2WlZ3cDVuU0FIVlQyVGN1R2FMUkM0MVF6VlkyeHpYK2RVRllCTlRpTmxQUGNSOUt6VDBOZU1kWVJUbmJjZ28NCjdnKzV1OW1GQjkyTitVamQxVDBHa1lRN2twZHMzdUFYZktrMmUyNWp0UT09DQo9dVkyTQ0KLS0tLS1FTkQgUEdQIFBVQkxJQyBLRVkgQkxPQ0stLS0tLQ0K'
+  BIL45_RECIPIENT_PUBLIC_SHA256: '625d09f44b7f042da56bb5bf0150ae5d2f75abbd09a6b3cdc4f07309ccbc7448'
+  BIL45_RECIPIENT_EXPIRY: '2027-01-01T10:56:26.0000000Z'
+  BIL_TESTED_SOURCE_SHA: 1b8452c4e757eb69d896649e46447ef95b1e834b
+  BIL_SIGNING_ORCHESTRATION_SHA: ${{ github.sha }}
 jobs:
   signed-android-aab:
+    if: ${{ github.repository == 'bilhealth-admin/Body-Intelligence' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/bil-1.1.0-android45-artifact-r2-20261204' && inputs.confirm_signed_build == true && inputs.confirm_protected_android_handoff == true && inputs.expected_source_sha == '1b8452c4e757eb69d896649e46447ef95b1e834b' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
-      - name: Checkout the exact dispatched and tested candidate
+      - name: Checkout immutable verified application source 1b8452c4
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.expected_source_sha }}
+          ref: 1b8452c4e757eb69d896649e46447ef95b1e834b
           fetch-depth: 0
           persist-credentials: false
-      - name: Require complete exact-source CI, security and accepted manifest before credentials
+      - name: Require complete exact GitHub and approved private artifact prerequisites
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          QA_RUN_IDS: ${{ inputs.qa_run_ids }}
+          BIL45_EXPECTED_SOURCE: ${{ inputs.expected_source_sha }}
+          BIL45_SIGN_INPUT: ${{ inputs.confirm_signed_build }}
+          BIL45_HANDOFF_INPUT: ${{ inputs.confirm_protected_android_handoff }}
         run: |
           set -euo pipefail
-          python3 tools/qa/bil_candidate_release.py --verify-ci --platform android --expected-head "$BIL_TESTED_SOURCE_SHA"
-          echo "BIL_AUDITED_FREEZE_MANIFEST_SHA256=$(python3 -c 'import hashlib,pathlib;print(hashlib.sha256(pathlib.Path("docs/release/BIL_ANDROID_V33_REVISED_CANDIDATE_2026-10-22.md").read_bytes()).hexdigest())')" >> "$GITHUB_ENV"
+          umask 077
+          python3 - <<'PY_BIL_ANDROID45_APPROVAL'
+          import base64
+          from datetime import datetime, timezone
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          from urllib import request
+          
+          repository = "bilhealth-admin/Body-Intelligence"
+          source = "1b8452c4e757eb69d896649e46447ef95b1e834b"
+          source_tree = "ac71396daef7d14835efa52951819aea7c0473fc"
+          source_ref = "codex/bil-1.1.0-ci-app-52-45-r2-20261204"
+          workflow_path = ".github/workflows/bil_android_release_candidate.yml"
+          controller_ref = "codex/bil-1.1.0-android45-artifact-r2-20261204"
+          hex64 = re.compile(r"[0-9a-f]{64}")
+          env = os.environ
+          
+          
+          def require(condition, message):
+              if not condition:
+                  raise ValueError(message)
+          
+          
+          def git(*args):
+              return subprocess.check_output(["git", *args]).decode().strip()
+          
+          
+          class RejectRedirect(request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          
+          
+          def github(path):
+              opener = request.build_opener(RejectRedirect())
+              url = "https://api.github.com/repos/" + repository + path
+              req = request.Request(url, headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": "Bearer " + env["GH_TOKEN"],
+                  "User-Agent": "BIL-Android45-artifact-bound",
+              })
+              with opener.open(req, timeout=25) as response:
+                  raw = response.read(4_000_001)
+              require(len(raw) <= 4_000_000, "GitHub proof response exceeds bound")
+              return json.loads(raw)
+          
+          
+          def verify_run(run_id, head, branch, path, expected_jobs):
+              run = github(f"/actions/runs/{run_id}")
+              require(run["id"] == run_id and run["head_sha"] == head and run["head_branch"] == branch
+                      and run["path"] == path and run["event"] == "workflow_dispatch"
+                      and run["status"] == "completed" and run["conclusion"] == "success",
+                      f"Exact GitHub prerequisite {run_id} must be successful")
+              attempt = run["run_attempt"]
+              require(type(attempt) is int and attempt > 0, "Invalid GitHub attempt")
+              jobs = github(f"/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")
+              entries = jobs["jobs"]
+              require(jobs["total_count"] == len(entries) and len(entries) <= 30,
+                      f"Incomplete jobs record for {run_id}")
+              actual = {entry["name"]: entry for entry in entries}
+              require(len(entries) == len(actual), f"Duplicate jobs for {run_id}")
+              require(all(name in actual and actual[name]["status"] == "completed"
+                          and actual[name]["conclusion"] == "success" for name in expected_jobs)
+                      and all(item["conclusion"] == "skipped" for name, item in actual.items()
+                              if name not in expected_jobs),
+                      f"Required GitHub job did not pass for {run_id}")
+              return {"run_id": run_id, "attempt": attempt, "head_sha": head}
+          
+          
+          def read_approved_scope():
+              digest = env["BIL45_APPROVED_REVIEW_SHA256"]
+              possession = env["BIL45_RECIPIENT_POSSESSION_SHA256"]
+              require(hex64.fullmatch(digest) and hex64.fullmatch(possession),
+                      "Exact production-compatibility and recipient receipts must be bound")
+              encoded = env["BIL45_APPROVED_REVIEW_B64"]
+              require(len(encoded) <= 12000, "Approved scope exceeds bound")
+              body = base64.b64decode(encoded, validate=True)
+              require(hashlib.sha256(body).hexdigest() == digest, "Approved scope SHA-256 differs")
+              approval = json.loads(body)
+              require(approval["schema"] == "bil.android45.internal-artifact-approval.v1"
+                      and approval["repository"] == repository
+                      and approval["source_sha"] == source and approval["source_tree"] == source_tree
+                      and approval["package"] == "com.bilhealth.bodyintelligencelog"
+                      and approval["version"] == "1.1.0" and approval["build"] == 45
+                      and approval["production_compatibility_review"] == "PASS_FOR_INTERNAL_ARTIFACT"
+                      and hex64.fullmatch(approval["production_compatibility_readback_sha256"])
+                      and approval["recipient_possession_sha256"] == possession
+                      and approval["recipient_public_sha256"] == env["BIL45_RECIPIENT_PUBLIC_SHA256"]
+                      and approval["public_release_approved"] is False
+                      and approval["play_upload_approved_by_this_gate"] is False,
+                      "Approval does not identify this internal Android artifact")
+              now = datetime.now(timezone.utc)
+              checked = datetime.fromisoformat(approval["recipient_checked_at_utc"].replace("Z", "+00:00"))
+              expiry = datetime.fromisoformat(env["BIL45_RECIPIENT_EXPIRY"].replace("Z", "+00:00"))
+              require(checked <= now < expiry,
+                      "Recipient proof must be current and the public key unexpired")
+              return digest
+          
+          
+          def main():
+              controller = env["GITHUB_SHA"]
+              require(env["GITHUB_SERVER_URL"] == "https://github.com"
+                      and env["GITHUB_REPOSITORY"] == repository
+                      and env["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+                      and env["GITHUB_REF"] == "refs/heads/" + controller_ref
+                      and env["GITHUB_WORKFLOW_REF"] == repository + "/" + workflow_path + "@refs/heads/" + controller_ref
+                      and env["BIL45_SIGN_INPUT"] == env["BIL45_HANDOFF_INPUT"] == "true"
+                      and env["BIL45_EXPECTED_SOURCE"] == source,
+                      "Exact original controller and explicit two approvals required")
+              require(git("rev-parse", "HEAD") == source and git("rev-parse", "HEAD^{tree}") == source_tree
+                      and git("rev-parse", controller + "^") == source
+                      and git("rev-list", "--parents", "-n", "1", controller).split() == [controller, source]
+                      and git("diff-tree", "--no-commit-id", "--name-only", "-r", source, controller) == workflow_path
+                      and not git("status", "--porcelain", "--untracked-files=no"),
+                      "Source checkout or single-file controller custody differs")
+              for branch, expected in ((source_ref, source), (controller_ref, controller)):
+                  remote = github("/git/ref/heads/" + branch)
+                  require(remote["object"]["type"] == "commit" and remote["object"]["sha"] == expected,
+                          "Original CI refs moved")
+              approval_sha = read_approved_scope()
+              checks = {
+                  "r5": verify_run(
+                      47318334596, "d4b1a441b0dd2ccd63f8d5eea6c99230e44f8a0f",
+                      "codex/bil-1.1.0-ci-corrected-52-45-20261204", ".github/workflows/verify.yml",
+                      {f"flutter-tests (shard {index} of 8)" for index in range(8)}
+                      | {"tests-only complete file coverage"},
+                  ),
+                  "tools": verify_run(
+                      47318340733, "d76edf145ed2f7a78c275f746b665b78a641fea9",
+                      "codex/bil-1.1.0-ci-tools-52-45-r2-20261204", ".github/workflows/verify.yml",
+                      {"source-checks", "Exact-source QA receipt and orchestration regression tests"},
+                  ),
+                  "backend": verify_run(
+                      47318354655, source, source_ref, ".github/workflows/bil_codeql_security_extended.yml",
+                      {"Local Supabase migrations, SQL, Auth and RLS"},
+                  ),
+              }
+              temp = Path(env["RUNNER_TEMP"]).resolve(strict=True)
+              root = Path(env["GITHUB_WORKSPACE"]).resolve(strict=True)
+              require(not temp.is_relative_to(root), "Evidence staging must be outside source")
+              manifest = temp / "bil45-private-release-manifest.md"
+              text = "\n".join([
+                  "# Android 45 internal artifact only",
+                  "STAGING_MANIFEST_COMPLETE: YES",
+                  "CANDIDATE_FROZEN_OR_ACCEPTED: YES",
+                  "UNRESOLVED_REVIEW_COUNT: 0",
+                  "RELEASE_VERSION: 1.1.0",
+                  "RELEASE_BUILD_NUMBER: 45",
+                  "SOURCE_SHA: " + source,
+                  "SIGNING_ORCHESTRATION_SHA: " + controller,
+                  "PUBLIC_RELEASE_APPROVED: NO",
+                  "PHYSICAL_ARTIFACT_ACCEPTANCE: PENDING_INSTALLATION",
+                  "",
+              ]).encode()
+              with manifest.open("xb") as stream:
+                  stream.write(text)
+              proof = {
+                  "workflow_sha": controller, "source_sha": source, "source_tree": source_tree,
+                  "workflow_path": workflow_path, "controller_parent_sha": source,
+                  "build": 45, "run_id": int(env["GITHUB_RUN_ID"]), "run_attempt": int(env["GITHUB_RUN_ATTEMPT"]),
+                  "approved_review_sha256": approval_sha, "github_prerequisites": checks,
+                  "manifest_sha256": hashlib.sha256(text).hexdigest(), "public_release_approved": False,
+              }
+              with (root / "BIL-android43-controller-provenance.json").open("x", encoding="utf-8") as output:
+                  json.dump(proof, output, indent=2)
+              env_path = Path(env["GITHUB_ENV"]).resolve(strict=True)
+              require(env_path.is_relative_to(temp), "Unexpected GitHub environment path")
+              with env_path.open("a", encoding="utf-8") as output:
+                  output.write("BIL_RELEASE_MANIFEST_PATH=" + str(manifest) + "\n")
+                  output.write("BIL_AUDITED_FREEZE_MANIFEST_SHA256=" + proof["manifest_sha256"] + "\n")
+              print("Exact original GitHub and internal Android45 authorization prerequisites verified.")
+          
+          
+          if __name__ == "__main__":
+              main()
+          PY_BIL_ANDROID45_APPROVAL
+      - name: Restore verified original production Google Services configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test ! -e android/app/google-services.json && test ! -L android/app/google-services.json
+          git merge-base --is-ancestor a3206fbd6d53d66fd4cd39820cbdba684810d886 HEAD
+          test "$(git rev-parse a3206fbd6d53d66fd4cd39820cbdba684810d886:android/app/google-services.json)" = 4c25114282b9fd80acdf7428a879dfd609238494
+          git show a3206fbd6d53d66fd4cd39820cbdba684810d886:android/app/google-services.json > android/app/google-services.json
+          echo 'ac7369f018143a781be722d90a88ce77a89f2ddbcc48c5fc15da15ece12b23a2  android/app/google-services.json' | sha256sum --check --status
+          python3 - <<'PY_BIL_GOOGLE_SERVICES_SCOPE'
+          import json
+          from pathlib import Path
+          config = json.loads(Path('android/app/google-services.json').read_bytes())
+          assert config['project_info']['project_id'] == 'bil-health'
+          assert sum(client['client_info']['android_client_info']['package_name']
+                     == 'com.bilhealth.bodyintelligencelog' for client in config['client']) == 1
+          PY_BIL_GOOGLE_SERVICES_SCOPE
+      - name: Preflight actual Ubuntu apksigner API on authenticated historical build33 debug APK; no app build
+        id: apk_signer_preflight
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          APKSIGNER="$(find "${ANDROID_HOME:?}/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)"
+          test -n "$APKSIGNER" && test -x "$APKSIGNER"
+          APKSIGNER_JAR="$(dirname "$APKSIGNER")/lib/apksigner.jar"
+          test -s "$APKSIGNER_JAR"
+          mkdir "$RUNNER_TEMP/bil-apk-der-classes"
+          cat > "$RUNNER_TEMP/VerifyApkCertificate.java" <<'JAVA_DER'
+          import com.android.apksig.ApkVerifier;
+          import java.io.File;
+          import java.nio.charset.StandardCharsets;
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.security.MessageDigest;
+          import java.security.cert.X509Certificate;
+          import java.util.HexFormat;
+          import java.util.LinkedHashSet;
+          import java.util.Set;
+          
+          /** Verifies APK signatures and DER identities; CLI presentation is not a trust input. */
+          public final class VerifyApkCertificate {
+              private static String digest(X509Certificate certificate) throws Exception {
+                  return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                          .digest(certificate.getEncoded()));
+              }
+          
+              private static void require(boolean condition, String code) {
+                  if (!condition) throw new IllegalStateException(code);
+              }
+          
+              public static void main(String[] args) {
+                  try {
+                      require(args.length == 3, "ARGUMENTS");
+                      String expected = System.getenv("EXPECTED_UPLOAD_CERT_SHA256");
+                      require(expected != null, "EXPECTED_CERT_MISSING");
+                      boolean discoverDebugOnly = args[2].equals("debug-preflight")
+                              && expected.equals("DISCOVER_VERIFIED_DEBUG_IDENTITY_ONLY");
+                      expected = expected.replaceAll("[:\\s]", "").toLowerCase(java.util.Locale.ROOT);
+                      require(discoverDebugOnly || expected.matches("[0-9a-f]{64}"), "EXPECTED_CERT_FORMAT");
+                      File apk = new File(args[0]);
+                      Path output = Path.of(args[1]);
+                      require(apk.isFile() && apk.length() > 0 && !Files.exists(output), "INPUT_OUTPUT");
+                      require(args[2].equals("release") || args[2].equals("debug-preflight"), "SCOPE");
+                      ApkVerifier.Result result = new ApkVerifier.Builder(apk).build().verify();
+                      require(result.isVerified() && !result.containsErrors(), "APK_SIGNATURE_INVALID");
+                      require(result.getSignerCertificates().size() == 1, "APK_SIGNER_COUNT");
+                      if (discoverDebugOnly) expected = digest(result.getSignerCertificates().get(0));
+                      Set<String> identities = new LinkedHashSet<>();
+                      identities.add(digest(result.getSignerCertificates().get(0)));
+                      for (var signer : result.getV1SchemeSigners()) {
+                          require(!signer.containsErrors(), "V1_SIGNER_ERROR");
+                          identities.add(digest(signer.getCertificate()));
+                      }
+                      for (var signer : result.getV2SchemeSigners()) {
+                          require(!signer.containsErrors(), "V2_SIGNER_ERROR");
+                          identities.add(digest(signer.getCertificate()));
+                      }
+                      for (var signer : result.getV3SchemeSigners()) {
+                          require(!signer.containsErrors(), "V3_SIGNER_ERROR");
+                          identities.add(digest(signer.getCertificate()));
+                      }
+                      for (var signer : result.getV31SchemeSigners()) {
+                          require(!signer.containsErrors(), "V31_SIGNER_ERROR");
+                          identities.add(digest(signer.getCertificate()));
+                      }
+                      for (var signer : result.getV4SchemeSigners()) {
+                          require(!signer.containsErrors(), "V4_SIGNER_ERROR");
+                          identities.add(digest(signer.getCertificate()));
+                      }
+                      require(identities.size() == 1 && identities.contains(expected), "APK_CERTIFICATE_MISMATCH");
+                      String json = "{\n"
+                              + "  \"status\": \"VERIFIED_APK_SIGNATURE_AND_DER_IDENTITY\",\n"
+                              + "  \"scope\": \"" + args[2] + "\",\n"
+                              + "  \"apk_signature_verified\": true,\n"
+                              + "  \"current_signer_count\": 1,\n"
+                              + "  \"distinct_verified_scheme_leaf_certificates\": 1,\n"
+                              + "  \"certificate_sha256\": \"" + expected + "\",\n"
+                              + "  \"verified_v1\": " + result.isVerifiedUsingV1Scheme() + ",\n"
+                              + "  \"verified_v2\": " + result.isVerifiedUsingV2Scheme() + ",\n"
+                              + "  \"verified_v3\": " + result.isVerifiedUsingV3Scheme() + ",\n"
+                              + "  \"verified_v31\": " + result.isVerifiedUsingV31Scheme() + ",\n"
+                              + "  \"verified_v4\": " + result.isVerifiedUsingV4Scheme() + ",\n"
+                              + "  \"play_delivery_proven\": false\n}\n";
+                      Files.writeString(output, json, StandardCharsets.UTF_8,
+                              java.nio.file.StandardOpenOption.CREATE_NEW);
+                      System.out.println("APK_SIGNATURE_AND_DER_CERTIFICATE=PASS");
+                  } catch (Exception exception) {
+                      // Neither tool exceptions nor environment values belong in diagnostic artifacts.
+                      System.err.println("APK_SIGNATURE_AND_DER_CERTIFICATE=FAIL");
+                      System.exit(1);
+                  }
+              }
+          }
+          JAVA_DER
+          javac --release 17 -cp "$APKSIGNER_JAR" -d "$RUNNER_TEMP/bil-apk-der-classes" "$RUNNER_TEMP/VerifyApkCertificate.java"
+          {
+            echo "BIL_APKSIGNER=$APKSIGNER"
+            echo "BIL_APKSIGNER_JAR=$APKSIGNER_JAR"
+            echo "BIL_DER_VERIFIER_CLASSES=$RUNNER_TEMP/bil-apk-der-classes"
+          } >> "$GITHUB_ENV"
+          "$APKSIGNER" version > BIL-apksigner-tool-version.txt
+          sha256sum "$APKSIGNER_JAR" > BIL-apksigner-tool-jar.sha256
+          gh api repos/bilhealth-admin/Body-Intelligence/actions/artifacts/14687623525 > "$RUNNER_TEMP/debug-artifact-metadata.json"
+          python3 - <<'PY_DEBUG_META'
+          import json,pathlib,os
+          meta=json.loads((pathlib.Path(os.environ['RUNNER_TEMP'])/'debug-artifact-metadata.json').read_text())
+          assert meta['id']==14687623525 and meta['expired'] is False
+          assert meta['name']=='bil-android-codeql-apk-a626536de190099969fc8a12e9df90abe4b4ac8d-1'
+          assert meta['digest']=='sha256:9dc970b44a0de725d7fbef590fd823895568ea94496853f9e52894e4fc518bec'
+          assert meta['workflow_run']['id']==44856632284 and meta['workflow_run']['head_sha']=='a626536de190099969fc8a12e9df90abe4b4ac8d'
+          assert meta['workflow_run']['head_branch']=='codex/bil49-android41-native40-fixes-20261120'
+          pathlib.Path('BIL-apksigner-preflight-artifact.json').write_text(json.dumps({'artifact_id':meta['id'],'name':meta['name'],'zip_digest':meta['digest'],'run_id':44856632284,'source_sha':'a626536de190099969fc8a12e9df90abe4b4ac8d','scope':'DEBUG_APK_TOOL_PREFLIGHT_ONLY_NOT_UPLOAD_CERTIFICATE_PROOF'},indent=2)+'\n')
+          PY_DEBUG_META
+          gh api repos/bilhealth-admin/Body-Intelligence/actions/artifacts/14687623525/zip > "$RUNNER_TEMP/bil-s3-debug-apk.zip"
+          echo "9dc970b44a0de725d7fbef590fd823895568ea94496853f9e52894e4fc518bec  $RUNNER_TEMP/bil-s3-debug-apk.zip" | sha256sum --check -
+          python3 - <<'PY_DEBUG_ZIP'
+          import hashlib,os,pathlib,zipfile
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          with zipfile.ZipFile(root/'bil-s3-debug-apk.zip') as archive:
+              candidates=[i for i in archive.infolist() if not i.is_dir() and pathlib.PurePosixPath(i.filename).suffix.lower()=='.apk']
+              assert len(candidates)==1 and candidates[0].filename=='offline-debug-build33.apk'
+              assert candidates[0].file_size==323004668
+              with archive.open(candidates[0]) as source,(root/'bil-s3-debug.apk').open('xb') as target:
+                  import shutil
+                  shutil.copyfileobj(source,target)
+          with (root/'bil-s3-debug.apk').open('rb') as source:
+              actual=hashlib.file_digest(source,'sha256').hexdigest()
+          assert actual=='c18400c7e414560ead01d7c32dfbce3af34212f431d99059d83b8336f14853ea'
+          proof=pathlib.Path('BIL-apksigner-preflight-artifact.json')
+          data=__import__('json').loads(proof.read_text())
+          data.update({'apk_member':'offline-debug-build33.apk','apk_member_bytes':323004668,'apk_sha256':actual,'apk_member_count':1})
+          proof.write_text(__import__('json').dumps(data,indent=2)+'\n')
+          PY_DEBUG_ZIP
+          "$APKSIGNER" verify --verbose --print-certs "$RUNNER_TEMP/bil-s3-debug.apk" > BIL-apksigner-preflight-cli.txt
+          EXPECTED_UPLOAD_CERT_SHA256=DISCOVER_VERIFIED_DEBUG_IDENTITY_ONLY \
+            java -cp "$RUNNER_TEMP/bil-apk-der-classes:$APKSIGNER_JAR" VerifyApkCertificate \
+            "$RUNNER_TEMP/bil-s3-debug.apk" BIL-apksigner-preflight-der.json debug-preflight
+          if EXPECTED_UPLOAD_CERT_SHA256=0000000000000000000000000000000000000000000000000000000000000000 \
+            java -cp "$RUNNER_TEMP/bil-apk-der-classes:$APKSIGNER_JAR" VerifyApkCertificate \
+            "$RUNNER_TEMP/bil-s3-debug.apk" "$RUNNER_TEMP/debug-negative-must-not-exist.json" debug-preflight >/dev/null 2>&1; then
+            echo 'APK_DER_NEGATIVE_IDENTITY_FIXTURE=FAIL' >&2
+            exit 1
+          fi
+          test ! -e "$RUNNER_TEMP/debug-negative-must-not-exist.json"
+          python3 - <<'PY_DEBUG_RESULT'
+          import json,pathlib,re
+          result=json.loads(pathlib.Path('BIL-apksigner-preflight-der.json').read_text())
+          assert result['status']=='VERIFIED_APK_SIGNATURE_AND_DER_IDENTITY' and result['scope']=='debug-preflight'
+          assert result['apk_signature_verified'] is True and result['current_signer_count']==1
+          text=pathlib.Path('BIL-apksigner-preflight-cli.txt').read_text()
+          result['legacy_signer_number_regex_matches']=len(re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F:]+)$',text,re.M))
+          result['sdk_scoped_cli_records']=len(re.findall(r'^Signer \(minSdkVersion=.*certificate SHA-256 digest:',text,re.M))
+          result['negative_expected_identity_rejected']=True
+          pathlib.Path('BIL-apksigner-preflight-der.json').write_text(json.dumps(result,indent=2)+'\n')
+          PY_DEBUG_RESULT
+          rm -f "$RUNNER_TEMP/bil-s3-debug-apk.zip" "$RUNNER_TEMP/bil-s3-debug.apk"
+          echo 'APK_DER_TOOL_PREFLIGHT=PASS;DEBUG_CERTIFICATE_IS_NOT_RELEASE_IDENTITY_PROOF'
+
       - name: Install Flutter stable
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
@@ -50,47 +426,24 @@ jobs:
       - name: Validate release build number
         shell: bash
         env:
-          BUILD_NUMBER: '33'
+          BUILD_NUMBER: '45'
         run: |
           set -euo pipefail
           [[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]] || {
             echo 'build_number must be a positive integer.' >&2
             exit 1
           }
-          (( BUILD_NUMBER == 33 )) || {
-            echo 'build_number must be exactly 33 for the Android release candidate; build 32 and earlier must never be promoted.' >&2
+          (( BUILD_NUMBER == 45 )) || {
+            echo 'build_number must be exactly 45 for this candidate.' >&2
             exit 1
           }
 
-      - name: Require release signing secrets
+      - name: Resolve dependencies without changing the exact lockfile
         shell: bash
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          EXPECTED_UPLOAD_CERT_SHA256: ${{ secrets.ANDROID_UPLOAD_CERTIFICATE_SHA256 }}
-          MOBILE_INTEGRITY_BACKEND_RELEASE_ID: ${{ secrets.BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID }}
-          PLAY_INTEGRITY_PROJECT_NUMBER: ${{ vars.BIL_PLAY_INTEGRITY_PROJECT_NUMBER }}
         run: |
           set -euo pipefail
-          test -n "${KEYSTORE_BASE64:-}" || { echo 'Missing GitHub secret: ANDROID_KEYSTORE_BASE64'; exit 1; }
-          test -n "${STORE_PASSWORD:-}" || { echo 'Missing GitHub secret: ANDROID_KEYSTORE_PASSWORD'; exit 1; }
-          test -n "${KEY_ALIAS:-}" || { echo 'Missing GitHub secret: ANDROID_KEY_ALIAS'; exit 1; }
-          test -n "${KEY_PASSWORD:-}" || { echo 'Missing GitHub secret: ANDROID_KEY_PASSWORD'; exit 1; }
-          test -n "${EXPECTED_UPLOAD_CERT_SHA256:-}" || { echo 'Missing GitHub secret: ANDROID_UPLOAD_CERTIFICATE_SHA256'; exit 1; }
-          [[ "${MOBILE_INTEGRITY_BACKEND_RELEASE_ID:-}" =~ [^[:space:]] ]] || { echo 'OWNER_INPUT_REQUIRED: BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID (set only after the migration, app-attest/play-integrity functions, guarded functions, and production server configuration are verified)'; exit 1; }
-          [[ "${PLAY_INTEGRITY_PROJECT_NUMBER:-}" =~ ^[1-9][0-9]+$ ]] || { echo 'OWNER_INPUT_REQUIRED: numeric BIL_PLAY_INTEGRITY_PROJECT_NUMBER repository variable from the Play-linked Cloud project'; exit 1; }
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
-          {
-            echo 'storeFile=app/upload-keystore.jks'
-            echo "storePassword=$STORE_PASSWORD"
-            echo "keyAlias=$KEY_ALIAS"
-            echo "keyPassword=$KEY_PASSWORD"
-          } > android/key.properties
-
-      - name: Resolve dependencies
-        run: flutter pub get --enforce-lockfile
+          flutter pub get --enforce-lockfile
+          test "$(git hash-object --no-filters pubspec.lock)" = d84b00714d4cc82f7bf55472c567c46d228de5c9
 
       - name: Prepare pinned Android policy library repairs
         shell: bash
@@ -130,15 +483,15 @@ jobs:
           BIL_MOBILE_INTEGRITY_REQUIRED: true
           BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID: ${{ secrets.BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID }}
           BIL_PLAY_INTEGRITY_PROJECT_NUMBER: ${{ vars.BIL_PLAY_INTEGRITY_PROJECT_NUMBER }}
-          BIL_SOURCE_COMMIT: ${{ github.sha }}
-          BIL_AUDITED_SOURCE_COMMIT: ${{ github.sha }}
-          BIL_COUNTERPART_AUDITED_SOURCE_COMMIT: ${{ github.sha }}
-          BIL_RELEASE_MANIFEST_PATH: docs/release/BIL_ANDROID_V33_REVISED_CANDIDATE_2026-10-22.md
-          BIL_RELEASE_EXPECTED_BUILD_NUMBER: '33'
+          BIL_SOURCE_COMMIT: 1b8452c4e757eb69d896649e46447ef95b1e834b
+          BIL_AUDITED_SOURCE_COMMIT: 1b8452c4e757eb69d896649e46447ef95b1e834b
+          BIL_COUNTERPART_AUDITED_SOURCE_COMMIT: 1b8452c4e757eb69d896649e46447ef95b1e834b
+          BIL_RELEASE_EXPECTED_VERSION: '1.1.0'
+          BIL_RELEASE_EXPECTED_BUILD_NUMBER: '45'
         run: dart run tool/release/validate_release_configuration.dart
 
       - name: Verify focused payment and subscription regressions only
-        # The broader owner suite is running independently; no repeat of 9k tests.
+        # The broader owner suite is running independently; no repeat of the completed comprehensive host suite.
         run: |
           flutter test --no-pub --concurrency 1 --timeout 30s \
             --dart-define=BIL_SMART_PLAN_CLOUD_ENABLED=true --dart-define=BIL_PAYMENTS_ENABLED=true \
@@ -193,15 +546,47 @@ jobs:
           python3 tool/release/validate_admob_production_configuration.py \
             | tee BIL-android-production-admob-source.txt
 
+      - name: Require release signing secrets
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          EXPECTED_UPLOAD_CERT_SHA256: ${{ secrets.ANDROID_UPLOAD_CERTIFICATE_SHA256 }}
+          MOBILE_INTEGRITY_BACKEND_RELEASE_ID: ${{ secrets.BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID }}
+          PLAY_INTEGRITY_PROJECT_NUMBER: ${{ vars.BIL_PLAY_INTEGRITY_PROJECT_NUMBER }}
+        run: |
+          set -euo pipefail
+          test -n "${KEYSTORE_BASE64:-}" || { echo 'Missing GitHub secret: ANDROID_KEYSTORE_BASE64'; exit 1; }
+          test -n "${STORE_PASSWORD:-}" || { echo 'Missing GitHub secret: ANDROID_KEYSTORE_PASSWORD'; exit 1; }
+          test -n "${KEY_ALIAS:-}" || { echo 'Missing GitHub secret: ANDROID_KEY_ALIAS'; exit 1; }
+          test -n "${KEY_PASSWORD:-}" || { echo 'Missing GitHub secret: ANDROID_KEY_PASSWORD'; exit 1; }
+          test -n "${EXPECTED_UPLOAD_CERT_SHA256:-}" || { echo 'Missing GitHub secret: ANDROID_UPLOAD_CERTIFICATE_SHA256'; exit 1; }
+          [[ "${MOBILE_INTEGRITY_BACKEND_RELEASE_ID:-}" =~ [^[:space:]] ]] || { echo 'OWNER_INPUT_REQUIRED: BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID (set only after the migration, app-attest/play-integrity functions, guarded functions, and production server configuration are verified)'; exit 1; }
+          [[ "${PLAY_INTEGRITY_PROJECT_NUMBER:-}" =~ ^[1-9][0-9]+$ ]] || { echo 'OWNER_INPUT_REQUIRED: numeric BIL_PLAY_INTEGRITY_PROJECT_NUMBER repository variable from the Play-linked Cloud project'; exit 1; }
+          umask 077
+          test ! -e android/app/upload-keystore.jks && test ! -L android/app/upload-keystore.jks
+          test ! -e android/key.properties && test ! -L android/key.properties
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          {
+            echo 'storeFile=app/upload-keystore.jks'
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > android/key.properties
+
       - name: Build signed Android App Bundle
         id: android_aab_build
         env:
-          BUILD_NUMBER: '33'
+          BUILD_NUMBER: '45'
+          BUILD_NAME: '1.1.0'
           PLAY_INTEGRITY_PROJECT_NUMBER: ${{ vars.BIL_PLAY_INTEGRITY_PROJECT_NUMBER }}
           BIL_ADMOB_ANDROID_APP_ID: ca-app-pub-9688223318643509~2357875410
         run: >-
           flutter build appbundle --release --no-pub
-          --build-number "$BUILD_NUMBER"
+          --dart-define=BIL_GEMINI_PHOTO_ESTIMATES_V2=true
+          --target lib/main.dart --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
           --dart-define=BIL_ENVIRONMENT=production
           --dart-define=BIL_MOBILE_INTEGRITY_REQUIRED=true
           --dart-define=BIL_PLAY_INTEGRITY_PROJECT_NUMBER="$PLAY_INTEGRITY_PROJECT_NUMBER"
@@ -285,29 +670,10 @@ jobs:
             --readelf readelf \
             --evidence-dir "$EVIDENCE_DIR"
 
-      - name: Upload final AAB platform evidence
-        if: ${{ always() && steps.android_aab_build.outcome == 'success' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: bil-android-16k-evidence-${{ github.sha }}
-          if-no-files-found: error
-          retention-days: 14
-          path: |
-            BIL-android-16k-evidence/BIL-android-bundletool-install.txt
-            BIL-android-16k-evidence/BIL-android-base-manifest.xml
-            BIL-android-16k-evidence/BIL-android-production-admob.txt
-            BIL-android-16k-evidence/BIL-android-target-sdk.txt
-            BIL-android-16k-evidence/BIL-android-target-sdk.json
-            BIL-android-16k-evidence/BIL-android-optional-hardware.txt
-            BIL-android-16k-evidence/BIL-android-optional-hardware.json
-            BIL-android-16k-evidence/BIL-android-16k-bundletool.txt
-            BIL-android-16k-evidence/BIL-android-16k-elf.txt
-            BIL-android-16k-evidence/BIL-android-16k-summary.json
-
       - name: Capture release evidence
         shell: bash
         env:
-          BUILD_NUMBER: '33'
+          BUILD_NUMBER: '45'
           EXPECTED_UPLOAD_CERT_SHA256: ${{ secrets.ANDROID_UPLOAD_CERTIFICATE_SHA256 }}
         run: |
           set -euo pipefail
@@ -331,8 +697,9 @@ jobs:
             -p test_verify_final_artifact_identity.py -v
           python3 tool/release/verify_final_artifact_identity.py \
             --android-manifest BIL-android-16k-evidence/BIL-android-base-manifest.xml \
+            --require-no-advertising-id \
             --package com.bilhealth.bodyintelligencelog \
-            --version 1.0.0 --build "$BUILD_NUMBER" \
+            --version 1.1.0 --build "$BUILD_NUMBER" \
             --output BIL-android-final-artifact-identity.json
           sha256sum "$AAB" | tee BIL-android-aab.sha256
           stat --printf='%s\n' "$AAB" | tee BIL-android-aab.size
@@ -360,6 +727,7 @@ jobs:
       - name: Derive a signed recording APK from the verified final AAB
         shell: bash
         env:
+          BUILD_NUMBER: '45'
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -376,36 +744,55 @@ jobs:
           mkdir -p build/app/outputs/recording-apk
           java -jar "$BUNDLETOOL_JAR" build-apks \
             --bundle=build/app/outputs/bundle/release/app-release.aab \
-            --output="$RUNNER_TEMP/bil-android33-recording.apks" --mode=universal \
+            --output="$RUNNER_TEMP/bil-android43-recording.apks" --mode=universal \
             --ks=android/app/upload-keystore.jks --ks-key-alias="$KEY_ALIAS" \
             --ks-pass="file:$SECRET_DIR/store.pass" --key-pass="file:$SECRET_DIR/key.pass"
-          APK=build/app/outputs/recording-apk/BIL-Android33-derived-universal.apk
-          unzip -p "$RUNNER_TEMP/bil-android33-recording.apks" universal.apk > "$APK"
-          APKSIGNER="$(find "${ANDROID_HOME:?}/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)"
-          test -n "$APKSIGNER"
+          APK=build/app/outputs/recording-apk/BIL-Android43-derived-universal.apk
+          unzip -p "$RUNNER_TEMP/bil-android43-recording.apks" universal.apk > "$APK"
+          APKSIGNER="${BIL_APKSIGNER:?}"
+          test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose --print-certs "$APK" > BIL-android-recording-apk-signature.txt
           "${ANDROID_HOME}/cmdline-tools/latest/bin/apkanalyzer" manifest print "$APK" > BIL-android-recording-apk-manifest.xml
           python3 tool/release/verify_final_artifact_identity.py \
             --android-manifest BIL-android-recording-apk-manifest.xml \
-            --package com.bilhealth.bodyintelligencelog --version 1.0.0 --build 33 \
+            --require-no-advertising-id \
+            --package com.bilhealth.bodyintelligencelog --version 1.1.0 --build "$BUILD_NUMBER" \
             --output BIL-android-recording-apk-identity.json
+          java -cp "$BIL_DER_VERIFIER_CLASSES:$BIL_APKSIGNER_JAR" VerifyApkCertificate \
+            "$APK" BIL-android-recording-apk-der-certificate.json release
           python3 - <<'PY'
-          import hashlib,json,os,pathlib,re
+          import hashlib,json,os,pathlib,re,subprocess
           def digest(path):
               with pathlib.Path(path).open('rb') as stream:
                   return hashlib.file_digest(stream,'sha256').hexdigest()
-          signature=pathlib.Path('BIL-android-recording-apk-signature.txt').read_text()
-          certificates=re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F:]+)$',signature,re.M)
-          expected=os.environ['EXPECTED_UPLOAD_CERT_SHA256'].replace(':','').lower()
-          assert re.fullmatch('[0-9a-f]{64}',expected) and len(certificates)==1
-          assert certificates[0].replace(':','').lower()==expected
+          apk_identity=json.loads(pathlib.Path('BIL-android-recording-apk-identity.json').read_text())
+          assert apk_identity['status']=='FINAL_ARTIFACT_IDENTITY_PASS' and apk_identity['platform']=='android'
+          assert apk_identity['package']=='com.bilhealth.bodyintelligencelog' and apk_identity['version']=='1.1.0'
+          assert apk_identity['build']==os.environ['BUILD_NUMBER']
+          assert apk_identity['advertising_id_permissions_absent_required'] is True
+          assert apk_identity['advertising_id_permissions']==[]
+          assert apk_identity['manifest_sha256']==digest('BIL-android-recording-apk-manifest.xml')
+          aab_identity=json.loads(pathlib.Path('BIL-android-final-artifact-identity.json').read_text())
+          assert aab_identity['advertising_id_permissions_absent_required'] is True
+          assert aab_identity['advertising_id_permissions']==[]
+          assert aab_identity['manifest_sha256']==digest('BIL-android-16k-evidence/BIL-android-base-manifest.xml')
+          build_number=int(apk_identity['build'])
+          identity=json.loads(pathlib.Path('BIL-android-recording-apk-der-certificate.json').read_text())
+          expected=re.sub(r'[:\s]','',os.environ['EXPECTED_UPLOAD_CERT_SHA256']).lower()
+          assert re.fullmatch('[0-9a-f]{64}',expected)
+          assert identity['status']=='VERIFIED_APK_SIGNATURE_AND_DER_IDENTITY' and identity['scope']=='release'
+          assert identity['apk_signature_verified'] is True and identity['current_signer_count']==1
+          assert identity['distinct_verified_scheme_leaf_certificates']==1 and identity['certificate_sha256']==expected
           aab=digest('build/app/outputs/bundle/release/app-release.aab')
           assert pathlib.Path('BIL-android-aab.sha256').read_text().split()[0]==aab
-          source=os.environ['GITHUB_SHA']
+          source=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
           assert source==os.environ['BIL_TESTED_SOURCE_SHA'] and re.fullmatch('[0-9a-f]{40}',source)
-          receipt={'status':'VERIFIED_DERIVED_SIGNED_QA_APK','source_sha':source,'build':33,'package':'com.bilhealth.bodyintelligencelog','aab_sha256':aab,'apk_sha256':digest('build/app/outputs/recording-apk/BIL-Android33-derived-universal.apk'),'certificate_sha256':expected,'installation_source':'not_installed','scope':'Universal APK derived from the verified final AAB and signed with the upload certificate. Not Play-delivered, not proof of Play App Signing, billing or Integrity recognition.','app_recompiled':False,'play_upload_performed':False}
+          controller=json.loads(pathlib.Path('BIL-android43-controller-provenance.json').read_text())
+          assert controller['workflow_sha']==os.environ['GITHUB_SHA']==os.environ['BIL_SIGNING_ORCHESTRATION_SHA']
+          assert controller['source_sha']==source
+          receipt={'status':'VERIFIED_DERIVED_SIGNED_QA_APK','source_sha':source,'signing_orchestration_sha':os.environ['GITHUB_SHA'],'run_id':int(os.environ['GITHUB_RUN_ID']),'run_attempt':int(os.environ['GITHUB_RUN_ATTEMPT']),'build':build_number,'package':apk_identity['package'],'aab_sha256':aab,'aab_manifest_sha256':aab_identity['manifest_sha256'],'apk_sha256':digest('build/app/outputs/recording-apk/BIL-Android43-derived-universal.apk'),'apk_manifest_sha256':apk_identity['manifest_sha256'],'advertising_id_permissions_absent_in_both_manifests':True,'certificate_sha256':expected,'installation_source':'not_installed','scope':'Universal APK derived from the verified final AAB and signed with the upload certificate. Not Play-delivered, not proof of Play App Signing, billing or Integrity recognition.','app_recompiled':False,'play_upload_performed':False}
           pathlib.Path('BIL-android-recording-apk-receipt.json').write_text(json.dumps(receipt,indent=2)+'\n')
-          print('DERIVED_SIGNED_ANDROID33_QA_APK_IDENTITY=PASS;PLAY_DELIVERY=NOT_PROVEN')
+          print(f'DERIVED_SIGNED_ANDROID{build_number}_QA_APK_IDENTITY=PASS;PLAY_DELIVERY=NOT_PROVEN')
           PY
 
       - name: Record code and physical-device gate boundary
@@ -414,7 +801,7 @@ jobs:
           NATIVE_CRYPTO_OUTCOME: ${{ steps.native_crypto_runtime_gate.outcome }}
         run: |
           test "$NATIVE_CRYPTO_OUTCOME" = success
-          NATIVE_CRYPTO_GATE_STATUS='PASS'
+          NATIVE_CRYPTO_GATE_STATUS='EXACT_CANDIDATE_ANDROID_EMULATOR_PASS'
           printf '%s\n' \
             'CODE_GATE=PASS' \
             "NATIVE_CRYPTO_GATE=$NATIVE_CRYPTO_GATE_STATUS" \
@@ -425,38 +812,691 @@ jobs:
             'ADMOB_ANDROID_UMP_AND_NATIVE_CONFIGURATION_GATE=REQUIRED_AND_CONFIGURED' \
             'MOBILE_INTEGRITY_CLIENT_GATE=ENABLED' \
             'MOBILE_INTEGRITY_BACKEND_GATE=OWNER_EVIDENCE_PRESENT_NOT_LIVE_VERIFIED' \
+            'BLUETOOTH_ANDROID43=DISABLED_NO_RUNTIME_PERMISSIONS' \
             'PHYSICAL_DEVICE_GATE=REQUIRED' \
-            'PHYSICAL_DEVICE_SCOPE=Google Credential Manager sign-in and Facebook OAuth browser flow with Supabase token exchange,Play Integrity JIT token/request binding/replay denial,Health Connect,Wear OS via Health Connect,fitness BLE,Play billing,AdMob consent and served ad review' \
+            'PHYSICAL_DEVICE_SCOPE=Google Credential Manager sign-in and Facebook OAuth browser flow with Supabase token exchange,Play Integrity JIT token/request binding/replay denial,Health Connect,Wear OS via Health Connect,Play billing,AdMob consent and served ad review' \
             > BIL-android-gate-status.txt
           printf '%s\n' "NATIVE_CRYPTO_GATE=$NATIVE_CRYPTO_GATE_STATUS" \
             >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload signed release candidate
+      - name: Verify the exact Android43 Google review permission scope in both artifacts
+        id: ordinary_android_permission_scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tool/release -p test_verify_android33_review_scope.py -v
+          python3 tool/release/verify_android33_review_scope.py \
+            --manifest BIL-android-16k-evidence/BIL-android-base-manifest.xml \
+            --output BIL-android43-final-aab-permission-scope.json
+          python3 tool/release/verify_android33_review_scope.py \
+            --manifest BIL-android-recording-apk-manifest.xml \
+            --output BIL-android43-final-apk-permission-scope.json
+
+      - name: Record D28 privacy evidence from exact signed Android45 AAB
+        id: ordinary_android_d28_inventory
+        if: ${{ inputs.confirm_signed_build == true && inputs.confirm_protected_android_handoff == true && steps.ordinary_android_permission_scope.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          cat > "$RUNNER_TEMP/verify_android_d28_aab_privacy.py" <<'PY_ANDROID45_D28_AAB'
+          #!/usr/bin/env python3
+          """Inventory native ads libraries and manifest flags in one sealed ordinary BIL AAB."""
+
+          from __future__ import annotations
+
+          import argparse
+          from collections.abc import Iterator
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import stat
+          import subprocess
+          import sys
+          from types import ModuleType
+          import xml.etree.ElementTree as ET
+          import zipfile
+
+
+          SCHEMA = "bil.android.d28-aab-privacy-inventory.v1"
+          PACKAGE = "com.bilhealth.bodyintelligencelog"
+          VERSIONS = {"43": "1.0.0", "45": "1.1.0"}
+          ANDROID = "{http://schemas.android.com/apk/res/android}"
+          CRASH_FLAG = "com.google.android.gms.ads.flag.DISABLE_CRASH_REPORTING"
+          AAB_MANIFEST_MEMBER = "base/manifest/AndroidManifest.xml"
+          AAB_DEPENDENCIES_MEMBER = "BUNDLE-METADATA/com.android.tools.build.libraries/dependencies.pb"
+          MAX_METADATA_BYTES = 4 * 1024 * 1024
+          HASH = re.compile(r"[0-9a-f]{64}")
+          IDENTITY_HELPER_HASHES = {
+              "1dfc8486f6e37ec3720d0aba95a971631e152ff1907f9cf173ffb2ae41662320",
+              "407e099408af279bef5a725efbaaa4ca1befcfcac573143357df0ea6a4434cfe",
+          }
+          ARCHIVED43_REPORT_SHA256 = "88ca3644105e9ee92d53a8cf0be3296e5202d3e46a001c4bd4eb6dcd4d93230f"
+          PINNED_SDK = {
+              "43": {
+                  "com.google.android.gms:play-services-ads": (
+                      "25.4.0", "fc18d3cde6dec8c927cac5048b2dfff1fbe377a15474805a643b723d1e850219"),
+                  "com.google.android.gms:play-services-ads-api": (
+                      "25.4.0", "42ec36e86a7f8e326f541c6dd2afd3fe738ef278712e4e5e4f0f071ca169869c"),
+                  "com.google.android.ump:user-messaging-platform": (
+                      "4.0.0", "429889c7108caf88207d5d078e8fa7655a0ec6aca718399f27455bebe5978621"),
+              },
+              "45": {
+                  "com.google.android.gms:play-services-ads": (
+                      "25.5.0", "9c27b4a694954e13b4f60c071f894e579340452e250056fa43a1768ca93ddb29"),
+                  "com.google.android.gms:play-services-ads-api": (
+                      "25.5.0", "cf6d18d864c00a0a8af7003ccaa4813fc1a9718f6b6c683aa68512316fc3fae2"),
+                  "com.google.android.ump:user-messaging-platform": (
+                      "4.0.0", "429889c7108caf88207d5d078e8fa7655a0ec6aca718399f27455bebe5978621"),
+              },
+          }
+
+
+          def require(condition: bool, message: str) -> None:
+              if not condition:
+                  raise ValueError(message)
+
+
+          def sha256(data: bytes) -> str:
+              return hashlib.sha256(data).hexdigest()
+
+
+          def exact_file(path: Path) -> Path:
+              absolute = path.absolute()
+              require(path.resolve(strict=True) == absolute, "Input path must name a direct file")
+              require(absolute.is_file(), "Input must be a regular file")
+              return absolute
+
+
+          def load_identity_helper(path: Path) -> tuple[ModuleType, str]:
+              helper = exact_file(path)
+              data = helper.read_bytes()
+              digest = sha256(data)
+              require(digest in IDENTITY_HELPER_HASHES, "Unapproved Android artifact identity helper")
+              module = ModuleType("approved_android_artifact_identity")
+              exec(compile(data, str(helper), "exec"), module.__dict__)
+              return module, digest
+
+
+          def varint(data: bytes, offset: int) -> tuple[int, int]:
+              value = 0
+              for shift in range(0, 64, 7):
+                  require(offset < len(data), "Truncated dependencies protobuf varint")
+                  byte = data[offset]
+                  offset += 1
+                  require(shift < 63 or byte <= 1, "Oversized dependencies protobuf varint")
+                  value |= (byte & 0x7F) << shift
+                  if byte < 0x80:
+                      return value, offset
+              raise ValueError("Invalid dependencies protobuf varint")
+
+
+          def wire_fields(data: bytes) -> Iterator[tuple[int, int, bytes | int]]:
+              offset = 0
+              while offset < len(data):
+                  tag, offset = varint(data, offset)
+                  field, wire = tag >> 3, tag & 7
+                  require(0 < field < 2**29, "Invalid dependencies protobuf field")
+                  if wire == 0:
+                      value, offset = varint(data, offset)
+                  else:
+                      if wire == 2:
+                          length, offset = varint(data, offset)
+                      else:
+                          require(wire in {1, 5}, "Unexpected dependencies protobuf wire type")
+                          length = 8 if wire == 1 else 4
+                      end = offset + length
+                      require(end <= len(data), "Truncated dependencies protobuf field")
+                      value = data[offset:end]
+                      offset = end
+                  yield field, wire, value
+
+
+          def field_bytes(fields: list[tuple[int, int, bytes | int]], number: int) -> bytes:
+              matches = [(wire, data) for field, wire, data in fields if field == number]
+              require(len(matches) <= 1 and all(wire == 2 for wire, _ in matches),
+                      "Ambiguous singular field in dependencies metadata")
+              if not matches:
+                  return b""
+              value = matches[0][1]
+              assert isinstance(value, bytes)
+              return value
+
+
+          def sdk_dependencies(data: bytes, pins: dict[str, tuple[str, str]]) -> dict[str, tuple[str, str]]:
+              # Official AGP schema: AppDependencies.library(1) -> Library.maven_library(1)
+              # and Library.digests(2); MavenLibrary groupId(1), artifactId(2), version(5).
+              found = {}
+              for field, wire, library in wire_fields(data):
+                  if field != 1:
+                      continue
+                  require(wire == 2 and isinstance(library, bytes), "Invalid AGP library record")
+                  fields = list(wire_fields(library))
+                  maven = list(wire_fields(field_bytes(fields, 1)))
+                  coordinate = ":".join(field_bytes(maven, n).decode("utf-8") for n in (1, 2))
+                  if coordinate not in pins:
+                      continue
+                  require(coordinate not in found, f"Duplicate native SDK declaration: {coordinate}")
+                  version = field_bytes(maven, 5).decode("utf-8")
+                  digest = field_bytes(list(wire_fields(field_bytes(fields, 2))), 1).hex()
+                  require((version, digest) == pins[coordinate],
+                          f"Unexpected native SDK version or library digest: {coordinate}")
+                  found[coordinate] = (version, digest)
+              require(found.keys() == pins.keys(), "Required native SDK dependency is missing")
+              return found
+
+
+          def read_member(bundle: zipfile.ZipFile, name: str) -> bytes:
+              member = bundle.getinfo(name)
+              require(not member.is_dir() and 0 < member.file_size <= MAX_METADATA_BYTES,
+                      f"Invalid evidence member: {name}")
+              return bundle.read(member)
+
+
+          def properties_version(data: bytes, artifact: str) -> str:
+              fields = {}
+              wanted = {"version", "client", f"{artifact}_client"}
+              for line in data.decode("ascii").splitlines():
+                  key, separator, value = line.partition("=")
+                  if key not in wanted:
+                      continue
+                  require(separator == "=" and key not in fields, "Ambiguous packaged SDK properties")
+                  fields[key] = value
+              require(fields.keys() == wanted and fields["client"] == artifact
+                      and fields["version"] == fields[f"{artifact}_client"],
+                      "Packaged SDK identity properties do not match")
+              return fields["version"]
+
+
+          def archive_inventory(open_aab, build: str) -> dict:
+              with zipfile.ZipFile(open_aab) as bundle:
+                  names = bundle.namelist()
+                  require(len(names) == len({name.casefold() for name in names}),
+                          "AAB has duplicate or case-colliding members")
+                  metadata = read_member(bundle, AAB_DEPENDENCIES_MEMBER)
+                  manifest = read_member(bundle, AAB_MANIFEST_MEMBER)
+                  coordinates = sdk_dependencies(metadata, PINNED_SDK[build])
+                  native = {}
+                  for coordinate, (version, digest) in sorted(coordinates.items()):
+                      artifact = coordinate.split(":")[1]
+                      properties_member = f"base/root/{artifact}.properties"
+                      properties = read_member(bundle, properties_member)
+                      require(properties_version(properties, artifact) == version,
+                              f"Packaged version differs from AGP dependencies metadata: {coordinate}")
+                      native[coordinate] = {
+                          "version": version,
+                          "library_sha256": digest,
+                          "properties_member": properties_member,
+                          "properties_sha256": sha256(properties),
+                      }
+                  return {
+                      "aab_manifest_member_sha256": sha256(manifest),
+                      "dependencies_sha256": sha256(metadata),
+                      "native_sdk": native,
+                  }
+
+
+          def opt_out(raw: bytes) -> bool | None:
+              root = ET.fromstring(raw)
+              applications = root.findall("./application")
+              require(len(applications) == 1, "Expected exactly one Android application")
+              matches = [element for element in applications[0].findall("./meta-data")
+                         if element.get(ANDROID + "name") == CRASH_FLAG]
+              require(len(matches) <= 1, "Duplicate GMA crash-reporting flag")
+              if not matches:
+                  return None
+              node = matches[0]
+              value = node.get(ANDROID + "value")
+              require(node.get(ANDROID + "resource") is None and value in {"true", "false"},
+                      "GMA crash-reporting flag must be a literal Android boolean")
+              return value == "true"
+
+
+          def manifest_from_bundletool(aab: Path, jar: Path, jar_hash: str, java: str) -> tuple[bytes, dict]:
+              require(bool(HASH.fullmatch(jar_hash)), "Expected bundletool SHA-256 is invalid")
+              jar = exact_file(jar)
+              with jar.open("rb") as source:
+                  require(hashlib.file_digest(source, "sha256").hexdigest() == jar_hash,
+                          "Bundletool SHA-256 does not match its approved pin")
+              result = subprocess.run(
+                  [java, "-jar", str(jar), "dump", "manifest", f"--bundle={aab}", "--module=base"],
+                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                  timeout=45, check=False,
+              )
+              require(result.returncode == 0 and 0 < len(result.stdout) <= MAX_METADATA_BYTES,
+                      "Pinned bundletool did not return a valid manifest for the sealed AAB")
+              return result.stdout, {"mode": "direct_bundletool_stdout", "bundletool_sha256": jar_hash}
+
+
+          def archived_manifest(
+              aab: Path,
+              archive: dict,
+              expected_hash: str,
+              expected_bytes: int,
+              binding: Path,
+              decoded: Path,
+          ) -> tuple[bytes, dict]:
+              seal_bytes = exact_file(binding).read_bytes()
+              require(sha256(seal_bytes) == ARCHIVED43_REPORT_SHA256, "Archived Android 43 receipt SHA-256 differs")
+              seal = json.loads(seal_bytes)
+              require(seal["schema"] == "bil.d28.android.original43-and-candidate45-native-ad-sdk-evidence.v1"
+                      and seal["package"] == PACKAGE, "Archived manifest receipt scope differs")
+              prior = seal["historical_signed_43"]
+              declared = prior["merged_manifest"]
+              require(aab == Path(prior["aab"]["path"]).absolute()
+                      and expected_hash == prior["aab"]["sha256"]
+                      and expected_bytes == prior["aab"]["bytes"]
+                      and archive["aab_manifest_member_sha256"] == declared["sha256"]
+                      and declared["canonical_decoded_match"] is True,
+                      "Archived manifest receipt does not bind this exact AAB")
+              known_output = declared["original_decoded"]
+              decoded = exact_file(decoded)
+              require(decoded == Path(known_output["path"]).absolute(), "Archived decoded manifest path differs")
+              raw = decoded.read_bytes()
+              require(0 < len(raw) <= MAX_METADATA_BYTES and sha256(raw) == known_output["sha256"],
+                      "Archived decoded manifest SHA-256 differs")
+              return raw, {"mode": "pinned_archived_43_bundletool_stdout",
+                           "archived_manifest_binding_sha256": ARCHIVED43_REPORT_SHA256}
+
+
+          def snapshot(info: os.stat_result) -> tuple[int, int, int, int, int]:
+              return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+          def prove(args: argparse.Namespace) -> dict:
+              require(bool(HASH.fullmatch(args.expected_aab_sha256)) and args.expected_aab_bytes > 0,
+                      "Invalid expected AAB seal")
+              aab = exact_file(args.aab)
+              identity, helper_hash = load_identity_helper(args.identity_helper)
+              with aab.open("rb", buffering=0) as source:
+                  initial = os.fstat(source.fileno())
+                  expected = snapshot(initial)
+                  expected_path = snapshot(aab.stat())
+                  require(expected[:4] == expected_path[:4], "Opened AAB differs from its path")
+                  require(stat.S_ISREG(initial.st_mode) and initial.st_size == args.expected_aab_bytes,
+                          "AAB byte length differs from accepted evidence")
+                  require(hashlib.file_digest(source, "sha256").hexdigest() == args.expected_aab_sha256,
+                          "AAB SHA-256 differs from accepted evidence")
+                  source.seek(0)
+                  inventory = archive_inventory(source, args.build)
+                  require(snapshot(os.fstat(source.fileno())) == expected and snapshot(aab.stat()) == expected_path,
+                          "AAB changed while reading dependency metadata")
+                  if args.bundletool_jar is not None:
+                      manifest, manifest_proof = manifest_from_bundletool(
+                          aab, args.bundletool_jar, args.bundletool_sha256, args.java)
+                      source.seek(0)
+                      require(hashlib.file_digest(source, "sha256").hexdigest() == args.expected_aab_sha256,
+                              "AAB SHA-256 changed during bundletool manifest verification")
+                  else:
+                      manifest, manifest_proof = archived_manifest(
+                          aab, inventory, args.expected_aab_sha256, args.expected_aab_bytes,
+                          args.archived_43_binding, args.decoded_manifest)
+                  require(snapshot(os.fstat(source.fileno())) == expected and snapshot(aab.stat()) == expected_path,
+                          "AAB changed during manifest verification")
+              actual = identity.android_identity(
+                  manifest, package=PACKAGE, version=VERSIONS[args.build], build=args.build,
+                  require_no_advertising_id=args.require_no_ad_id,
+              )
+              crash = opt_out(manifest)
+              require(not args.require_gma_crash_opt_out or crash is True,
+                      "Required GMA crash-reporting opt-out is not enabled")
+              return {
+                  "schema": SCHEMA,
+                  "state": "AAB_PRIVACY_INVENTORY_VERIFIED",
+                  "aab_sha256": args.expected_aab_sha256,
+                  "aab_bytes": args.expected_aab_bytes,
+                  "manifest_sha256": actual["manifest_sha256"],
+                  "package": actual["package"],
+                  "version": actual["version"],
+                  "build": actual["build"],
+                  **inventory,
+                  "manifest_source": manifest_proof,
+                  "android_identity_helper_sha256": helper_hash,
+                  "disable_gma_crash_reporting": crash,
+                  "ad_id_permissions": actual["advertising_id_permissions"],
+                  "runtime_transmission_verified": False,
+                  "public_disclosure_verified": False,
+                  "signing_verified_by_this_check": False,
+              }
+
+
+          def arguments() -> argparse.Namespace:
+              parser = argparse.ArgumentParser(description=__doc__)
+              parser.add_argument("--aab", type=Path, required=True)
+              parser.add_argument("--expected-aab-sha256", required=True)
+              parser.add_argument("--expected-aab-bytes", type=int, required=True)
+              parser.add_argument("--build", choices=VERSIONS, required=True)
+              parser.add_argument("--identity-helper", type=Path,
+                                  default=Path("tool/release/verify_final_artifact_identity.py"))
+              mode = parser.add_mutually_exclusive_group(required=True)
+              mode.add_argument("--bundletool-jar", type=Path)
+              mode.add_argument("--archived-43-binding", type=Path)
+              parser.add_argument("--bundletool-sha256")
+              parser.add_argument("--java", default="java")
+              parser.add_argument("--decoded-manifest", type=Path)
+              parser.add_argument("--require-no-ad-id", action="store_true")
+              parser.add_argument("--require-gma-crash-opt-out", action="store_true")
+              parser.add_argument("--output", type=Path, help="Optional create-only receipt path")
+              args = parser.parse_args()
+              if args.bundletool_jar:
+                  if not args.bundletool_sha256 or args.decoded_manifest:
+                      parser.error("Direct manifest verification requires --bundletool-sha256")
+              elif args.build != "43" or not args.decoded_manifest or args.bundletool_sha256:
+                  parser.error("Only signed 43 can replay its pinned archived manifest")
+              return args
+
+
+          def main() -> int:
+              args = arguments()
+              try:
+                  proof = prove(args)
+                  body = json.dumps(proof, indent=2) + "\n"
+                  if args.output:
+                      with args.output.open("x", encoding="utf-8", newline="\n") as output:
+                          output.write(body)
+                  else:
+                      sys.stdout.write(body)
+              except (OSError, ValueError, KeyError, ET.ParseError, zipfile.BadZipFile,
+                      subprocess.SubprocessError) as error:
+                  print(f"AAB privacy inventory failed: {error}", file=sys.stderr)
+                  return 1
+              return 0
+
+
+          if __name__ == "__main__":
+              raise SystemExit(main())
+          PY_ANDROID45_D28_AAB
+          read -r accepted_aab_sha _ < BIL-android-aab.sha256
+          python3 -B "$RUNNER_TEMP/verify_android_d28_aab_privacy.py" \
+            --aab "$GITHUB_WORKSPACE/build/app/outputs/bundle/release/app-release.aab" \
+            --expected-aab-sha256 "$accepted_aab_sha" \
+            --expected-aab-bytes "$(cat BIL-android-aab.size)" --build 45 --require-no-ad-id \
+            --bundletool-jar "$RUNNER_TEMP/bundletool-all-1.18.3.jar" \
+            --bundletool-sha256 a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29 \
+            --output "$GITHUB_WORKSPACE/BIL-android-d28-aab-privacy-inventory.json"
+
+      - name: Seal exact ordinary Android45 AAB and minimal private provenance
+        id: protected_android45_seal
+        if: ${{ inputs.confirm_signed_build == true && inputs.confirm_protected_android_handoff == true && steps.ordinary_android_d28_inventory.outcome == 'success' }}
+        shell: bash
+        env:
+          BIL45_HANDOFF_INPUT: ${{ inputs.confirm_protected_android_handoff }}
+          BIL45_SIGN_INPUT: ${{ inputs.confirm_signed_build }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cat > "$RUNNER_TEMP/android45_privacy_custody.py" <<'PY_ANDROID45_D28_CUSTODY'
+          """Validate D28 evidence on both sides of Android 45 private transport."""
+          import hashlib
+          import json
+          import re
+
+          INVENTORY_NAME = "android-aab-privacy-inventory.json"
+          INVENTORY_LIMIT = 64 * 1024
+          SCHEMA = "bil.android.d28-aab-privacy-inventory.v1"
+          SDK_VERSIONS = {
+              "com.google.android.gms:play-services-ads": "25.5.0",
+              "com.google.android.gms:play-services-ads-api": "25.5.0",
+              "com.google.android.ump:user-messaging-platform": "4.0.0",
+          }
+
+
+          def verified_inventory(raw, receipt):
+              if not 0 < len(raw) <= INVENTORY_LIMIT:
+                  raise ValueError("Invalid D28 inventory size")
+              digest = hashlib.sha256(raw).hexdigest()
+              if "d28_privacy_inventory_sha256" in receipt and receipt["d28_privacy_inventory_sha256"] != digest:
+                  raise ValueError("D28 inventory seal mismatch")
+              report = json.loads(raw)
+              expected = {
+                  "schema": SCHEMA, "state": "AAB_PRIVACY_INVENTORY_VERIFIED",
+                  "aab_sha256": receipt["aab_sha256"],
+                  "aab_bytes": receipt["aab_bytes"], "manifest_sha256": receipt["aab_manifest_sha256"],
+                  "package": receipt["package"], "version": receipt["version"], "build": str(receipt["build"]),
+                  "ad_id_permissions": [],
+              }
+              if any(report.get(key) != value for key, value in expected.items()):
+                  raise ValueError("D28 inventory artifact identity differs")
+              exact_manifest_source = {
+                  "mode": "direct_bundletool_stdout",
+                  "bundletool_sha256": "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29",
+              }
+              if report.get("manifest_source") != exact_manifest_source:
+                  raise ValueError("D28 inventory manifest origin differs")
+              for key in ("runtime_transmission_verified", "public_disclosure_verified", "signing_verified_by_this_check"):
+                  if report.get(key) is not False:
+                      raise ValueError("D28 inventory exceeds its verification scope")
+              if type(report["aab_bytes"]) is not int:
+                  raise ValueError("Invalid D28 artifact size")
+              if report["disable_gma_crash_reporting"] is not None and type(report["disable_gma_crash_reporting"]) is not bool:
+                  raise ValueError("Invalid D28 crash reporting manifest value")
+              native = report["native_sdk"]
+              for coordinate, version in SDK_VERSIONS.items():
+                  detail = native[coordinate]
+                  if detail["version"] != version:
+                      raise ValueError("D28 reporting SDK version differs")
+                  for field in ("library_sha256", "properties_sha256"):
+                      if not re.fullmatch("[0-9a-f]{64}", detail[field]):
+                          raise ValueError("Invalid D28 SDK evidence checksum")
+              return digest
+          PY_ANDROID45_D28_CUSTODY
+          cat > "$RUNNER_TEMP/bil45-seal.py" <<'PY_IOS_FREE_ANDROID45'
+          """Seal the exact signed ordinary Android 45 AAB after existing native gates."""
+          import base64
+          from datetime import datetime, timezone
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import tempfile
+          import zipfile
+
+          from android45_privacy_custody import INVENTORY_LIMIT, INVENTORY_NAME, verified_inventory
+
+          PACKAGE = 'com.bilhealth.bodyintelligencelog'
+          VERSION = '1.1.0'
+          BUILD = 45
+          TREE = 'ac71396daef7d14835efa52951819aea7c0473fc'
+          CERT = '3f2b982cea8767a9236e366e54dbd8535865321e9a4339d047110963deae7a65'
+          NAME = 'BIL-1.1.0-45.aab'
+          CIPHER = 'candidate.pgp'
+          DESTINATION = 'bil45-encrypted'
+          LIMIT = 2 * 1024**3
+          SHA = re.compile(r'[0-9a-f]{64}')
+          OID = re.compile(r'[0-9a-f]{40}')
+          FINGERPRINT = re.compile(r'[A-F0-9]{40}')
+
+
+          def require(check, reason):
+              if not check:
+                  raise ValueError(reason)
+
+
+          def regular(path, maximum=LIMIT):
+              require(path.is_file() and not path.is_symlink() and path.resolve() == path.absolute(), 'Unsafe file')
+              require(0 < path.stat().st_size <= maximum, 'Missing or oversized file')
+              return path
+
+
+          def digest(path):
+              with regular(path).open('rb') as file:
+                  return hashlib.file_digest(file, 'sha256').hexdigest()
+
+
+          def report(path):
+              return json.loads(regular(path, 2_000_000).read_bytes())
+
+
+          def verified_payload(root, identity, *, primary, encryption, possession):
+              aab = regular(root/'build/app/outputs/bundle/release/app-release.aab')
+              signed = report(root/'BIL-android-recording-apk-receipt.json')
+              artifact = report(root/'BIL-android-final-artifact-identity.json')
+              sha = digest(aab)
+              size = aab.stat().st_size
+              require(regular(root/'BIL-android-aab.sha256').read_text().split()[0] == sha
+                      and int(regular(root/'BIL-android-aab.size').read_text().strip()) == size
+                      and regular(root/'BIL-android-upload-certificate.txt').read_text().strip()
+                          == 'ANDROID_UPLOAD_CERTIFICATE_SHA256=MATCH',
+                      'Signed AAB digest, size or upload certificate proof differs')
+              require(regular(root/'BIL-android-crypto-scan.txt').read_text().strip()
+                          == 'SIGNED_AAB_FORBIDDEN_CRYPTO_MARKERS=0', 'Signed AAB native crypto proof differs')
+              manifest = digest(root/'BIL-android-16k-evidence/BIL-android-base-manifest.xml')
+              aab_scope = report(root/'BIL-android43-final-aab-permission-scope.json')
+              apk_scope = report(root/'BIL-android43-final-apk-permission-scope.json')
+              apk_manifest = digest(root/'BIL-android-recording-apk-manifest.xml')
+              require(aab_scope.get('status') == apk_scope.get('status') == 'PASS'
+                      and aab_scope.get('package') == apk_scope.get('package') == PACKAGE
+                      and aab_scope.get('manifest_sha256') == manifest
+                      and apk_scope.get('manifest_sha256') == apk_manifest,
+                      'Final merged permission scopes differ')
+              require((artifact.get('package'),artifact.get('version'),artifact.get('build')) == (PACKAGE,VERSION,str(BUILD))
+                      and artifact.get('status') == 'FINAL_ARTIFACT_IDENTITY_PASS'
+                      and artifact.get('platform') == 'android' and artifact.get('manifest_sha256') == manifest
+                      and artifact.get('advertising_id_permissions') == []
+                      and artifact.get('advertising_id_permissions_absent_required') is True,
+                      'Final ordinary Android 45 identity differs')
+              require(identity['source_tree'] == TREE and OID.fullmatch(identity['source_sha'])
+                      and OID.fullmatch(identity['signing_orchestration_sha'])
+                      and identity['run_id'] > 0 and identity['run_attempt'] > 0, 'Unbound release source')
+              require(all(FINGERPRINT.fullmatch(value) for value in (primary,encryption))
+                      and SHA.fullmatch(possession), 'Recipient or possession proof not bound')
+              receipt = {**identity,'schema':'bil.android45.ordinary.qa-envelope.v2','package':PACKAGE,
+                  'version':VERSION,'build':BUILD,'certificate_sha256':CERT,'aab_sha256':sha,'aab_bytes':size,
+                  'recipient_primary':primary,'recipient_encryption':encryption,'recipient_possession_sha256':possession,
+                  'aab_manifest_sha256':manifest}
+              same_fields = ('package','build','source_sha','signing_orchestration_sha','run_id','run_attempt',
+                             'certificate_sha256','aab_sha256','aab_manifest_sha256')
+              require(signed.get('status') == 'VERIFIED_DERIVED_SIGNED_QA_APK'
+                      and all(signed.get(key) == receipt[key] for key in same_fields)
+                      and signed.get('apk_manifest_sha256') == apk_manifest
+                      and signed.get('advertising_id_permissions_absent_in_both_manifests') is True
+                      and signed.get('app_recompiled') is False and signed.get('play_upload_performed') is False,
+                      'Original AAB and derived APK signature/provenance differs')
+              inventory_path = regular(root/'BIL-android-d28-aab-privacy-inventory.json', INVENTORY_LIMIT)
+              inventory = inventory_path.read_bytes()
+              receipt['d28_privacy_inventory_sha256'] = verified_inventory(inventory, receipt)
+              return aab, receipt, inventory
+
+
+          def with_public_only_gpg(scratch, *, primary, encryption, armored, armored_sha, exe='gpg'):
+              require(armored.startswith(b'-----BEGIN PGP PUBLIC KEY BLOCK-----')
+                      and hashlib.sha256(armored).hexdigest() == armored_sha, 'Public recipient export differs')
+              command = [exe,'--no-autostart','--no-options','--homedir',str(scratch),'--batch','--no-tty',
+                         '--disable-dirmngr','--no-auto-key-retrieve']
+
+              def gpg(args, **kwargs):
+                  return subprocess.run(command + args, check=True, stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE, **kwargs).stdout
+
+              records = gpg(['--with-colons','--show-keys'], input=armored).decode().splitlines()
+              kinds = [line.split(':')[0] for line in records]
+              require(kinds.count('pub') == 1 and not ({'sec','ssb'} & set(kinds)), 'Require one public-only certificate')
+              gpg(['--import'], input=armored)
+              listing = gpg(['--with-colons','--list-keys',primary]).decode().splitlines()
+              pairs, record = {}, None
+              for line in listing:
+                  columns = line.split(':')
+                  if columns[0] in ('pub','sub'):
+                      record = columns
+                  elif columns[0] == 'fpr' and record is not None:
+                      pairs[columns[9]] = record
+                      record = None
+              require(primary in pairs and pairs[primary][0] == 'pub' and encryption in pairs
+                      and 'e' in pairs[encryption][11] and all(pairs[key][1] not in 'redi'
+                      for key in (primary,encryption)), 'Wrong, expired or unusable OpenPGP fingerprints')
+
+              def encrypt(source, destination):
+                  status = gpg(['--status-fd','1','--trust-model','always','--compress-algo','none',
+                                '--recipient',encryption+'!','--output',str(destination),'--encrypt',str(source)])
+                  require(b'[GNUPG:] END_ENCRYPTION' in status.splitlines(), 'Encryption did not complete')
+              return encrypt
+
+
+          def seal(work, aab, receipt, inventory, encrypt):
+              verified_inventory(inventory, receipt)
+              final = work/DESTINATION
+              require(not os.path.lexists(final), 'Encrypted handoff already exists')
+              with tempfile.TemporaryDirectory(dir=work, prefix='.bil45-quarantine-') as folder:
+                  quarantine = Path(folder)
+                  inner = quarantine/'handoff.zip'
+                  with zipfile.ZipFile(inner,'x') as archive:
+                      archive.write(aab,NAME)
+                      archive.writestr('receipt.json',json.dumps(receipt,sort_keys=True))
+                      archive.writestr(INVENTORY_NAME, inventory)
+                  with zipfile.ZipFile(inner) as archive:
+                      with archive.open(NAME) as stream:
+                          inner_sha = hashlib.file_digest(stream,'sha256').hexdigest()
+                  require(inner_sha == receipt['aab_sha256'] and digest(aab) == inner_sha, 'AAB changed during handoff')
+                  partial = quarantine/'candidate.pgp.partial'
+                  encrypt(inner,partial)
+                  cipher_sha = digest(partial)
+                  ready = quarantine/'ready'
+                  ready.mkdir(mode=0o700)
+                  partial.rename(ready/CIPHER)
+                  # Failed, canceled or partial output never exists at the public Actions upload path.
+                  require(not os.path.lexists(final), 'Handoff destination unexpectedly exists')
+                  ready.rename(final)
+              require(sorted(item.name for item in final.iterdir()) == [CIPHER], 'Unexpected handoff members')
+              return cipher_sha
+
+
+          def main():
+              env = os.environ
+              if not (env['GITHUB_REPOSITORY'] == 'bilhealth-admin/Body-Intelligence'
+                      and env['BIL45_HANDOFF_INPUT'] == 'true' and env['BIL45_SIGN_INPUT'] == 'true'
+                      and env['BIL45_HANDOFF_SOURCE'] == env['BIL_TESTED_SOURCE_SHA']
+                      and env['BIL45_REVIEW_TREE'] == TREE):
+                  raise ValueError('Exact Android QA handoff is not bound and authorized')
+              root = Path(env['GITHUB_WORKSPACE'])
+              work = Path(env['RUNNER_TEMP'])
+              require(work.resolve() == work and not work.is_symlink(), 'Unexpected runner staging')
+              git = lambda revision: subprocess.check_output(['git','rev-parse',revision],cwd=root,text=True).strip()
+              identity = {'source_sha':git('HEAD'),'source_tree':git('HEAD^{tree}'),
+                          'signing_orchestration_sha':env['GITHUB_SHA'],'run_id':int(env['GITHUB_RUN_ID']),
+                          'run_attempt':int(env['GITHUB_RUN_ATTEMPT'])}
+              require(identity['source_sha'] == env['BIL_TESTED_SOURCE_SHA']
+                      and identity['signing_orchestration_sha'] == env['BIL_SIGNING_ORCHESTRATION_SHA'],
+                      'Runtime source or controller differs')
+              expiry = datetime.fromisoformat(env['BIL45_RECIPIENT_EXPIRY'].replace('Z','+00:00'))
+              require(datetime.now(timezone.utc) < expiry, 'Pinned recipient has expired')
+              primary, encryption = env['BIL45_RECIPIENT_PRIMARY'], env['BIL45_RECIPIENT_ENCRYPTION']
+              aab, receipt, inventory = verified_payload(root,identity,primary=primary,encryption=encryption,
+                                              possession=env['BIL45_RECIPIENT_POSSESSION_SHA256'])
+              armored = base64.b64decode(env['BIL45_RECIPIENT_PUBLIC_B64'],validate=True)
+              with tempfile.TemporaryDirectory(dir=work, prefix='.bil45-public-gpg-') as public_home:
+                  encrypt = with_public_only_gpg(Path(public_home),primary=primary,encryption=encryption,
+                                                 armored=armored,armored_sha=env['BIL45_RECIPIENT_PUBLIC_SHA256'])
+                  sha = seal(work,aab,receipt,inventory,encrypt)
+              print(f'Android 1.1.0 (45) recipient-encrypted handoff prepared; ciphertext SHA-256 {sha}')
+
+
+          if __name__ == '__main__':
+              try:
+                  main()
+              except (OSError, ValueError, TypeError, KeyError, IndexError, subprocess.CalledProcessError, zipfile.BadZipFile):
+                  raise SystemExit('Exact Android 45 encrypted custody gate failed; do not publish incomplete output.')
+          PY_IOS_FREE_ANDROID45
+          python3 -B "$RUNNER_TEMP/bil45-seal.py"
+      - name: Publish only the recipient-encrypted Android45 envelope
+        if: ${{ steps.protected_android45_seal.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: bil-android-signed-aab-${{ github.sha }}
+          name: bil45-encrypted-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bil45-encrypted/candidate.pgp
+          compression-level: 0
+          retention-days: 3
           if-no-files-found: error
-          retention-days: 14
-          path: |
-            build/app/outputs/bundle/release/app-release.aab
-            build/app/outputs/recording-apk/BIL-Android33-derived-universal.apk
-            BIL-android-recording-apk-receipt.json
-            BIL-android-recording-apk-identity.json
-            BIL-android-recording-apk-signature.txt
-            BIL-android-recording-apk-manifest.xml
-            BIL-android-signature.txt
-            BIL-android-aab.sha256
-            BIL-android-aab.size
-            BIL-android-crypto-scan.txt
-            BIL-android-upload-certificate.txt
-            BIL-android-final-artifact-identity.json
-            BIL-android-production-admob-source.txt
-            BIL-android-gate-status.txt
-            BIL-build-number.txt
-            BIL-source-head.txt
-            BIL-android-16k-evidence/
+          include-hidden-files: false
+          overwrite: false
 
       - name: Remove signing material
         if: always()
         shell: bash
-        run: rm -f android/app/upload-keystore.jks android/key.properties
+        run: |
+          rm -f -- android/app/upload-keystore.jks android/key.properties android/app/google-services.json
+          rm -f -- build/app/outputs/bundle/release/app-release.aab
+          rm -f -- build/app/outputs/recording-apk/BIL-Android43-derived-universal.apk
