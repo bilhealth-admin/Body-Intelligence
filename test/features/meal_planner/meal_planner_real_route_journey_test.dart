@@ -298,12 +298,16 @@ void main() {
               );
               await _until(
                 tester,
-                () =>
-                    planScroll.evaluate().isNotEmpty &&
-                    planOptions.evaluate().isNotEmpty &&
-                    tester
-                        .widget<PopupMenuButton<String>>(planOptions)
-                        .enabled,
+                () {
+                  if (planScroll.evaluate().isEmpty ||
+                      planOptions.evaluate().isEmpty) {
+                    return false;
+                  }
+                  final options = tester.widget<PopupMenuButton<String>>(
+                    planOptions,
+                  );
+                  return options.enabled;
+                },
                 'Saved My Plan finishes loading before scrolling',
               );
               await tester.pumpAndSettle();

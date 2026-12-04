@@ -180,6 +180,7 @@ class _ConsentDialogBoundary {
   }
 
   Future<http.Response> _request(http.Request request) async {
+    // HTTP callbacks can run outside the current WidgetTester frame guard.
     try {
       Object? result;
       var status = 200;
@@ -195,8 +196,8 @@ class _ConsentDialogBoundary {
           result = {'granted': receipt, 'policy_version': '3'};
         case '/rest/v1/rpc/bil_record_consent':
           final body = jsonDecode(request.body) as Map;
-          expect(body['p_purpose'], 'remote_ai');
-          expect(body['p_policy_version'], '3');
+          expectSync(body['p_purpose'], 'remote_ai');
+          expectSync(body['p_policy_version'], '3');
           final granted = body['p_granted'] as bool;
           writes.add((owner: owner, granted: granted));
           if (failNextConsentWrite) {
@@ -209,8 +210,8 @@ class _ConsentDialogBoundary {
           }
         case '/functions/v1/ai-coach-chat':
           final body = jsonDecode(request.body) as Map;
-          expect(body['question'], _normalizedQuestion);
-          expect(allowed[owner], isTrue);
+          expectSync(body['question'], _normalizedQuestion);
+          expectSync(allowed[owner], isTrue);
           aiRequests.add((owner: owner, question: body['question'] as String));
           result = {'answer': 'Synthetic verified answer'};
         // These are read-only scene startup contracts, if the configured app
@@ -232,7 +233,7 @@ class _ConsentDialogBoundary {
         case '/rest/v1/rpc/bil_gold_balance_v1':
           result = {'balance': 0};
         case '/rest/v1/bil_coach_memories':
-          expect(request.method, 'GET');
+          expectSync(request.method, 'GET');
           result = <Object?>[];
         default:
           throw StateError(
