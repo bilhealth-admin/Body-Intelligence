@@ -81,16 +81,36 @@ void main() {
         ),
       );
 
-      final onListenStart = iosPlugin.indexOf('public func onListen(');
-      final onListenEnd = iosPlugin.indexOf(
-        'public func onCancel(',
-        onListenStart,
-      );
+      final onListenStart = iosPlugin.indexOf('func onListen(');
       expect(onListenStart, greaterThan(-1));
+      final onListenEnd = iosPlugin.indexOf('func onCancel(', onListenStart);
       expect(onListenEnd, greaterThan(onListenStart));
       final onListenBody = iosPlugin.substring(onListenStart, onListenEnd);
-      expect(onListenBody, contains('self.eventSink = events'));
-      expect(onListenBody, contains('events(initialLink!)'));
+      expect(onListenBody, contains('plugin.addListener(self, sink: events)'));
+
+      final registrationStart = iosPlugin.indexOf('func addListener(');
+      expect(registrationStart, greaterThan(-1));
+      final registrationEnd = iosPlugin.indexOf(
+        'func removeListener(',
+        registrationStart,
+      );
+      expect(registrationEnd, greaterThan(registrationStart));
+      final registration = iosPlugin.substring(
+        registrationStart,
+        registrationEnd,
+      );
+      final listenerAdded = registration.indexOf(
+        'listeners.append(Listener(handler: handler, sink: sink))',
+      );
+      final queuedLinks = registration.indexOf(
+        'for link in launchLinks + handler.pendingLinks',
+      );
+      final backlogDelivered = registration.indexOf('sink(link)');
+      expect(listenerAdded, greaterThan(-1));
+      expect(queuedLinks, greaterThan(listenerAdded));
+      expect(backlogDelivered, greaterThan(queuedLinks));
+      expect(iosPlugin, contains('launchLinks.append(link)'));
+      expect(iosPlugin, contains('handler.pendingLinks.append(link)'));
     },
   );
 
