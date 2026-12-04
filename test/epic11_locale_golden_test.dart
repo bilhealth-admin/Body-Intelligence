@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'visual_closure/indic_evidence_font.dart';
+
 void main() {
   for (final locale in AppLocalizations.supportedLocales) {
     final tag = BilLocalePolicy.canonicalTag(locale);
@@ -13,6 +15,26 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+      final family = indicEvidenceFamily(locale.languageCode);
+      if (family != null) {
+        final copy = AppLocalizations(locale);
+        await tester.runAsync(
+          () => loadIndicEvidenceFont(
+            locale.languageCode,
+            displayedText: [
+              for (final key in ['settings', 'welcome_back', 'empty_state', 'save'])
+                copy.get(key),
+            ],
+          ),
+        );
+      }
+      final baseTheme = ThemeData.light(useMaterial3: true);
+      final evidenceTheme = family == null
+          ? baseTheme
+          : baseTheme.copyWith(
+              textTheme: baseTheme.textTheme.apply(fontFamily: family),
+              primaryTextTheme: baseTheme.primaryTextTheme.apply(fontFamily: family),
+            );
       await tester.pumpWidget(
         MaterialApp(
           locale: locale,
@@ -23,7 +45,7 @@ void main() {
             GlobalWidgetsLocalizations.delegate,
             GlobalCupertinoLocalizations.delegate,
           ],
-          theme: ThemeData.light(useMaterial3: true),
+          theme: evidenceTheme,
           home: Builder(
             builder: (context) => RepaintBoundary(
               key: const Key('epic11-locale-golden'),
