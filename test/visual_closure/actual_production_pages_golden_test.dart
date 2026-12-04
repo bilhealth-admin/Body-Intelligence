@@ -2134,6 +2134,23 @@ void main() {
     });
   }
 
+  void expectAccessibleSleepDatePicker(WidgetTester tester) {
+    final datePicker = find.byKey(const Key('sleep-record-date'));
+    expect(datePicker, findsOneWidget);
+    expect(find.byTooltip('Choose sleep date'), findsOneWidget);
+    final button = tester.widget<IconButton>(datePicker);
+    expect(button.onPressed, isNotNull);
+    expect(datePicker.hitTestable(), findsOneWidget);
+    expect(
+      button.icon,
+      isA<Icon>().having(
+        (icon) => icon.icon,
+        'date selection icon',
+        Icons.calendar_today_outlined,
+      ),
+    );
+  }
+
   testWidgets('sleep production page capture', (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     await SharedPreferences.getInstance();
@@ -2142,6 +2159,7 @@ void main() {
       page: const SleepTrackerPage(),
       name: 'sleep_phone',
       interact: (tester) async {
+        expectAccessibleSleepDatePicker(tester);
         expect(
           tester
               .widget<SwitchListTile>(
@@ -2173,6 +2191,7 @@ void main() {
             .write(DailyLogsCompanion(updatedAt: Value(_visualNow)));
       },
       interact: (tester) async {
+        expectAccessibleSleepDatePicker(tester);
         expect(find.textContaining('Recorded today: 7.5 h'), findsOneWidget);
         expect(
           tester
@@ -2206,6 +2225,7 @@ void main() {
         }
       },
       interact: (tester) async {
+        expectAccessibleSleepDatePicker(tester);
         await tester.tap(find.text('Insights'));
         await tester.pumpAndSettle();
 

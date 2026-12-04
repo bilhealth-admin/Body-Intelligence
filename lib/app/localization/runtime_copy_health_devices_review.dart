@@ -9,6 +9,8 @@ abstract final class HealthDevicesReviewCopy {
     'Distance',
     'bpm',
     'Fitness readings',
+    'Last reading',
+    'No reading received',
   ];
   static const rows = <String, List<String>>{
     'en': sources,
@@ -19,6 +21,8 @@ abstract final class HealthDevicesReviewCopy {
       'المسافة',
       'نبضة/د',
       'قراءات اللياقة',
+      'آخر قياس',
+      'لم يصل أي قياس',
     ],
     'fr': [
       'Synchronisation…',
@@ -27,6 +31,8 @@ abstract final class HealthDevicesReviewCopy {
       'Distance',
       'bpm',
       'Mesures de forme physique',
+      'Dernière mesure',
+      'Aucune mesure reçue',
     ],
     'es': [
       'Sincronizando…',
@@ -35,6 +41,8 @@ abstract final class HealthDevicesReviewCopy {
       'Distancia',
       'lat/min',
       'Mediciones de actividad física',
+      'Última medición',
+      'No se ha recibido ninguna medición',
     ],
     'tr': [
       'Eşitleniyor…',
@@ -43,6 +51,8 @@ abstract final class HealthDevicesReviewCopy {
       'Mesafe',
       'atım/dk',
       'Fitness ölçümleri',
+      'Son ölçüm',
+      'Henüz ölçüm alınmadı',
     ],
     'de': [
       'Synchronisierung…',
@@ -51,6 +61,8 @@ abstract final class HealthDevicesReviewCopy {
       'Entfernung',
       'S/min',
       'Fitnessmesswerte',
+      'Letzter Messwert',
+      'Kein Messwert empfangen',
     ],
     'it': [
       'Sincronizzazione…',
@@ -59,6 +71,8 @@ abstract final class HealthDevicesReviewCopy {
       'Distanza',
       'bpm',
       'Misurazioni fitness',
+      'Ultima misurazione',
+      'Nessuna misurazione ricevuta',
     ],
     'pt-BR': [
       'Sincronizando…',
@@ -67,6 +81,8 @@ abstract final class HealthDevicesReviewCopy {
       'Distância',
       'bpm',
       'Medições de atividade física',
+      'Última medição',
+      'Nenhuma medição recebida',
     ],
     'pt-PT': [
       'A sincronizar…',
@@ -75,6 +91,8 @@ abstract final class HealthDevicesReviewCopy {
       'Distância',
       'bpm',
       'Medições de atividade física',
+      'Última medição',
+      'Não foi recebida nenhuma medição',
     ],
     'ur': [
       'ہم وقت ہو رہا ہے…',
@@ -83,6 +101,8 @@ abstract final class HealthDevicesReviewCopy {
       'فاصلہ',
       'دھڑکن/منٹ',
       'فٹنس پیمائشیں',
+      'آخری پیمائش',
+      'کوئی پیمائش موصول نہیں ہوئی',
     ],
     'fa': [
       'در حال همگام‌سازی…',
@@ -91,6 +111,8 @@ abstract final class HealthDevicesReviewCopy {
       'مسافت',
       'ضربان/دقیقه',
       'اندازه‌گیری‌های تناسب اندام',
+      'آخرین اندازه‌گیری',
+      'هنوز هیچ اندازه‌گیری دریافت نشده است',
     ],
     'hi': [
       'सिंक हो रहा है…',
@@ -99,6 +121,8 @@ abstract final class HealthDevicesReviewCopy {
       'दूरी',
       'धड़कन/मिनट',
       'फ़िटनेस माप',
+      'पिछली रीडिंग',
+      'कोई रीडिंग नहीं मिली',
     ],
     'id': [
       'Menyinkronkan…',
@@ -107,6 +131,8 @@ abstract final class HealthDevicesReviewCopy {
       'Jarak',
       'denyut/mnt',
       'Pengukuran kebugaran',
+      'Pengukuran terakhir',
+      'Belum ada pengukuran yang diterima',
     ],
     'ms': [
       'Menyegerakkan…',
@@ -115,11 +141,49 @@ abstract final class HealthDevicesReviewCopy {
       'Jarak',
       'denyutan/min',
       'Bacaan kecergasan',
+      'Bacaan terakhir',
+      'Tiada bacaan diterima',
     ],
-    'ja': ['同期中…', '接続状態', '心拍変動', '距離', '拍/分', 'フィットネス測定値'],
-    'ko': ['동기화 중…', '연결 상태', '심박 변이도', '거리', '회/분', '피트니스 측정값'],
-    'zh-Hans': ['正在同步…', '连接状态', '心率变异性', '距离', '次/分', '健身测量数据'],
-    'zh-Hant': ['正在同步…', '連線狀態', '心率變異性', '距離', '次/分', '健身測量資料'],
+    'ja': [
+      '同期中…',
+      '接続状態',
+      '心拍変動',
+      '距離',
+      '拍/分',
+      'フィットネス測定値',
+      '最新の測定値',
+      '測定値はまだ受信していません',
+    ],
+    'ko': [
+      '동기화 중…',
+      '연결 상태',
+      '심박 변이도',
+      '거리',
+      '회/분',
+      '피트니스 측정값',
+      '최근 측정값',
+      '수신된 측정값 없음',
+    ],
+    'zh-Hans': [
+      '正在同步…',
+      '连接状态',
+      '心率变异性',
+      '距离',
+      '次/分',
+      '健身测量数据',
+      '最近一次测量',
+      '尚未收到测量数据',
+    ],
+    'zh-Hant': [
+      '正在同步…',
+      '連線狀態',
+      '心率變異性',
+      '距離',
+      '次/分',
+      '健身測量資料',
+      '最近一次測量',
+      '尚未收到測量資料',
+    ],
     'ru': [
       'Синхронизация…',
       'Состояние подключения',
@@ -127,6 +191,8 @@ abstract final class HealthDevicesReviewCopy {
       'Расстояние',
       'уд/мин',
       'Показатели активности',
+      'Последнее измерение',
+      'Измерения не получены',
     ],
     'bn': [
       'সিঙ্ক হচ্ছে…',
@@ -135,6 +201,8 @@ abstract final class HealthDevicesReviewCopy {
       'দূরত্ব',
       'স্পন্দন/মিনিট',
       'ফিটনেস পরিমাপ',
+      'সর্বশেষ পরিমাপ',
+      'কোনো পরিমাপ পাওয়া যায়নি',
     ],
     'vi': [
       'Đang đồng bộ…',
@@ -143,6 +211,8 @@ abstract final class HealthDevicesReviewCopy {
       'Quãng đường',
       'nhịp/phút',
       'Chỉ số thể chất',
+      'Số đo gần nhất',
+      'Chưa nhận được số đo nào',
     ],
     'th': [
       'กำลังซิงค์…',
@@ -151,6 +221,8 @@ abstract final class HealthDevicesReviewCopy {
       'ระยะทาง',
       'ครั้ง/นาที',
       'ค่าการออกกำลังกาย',
+      'ค่าที่วัดล่าสุด',
+      'ยังไม่ได้รับค่าการวัด',
     ],
     'pl': [
       'Synchronizowanie…',
@@ -159,6 +231,8 @@ abstract final class HealthDevicesReviewCopy {
       'Dystans',
       'ud/min',
       'Pomiary aktywności',
+      'Ostatni pomiar',
+      'Nie odebrano żadnego pomiaru',
     ],
     'nl': [
       'Synchroniseren…',
@@ -167,6 +241,8 @@ abstract final class HealthDevicesReviewCopy {
       'Afstand',
       'sl/min',
       'Fitnessmetingen',
+      'Laatste meting',
+      'Geen meting ontvangen',
     ],
     'uk': [
       'Синхронізація…',
@@ -175,6 +251,8 @@ abstract final class HealthDevicesReviewCopy {
       'Відстань',
       'уд/хв',
       'Показники активності',
+      'Останнє вимірювання',
+      'Жодного вимірювання не отримано',
     ],
   };
   static String? resolve(String source, String tag) {

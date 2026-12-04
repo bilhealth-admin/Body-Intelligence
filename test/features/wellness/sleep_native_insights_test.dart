@@ -316,6 +316,18 @@ void main() {
         expect(find.text('5h 0m'), findsNothing);
         expect(find.text('6h 0m'), findsNothing);
         await tester.pumpAndSettle();
+        expect(find.text('Reopen Sleep from this account.'), findsOneWidget);
+        expect(find.byKey(const Key('sleep-insights-tab')), findsNothing);
+        expect(
+          tester
+              .widget<IconButton>(find.byKey(const Key('sleep-record-date')))
+              .onPressed,
+          isNull,
+        );
+
+        await tester.pumpWidget(const SizedBox());
+        await f.mount();
+        await f.insights();
         await f.emptyTrend();
         expect(find.text('5h 0m'), findsNothing);
         expect(find.text('6h 0m'), findsNothing);
@@ -323,6 +335,17 @@ void main() {
         await f.synchronize();
         expect(f.calls, isNot(contains('readLatestSignals')));
         expect(f.calls, isNot(contains('readChanges')));
+
+        await tester.runAsync(
+          () => f.container
+              .read(dailyLogRepositoryProvider)
+              .updateSleepHours(date: f.lastEnd, sleepHours: 8),
+        );
+        await tester.pumpAndSettle();
+        await f.summary('1 recorded nights · 8.0 h average');
+        await f.showInsightText('8h 0m', delta: -200);
+        expect(find.text('5h 0m'), findsNothing);
+        expect(find.text('6h 0m'), findsNothing);
       } finally {
         await tester.pumpWidget(const SizedBox());
         await tester.pump(Duration.zero);

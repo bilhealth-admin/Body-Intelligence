@@ -1,14 +1,18 @@
 part of 'account_deletion_page.dart';
 
 class _AccountDeletionCopy {
-  const _AccountDeletionCopy(this.values, this.platform);
+  const _AccountDeletionCopy(
+    this.values,
+    this.platform, {
+    this.confirmationWord = 'DELETE',
+  );
   final TargetPlatform platform;
   final Map<String, String> values;
   String get title => values['title']!;
   String get heading => values['heading']!;
   String get body => values['body']!;
   String get confirmationLabel => values['confirmationLabel']!;
-  String get confirmationWord => values['confirmationWord'] ?? 'DELETE';
+  final String confirmationWord;
 
   bool confirms(String input) {
     final word = input.trim().toUpperCase();
@@ -55,7 +59,13 @@ class _AccountDeletionCopy {
     final platform = Theme.of(context).platform;
     final code = BilLocalePolicy.canonicalTag(Localizations.localeOf(context));
     final authored = _catalog[code];
-    if (authored != null) return _AccountDeletionCopy(authored, platform);
+    if (authored != null) {
+      return _AccountDeletionCopy(
+        authored,
+        platform,
+        confirmationWord: code == 'ar' ? 'حذف' : 'DELETE',
+      );
+    }
     final english = _catalog['en']!;
     return _AccountDeletionCopy({
       for (final entry in english.entries)
@@ -374,7 +384,6 @@ class _AccountDeletionCopy {
       'pendingTimingNotice':
           'إذا تعذرت المعالجة الفورية، يعيد BIL محاولة الحذف المجدول خلال 15 دقيقة. احتفظ بالمرجع حتى اكتمال الحذف.',
       'confirmationLabel': 'اكتب «حذف» للتأكيد',
-      'confirmationWord': 'حذف',
       'submit': 'طلب الحذف',
       'signInRequired': 'سجّل الدخول إلى الحساب الذي تريد حذفه ثم حاول مجددًا.',
       'confirmationRequired': 'اكتب «حذف» تمامًا للمتابعة.',

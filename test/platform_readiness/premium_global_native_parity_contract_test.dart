@@ -180,7 +180,22 @@ void main() {
     expect(onboarding, contains("actionLabel: t('Review permission')"));
     expect(onboarding, contains('requestPermission()'));
     expect(deletion, contains("'bil_request_account_deletion'"));
-    expect(deletion, contains("toUpperCase() != 'DELETE'"));
+    final deletionCopy = File(
+      'lib/features/settings/account_deletion_copy.dart',
+    ).readAsStringSync();
+    final confirmation = deletion.indexOf(
+      'if (!copy.confirms(_confirmation.text))',
+    );
+    expect(confirmation, greaterThanOrEqualTo(0));
+    expect(
+      confirmation,
+      lessThan(deletion.indexOf("'bil_request_account_deletion'")),
+    );
+    expect(deletionCopy, contains('input.trim().toUpperCase()'));
+    expect(
+      deletionCopy,
+      contains("word == confirmationWord || word == 'DELETE'"),
+    );
     expect(deletion, contains('apps.apple.com/account/subscriptions'));
     expect(deletion, contains('play.google.com/store/account/subscriptions'));
     expect(deletion, contains('invalidateMatchingLocalSession'));

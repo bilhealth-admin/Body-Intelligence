@@ -1,6 +1,6 @@
 part of 'wellness_tools_pages.dart';
 
-extension _SleepTrackerScheduleCard on _SleepTrackerPageState {
+extension _SleepTrackerSchedule on _SleepTrackerPageState {
   Widget _sleepScheduleCard() {
     final material = MaterialLocalizations.of(context);
     final scheduleLabels = bilSleepScheduleLabels(
@@ -150,6 +150,162 @@ extension _SleepTrackerScheduleCard on _SleepTrackerPageState {
         ],
       ),
     );
+  }
+
+  Future<void> _loadSleepSchedule() async {
+    final value = await sleepScheduleStore.load();
+    if (!mounted) return;
+    _updateState(() {
+      sleepSchedule = value;
+      scheduleLoading = false;
+    });
+  }
+
+  Future<void> _setSleepScheduleEnabled(bool enabled) async {
+    if (scheduleLoading || scheduleSaving || enabled == sleepSchedule.enabled) {
+      return;
+    }
+    await _saveSleepSchedule(sleepSchedule.copyWith(enabled: enabled));
+  }
+
+  Future<void> _chooseSleepTime({required bool wake}) async {
+    final initial = TimeOfDay(
+      hour: wake ? sleepSchedule.wakeHour : sleepSchedule.bedHour,
+      minute: wake ? sleepSchedule.wakeMinute : sleepSchedule.bedMinute,
+    );
+    final selected = await showTimePicker(
+      context: context,
+      initialTime: initial,
+    );
+    if (selected == null || !mounted) return;
+    await _saveSleepSchedule(
+      wake
+          ? sleepSchedule.copyWith(
+              wakeHour: selected.hour,
+              wakeMinute: selected.minute,
+            )
+          : sleepSchedule.copyWith(
+              bedHour: selected.hour,
+              bedMinute: selected.minute,
+            ),
+    );
+  }
+
+  Future<void> _saveSleepSchedule(SleepSchedule value) async {
+    if (scheduleLoading || scheduleSaving) return;
+    // A legacy goal may need correction before enabling, never before opting
+    // out. Preserve the user's stored clock/goal values when cancelling.
+    final issue = value.enabled ? value.issue : null;
+    if (issue != null) {
+      _updateState(
+        () => scheduleError = switch (issue) {
+          SleepScheduleIssue.goalExceedsWindow => tr(
+            'The scheduled window must be at least as long as the sleep goal. Adjust bedtime, wake time, or the goal.',
+            'يجب ألا تقل نافذة النوم المجدولة عن هدف النوم. عدّل وقت النوم أو الاستيقاظ أو الهدف.',
+          ),
+          SleepScheduleIssue.emptyWindow => tr(
+            'Bedtime and wake time cannot be the same.',
+            'لا يمكن أن يتطابق وقت النوم ووقت الاستيقاظ.',
+          ),
+          SleepScheduleIssue.invalidGoal => tr(
+            'Choose an adult sleep goal from 7 to 12 hours.',
+            'اختر هدف نوم للبالغين من 7 إلى 12 ساعة.',
+          ),
+          SleepScheduleIssue.invalidClock ||
+          SleepScheduleIssue.invalidWindDown => tr(
+            'Check the schedule values and try again.',
+            'راجع قيم الجدول وحاول مجددًا.',
+          ),
+        },
+      );
+      return;
+    }
+    final languageCode = Localizations.localeOf(context).languageCode;
+    final notifications = ref.read(fastingNotificationServiceProvider);
+    final previous = sleepSchedule;
+    Future<void> applyNotifications(SleepSchedule schedule) async {
+      if (schedule.enabled) {
+        await notifications.scheduleSleepSchedule(
+          bedHour: schedule.bedHour,
+          bedMinute: schedule.bedMinute,
+          wakeHour: schedule.wakeHour,
+          wakeMinute: schedule.wakeMinute,
+          windDownMinutes: schedule.windDownMinutes,
+          languageCode: languageCode,
+        );
+      } else {
+        await notifications.cancelSleepSchedule();
+      }
+    }
+
+    _updateState(() {
+      scheduleError = null;
+      scheduleSaving = true;
+      // Acknowledge the gesture immediately; the disabled switch stays in
+      // this pending position until the single permission/save attempt ends.
+      pendingScheduleEnabled = value.enabled;
+    });
+    var notificationChangeAttempted = false;
+    try {
+      if (value.enabled && !previous.enabled) {
+        final allowed = await notifications.requestPermission();
+        if (!mounted) return;
+        if (!allowed) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                tr(
+                  'Notification permission is off. You can enable it in phone settings.',
+                  'إذن الإشعارات متوقف. يمكنك تفعيله من إعدادات الهاتف.',
+                ),
+              ),
+              action: SnackBarAction(
+                label: tr('Settings', 'الإعدادات'),
+                onPressed: notifications.openSystemSettings,
+              ),
+            ),
+          );
+          return;
+        }
+      }
+      notificationChangeAttempted = true;
+      await applyNotifications(value);
+      // Do not persist success before the native operation succeeds. A failed
+      // schedule/cancellation must not disagree with the switch after reopen.
+      await sleepScheduleStore.save(value);
+      if (!mounted) return;
+      _updateState(() {
+        sleepSchedule = value;
+        scheduleError = null;
+      });
+    } on Object {
+      if (notificationChangeAttempted) {
+        try {
+          await applyNotifications(previous);
+        } on Object {
+          // Keep the last persisted preference and report the failed update
+          // below, including when native rollback cannot complete.
+        }
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(
+              'The notification preference could not be saved.',
+              'تعذر حفظ تفضيل الإشعار.',
+            ),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        _updateState(() {
+          pendingScheduleEnabled = null;
+          scheduleSaving = false;
+        });
+      }
+    }
   }
 }
 
