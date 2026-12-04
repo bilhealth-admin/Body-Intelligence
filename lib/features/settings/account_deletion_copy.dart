@@ -5,7 +5,7 @@ class _AccountDeletionCopy {
     this.values,
     this.platform, {
     this.confirmationWord = 'DELETE',
-  );
+  });
   final TargetPlatform platform;
   final Map<String, String> values;
   String get title => values['title']!;

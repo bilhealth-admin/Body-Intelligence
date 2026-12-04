@@ -8,6 +8,7 @@ import 'package:body_intelligence_log/data/database/database_provider.dart';
 import 'package:body_intelligence_log/data/repositories/daily_log_repository.dart';
 import 'package:body_intelligence_log/features/connected_health/connected_health_copy.dart';
 import 'package:body_intelligence_log/features/connected_health/providers/connected_health_provider.dart';
+import 'package:body_intelligence_log/features/daily_log/providers/daily_log_provider.dart';
 import 'package:body_intelligence_log/features/global_platform/persistence/owner_scoped_health_store.dart';
 import 'package:body_intelligence_log/features/global_platform/runtime/global_product_composition_root.dart';
 import 'package:body_intelligence_log/features/wellness/presentation/wellness_tools_pages.dart';
