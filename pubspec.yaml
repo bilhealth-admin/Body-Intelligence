@@ -67,7 +67,8 @@ dependencies:
   qr: ^3.0.2
   file_selector: ^1.1.0
   image_picker: ^1.2.3
-  image: ^4.13.1
+  # Highest image version verified with the audited archive 4.0.9 fork.
+  image: 4.10.2
   camera: ^0.12.0+2
   camera_windows: ^0.3.1
   flutter_local_notifications: ^23.0.4

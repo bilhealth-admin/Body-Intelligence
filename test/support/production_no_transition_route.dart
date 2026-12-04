@@ -12,7 +12,11 @@ NoTransitionPage<dynamic> expectProductionNoTransitionRoute(
   final matches = configuration.findMatch(Uri.parse(path));
   expect(matches.isError, isFalse, reason: path);
   final match = matches.lastOrNull!;
-  final state = match.buildState(configuration, matches);
+  final state = match.buildState(
+    configuration,
+    matches,
+    metadata: matches.metadataFor(match),
+  );
   final context = tester.element(find.byKey(const Key('route-factory-host')));
   final page = match.route.pageBuilder!(context, state);
   expect(page, isA<NoTransitionPage<dynamic>>(), reason: path);

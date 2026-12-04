@@ -37,7 +37,11 @@ Widget _actualGatedDestination(BuildContext context, String location) {
   expect(matches.error, isNull, reason: location);
   expect(matches.matches, isNotEmpty, reason: location);
   final match = matches.last;
-  final state = match.buildState(configuration, matches);
+  final state = match.buildState(
+    configuration,
+    matches,
+    metadata: matches.metadataFor(match),
+  );
   expect(state.uri, Uri.parse(location));
   expect(match.route.builder, isNotNull);
   final built = match.route.builder!(context, state);

@@ -18,7 +18,12 @@ void main() {
 
     final configuration = AppRouter.router.configuration;
     final matches = configuration.findMatch(Uri.parse('/dashboard'));
-    final state = matches.lastOrNull!.buildState(configuration, matches);
+    final dashboardMatch = matches.lastOrNull!;
+    final state = dashboardMatch.buildState(
+      configuration,
+      matches,
+      metadata: matches.metadataFor(dashboardMatch),
+    );
     final context = tester.element(find.byKey(const Key('route-factory-host')));
     final shell = configuration.routes.whereType<ShellRoute>().single;
     final page = shell.pageBuilder!(context, state, const SizedBox());
