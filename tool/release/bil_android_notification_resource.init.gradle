@@ -23,7 +23,7 @@ gradle.projectsEvaluated {
     if (app == null) throw new GradleException('Missing BIL Android app')
     def loader = app.plugins.getPlugin('com.android.application').class.classLoader
     def agp = Class.forName('com.android.Version', true, loader).getField('ANDROID_GRADLE_PLUGIN_VERSION').get(null)
-    if (agp != '9.0.1') throw new GradleException('Unreviewed resource optimization graph: AGP ' + agp)
+    if (agp != '9.1.1') throw new GradleException('Unreviewed resource optimization graph: AGP ' + agp)
     def optimize = app.tasks.named('optimizeReleaseResources')
     app.tasks.register('bilPolicyNotificationResource') {
         dependsOn(optimize)
