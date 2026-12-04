@@ -1,15 +1,18 @@
 name: BIL39 Native Coach Presentation
 on:
-  push:
-    branches: [bil39/integration-20261025, codex/bil40-device-fixes-20261028, bil39/native-coach-ui-20261025, codex/bil41-android33-release-20261106, codex/bil43-android35-verified-20261108, codex/bil44-android36-verified-20261115, codex/bil45-android37-inactive-catalog-20261115, codex/bil46-android38-reviewer-fixes-20261116, codex/bil47-android39-subscription-stability-20261116, codex/bil48-android40-passive-reconciliation-20261117, codex/bil49-android41-native40-fixes-20261120]
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  BIL_SOURCE_SHA: e47abdf2ac6f07dcd6f764f77a392ad5c4eccef3
+  BIL_SOURCE_TREE: 2b4290f8027808a25d3d0e9aa7efd86b7920902c
+  BIL_LOCK_SHA256: d12853e463b77f6644568d0c6502131c36f50276b08fee5cf61d41856384ec88
 concurrency:
   group: bil39-coach-native-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   swiftui:
+    if: github.repository == 'bilhealth-admin/Body-Intelligence' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/bil-e47-native-coach-swiftui-20261204'
     name: Native SwiftUI Coach Markdown (${{ matrix.device }})
     runs-on: macos-15
     timeout-minutes: 35
@@ -20,12 +23,26 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: e47abdf2ac6f07dcd6f764f77a392ad5c4eccef3
           persist-credentials: false
+      - name: Bind exact upgraded application source and existing lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BIL_SOURCE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$BIL_SOURCE_TREE"
+          test "$(shasum -a 256 pubspec.lock | cut -d ' ' -f 1)" = "$BIL_LOCK_SHA256"
       - name: Install the application-pinned Flutter SDK for bridge type checking
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
-          flutter-version: 3.44.6
+          flutter-version: '3.50.1'
+          channel: stable
           cache: true
+      - name: Verify actual Flutter SDK and framework revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter --version --machine | python3 -c 'import json,sys; q=json.load(sys.stdin); assert (q["frameworkVersion"],q["dartSdkVersion"],q["frameworkRevision"])==("3.50.1","3.14.0","ae9b586f34a8443573f82ef57c3bf914a908cbf7")'
       - name: Type-check the actual SwiftUI platform bridge against Flutter and iOS
         shell: bash
         run: |
@@ -102,7 +119,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: bil39-coach-swiftui-${{ matrix.device }}-${{ github.sha }}
+          name: bil39-coach-swiftui-${{ matrix.device }}-${{ env.BIL_SOURCE_SHA }}
           path: |
             ${{ runner.temp }}/bil39-swiftui-${{ matrix.device }}/source.json
             ${{ runner.temp }}/bil39-swiftui-${{ matrix.device }}/xcodebuild.log
