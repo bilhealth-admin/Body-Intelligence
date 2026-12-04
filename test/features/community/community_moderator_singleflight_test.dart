@@ -113,11 +113,11 @@ void main() {
         password: 'synthetic-password',
       );
       expect(await repository.isCommunityModerator(), isFalse);
-      expect(
-        queries,
-        [_first, _second, _second],
-        reason: 'A new auth session must revalidate even for the same owner.',
-      );
+      expect(queries, [
+        _first,
+        _second,
+        _second,
+      ], reason: 'A new auth session must revalidate even for the same owner.');
       repository.invalidateCommunityModeratorStatus();
       final stale = Completer<bool>();
       pending = stale;

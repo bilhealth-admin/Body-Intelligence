@@ -54,256 +54,80 @@ void _registerPreferencesMatrix() {
           final label =
               '$language ${brightness.name} ${(scale * 100).round()}% '
               '${size.width.round()}x${size.height.round()}';
-          testWidgets(
-            'preferences release matrix $label',
-            (tester) async {
-              tester.view.physicalSize = size;
-              tester.view.devicePixelRatio = 1;
-              addTearDown(tester.view.reset);
-              final taskDirectory = Directory.systemTemp.createTempSync(
-                'bil-preferences-release-matrix-',
+          testWidgets('preferences release matrix $label', (tester) async {
+            tester.view.physicalSize = size;
+            tester.view.devicePixelRatio = 1;
+            addTearDown(tester.view.reset);
+            final taskDirectory = Directory.systemTemp.createTempSync(
+              'bil-preferences-release-matrix-',
+            );
+            addTearDown(() {
+              // This exact directory was created by this case, never a user
+              // workspace, home directory, or computed broad deletion target.
+              expect(
+                taskDirectory.parent.absolute.path,
+                Directory.systemTemp.absolute.path,
               );
-              addTearDown(() {
-                // This exact directory was created by this case, never a user
-                // workspace, home directory, or computed broad deletion target.
-                expect(
-                  taskDirectory.parent.absolute.path,
-                  Directory.systemTemp.absolute.path,
-                );
-                _deleteFixtureDirectory(taskDirectory);
-              });
-              final databaseFile = File(
-                '${taskDirectory.path}/preferences.sqlite',
-              );
-              final expectedSections = <String, bool>{};
-              var harness = await _PreferencesHarness.open(
+              _deleteFixtureDirectory(taskDirectory);
+            });
+            final databaseFile = File(
+              '${taskDirectory.path}/preferences.sqlite',
+            );
+            final expectedSections = <String, bool>{};
+            var harness = await _PreferencesHarness.open(
+              tester,
+              databaseFile: databaseFile,
+              language: language,
+              brightness: brightness,
+              scale: scale,
+              subscription: FreePlan.createState(),
+            );
+            try {
+              expect(DashboardSectionIds.all, hasLength(9));
+              _assertNoFrameworkErrors(tester, '$label initial');
+              _assertMeaning(tester, find.byType(DashboardPreferencesPage));
+              _assertTouchTarget(
                 tester,
-                databaseFile: databaseFile,
-                language: language,
-                brightness: brightness,
-                scale: scale,
-                subscription: FreePlan.createState(),
+                find.byKey(const Key('dashboard-preferences-done')),
               );
-              try {
-                expect(DashboardSectionIds.all, hasLength(9));
-                _assertNoFrameworkErrors(tester, '$label initial');
-                _assertMeaning(tester, find.byType(DashboardPreferencesPage));
-                _assertTouchTarget(
-                  tester,
-                  find.byKey(const Key('dashboard-preferences-done')),
+
+              // Match the actual editor order. The outer ListView lazily builds
+              // its custom-card group, so first discover it by forward gestures.
+              final sectionOrder = [
+                DashboardSectionIds.aiCoach,
+                ...DashboardSectionIds.all.where(
+                  (section) => section != DashboardSectionIds.aiCoach,
+                ),
+              ];
+              for (final section in sectionOrder) {
+                final tile = find.byKey(Key('dashboard-section-$section'));
+                await _reach(tester, tile, _pageScrollable());
+                _assertMeaning(tester, tile);
+                _assertTouchTarget(tester, tile);
+                final switchControl = find.descendant(
+                  of: tile,
+                  matching: find.byType(Switch),
                 );
-
-                // Match the actual editor order. The outer ListView lazily builds
-                // its custom-card group, so first discover it by forward gestures.
-                final sectionOrder = [
-                  DashboardSectionIds.aiCoach,
-                  ...DashboardSectionIds.all.where(
-                    (section) => section != DashboardSectionIds.aiCoach,
-                  ),
-                ];
-                for (final section in sectionOrder) {
-                  final tile = find.byKey(Key('dashboard-section-$section'));
-                  await _reach(tester, tile, _pageScrollable());
-                  _assertMeaning(tester, tile);
-                  _assertTouchTarget(tester, tile);
-                  final switchControl = find.descendant(
-                    of: tile,
-                    matching: find.byType(Switch),
-                  );
-                  // The framework intentionally shrink-wraps the inner switch;
-                  // the >=48px interactive/semantic target is the whole tile.
-                  expect(switchControl.hitTestable(), findsOneWidget);
-                  final before = tester.widget<SwitchListTile>(tile).value;
-                  final tileTap = tester.getCenter(tile);
-                  expect(
-                    tester.getRect(switchControl).contains(tileTap),
-                    isFalse,
-                  );
-                  await tester.tapAt(tileTap);
-                  await _settle(tester, '$label switch $section');
-                  expectedSections[section] = !before;
-                  expect(tester.widget<SwitchListTile>(tile).value, !before);
-                  expect(
-                    await _fixtureRunAsync(
-                      tester,
-                      () =>
-                          harness.preferences.get('dashboard.section.$section'),
-                    ),
-                    '${!before}',
-                    reason: 'Actual gesture must commit the SQLite preference',
-                  );
-                  expect(
-                    await _fixtureRunAsync(
-                      tester,
-                      () => harness.preferences.get('dashboard.preset'),
-                    ),
-                    'custom',
-                  );
-                }
-
-                await _tapFooter(tester);
-                expect(harness.path, '/dashboard');
+                // The framework intentionally shrink-wraps the inner switch;
+                // the >=48px interactive/semantic target is the whole tile.
+                expect(switchControl.hitTestable(), findsOneWidget);
+                final before = tester.widget<SwitchListTile>(tile).value;
+                final tileTap = tester.getCenter(tile);
                 expect(
-                  find.byKey(const Key('matrix-destination-dashboard')),
-                  findsOneWidget,
+                  tester.getRect(switchControl).contains(tileTap),
+                  isFalse,
                 );
-                await tester.tap(
-                  find.byKey(const Key('matrix-reopen-preferences')),
-                );
-                await _settle(tester, '$label route re-entry');
-                await _assertPersistedSections(tester, expectedSections);
-
-                final goals = find.byKey(
-                  const Key('dashboard-edit-nutrition-goals'),
-                );
-                await _reach(tester, goals, _pageScrollable());
-                _assertMeaning(tester, goals);
-                _assertTouchTarget(tester, goals);
-                await tester.tap(goals);
-                await _settle(tester, '$label goals navigation');
-                expect(harness.path, '/settings/nutrition-goals');
-                expect(
-                  find.byKey(const Key('matrix-destination-goals')),
-                  findsOneWidget,
-                );
-                _assertTouchTarget(tester, find.byType(BackButton));
-                await tester.tap(find.byType(BackButton));
-                await _settle(tester, '$label goals return');
-
-                final nutrients = find.byKey(
-                  const Key('dashboard-add-nutrient-goal-cards'),
-                );
-                await _reach(tester, nutrients, _pageScrollable());
-                _assertMeaning(tester, nutrients);
-                _assertTouchTarget(tester, nutrients);
-                if (scale == 1) {
-                  final tile = tester.widget<ListTile>(nutrients);
-                  expect(tile.leading, isNotNull);
-                  expect(tile.trailing, isNotNull);
-                }
-                await tester.tap(nutrients);
-                await _settle(tester, '$label Free preview');
-                expect(find.byType(BottomSheet), findsOneWidget);
-                expect(find.byType(CheckboxListTile), findsNothing);
-                _assertMeaning(tester, find.byType(BottomSheet));
-                final previewChips = find.descendant(
-                  of: find.byType(BottomSheet),
-                  matching: find.byType(Chip),
-                );
-                expect(previewChips, findsNWidgets(6));
-                // The stationary heading has its own accessibility viewport.
-                // Exercise the content viewport that actually contains chips.
-                final previewScrollable = find.ancestor(
-                  of: previewChips.first,
-                  matching: find.byWidgetPredicate(
-                    (widget) =>
-                        widget is Scrollable && widget.axis == Axis.vertical,
-                  ),
-                );
-                expect(previewScrollable, findsOneWidget);
-                for (var index = 0; index < 6; index++) {
-                  await _reach(
-                    tester,
-                    previewChips.at(index),
-                    previewScrollable,
-                  );
-                  _assertMeaning(tester, previewChips.at(index));
-                }
-                final continueButton = _sheetButton();
-                await _reach(tester, continueButton, previewScrollable);
-                _assertTouchTarget(tester, continueButton);
-                await tester.tap(continueButton);
-                await _settle(tester, '$label Free Plans route');
-                expect(harness.path, '/plans');
-                expect(
-                  find.byKey(const Key('matrix-destination-plans')),
-                  findsOneWidget,
-                );
+                await tester.tapAt(tileTap);
+                await _settle(tester, '$label switch $section');
+                expectedSections[section] = !before;
+                expect(tester.widget<SwitchListTile>(tile).value, !before);
                 expect(
                   await _fixtureRunAsync(
                     tester,
-                    () =>
-                        harness.preferences.get('dashboard.nutrientGoalCards'),
+                    () => harness.preferences.get('dashboard.section.$section'),
                   ),
-                  isNull,
-                );
-
-                await harness.close(tester);
-                harness = await _PreferencesHarness.open(
-                  tester,
-                  databaseFile: databaseFile,
-                  language: language,
-                  brightness: brightness,
-                  scale: scale,
-                  subscription: _verifiedPremiumFixture(),
-                );
-                await _assertPersistedSections(tester, expectedSections);
-                await _reach(tester, nutrients, _pageScrollable());
-                await tester.tap(nutrients);
-                await _settle(tester, '$label Premium chooser');
-                expect(harness.path, '/dashboard/preferences');
-                expect(find.byType(BottomSheet), findsOneWidget);
-                // The chooser body owns the nutrient checkboxes; its pinned
-                // heading has a separate accessibility viewport.
-                final firstChooserCheckbox = find.byKey(
-                  Key(
-                    'dashboard-nutrient-goal-${DashboardNutrientGoalIds.dashboardCards.first}',
-                  ),
-                );
-                expect(firstChooserCheckbox, findsOneWidget);
-                // Keep the body finder stable after a lazy checkbox scrolls
-                // offscreen or selection rebuilds the sheet.
-                final chooserList = find.descendant(
-                  of: find.byType(BottomSheet),
-                  matching: find.byWidgetPredicate(
-                    (widget) =>
-                        widget is ListView &&
-                        widget.scrollDirection == Axis.vertical,
-                  ),
-                );
-                expect(chooserList, findsOneWidget);
-                final chooserScrollable = find.descendant(
-                  of: chooserList,
-                  matching: find.byWidgetPredicate(
-                    (widget) =>
-                        widget is Scrollable && widget.axis == Axis.vertical,
-                  ),
-                );
-                expect(chooserScrollable, findsOneWidget);
-                for (final nutrient
-                    in DashboardNutrientGoalIds.dashboardCards) {
-                  final checkbox = find.byKey(
-                    Key('dashboard-nutrient-goal-$nutrient'),
-                  );
-                  await _reach(tester, checkbox, chooserScrollable);
-                  _assertMeaning(tester, checkbox);
-                  _assertTouchTarget(tester, checkbox);
-                  expect(
-                    tester.widget<CheckboxListTile>(checkbox).value,
-                    isFalse,
-                  );
-                  if (nutrient == 'fat' || nutrient == 'fiber') {
-                    await tester.tap(checkbox);
-                    await _settle(tester, '$label select $nutrient');
-                    expect(
-                      tester.widget<CheckboxListTile>(checkbox).value,
-                      isTrue,
-                    );
-                  }
-                }
-                _assertMeaning(tester, _sheetButton());
-                _assertTouchTarget(tester, _sheetButton());
-                await tester.tap(_sheetButton());
-                await _settle(tester, '$label Save cards');
-                expect(find.byType(BottomSheet), findsNothing);
-                expect(harness.path, '/dashboard/preferences');
-                expect(
-                  await _fixtureRunAsync(
-                    tester,
-                    () =>
-                        harness.preferences.get('dashboard.nutrientGoalCards'),
-                  ),
-                  'fat,fiber',
+                  '${!before}',
+                  reason: 'Actual gesture must commit the SQLite preference',
                 );
                 expect(
                   await _fixtureRunAsync(
@@ -312,64 +136,224 @@ void _registerPreferencesMatrix() {
                   ),
                   'custom',
                 );
-                await _tapFooter(tester);
-                expect(harness.path, '/dashboard');
-              } catch (error, stack) {
-                await _preserveFailureDuringCleanup(
-                  error,
-                  stack,
-                  () => harness.close(tester),
-                );
               }
-              await harness.close(tester);
 
-              final reopenedLease = _TrackedFixtureDatabase(databaseFile);
-              final reopenedDatabase = reopenedLease.database;
-              final reopenedCleanup = _FixtureCleanup();
-              Future<void> closeReopened() => reopenedCleanup.run(
-                () => _finishHost(
-                  tester,
-                  reopenedLease.close,
-                  'close reopened SQLite database',
+              await _tapFooter(tester);
+              expect(harness.path, '/dashboard');
+              expect(
+                find.byKey(const Key('matrix-destination-dashboard')),
+                findsOneWidget,
+              );
+              await tester.tap(
+                find.byKey(const Key('matrix-reopen-preferences')),
+              );
+              await _settle(tester, '$label route re-entry');
+              await _assertPersistedSections(tester, expectedSections);
+
+              final goals = find.byKey(
+                const Key('dashboard-edit-nutrition-goals'),
+              );
+              await _reach(tester, goals, _pageScrollable());
+              _assertMeaning(tester, goals);
+              _assertTouchTarget(tester, goals);
+              await tester.tap(goals);
+              await _settle(tester, '$label goals navigation');
+              expect(harness.path, '/settings/nutrition-goals');
+              expect(
+                find.byKey(const Key('matrix-destination-goals')),
+                findsOneWidget,
+              );
+              _assertTouchTarget(tester, find.byType(BackButton));
+              await tester.tap(find.byType(BackButton));
+              await _settle(tester, '$label goals return');
+
+              final nutrients = find.byKey(
+                const Key('dashboard-add-nutrient-goal-cards'),
+              );
+              await _reach(tester, nutrients, _pageScrollable());
+              _assertMeaning(tester, nutrients);
+              _assertTouchTarget(tester, nutrients);
+              if (scale == 1) {
+                final tile = tester.widget<ListTile>(nutrients);
+                expect(tile.leading, isNotNull);
+                expect(tile.trailing, isNotNull);
+              }
+              await tester.tap(nutrients);
+              await _settle(tester, '$label Free preview');
+              expect(find.byType(BottomSheet), findsOneWidget);
+              expect(find.byType(CheckboxListTile), findsNothing);
+              _assertMeaning(tester, find.byType(BottomSheet));
+              final previewChips = find.descendant(
+                of: find.byType(BottomSheet),
+                matching: find.byType(Chip),
+              );
+              expect(previewChips, findsNWidgets(6));
+              // The stationary heading has its own accessibility viewport.
+              // Exercise the content viewport that actually contains chips.
+              final previewScrollable = find.ancestor(
+                of: previewChips.first,
+                matching: find.byWidgetPredicate(
+                  (widget) =>
+                      widget is Scrollable && widget.axis == Axis.vertical,
                 ),
               );
-              addTearDown(closeReopened);
-              try {
-                final readback = PreferencesRepository(reopenedDatabase);
-                for (final entry in expectedSections.entries) {
+              expect(previewScrollable, findsOneWidget);
+              for (var index = 0; index < 6; index++) {
+                await _reach(tester, previewChips.at(index), previewScrollable);
+                _assertMeaning(tester, previewChips.at(index));
+              }
+              final continueButton = _sheetButton();
+              await _reach(tester, continueButton, previewScrollable);
+              _assertTouchTarget(tester, continueButton);
+              await tester.tap(continueButton);
+              await _settle(tester, '$label Free Plans route');
+              expect(harness.path, '/plans');
+              expect(
+                find.byKey(const Key('matrix-destination-plans')),
+                findsOneWidget,
+              );
+              expect(
+                await _fixtureRunAsync(
+                  tester,
+                  () => harness.preferences.get('dashboard.nutrientGoalCards'),
+                ),
+                isNull,
+              );
+
+              await harness.close(tester);
+              harness = await _PreferencesHarness.open(
+                tester,
+                databaseFile: databaseFile,
+                language: language,
+                brightness: brightness,
+                scale: scale,
+                subscription: _verifiedPremiumFixture(),
+              );
+              await _assertPersistedSections(tester, expectedSections);
+              await _reach(tester, nutrients, _pageScrollable());
+              await tester.tap(nutrients);
+              await _settle(tester, '$label Premium chooser');
+              expect(harness.path, '/dashboard/preferences');
+              expect(find.byType(BottomSheet), findsOneWidget);
+              // The chooser body owns the nutrient checkboxes; its pinned
+              // heading has a separate accessibility viewport.
+              final firstChooserCheckbox = find.byKey(
+                Key(
+                  'dashboard-nutrient-goal-${DashboardNutrientGoalIds.dashboardCards.first}',
+                ),
+              );
+              expect(firstChooserCheckbox, findsOneWidget);
+              // Keep the body finder stable after a lazy checkbox scrolls
+              // offscreen or selection rebuilds the sheet.
+              final chooserList = find.descendant(
+                of: find.byType(BottomSheet),
+                matching: find.byWidgetPredicate(
+                  (widget) =>
+                      widget is ListView &&
+                      widget.scrollDirection == Axis.vertical,
+                ),
+              );
+              expect(chooserList, findsOneWidget);
+              final chooserScrollable = find.descendant(
+                of: chooserList,
+                matching: find.byWidgetPredicate(
+                  (widget) =>
+                      widget is Scrollable && widget.axis == Axis.vertical,
+                ),
+              );
+              expect(chooserScrollable, findsOneWidget);
+              for (final nutrient in DashboardNutrientGoalIds.dashboardCards) {
+                final checkbox = find.byKey(
+                  Key('dashboard-nutrient-goal-$nutrient'),
+                );
+                await _reach(tester, checkbox, chooserScrollable);
+                _assertMeaning(tester, checkbox);
+                _assertTouchTarget(tester, checkbox);
+                expect(
+                  tester.widget<CheckboxListTile>(checkbox).value,
+                  isFalse,
+                );
+                if (nutrient == 'fat' || nutrient == 'fiber') {
+                  await tester.tap(checkbox);
+                  await _settle(tester, '$label select $nutrient');
                   expect(
-                    await _fixtureRunAsync(
-                      tester,
-                      () => readback.get('dashboard.section.${entry.key}'),
-                    ),
-                    '${entry.value}',
+                    tester.widget<CheckboxListTile>(checkbox).value,
+                    isTrue,
                   );
                 }
+              }
+              _assertMeaning(tester, _sheetButton());
+              _assertTouchTarget(tester, _sheetButton());
+              await tester.tap(_sheetButton());
+              await _settle(tester, '$label Save cards');
+              expect(find.byType(BottomSheet), findsNothing);
+              expect(harness.path, '/dashboard/preferences');
+              expect(
+                await _fixtureRunAsync(
+                  tester,
+                  () => harness.preferences.get('dashboard.nutrientGoalCards'),
+                ),
+                'fat,fiber',
+              );
+              expect(
+                await _fixtureRunAsync(
+                  tester,
+                  () => harness.preferences.get('dashboard.preset'),
+                ),
+                'custom',
+              );
+              await _tapFooter(tester);
+              expect(harness.path, '/dashboard');
+            } catch (error, stack) {
+              await _preserveFailureDuringCleanup(
+                error,
+                stack,
+                () => harness.close(tester),
+              );
+            }
+            await harness.close(tester);
+
+            final reopenedLease = _TrackedFixtureDatabase(databaseFile);
+            final reopenedDatabase = reopenedLease.database;
+            final reopenedCleanup = _FixtureCleanup();
+            Future<void> closeReopened() => reopenedCleanup.run(
+              () => _finishHost(
+                tester,
+                reopenedLease.close,
+                'close reopened SQLite database',
+              ),
+            );
+            addTearDown(closeReopened);
+            try {
+              final readback = PreferencesRepository(reopenedDatabase);
+              for (final entry in expectedSections.entries) {
                 expect(
                   await _fixtureRunAsync(
                     tester,
-                    () => readback.get('dashboard.nutrientGoalCards'),
+                    () => readback.get('dashboard.section.${entry.key}'),
                   ),
-                  'fat,fiber',
-                );
-                expect(
-                  await _fixtureRunAsync(
-                    tester,
-                    () => readback.get('dashboard.preset'),
-                  ),
-                  'custom',
-                );
-              } catch (error, stack) {
-                await _preserveFailureDuringCleanup(
-                  error,
-                  stack,
-                  closeReopened,
+                  '${entry.value}',
                 );
               }
-              await closeReopened();
-            },
-            timeout: const Timeout(Duration(seconds: 30)),
-          );
+              expect(
+                await _fixtureRunAsync(
+                  tester,
+                  () => readback.get('dashboard.nutrientGoalCards'),
+                ),
+                'fat,fiber',
+              );
+              expect(
+                await _fixtureRunAsync(
+                  tester,
+                  () => readback.get('dashboard.preset'),
+                ),
+                'custom',
+              );
+            } catch (error, stack) {
+              await _preserveFailureDuringCleanup(error, stack, closeReopened);
+            }
+            await closeReopened();
+          }, timeout: const Timeout(Duration(seconds: 30)));
         }
       }
     }

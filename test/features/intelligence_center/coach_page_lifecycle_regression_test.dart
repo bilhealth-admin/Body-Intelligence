@@ -1063,119 +1063,115 @@ void registerCoachRevealViewportCases() {
     timeout: const Timeout(Duration(seconds: 60)),
   );
 
-  testWidgets(
-    'capture actual Coach reply preview from Flutter',
-    (tester) async {
-      final database = AppDatabase.forTesting(NativeDatabase.memory());
-      final gateway = _HeldGateway();
-      try {
-        await _mount(
-          tester,
-          database: database,
-          gateway: gateway,
-          gate: true,
-          arabic: true,
-          evidenceFonts: true,
-          size: const Size(390, 844),
+  testWidgets('capture actual Coach reply preview from Flutter', (
+    tester,
+  ) async {
+    final database = AppDatabase.forTesting(NativeDatabase.memory());
+    final gateway = _HeldGateway();
+    try {
+      await _mount(
+        tester,
+        database: database,
+        gateway: gateway,
+        gate: true,
+        arabic: true,
+        evidenceFonts: true,
+        size: const Size(390, 844),
+      );
+      Future<void> savePreview(String filename) async {
+        if (Platform.environment['BIL_CAPTURE_COACH_RELEASE'] == '0') return;
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(const ValueKey('coach-screen-capture-root')),
         );
-        Future<void> savePreview(String filename) async {
-          if (Platform.environment['BIL_CAPTURE_COACH_RELEASE'] == '0') return;
-          final boundary = tester.renderObject<RenderRepaintBoundary>(
-            find.byKey(const ValueKey('coach-screen-capture-root')),
-          );
-          await tester.runAsync(() async {
-            final image = await boundary.toImage(pixelRatio: 2);
-            try {
-              final png = await image.toByteData(
-                format: ui.ImageByteFormat.png,
-              );
-              const outputDirectory = 'build/coach-reply-preview';
-              final directory = Directory(outputDirectory);
-              await directory.create(recursive: true);
-              final file = File('${directory.path}/$filename');
-              await file.writeAsBytes(png!.buffer.asUint8List());
-              debugPrint('BIL_COACH_REPLY_PREVIEW ${file.absolute.path}');
-            } finally {
-              image.dispose();
-            }
-          });
-        }
-
-        final firstDayEvidenceIcon = tester.widget<Icon>(
-          find.byKey(const Key('ai-coach-day-one-guidance-evidence')),
-        );
-        expect(firstDayEvidenceIcon.icon, Icons.verified_rounded);
-        expect(firstDayEvidenceIcon.color, const Color(0xFF56C878));
-        await savePreview('coach-first-open-ar.png');
-        await _send(tester, gateway, question: 'كيف أراجع وجبتي؟');
-        const previewReply =
-            'سأراجع وجبتك المسجلة وأعرض السعرات والماكروز بوضوح. هذه معاينة اختبارية ولا تضيف طعامًا إلى سجلك.';
-        gateway.finish(text: previewReply);
-        final previewReplyFinder = find.byWidgetPredicate(
-          (widget) => widget is CoachMessageText && widget.text == previewReply,
-        );
-        for (
-          var frame = 0;
-          frame < 60 && previewReplyFinder.evaluate().isEmpty;
-          frame++
-        ) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
-          await tester.pump(const Duration(milliseconds: 16));
-        }
-        expect(previewReplyFinder, findsOneWidget);
-        final helpfulButton = find.byWidgetPredicate(
-          (widget) =>
-              widget is IconButton &&
-              widget.key.toString().contains('ai-coach-feedback-helpful-'),
-        );
-        final notHelpfulButton = find.byWidgetPredicate(
-          (widget) =>
-              widget is IconButton &&
-              widget.key.toString().contains('ai-coach-feedback-not-helpful-'),
-        );
-        final helpfulIcon =
-            tester.widget<IconButton>(helpfulButton).icon as AnimatedScale;
-        final notHelpfulIcon =
-            tester.widget<IconButton>(notHelpfulButton).icon as AnimatedScale;
-        expect((helpfulIcon.child as Text).data, '👍');
-        expect((notHelpfulIcon.child as Text).data, '👎');
-        final helpfulStyle = (helpfulIcon.child as Text).style!;
-        expect(helpfulStyle.fontFamily, 'Apple Color Emoji');
-        expect(
-          helpfulStyle.fontFamilyFallback,
-          containsAll(<String>[
-            'Segoe UI Emoji',
-            'Apple Color Emoji',
-            'Noto Color Emoji',
-          ]),
-        );
-        await tester.pump(const Duration(milliseconds: 360));
-        expect(tester.takeException(), isNull);
-        await savePreview('coach-reply-ar.png');
-      } finally {
-        for (final pending in gateway.replies) {
-          if (!pending.isCompleted) {
-            pending.complete(
-              LocalModelResult.answer(
-                LocalModelAnswer(
-                  text: 'Synthetic fixture cancelled.',
-                  action: null,
-                ),
-              ),
-            );
+        await tester.runAsync(() async {
+          final image = await boundary.toImage(pixelRatio: 2);
+          try {
+            final png = await image.toByteData(format: ui.ImageByteFormat.png);
+            const outputDirectory = 'build/coach-reply-preview';
+            final directory = Directory(outputDirectory);
+            await directory.create(recursive: true);
+            final file = File('${directory.path}/$filename');
+            await file.writeAsBytes(png!.buffer.asUint8List());
+            debugPrint('BIL_COACH_REPLY_PREVIEW ${file.absolute.path}');
+          } finally {
+            image.dispose();
           }
-        }
-        try {
-          await _unmount(tester);
-        } finally {
-          await tester.runAsync(database.close);
+        });
+      }
+
+      final firstDayEvidenceIcon = tester.widget<Icon>(
+        find.byKey(const Key('ai-coach-day-one-guidance-evidence')),
+      );
+      expect(firstDayEvidenceIcon.icon, Icons.verified_rounded);
+      expect(firstDayEvidenceIcon.color, const Color(0xFF56C878));
+      await savePreview('coach-first-open-ar.png');
+      await _send(tester, gateway, question: 'كيف أراجع وجبتي؟');
+      const previewReply =
+          'سأراجع وجبتك المسجلة وأعرض السعرات والماكروز بوضوح. هذه معاينة اختبارية ولا تضيف طعامًا إلى سجلك.';
+      gateway.finish(text: previewReply);
+      final previewReplyFinder = find.byWidgetPredicate(
+        (widget) => widget is CoachMessageText && widget.text == previewReply,
+      );
+      for (
+        var frame = 0;
+        frame < 60 && previewReplyFinder.evaluate().isEmpty;
+        frame++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(previewReplyFinder, findsOneWidget);
+      final helpfulButton = find.byWidgetPredicate(
+        (widget) =>
+            widget is IconButton &&
+            widget.key.toString().contains('ai-coach-feedback-helpful-'),
+      );
+      final notHelpfulButton = find.byWidgetPredicate(
+        (widget) =>
+            widget is IconButton &&
+            widget.key.toString().contains('ai-coach-feedback-not-helpful-'),
+      );
+      final helpfulIcon =
+          tester.widget<IconButton>(helpfulButton).icon as AnimatedScale;
+      final notHelpfulIcon =
+          tester.widget<IconButton>(notHelpfulButton).icon as AnimatedScale;
+      expect((helpfulIcon.child as Text).data, '👍');
+      expect((notHelpfulIcon.child as Text).data, '👎');
+      final helpfulStyle = (helpfulIcon.child as Text).style!;
+      expect(helpfulStyle.fontFamily, 'Apple Color Emoji');
+      expect(
+        helpfulStyle.fontFamilyFallback,
+        containsAll(<String>[
+          'Segoe UI Emoji',
+          'Apple Color Emoji',
+          'Noto Color Emoji',
+        ]),
+      );
+      await tester.pump(const Duration(milliseconds: 360));
+      expect(tester.takeException(), isNull);
+      await savePreview('coach-reply-ar.png');
+    } finally {
+      for (final pending in gateway.replies) {
+        if (!pending.isCompleted) {
+          pending.complete(
+            LocalModelResult.answer(
+              LocalModelAnswer(
+                text: 'Synthetic fixture cancelled.',
+                action: null,
+              ),
+            ),
+          );
         }
       }
-    },
-    timeout: const Timeout(Duration(seconds: 60)),
-  );
+      try {
+        await _unmount(tester);
+      } finally {
+        await tester.runAsync(database.close);
+      }
+    }
+  }, timeout: const Timeout(Duration(seconds: 60)));
 
   testWidgets(
     'old history remains anchored during actual new reply reveal and keyboard closing',

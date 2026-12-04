@@ -645,279 +645,138 @@ void _registerNativeCoachReveal(IntegrationTestWidgetsFlutterBinding binding) {
       if (_sceneFilter.isNotEmpty && scene != _sceneFilter) continue;
       for (final history in [false, true]) {
         final mode = history ? 'history' : 'reveal';
-        testWidgets(
-          'native Coach $mode $scene 2x real fonts and frames',
-          (tester) async {
-            expect(Platform.isAndroid || Platform.isIOS, isTrue);
-            expect(_isExpectedNativeQaTarget(), isTrue);
-            expect(AppEnvironment.profile, EnvironmentProfile.testing);
-            expect(
-              AppEnvironment.useSupabase ||
-                  AppEnvironment.paymentsEnabled ||
-                  AppEnvironment.pushEnabled ||
-                  AppEnvironment.adsEnabled,
-              isFalse,
+        testWidgets('native Coach $mode $scene 2x real fonts and frames', (
+          tester,
+        ) async {
+          expect(Platform.isAndroid || Platform.isIOS, isTrue);
+          expect(_isExpectedNativeQaTarget(), isTrue);
+          expect(AppEnvironment.profile, EnvironmentProfile.testing);
+          expect(
+            AppEnvironment.useSupabase ||
+                AppEnvironment.paymentsEnabled ||
+                AppEnvironment.pushEnabled ||
+                AppEnvironment.adsEnabled,
+            isFalse,
+          );
+          expect(_head.isNotEmpty && _fingerprint.isNotEmpty, isTrue);
+          debugPrint(
+            'BIL_NATIVE_HISTORY_STAGE output_directory_before $mode $scene',
+          );
+          final output = await _output();
+          debugPrint(
+            'BIL_NATIVE_HISTORY_STAGE output_directory_after $mode $scene',
+          );
+          final db = AppDatabase.forTesting(
+            NativeDatabase.memory(),
+            localOwnerId: _owner,
+          );
+          final gateway = _NativeHeldGateway();
+          final reply = List.generate(
+            26,
+            (i) => language == 'ar'
+                ? 'فقرة تركيبية $i: هذه قراءة محلية واضحة لا تحفظ طعامًا ولا تغيّر حسابًا.'
+                : 'Synthetic paragraph $i: this readable reply performs no food write or account change.',
+          ).join('\n');
+          final metadata = <String, Object?>{
+            'classification':
+                'native ${Platform.operatingSystem} QA production Coach page / held synthetic model, not AI-quality E2E',
+            'platform': Platform.operatingSystem,
+            'source_head': _head,
+            'source_fingerprint': _fingerprint,
+            'scene': scene,
+            'mode': mode,
+            'text_scale': 2.0,
+            'reduced_motion_fixture': reduced,
+            'native_reduce_motion':
+                binding.platformDispatcher.accessibilityFeatures.reduceMotion,
+            'fonts':
+                'actual platform theme and bundled BIL fonts; no Evidence override',
+            'physical_size':
+                '${tester.view.physicalSize.width}x${tester.view.physicalSize.height}',
+            'device_pixel_ratio': tester.view.devicePixelRatio,
+            'capture_windows': <Object?>[],
+            'completed': false,
+          };
+          final stageTrace = _NativeHistoryStageTrace(
+            metadata,
+            File('${output.path}/coach-$mode-$scene-diagnostic-stages.json'),
+          );
+          stageTrace.mark('case_setup_ready');
+          GoRouter? router;
+          _NativeReplyFrameTrace? trace;
+          try {
+            stageTrace.mark('mount_before');
+            router = await _mountNativeCoach(
+              tester,
+              db,
+              gateway,
+              language: language,
+              reduced: reduced,
+              history: history,
+              onStage: stageTrace.mark,
             );
-            expect(_head.isNotEmpty && _fingerprint.isNotEmpty, isTrue);
-            debugPrint(
-              'BIL_NATIVE_HISTORY_STAGE output_directory_before $mode $scene',
+            stageTrace.mark('mount_after');
+            stageTrace.mark('send_before');
+            await _sendNativeCoach(
+              tester,
+              gateway,
+              language,
+              onStage: stageTrace.mark,
             );
-            final output = await _output();
-            debugPrint(
-              'BIL_NATIVE_HISTORY_STAGE output_directory_after $mode $scene',
-            );
-            final db = AppDatabase.forTesting(
-              NativeDatabase.memory(),
-              localOwnerId: _owner,
-            );
-            final gateway = _NativeHeldGateway();
-            final reply = List.generate(
-              26,
-              (i) => language == 'ar'
-                  ? 'فقرة تركيبية $i: هذه قراءة محلية واضحة لا تحفظ طعامًا ولا تغيّر حسابًا.'
-                  : 'Synthetic paragraph $i: this readable reply performs no food write or account change.',
-            ).join('\n');
-            final metadata = <String, Object?>{
-              'classification':
-                  'native ${Platform.operatingSystem} QA production Coach page / held synthetic model, not AI-quality E2E',
-              'platform': Platform.operatingSystem,
-              'source_head': _head,
-              'source_fingerprint': _fingerprint,
-              'scene': scene,
-              'mode': mode,
-              'text_scale': 2.0,
-              'reduced_motion_fixture': reduced,
-              'native_reduce_motion':
-                  binding.platformDispatcher.accessibilityFeatures.reduceMotion,
-              'fonts':
-                  'actual platform theme and bundled BIL fonts; no Evidence override',
-              'physical_size':
-                  '${tester.view.physicalSize.width}x${tester.view.physicalSize.height}',
-              'device_pixel_ratio': tester.view.devicePixelRatio,
-              'capture_windows': <Object?>[],
-              'completed': false,
-            };
-            final stageTrace = _NativeHistoryStageTrace(
-              metadata,
-              File('${output.path}/coach-$mode-$scene-diagnostic-stages.json'),
-            );
-            stageTrace.mark('case_setup_ready');
-            GoRouter? router;
-            _NativeReplyFrameTrace? trace;
-            try {
-              stageTrace.mark('mount_before');
-              router = await _mountNativeCoach(
+            stageTrace.mark('send_after');
+            Finder? anchor;
+            double? anchorBefore, offsetBefore;
+            if (history) {
+              final viewport = find.byType(ChatHistoryViewport);
+              // Drag until a real older row is visible on this viewport/font,
+              // rather than assuming 220 px always clears the newest turn.
+              stageTrace.mark('anchor_before');
+              anchor = await nativeQaEnterOlderHistory(
                 tester,
-                db,
-                gateway,
                 language: language,
-                reduced: reduced,
-                history: history,
-                onStage: stageTrace.mark,
+                metadata: metadata,
               );
-              stageTrace.mark('mount_after');
-              stageTrace.mark('send_before');
-              await _sendNativeCoach(
+              stageTrace.mark('anchor_after');
+              final controller = tester
+                  .widget<ChatHistoryViewport>(viewport)
+                  .controller;
+              expect(controller.position.isScrollingNotifier.value, isFalse);
+              expect(
+                controller.offset - controller.position.minScrollExtent,
+                greaterThan(72),
+                reason:
+                    'History condition must actually leave the newest-end follow zone.',
+              );
+              anchorBefore = tester.getTopLeft(anchor).dy;
+              offsetBefore = controller.offset;
+              metadata.addAll({
+                'history_anchor_top_before': anchorBefore,
+                'scroll_pixels_before': offsetBefore,
+              });
+            }
+            trace = _NativeReplyFrameTrace(tester, reply, anchor: anchor)
+              ..start();
+            if (history) {
+              stageTrace.mark('capture_reading_before');
+              await _captureReply(
+                binding,
                 tester,
-                gateway,
-                language,
-                onStage: stageTrace.mark,
+                'coach-history-$scene-reading',
+                output,
+                trace,
+                metadata,
               );
-              stageTrace.mark('send_after');
-              Finder? anchor;
-              double? anchorBefore, offsetBefore;
-              if (history) {
-                final viewport = find.byType(ChatHistoryViewport);
-                // Drag until a real older row is visible on this viewport/font,
-                // rather than assuming 220 px always clears the newest turn.
-                stageTrace.mark('anchor_before');
-                anchor = await nativeQaEnterOlderHistory(
-                  tester,
-                  language: language,
-                  metadata: metadata,
-                );
-                stageTrace.mark('anchor_after');
-                final controller = tester
-                    .widget<ChatHistoryViewport>(viewport)
-                    .controller;
-                expect(controller.position.isScrollingNotifier.value, isFalse);
-                expect(
-                  controller.offset - controller.position.minScrollExtent,
-                  greaterThan(72),
-                  reason:
-                      'History condition must actually leave the newest-end follow zone.',
-                );
-                anchorBefore = tester.getTopLeft(anchor).dy;
-                offsetBefore = controller.offset;
-                metadata.addAll({
-                  'history_anchor_top_before': anchorBefore,
-                  'scroll_pixels_before': offsetBefore,
-                });
-              }
-              trace = _NativeReplyFrameTrace(tester, reply, anchor: anchor)
-                ..start();
-              if (history) {
-                stageTrace.mark('capture_reading_before');
-                await _captureReply(
-                  binding,
-                  tester,
-                  'coach-history-$scene-reading',
-                  output,
-                  trace,
-                  metadata,
-                );
-                stageTrace.mark('capture_reading_after');
-              }
-              final replyReleasedAt = trace.watch.elapsedMilliseconds;
-              metadata['held_reply_released_at_ms'] = replyReleasedAt;
-              stageTrace.mark('reply_release_before');
-              gateway.finish(reply);
-              stageTrace.mark('reply_release_after');
-              if (history) {
-                stageTrace.mark('history_reply_frames_before');
-                for (var i = 0; i < 25; i++) {
-                  await tester.pump(const Duration(milliseconds: 16));
-                  expect(
-                    tester.getTopLeft(anchor!).dy,
-                    closeTo(anchorBefore!, .5),
-                  );
-                  final controller = tester
-                      .widget<ChatHistoryViewport>(
-                        find.byType(ChatHistoryViewport),
-                      )
-                      .controller;
-                  expect(controller.offset, closeTo(offsetBefore!, .5));
-                }
-                stageTrace.mark('history_reply_frames_after');
-                stageTrace.mark('capture_mid_before');
-                await _captureReply(
-                  binding,
-                  tester,
-                  'coach-history-$scene-mid',
-                  output,
-                  trace,
-                  metadata,
-                );
-                stageTrace.mark('capture_mid_after');
-              } else {
-                stageTrace.mark('reveal_first_visible_wait_before');
-                while (!trace.samples.any(
-                      (sample) => (sample['reply_opacity'] as num? ?? 0) > 0,
-                    ) &&
-                    trace.watch.elapsedMilliseconds < 1500) {
-                  await tester.pump(const Duration(milliseconds: 16));
-                }
-                stageTrace.mark('reveal_first_visible_wait_after');
-                final nonempty = trace.samples
-                    .where(
-                      (sample) => (sample['reply_opacity'] as num? ?? 0) > 0,
-                    )
-                    .toList();
-                expect(
-                  nonempty,
-                  isNotEmpty,
-                  reason:
-                      'Real page must paint a nonempty reply within the recorded native observation budget.',
-                );
-                final first = nonempty.first;
-                // A slow native pump can return after the loop's deadline.
-                // Check the actual observed frame, not just entry into pump.
-                expect(
-                  (first['observed_at_ms'] as num) - replyReleasedAt,
-                  lessThanOrEqualTo(1500),
-                  reason:
-                      'The actual first readable frame must meet the original 1500ms budget.',
-                );
-                metadata['first_nonempty_native_frame'] = first;
-                expect(
-                  first[Platform.isIOS
-                          ? 'first_content_visible_area'
-                          : 'first_glyphs_visible_area']
-                      as num,
-                  greaterThan(0),
-                  reason:
-                      'First visible content must be inside the actual native viewport; SwiftUI reports its measured first block and Flutter reports glyph boxes.',
-                );
-                expect(
-                  first['visible_graphemes'] as int,
-                  greaterThanOrEqualTo(8),
-                );
-                expect(first['arrival_present'], isTrue);
-                expect(first['visible_graphemes'], reply.characters.length);
-                metadata['arrival_style'] =
-                    'complete-reply opacity/position, 320ms';
-                metadata['capture_limit'] =
-                    'PNG driver IPC can outlast the entrance; frame trace records actual opacity.';
-                stageTrace.mark('reveal_capture_first_before');
-                await _captureReply(
-                  binding,
-                  tester,
-                  'coach-reveal-$scene-first',
-                  output,
-                  trace,
-                  metadata,
-                );
-                stageTrace.mark('reveal_capture_first_after');
-                stageTrace.mark('reveal_mid_wait_before');
-                while (trace.watch.elapsedMilliseconds < 1100) {
-                  await tester.pump(const Duration(milliseconds: 16));
-                }
-                stageTrace.mark('reveal_mid_wait_after');
-                final mid = nativeQaReplyGeometry(tester, reply, trace.watch);
-                expect(mid['visible_graphemes'], reply.characters.length);
-                expect(mid['reply_opacity'], 1.0);
-                final arrivalFrames = trace.samples
-                    .where((frame) => frame['arrival_present'] == true)
-                    .toList();
-                if (reduced) {
-                  expect(
-                    arrivalFrames.every(
-                      (frame) =>
-                          frame['reply_opacity'] == 0.0 ||
-                          frame['reply_opacity'] == 1.0,
-                    ),
-                    isTrue,
-                  );
-                  expect(arrivalFrames.last['reply_opacity'], 1.0);
-                  metadata['reduced_motion_style'] =
-                      'one layout gate, then immediate visibility; no fade';
-                } else {
-                  expect(arrivalFrames.first['reply_opacity'], 0.0);
-                  expect(arrivalFrames.last['reply_opacity'], 1.0);
-                  for (var i = 1; i < arrivalFrames.length; i++) {
-                    expect(
-                      arrivalFrames[i]['reply_opacity'] as num,
-                      greaterThanOrEqualTo(
-                        arrivalFrames[i - 1]['reply_opacity'] as num,
-                      ),
-                    );
-                  }
-                  metadata['entrance_intermediate_frame_observed'] =
-                      arrivalFrames.any((frame) {
-                        final opacity = frame['reply_opacity'] as num;
-                        return opacity > 0 && opacity < 1;
-                      });
-                  // A native debug frame can outlast the 320ms entrance for
-                  // this 26-paragraph/2x stress fixture. Preserve that limit;
-                  // geometry completion is not a smoothness certification.
-                }
-                stageTrace.mark('reveal_capture_mid_before');
-                await _captureReply(
-                  binding,
-                  tester,
-                  'coach-reveal-$scene-mid',
-                  output,
-                  trace,
-                  metadata,
-                );
-                stageTrace.mark('reveal_capture_mid_after');
-              }
-              stageTrace.mark('observation_tail_before');
-              while (trace.watch.elapsedMilliseconds - replyReleasedAt < 2800) {
+              stageTrace.mark('capture_reading_after');
+            }
+            final replyReleasedAt = trace.watch.elapsedMilliseconds;
+            metadata['held_reply_released_at_ms'] = replyReleasedAt;
+            stageTrace.mark('reply_release_before');
+            gateway.finish(reply);
+            stageTrace.mark('reply_release_after');
+            if (history) {
+              stageTrace.mark('history_reply_frames_before');
+              for (var i = 0; i < 25; i++) {
                 await tester.pump(const Duration(milliseconds: 16));
-              }
-              stageTrace.mark('observation_tail_after');
-              if (history) {
                 expect(
                   tester.getTopLeft(anchor!).dy,
                   closeTo(anchorBefore!, .5),
@@ -928,112 +787,242 @@ void _registerNativeCoachReveal(IntegrationTestWidgetsFlutterBinding binding) {
                     )
                     .controller;
                 expect(controller.offset, closeTo(offsetBefore!, .5));
-                stageTrace.mark('capture_end_before');
-                await _captureReply(
-                  binding,
-                  tester,
-                  'coach-history-$scene-end',
-                  output,
-                  trace,
-                  metadata,
-                );
-                stageTrace.mark('capture_end_after');
-              } else {
-                final row = _replyRow(reply);
-                if (Platform.isIOS) {
-                  expect(tester.widget<CoachNativeMarkdown>(row).text, reply);
-                  final native = tester.state<CoachNativeMarkdownState>(row);
-                  expect(native.nativeLayoutReady, isTrue);
-                  expect(
-                    find.descendant(of: row, matching: find.byType(UiKitView)),
-                    findsOneWidget,
-                  );
-                } else {
-                  expect(
-                    tester
-                        .widget<SelectableText>(
-                          find.descendant(
-                            of: row,
-                            matching: find.byType(SelectableText),
-                          ),
-                        )
-                        .data,
-                    reply,
-                  );
-                }
-                final painted = trace.samples
-                    .where(
-                      (sample) =>
-                          (sample['visible_graphemes'] as int? ?? 0) > 0,
-                    )
-                    .toList();
-                final height = (painted.first['message_height'] as num)
-                    .toDouble();
-                for (final sample in painted) {
-                  expect(
-                    (sample['message_height'] as num).toDouble(),
-                    closeTo(height, .5),
-                    reason:
-                        'Complete reply typography stays reserved throughout the soft entrance.',
-                  );
-                }
-                stageTrace.mark('reveal_capture_end_before');
-                await _captureReply(
-                  binding,
-                  tester,
-                  'coach-reveal-$scene-end',
-                  output,
-                  trace,
-                  metadata,
-                );
-                stageTrace.mark('reveal_capture_end_after');
               }
-              expect(gateway.calls, 1);
-              expect(tester.takeException(), isNull);
-              expect(_dartNetworkDeny.blockedClientCreations, 0);
-              metadata['completed'] = true;
-            } finally {
-              stageTrace.mark('cleanup_before');
-              trace?.stop();
-              gateway.cancelPending();
-              metadata['geometry_native_frames'] =
-                  trace?.samples ?? <Object?>[];
-              metadata['native_frame_timings'] =
-                  trace?.nativeTimings ?? <Object?>[];
-              metadata['synthetic_gateway_calls'] = gateway.calls;
-              metadata['synthetic_gateway_questions'] = gateway.questions;
-              metadata['synthetic_gateway_locales'] = gateway.locales;
-              metadata['dart_network_client_creations_blocked'] =
-                  _dartNetworkDeny.blockedClientCreations;
-              metadata['real_model_calls'] = 0;
-              metadata['real_credits_spent'] = 0;
-              stageTrace.mark('metadata_write_before');
-              await File(
-                '${output.path}/coach-$mode-$scene-metadata.json',
-              ).writeAsString(
-                const JsonEncoder.withIndent('  ').convert(metadata),
-                flush: true,
+              stageTrace.mark('history_reply_frames_after');
+              stageTrace.mark('capture_mid_before');
+              await _captureReply(
+                binding,
+                tester,
+                'coach-history-$scene-mid',
+                output,
+                trace,
+                metadata,
               );
-              stageTrace.mark('metadata_write_after');
-              binding.reportData ??= <String, dynamic>{};
-              final reports =
-                  (binding.reportData!['native_coach_$mode'] ??= <dynamic>[])
-                      as List<dynamic>;
-              reports.add(metadata);
-              stageTrace.mark('cleanup_unmount_before');
-              await tester.pumpWidget(const SizedBox.shrink());
-              stageTrace.mark('cleanup_unmount_after');
-              await tester.pump();
-              stageTrace.mark('cleanup_pump_after');
-              router?.dispose();
-              stageTrace.mark('cleanup_db_close_before');
-              await db.close();
-              stageTrace.mark('cleanup_db_close_after');
-              await stageTrace.flush();
+              stageTrace.mark('capture_mid_after');
+            } else {
+              stageTrace.mark('reveal_first_visible_wait_before');
+              while (!trace.samples.any(
+                    (sample) => (sample['reply_opacity'] as num? ?? 0) > 0,
+                  ) &&
+                  trace.watch.elapsedMilliseconds < 1500) {
+                await tester.pump(const Duration(milliseconds: 16));
+              }
+              stageTrace.mark('reveal_first_visible_wait_after');
+              final nonempty = trace.samples
+                  .where((sample) => (sample['reply_opacity'] as num? ?? 0) > 0)
+                  .toList();
+              expect(
+                nonempty,
+                isNotEmpty,
+                reason:
+                    'Real page must paint a nonempty reply within the recorded native observation budget.',
+              );
+              final first = nonempty.first;
+              // A slow native pump can return after the loop's deadline.
+              // Check the actual observed frame, not just entry into pump.
+              expect(
+                (first['observed_at_ms'] as num) - replyReleasedAt,
+                lessThanOrEqualTo(1500),
+                reason:
+                    'The actual first readable frame must meet the original 1500ms budget.',
+              );
+              metadata['first_nonempty_native_frame'] = first;
+              expect(
+                first[Platform.isIOS
+                        ? 'first_content_visible_area'
+                        : 'first_glyphs_visible_area']
+                    as num,
+                greaterThan(0),
+                reason:
+                    'First visible content must be inside the actual native viewport; SwiftUI reports its measured first block and Flutter reports glyph boxes.',
+              );
+              expect(
+                first['visible_graphemes'] as int,
+                greaterThanOrEqualTo(8),
+              );
+              expect(first['arrival_present'], isTrue);
+              expect(first['visible_graphemes'], reply.characters.length);
+              metadata['arrival_style'] =
+                  'complete-reply opacity/position, 320ms';
+              metadata['capture_limit'] =
+                  'PNG driver IPC can outlast the entrance; frame trace records actual opacity.';
+              stageTrace.mark('reveal_capture_first_before');
+              await _captureReply(
+                binding,
+                tester,
+                'coach-reveal-$scene-first',
+                output,
+                trace,
+                metadata,
+              );
+              stageTrace.mark('reveal_capture_first_after');
+              stageTrace.mark('reveal_mid_wait_before');
+              while (trace.watch.elapsedMilliseconds < 1100) {
+                await tester.pump(const Duration(milliseconds: 16));
+              }
+              stageTrace.mark('reveal_mid_wait_after');
+              final mid = nativeQaReplyGeometry(tester, reply, trace.watch);
+              expect(mid['visible_graphemes'], reply.characters.length);
+              expect(mid['reply_opacity'], 1.0);
+              final arrivalFrames = trace.samples
+                  .where((frame) => frame['arrival_present'] == true)
+                  .toList();
+              if (reduced) {
+                expect(
+                  arrivalFrames.every(
+                    (frame) =>
+                        frame['reply_opacity'] == 0.0 ||
+                        frame['reply_opacity'] == 1.0,
+                  ),
+                  isTrue,
+                );
+                expect(arrivalFrames.last['reply_opacity'], 1.0);
+                metadata['reduced_motion_style'] =
+                    'one layout gate, then immediate visibility; no fade';
+              } else {
+                expect(arrivalFrames.first['reply_opacity'], 0.0);
+                expect(arrivalFrames.last['reply_opacity'], 1.0);
+                for (var i = 1; i < arrivalFrames.length; i++) {
+                  expect(
+                    arrivalFrames[i]['reply_opacity'] as num,
+                    greaterThanOrEqualTo(
+                      arrivalFrames[i - 1]['reply_opacity'] as num,
+                    ),
+                  );
+                }
+                metadata['entrance_intermediate_frame_observed'] = arrivalFrames
+                    .any((frame) {
+                      final opacity = frame['reply_opacity'] as num;
+                      return opacity > 0 && opacity < 1;
+                    });
+                // A native debug frame can outlast the 320ms entrance for
+                // this 26-paragraph/2x stress fixture. Preserve that limit;
+                // geometry completion is not a smoothness certification.
+              }
+              stageTrace.mark('reveal_capture_mid_before');
+              await _captureReply(
+                binding,
+                tester,
+                'coach-reveal-$scene-mid',
+                output,
+                trace,
+                metadata,
+              );
+              stageTrace.mark('reveal_capture_mid_after');
             }
-          },
-          timeout: const Timeout(Duration(seconds: 90)),
-        );
+            stageTrace.mark('observation_tail_before');
+            while (trace.watch.elapsedMilliseconds - replyReleasedAt < 2800) {
+              await tester.pump(const Duration(milliseconds: 16));
+            }
+            stageTrace.mark('observation_tail_after');
+            if (history) {
+              expect(tester.getTopLeft(anchor!).dy, closeTo(anchorBefore!, .5));
+              final controller = tester
+                  .widget<ChatHistoryViewport>(find.byType(ChatHistoryViewport))
+                  .controller;
+              expect(controller.offset, closeTo(offsetBefore!, .5));
+              stageTrace.mark('capture_end_before');
+              await _captureReply(
+                binding,
+                tester,
+                'coach-history-$scene-end',
+                output,
+                trace,
+                metadata,
+              );
+              stageTrace.mark('capture_end_after');
+            } else {
+              final row = _replyRow(reply);
+              if (Platform.isIOS) {
+                expect(tester.widget<CoachNativeMarkdown>(row).text, reply);
+                final native = tester.state<CoachNativeMarkdownState>(row);
+                expect(native.nativeLayoutReady, isTrue);
+                expect(
+                  find.descendant(of: row, matching: find.byType(UiKitView)),
+                  findsOneWidget,
+                );
+              } else {
+                expect(
+                  tester
+                      .widget<SelectableText>(
+                        find.descendant(
+                          of: row,
+                          matching: find.byType(SelectableText),
+                        ),
+                      )
+                      .data,
+                  reply,
+                );
+              }
+              final painted = trace.samples
+                  .where(
+                    (sample) => (sample['visible_graphemes'] as int? ?? 0) > 0,
+                  )
+                  .toList();
+              final height = (painted.first['message_height'] as num)
+                  .toDouble();
+              for (final sample in painted) {
+                expect(
+                  (sample['message_height'] as num).toDouble(),
+                  closeTo(height, .5),
+                  reason:
+                      'Complete reply typography stays reserved throughout the soft entrance.',
+                );
+              }
+              stageTrace.mark('reveal_capture_end_before');
+              await _captureReply(
+                binding,
+                tester,
+                'coach-reveal-$scene-end',
+                output,
+                trace,
+                metadata,
+              );
+              stageTrace.mark('reveal_capture_end_after');
+            }
+            expect(gateway.calls, 1);
+            expect(tester.takeException(), isNull);
+            expect(_dartNetworkDeny.blockedClientCreations, 0);
+            metadata['completed'] = true;
+          } finally {
+            stageTrace.mark('cleanup_before');
+            trace?.stop();
+            gateway.cancelPending();
+            metadata['geometry_native_frames'] = trace?.samples ?? <Object?>[];
+            metadata['native_frame_timings'] =
+                trace?.nativeTimings ?? <Object?>[];
+            metadata['synthetic_gateway_calls'] = gateway.calls;
+            metadata['synthetic_gateway_questions'] = gateway.questions;
+            metadata['synthetic_gateway_locales'] = gateway.locales;
+            metadata['dart_network_client_creations_blocked'] =
+                _dartNetworkDeny.blockedClientCreations;
+            metadata['real_model_calls'] = 0;
+            metadata['real_credits_spent'] = 0;
+            stageTrace.mark('metadata_write_before');
+            await File(
+              '${output.path}/coach-$mode-$scene-metadata.json',
+            ).writeAsString(
+              const JsonEncoder.withIndent('  ').convert(metadata),
+              flush: true,
+            );
+            stageTrace.mark('metadata_write_after');
+            binding.reportData ??= <String, dynamic>{};
+            final reports =
+                (binding.reportData!['native_coach_$mode'] ??= <dynamic>[])
+                    as List<dynamic>;
+            reports.add(metadata);
+            stageTrace.mark('cleanup_unmount_before');
+            await tester.pumpWidget(const SizedBox.shrink());
+            stageTrace.mark('cleanup_unmount_after');
+            await tester.pump();
+            stageTrace.mark('cleanup_pump_after');
+            router?.dispose();
+            stageTrace.mark('cleanup_db_close_before');
+            await db.close();
+            stageTrace.mark('cleanup_db_close_after');
+            await stageTrace.flush();
+          }
+        }, timeout: const Timeout(Duration(seconds: 90)));
       }
     }
   }

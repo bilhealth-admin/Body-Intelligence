@@ -210,16 +210,12 @@ void main() {
         fontFamily: 'RobotoEvidence',
       );
       final catalog = _ReviewCatalog(scenario.offers);
-      expect(
-        scenario.offers.map((offer) => offer.storeCountryCode).toSet(),
-        {scenario.expectedStoreCountryCode},
-        reason: 'One synthetic catalog must represent one native storefront.',
-      );
-      expect(
-        scenario.offers.map((offer) => offer.currencyCode).toSet(),
-        {scenario.expectedCurrencyCode},
-        reason: 'Every offer in the simulated storefront uses its currency.',
-      );
+      expect(scenario.offers.map((offer) => offer.storeCountryCode).toSet(), {
+        scenario.expectedStoreCountryCode,
+      }, reason: 'One synthetic catalog must represent one native storefront.');
+      expect(scenario.offers.map((offer) => offer.currencyCode).toSet(), {
+        scenario.expectedCurrencyCode,
+      }, reason: 'Every offer in the simulated storefront uses its currency.');
       final selectedMetadata = scenario.offers.singleWhere(
         (offer) => offer.productId == scenario.productId,
       );

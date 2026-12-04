@@ -141,58 +141,50 @@ void main() {
     });
   }
 
-  testWidgets(
-    'iOS connected watch renders actual supported readings',
-    (tester) async {
-      final semantics = tester.ensureSemantics();
-      await tester.pumpWidget(
-        _subject(
-          _snapshot(
-            status: ConnectedHealthStatus.synchronized,
-            verified: true,
-            signals: [
-              _signal('steps', 4321, 'steps'),
-              _signal('heartRate', 71, 'bpm'),
-              _signal('activeEnergy', 415, 'kcal'),
-              _signal('sleep', 7.5, 'h'),
-              _signal('weight', 80, 'kg'),
-            ],
-          ),
+  testWidgets('iOS connected watch renders actual supported readings', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      _subject(
+        _snapshot(
+          status: ConnectedHealthStatus.synchronized,
+          verified: true,
+          signals: [
+            _signal('steps', 4321, 'steps'),
+            _signal('heartRate', 71, 'bpm'),
+            _signal('activeEnergy', 415, 'kcal'),
+            _signal('sleep', 7.5, 'h'),
+            _signal('weight', 80, 'kg'),
+          ],
         ),
-      );
-      await tester.pump();
+      ),
+    );
+    await tester.pump();
 
-      expect(find.byKey(const Key('watch-date-line')), findsOneWidget);
-      expect(find.byKey(const Key('watch-digital-time')), findsOneWidget);
-      expect(find.byKey(const Key('watch-metric-steps')), findsOneWidget);
-      expect(find.byKey(const Key('watch-metric-heart-rate')), findsOneWidget);
-      expect(
-        find.byKey(const Key('watch-metric-active-energy')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const Key('watch-metric-sleep')), findsOneWidget);
-      expect(find.text('4321'), findsOneWidget);
-      expect(find.text('71'), findsOneWidget);
-      expect(find.text('415'), findsOneWidget);
-      expect(find.text('7.5'), findsOneWidget);
-      expect(find.byKey(const Key('watch-no-recent-readings')), findsNothing);
-      expect(find.text('—'), findsNothing);
-      expect(find.byIcon(Icons.directions_run_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.local_fire_department_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.nightlight_round), findsOneWidget);
-      expect(
-        find.bySemanticsLabel(RegExp(r'Steps, 4321 steps')),
-        findsOneWidget,
-      );
-      expect(
-        find.bySemanticsLabel(RegExp(r'Heart rate, 71 bpm')),
-        findsOneWidget,
-      );
-      semantics.dispose();
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-  );
+    expect(find.byKey(const Key('watch-date-line')), findsOneWidget);
+    expect(find.byKey(const Key('watch-digital-time')), findsOneWidget);
+    expect(find.byKey(const Key('watch-metric-steps')), findsOneWidget);
+    expect(find.byKey(const Key('watch-metric-heart-rate')), findsOneWidget);
+    expect(find.byKey(const Key('watch-metric-active-energy')), findsOneWidget);
+    expect(find.byKey(const Key('watch-metric-sleep')), findsOneWidget);
+    expect(find.text('4321'), findsOneWidget);
+    expect(find.text('71'), findsOneWidget);
+    expect(find.text('415'), findsOneWidget);
+    expect(find.text('7.5'), findsOneWidget);
+    expect(find.byKey(const Key('watch-no-recent-readings')), findsNothing);
+    expect(find.text('—'), findsNothing);
+    expect(find.byIcon(Icons.directions_run_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.local_fire_department_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.nightlight_round), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'Steps, 4321 steps')), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp(r'Heart rate, 71 bpm')),
+      findsOneWidget,
+    );
+    semantics.dispose();
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets(
     'Apple Health uses its selected phone step total with verified watch data',
@@ -575,55 +567,53 @@ void main() {
     expect(secondsStyle.fontFeatures, const [FontFeature.tabularFigures()]);
   });
 
-  testWidgets(
-    'iOS connected BLE heart rate is shown without body metrics',
-    (tester) async {
-      final merged = dashboardWatchSnapshot(
-        _snapshot(
-          status: ConnectedHealthStatus.permissionRequired,
-          verified: false,
-          signals: [_signal('steps', 9999, 'steps')],
-        ),
-        FitnessDeviceSnapshot(
-          status: FitnessDeviceConnectionStatus.connected,
-          connectedDeviceId: 'strap-a',
-          measurements: <Map<String, Object?>>[
-            <String, Object?>{
-              'kind': 'weight',
-              'value': 78.0,
-              'unit': 'kg',
-              'observedAt': DateTime(2026, 8, 31, 14, 10).toIso8601String(),
-            },
-            <String, Object?>{
-              'kind': 'body_fat',
-              'value': 20.0,
-              'unit': '%',
-              'observedAt': DateTime(2026, 8, 31, 14, 10).toIso8601String(),
-            },
-            <String, Object?>{
-              'kind': 'heart_rate',
-              'value': 72.0,
-              'unit': 'bpm',
-              'observedAt': DateTime(2026, 8, 31, 14, 10).toIso8601String(),
-            },
-          ],
-        ),
-      );
+  testWidgets('iOS connected BLE heart rate is shown without body metrics', (
+    tester,
+  ) async {
+    final merged = dashboardWatchSnapshot(
+      _snapshot(
+        status: ConnectedHealthStatus.permissionRequired,
+        verified: false,
+        signals: [_signal('steps', 9999, 'steps')],
+      ),
+      FitnessDeviceSnapshot(
+        status: FitnessDeviceConnectionStatus.connected,
+        connectedDeviceId: 'strap-a',
+        measurements: <Map<String, Object?>>[
+          <String, Object?>{
+            'kind': 'weight',
+            'value': 78.0,
+            'unit': 'kg',
+            'observedAt': DateTime(2026, 8, 31, 14, 10).toIso8601String(),
+          },
+          <String, Object?>{
+            'kind': 'body_fat',
+            'value': 20.0,
+            'unit': '%',
+            'observedAt': DateTime(2026, 8, 31, 14, 10).toIso8601String(),
+          },
+          <String, Object?>{
+            'kind': 'heart_rate',
+            'value': 72.0,
+            'unit': 'bpm',
+            'observedAt': DateTime(2026, 8, 31, 14, 10).toIso8601String(),
+          },
+        ],
+      ),
+    );
 
-      expect(merged.status, ConnectedHealthStatus.synchronized);
-      expect(merged.signals.map((signal) => signal.key), ['heartRate']);
-      expect(merged.availableSources, ['Bluetooth fitness device']);
+    expect(merged.status, ConnectedHealthStatus.synchronized);
+    expect(merged.signals.map((signal) => signal.key), ['heartRate']);
+    expect(merged.availableSources, ['Bluetooth fitness device']);
 
-      await tester.pumpWidget(_subject(merged));
-      await tester.pump();
-      expect(find.byKey(const Key('watch-metric-heart-rate')), findsOneWidget);
-      expect(find.byKey(const Key('watch-metric-steps')), findsNothing);
-      expect(find.text('72'), findsOneWidget);
-      expect(find.text('78'), findsNothing);
-      expect(find.text('20'), findsNothing);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-  );
+    await tester.pumpWidget(_subject(merged));
+    await tester.pump();
+    expect(find.byKey(const Key('watch-metric-heart-rate')), findsOneWidget);
+    expect(find.byKey(const Key('watch-metric-steps')), findsNothing);
+    expect(find.text('72'), findsOneWidget);
+    expect(find.text('78'), findsNothing);
+    expect(find.text('20'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   test('connected BLE with no packet is a source but invents no reading', () {
     final merged = dashboardWatchSnapshot(

@@ -595,13 +595,10 @@ class RepositoryCircleManagementGateway extends CircleManagementGateway {
       circleSlug: reservation.circleSlug,
     );
     if (!capabilities.canManageMedia) throw const CirclePermissionDenied();
-    return _mutation(
-      'bil_circle_media_finish_v1',
-      requestId,
-      'media_finish',
-      {'p_request_id': requestId, 'p_media_id': reservation.id},
-      target: reservation.circleSlug,
-    );
+    return _mutation('bil_circle_media_finish_v1', requestId, 'media_finish', {
+      'p_request_id': requestId,
+      'p_media_id': reservation.id,
+    }, target: reservation.circleSlug);
   }, target: reservation.circleSlug);
 
   @override
@@ -613,13 +610,10 @@ class RepositoryCircleManagementGateway extends CircleManagementGateway {
     _checkReservation(reservation);
     // Reservation owners can explicitly discard their own unpublished upload
     // even if their manager permission was revoked in the meantime.
-    return _mutation(
-      'bil_circle_media_cancel_v1',
-      requestId,
-      'media_cancel',
-      {'p_request_id': requestId, 'p_media_id': reservation.id},
-      target: reservation.circleSlug,
-    );
+    return _mutation('bil_circle_media_cancel_v1', requestId, 'media_cancel', {
+      'p_request_id': requestId,
+      'p_media_id': reservation.id,
+    }, target: reservation.circleSlug);
   }, target: reservation.circleSlug);
 
   @override

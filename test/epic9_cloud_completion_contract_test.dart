@@ -127,161 +127,155 @@ void main() {
     },
   );
 
-  test(
-    'push infrastructure is opt-in generic on lock screen and deep-link capable',
-    () {
-      final service = source(
-        'lib/features/notifications/services/community_push_service.dart',
-      );
-      final registrationCoordinator = source(
-        'lib/features/notifications/presentation/community_push_registration_coordinator.dart',
-      );
-      const notificationDir = 'lib/features/notifications/presentation/';
-      final notificationEntry = source(
-        '${notificationDir}notification_settings_page.dart',
-      );
-      final settings = <String>[
-        notificationEntry,
-        for (final part in RegExp(
-          r"^part '([^']+)';",
-          multiLine: true,
-        ).allMatches(notificationEntry))
-          source('$notificationDir${part.group(1)!}'),
-      ].join('\n');
-      final dispatch = readPushDispatcherImplementation(
-        'supabase/functions/community_push_dispatch.ts',
-      );
-      final androidBridge = source(
-        'android/app/src/main/kotlin/com/bilhealth/bodyintelligencelog/BILPushProvider.kt',
-      );
-      final androidActivity = source(
-        'android/app/src/main/kotlin/com/bilhealth/bodyintelligencelog/MainActivity.kt',
-      );
-      final androidFirebaseService = source(
-        'android/app/src/main/kotlin/com/bilhealth/bodyintelligencelog/BILFirebaseMessagingService.kt',
-      );
-      final androidGradle = source('android/app/build.gradle.kts');
-      final androidPushConfiguration = File('android/app/google-services.json');
-      final android = source('android/app/src/main/AndroidManifest.xml');
-      final ios = source('ios/Runner/Info.plist');
-      final deepLinks = source(
-        'lib/features/notifications/domain/community_deep_link.dart',
-      );
-      final router =
-          (source('lib/app/router/app_router.dart') +
-          source('lib/app/router/app_community_routes.dart'));
-      final redirect = source('lib/app/router/app_route_redirect.dart');
-      expect(service, contains('AppEnvironment.pushConfigured'));
-      expect(service, contains('bil_disable_push_tokens'));
-      expect(service, contains('refreshRegistrationIfEnabled'));
-      expect(service, contains('bil_set_sensitive_push_previews'));
-      expect(service, contains('FlutterTimezone.getLocalTimezone'));
-      expect(settings, contains("Key('community-cloud-push')"));
-      expect(settings, contains("Key('sensitive-lock-screen-preview')"));
-      expect(
-        dispatch,
-        contains('privacySafePushBody(event.category, event.copy_key)'),
-      );
-      expect(dispatch, contains('sensitive_preview_allowed'));
-      expect(dispatch, contains('deep_link'));
-      expect(dispatch, contains('data: {'));
-      expect(dispatch, contains('deep_link: event.deep_link'));
-      expect(androidBridge, contains('BILPushProvider'));
-      expect(androidBridge, contains('BILFirebasePushProvider'));
-      expect(androidBridge, contains('firebase_cloud_messaging'));
-      expect(androidBridge, contains('FirebaseMessaging.getInstance().token'));
-      expect(
-        androidBridge,
-        contains('FirebaseMessaging.getInstance().deleteToken()'),
-      );
-      expect(androidBridge, contains('fun status(): Map<String, Any>'));
-      expect(androidFirebaseService, contains('override fun onNewToken'));
-      expect(
-        androidFirebaseService,
-        contains('override fun onMessageReceived'),
-      );
-      expect(androidFirebaseService, contains('isSafeDeepLink'));
-      expect(registrationCoordinator, contains('AppLifecycleState.resumed'));
-      expect(registrationCoordinator, contains('refreshRegistrationIfEnabled'));
-      expect(androidGradle, contains('com.google.gms.google-services'));
-      expect(androidGradle, contains('com.google.firebase:firebase-messaging'));
-      if (androidPushConfiguration.existsSync()) {
-        final googleServices = androidPushConfiguration.readAsStringSync();
-        expect(googleServices, contains('com.bilhealth.bodyintelligencelog'));
-        expect(googleServices, contains('bil-health'));
-      } else {
-        // The isolated source test must leave push disabled without Firebase
-        // configuration.
-        expect(AppEnvironment.pushConfigured, isFalse);
-      }
-      expect(androidActivity, contains('"providerStatus"'));
-      expect(androidActivity, contains('"takeInitialPayload"'));
-      expect(androidActivity, contains('override fun onNewIntent'));
-      expect(
-        service,
-        contains(
-          'bool get ready => configured && tokenRegistration && remoteTapRouting',
-        ),
-      );
-      expect(service, contains('PushProviderCapability.unavailable()'));
-      expect(service, contains('on MissingPluginException'));
-      expect(service, contains('on PlatformException'));
-      final enable = service.substring(
-        service.indexOf('Future<void> setEnabled('),
-        service.indexOf('/// Reconciles a durable provider token'),
-      );
-      expect(
-        enable,
-        contains('final capability = await _tokenProvider.capability();'),
-      );
-      expect(
-        enable,
-        contains(
-          "if (!capability.ready) throw StateError('Push provider is not ready');",
-        ),
-      );
-      expect(
-        enable.indexOf('if (!capability.ready)'),
-        lessThan(enable.indexOf('await _requestAndRegisterCurrentToken(')),
-      );
-      final resume = service.substring(
-        service.indexOf('Future<void> refreshRegistrationIfEnabled('),
-        service.indexOf(
-          'Future<CommunityPushDeliveryCategories> syncDeliveryPreferences(',
-        ),
-      );
-      final resumeSteps = <String>[
-        'if (!_availability() || _client.auth.currentUser == null) return;',
-        'await _forOwner<void>((operation) async {',
-        'final disabled = await _registrationPolicyStore.isExplicitlyDisabled(',
-        'operation.ownerId!,',
-        'if (disabled) return;',
-        'final capability = await _tokenProvider.capability();',
-        'if (!capability.ready || !capability.permissionGranted) return;',
-        'final token = await _tokenProvider.existingPermissionToken();',
-        'if (token == null || token.isEmpty) return;',
-        'await _registerToken(token, deliveryPreferences, operation);',
-      ];
-      var previousStep = -1;
-      for (final step in resumeSteps) {
-        expect(resume, contains(step), reason: step);
-        final position = resume.indexOf(step);
-        expect(position, greaterThan(previousStep), reason: step);
-        previousStep = position;
-      }
-      expect(resume, isNot(contains('_tokenProvider.requestToken(')));
-      expect(android, contains('android:scheme="bil"'));
-      expect(android, contains('.BILFirebaseMessagingService'));
-      expect(android, contains('com.google.firebase.MESSAGING_EVENT'));
-      expect(ios, contains('bil'));
-      expect(deepLinks, contains("uri.scheme.toLowerCase() != 'bil'"));
-      expect(deepLinks, contains("segments.first == 'community'"));
-      expect(deepLinks, contains("return null"));
-      expect(router, contains("part 'app_route_redirect.dart'"));
-      expect(redirect, contains('CommunityDeepLink.routeFor'));
-      expect(redirect, contains('!AppEnvironment.communityConfigured'));
-    },
-  );
+  test('push infrastructure is opt-in generic on lock screen and deep-link capable', () {
+    final service = source(
+      'lib/features/notifications/services/community_push_service.dart',
+    );
+    final registrationCoordinator = source(
+      'lib/features/notifications/presentation/community_push_registration_coordinator.dart',
+    );
+    const notificationDir = 'lib/features/notifications/presentation/';
+    final notificationEntry = source(
+      '${notificationDir}notification_settings_page.dart',
+    );
+    final settings = <String>[
+      notificationEntry,
+      for (final part in RegExp(
+        r"^part '([^']+)';",
+        multiLine: true,
+      ).allMatches(notificationEntry))
+        source('$notificationDir${part.group(1)!}'),
+    ].join('\n');
+    final dispatch = readPushDispatcherImplementation(
+      'supabase/functions/community_push_dispatch.ts',
+    );
+    final androidBridge = source(
+      'android/app/src/main/kotlin/com/bilhealth/bodyintelligencelog/BILPushProvider.kt',
+    );
+    final androidActivity = source(
+      'android/app/src/main/kotlin/com/bilhealth/bodyintelligencelog/MainActivity.kt',
+    );
+    final androidFirebaseService = source(
+      'android/app/src/main/kotlin/com/bilhealth/bodyintelligencelog/BILFirebaseMessagingService.kt',
+    );
+    final androidGradle = source('android/app/build.gradle.kts');
+    final androidPushConfiguration = File('android/app/google-services.json');
+    final android = source('android/app/src/main/AndroidManifest.xml');
+    final ios = source('ios/Runner/Info.plist');
+    final deepLinks = source(
+      'lib/features/notifications/domain/community_deep_link.dart',
+    );
+    final router =
+        (source('lib/app/router/app_router.dart') +
+        source('lib/app/router/app_community_routes.dart'));
+    final redirect = source('lib/app/router/app_route_redirect.dart');
+    expect(service, contains('AppEnvironment.pushConfigured'));
+    expect(service, contains('bil_disable_push_tokens'));
+    expect(service, contains('refreshRegistrationIfEnabled'));
+    expect(service, contains('bil_set_sensitive_push_previews'));
+    expect(service, contains('FlutterTimezone.getLocalTimezone'));
+    expect(settings, contains("Key('community-cloud-push')"));
+    expect(settings, contains("Key('sensitive-lock-screen-preview')"));
+    expect(
+      dispatch,
+      contains('privacySafePushBody(event.category, event.copy_key)'),
+    );
+    expect(dispatch, contains('sensitive_preview_allowed'));
+    expect(dispatch, contains('deep_link'));
+    expect(dispatch, contains('data: {'));
+    expect(dispatch, contains('deep_link: event.deep_link'));
+    expect(androidBridge, contains('BILPushProvider'));
+    expect(androidBridge, contains('BILFirebasePushProvider'));
+    expect(androidBridge, contains('firebase_cloud_messaging'));
+    expect(androidBridge, contains('FirebaseMessaging.getInstance().token'));
+    expect(
+      androidBridge,
+      contains('FirebaseMessaging.getInstance().deleteToken()'),
+    );
+    expect(androidBridge, contains('fun status(): Map<String, Any>'));
+    expect(androidFirebaseService, contains('override fun onNewToken'));
+    expect(androidFirebaseService, contains('override fun onMessageReceived'));
+    expect(androidFirebaseService, contains('isSafeDeepLink'));
+    expect(registrationCoordinator, contains('AppLifecycleState.resumed'));
+    expect(registrationCoordinator, contains('refreshRegistrationIfEnabled'));
+    expect(androidGradle, contains('com.google.gms.google-services'));
+    expect(androidGradle, contains('com.google.firebase:firebase-messaging'));
+    if (androidPushConfiguration.existsSync()) {
+      final googleServices = androidPushConfiguration.readAsStringSync();
+      expect(googleServices, contains('com.bilhealth.bodyintelligencelog'));
+      expect(googleServices, contains('bil-health'));
+    } else {
+      // The isolated source test must leave push disabled without Firebase
+      // configuration.
+      expect(AppEnvironment.pushConfigured, isFalse);
+    }
+    expect(androidActivity, contains('"providerStatus"'));
+    expect(androidActivity, contains('"takeInitialPayload"'));
+    expect(androidActivity, contains('override fun onNewIntent'));
+    expect(
+      service,
+      contains(
+        'bool get ready => configured && tokenRegistration && remoteTapRouting',
+      ),
+    );
+    expect(service, contains('PushProviderCapability.unavailable()'));
+    expect(service, contains('on MissingPluginException'));
+    expect(service, contains('on PlatformException'));
+    final enable = service.substring(
+      service.indexOf('Future<void> setEnabled('),
+      service.indexOf('/// Reconciles a durable provider token'),
+    );
+    expect(
+      enable,
+      contains('final capability = await _tokenProvider.capability();'),
+    );
+    expect(
+      enable,
+      contains(
+        "if (!capability.ready) throw StateError('Push provider is not ready');",
+      ),
+    );
+    expect(
+      enable.indexOf('if (!capability.ready)'),
+      lessThan(enable.indexOf('await _requestAndRegisterCurrentToken(')),
+    );
+    final resume = service.substring(
+      service.indexOf('Future<void> refreshRegistrationIfEnabled('),
+      service.indexOf(
+        'Future<CommunityPushDeliveryCategories> syncDeliveryPreferences(',
+      ),
+    );
+    final resumeSteps = <String>[
+      'if (!_availability() || _client.auth.currentUser == null) return;',
+      'await _forOwner<void>((operation) async {',
+      'final disabled = await _registrationPolicyStore.isExplicitlyDisabled(',
+      'operation.ownerId!,',
+      'if (disabled) return;',
+      'final capability = await _tokenProvider.capability();',
+      'if (!capability.ready || !capability.permissionGranted) return;',
+      'final token = await _tokenProvider.existingPermissionToken();',
+      'if (token == null || token.isEmpty) return;',
+      'await _registerToken(token, deliveryPreferences, operation);',
+    ];
+    var previousStep = -1;
+    for (final step in resumeSteps) {
+      expect(resume, contains(step), reason: step);
+      final position = resume.indexOf(step);
+      expect(position, greaterThan(previousStep), reason: step);
+      previousStep = position;
+    }
+    expect(resume, isNot(contains('_tokenProvider.requestToken(')));
+    expect(android, contains('android:scheme="bil"'));
+    expect(android, contains('.BILFirebaseMessagingService'));
+    expect(android, contains('com.google.firebase.MESSAGING_EVENT'));
+    expect(ios, contains('bil'));
+    expect(deepLinks, contains("uri.scheme.toLowerCase() != 'bil'"));
+    expect(deepLinks, contains("segments.first == 'community'"));
+    expect(deepLinks, contains("return null"));
+    expect(router, contains("part 'app_route_redirect.dart'"));
+    expect(redirect, contains('CommunityDeepLink.routeFor'));
+    expect(redirect, contains('!AppEnvironment.communityConfigured'));
+  });
 
   test('account deletion is privileged, Storage-first and fails closed', () {
     final entry = source('supabase/functions/account_data_deletion.ts');

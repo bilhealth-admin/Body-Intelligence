@@ -280,17 +280,15 @@ void main() {
     consent.resetLive();
   });
 
-  _speechTest(
-    'iOS keeps its existing on-device permission flow',
-    (tester) async {
-      final context = await _host(tester);
-      final consent = BilSystemSpeechDisclosure();
-      expect(await consent.authorize(context, use: BilSpeechUse.food), isTrue);
-      expect(find.byKey(_body), findsNothing);
-      consent.resetLive();
-    },
-    platform: TargetPlatform.iOS,
-  );
+  _speechTest('iOS keeps its existing on-device permission flow', (
+    tester,
+  ) async {
+    final context = await _host(tester);
+    final consent = BilSystemSpeechDisclosure();
+    expect(await consent.authorize(context, use: BilSpeechUse.food), isTrue);
+    expect(find.byKey(_body), findsNothing);
+    consent.resetLive();
+  }, platform: TargetPlatform.iOS);
 
   _speechTest(
     'food voice still starts after disclosure and granted permission',

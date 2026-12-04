@@ -232,25 +232,23 @@ void main() {
       },
       timeout: const Timeout(Duration(seconds: 60)),
     );
-    testWidgets(
-      'ordinary text stays text and does not create a card',
-      (tester) async {
-        await mountMessageBody(
-          tester,
-          (context) => CoachMessageBody(
-            text: 'A brief ordinary answer.',
-            archive: null,
-            expectedOwnerKey: presentationFixtureOwnerKey,
-            ownerVisitIsCurrent: () => true,
-            textBuilder: (text) => SelectableText(text),
-          ),
-        );
-        expect(find.text('A brief ordinary answer.'), findsOneWidget);
-        expect(find.byType(CoachMessagePresentationView), findsNothing);
-        await tester.pumpWidget(const SizedBox.shrink());
-      },
-      timeout: const Timeout(Duration(seconds: 60)),
-    );
+    testWidgets('ordinary text stays text and does not create a card', (
+      tester,
+    ) async {
+      await mountMessageBody(
+        tester,
+        (context) => CoachMessageBody(
+          text: 'A brief ordinary answer.',
+          archive: null,
+          expectedOwnerKey: presentationFixtureOwnerKey,
+          ownerVisitIsCurrent: () => true,
+          textBuilder: (text) => SelectableText(text),
+        ),
+      );
+      expect(find.text('A brief ordinary answer.'), findsOneWidget);
+      expect(find.byType(CoachMessagePresentationView), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }, timeout: const Timeout(Duration(seconds: 60)));
     testWidgets(
       'invalid same-owner block falls back to text without raw JSON',
       (tester) async {

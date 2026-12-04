@@ -305,48 +305,40 @@ void main() {
   });
 
   for (final entry in ['after startup', 'after onboarding completion']) {
-    testWidgets(
-      'dashboard $entry never requests Health permission passively',
-      (tester) async {
-        final gateway = _StartupGateway();
-        final container = ProviderContainer(
-          overrides: [
-            connectedHealthGatewayProvider.overrideWithValue(gateway),
-          ],
-        );
-        addTearDown(container.dispose);
-        Future<void> mount(bool dashboard) => tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: MaterialApp(
-              home: dashboard
-                  ? DashboardHealthActivityRefresh(child: Text(entry))
-                  : const SizedBox.shrink(),
-            ),
+    testWidgets('dashboard $entry never requests Health permission passively', (
+      tester,
+    ) async {
+      final gateway = _StartupGateway();
+      final container = ProviderContainer(
+        overrides: [connectedHealthGatewayProvider.overrideWithValue(gateway)],
+      );
+      addTearDown(container.dispose);
+      Future<void> mount(bool dashboard) => tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: dashboard
+                ? DashboardHealthActivityRefresh(child: Text(entry))
+                : const SizedBox.shrink(),
           ),
-        );
-        await mount(true);
-        await tester.pumpAndSettle();
-        expect(gateway.startupChecks, 0);
-        expect(gateway.dailyReads, 1);
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.inactive,
-        );
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.resumed,
-        );
-        await tester.pumpAndSettle();
-        expect(gateway.startupChecks, 0);
-        expect(gateway.dailyReads, 1);
-        await mount(false);
-        await mount(true);
-        await tester.pumpAndSettle();
-        expect(gateway.startupChecks, 0);
-        expect(gateway.manualCalls, 0);
-        expect(tester.takeException(), isNull);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-    );
+        ),
+      );
+      await mount(true);
+      await tester.pumpAndSettle();
+      expect(gateway.startupChecks, 0);
+      expect(gateway.dailyReads, 1);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(gateway.startupChecks, 0);
+      expect(gateway.dailyReads, 1);
+      await mount(false);
+      await mount(true);
+      await tester.pumpAndSettle();
+      expect(gateway.startupChecks, 0);
+      expect(gateway.manualCalls, 0);
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   }
   testWidgets(
     'idle foreground retries a failed health read without a user tap',

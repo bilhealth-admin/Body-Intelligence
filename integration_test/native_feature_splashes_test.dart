@@ -348,513 +348,502 @@ void main() {
     final name =
         '${scene.language}-light-${scene.reduced ? 'reduced' : 'normal'}';
     if (_sceneFilter.isNotEmpty && name != _sceneFilter) continue;
-    testWidgets(
-      'native six feature entries $name with real platform fonts',
-      (tester) async {
-        expect(
-          Platform.isAndroid || Platform.isIOS,
-          isTrue,
-          reason: 'This QA fixture requires an Android or iOS native target',
-        );
-        expect(_isExpectedNativeQaTarget(), isTrue);
-        expect(AppEnvironment.profile, EnvironmentProfile.testing);
-        expect(AppEnvironment.useSupabase, isFalse);
-        expect(
-          AppEnvironment.paymentsEnabled ||
-              AppEnvironment.pushEnabled ||
-              AppEnvironment.adsEnabled,
-          isFalse,
-        );
-        expect(AppEnvironment.supabaseRuntimeReady, isFalse);
-        expect(
-          _head.isNotEmpty && _fingerprint.isNotEmpty,
-          isTrue,
-          reason:
-              'Record the source actually used, including dirty-tree fingerprint',
-        );
-        final output = await _output();
-        final db = AppDatabase.forTesting(
-          NativeDatabase.memory(),
-          localOwnerId: 'native-feature-splashes-only',
-        );
-        await db.customSelect('SELECT 1').get();
-        final transport = _NoCloudTransport();
-        final client = SupabaseClient(
-          'https://native-splash.invalid',
-          'synthetic-unused-key',
-          httpClient: transport,
-          authOptions: const AuthClientOptions(autoRefreshToken: false),
-        );
-        final community = _CommunityEntryFixture(client);
-        final gateway = _NoModelGateway();
-        final timings = <Map<String, Object?>>[];
-        final source = <String, Object?>{
-          'classification':
-              'native ${Platform.operatingSystem} Flutter debug QA entrypoint',
-          'platform': Platform.operatingSystem,
-          'source_head': _head,
-          'source_fingerprint': _fingerprint,
-          'scene': name,
-          'platform_version': Platform.operatingSystemVersion,
-          'device_name': const String.fromEnvironment('BIL_QA_DEVICE_NAME'),
-          'fonts':
-              'actual platform theme; production BILDisplay/BILArabic overrides retained',
-          'text_scale': scene.scale,
-          'reduce_motion_source': 'controlled MediaQuery fixture override',
-          'physical_size':
-              '${tester.view.physicalSize.width}x${tester.view.physicalSize.height}',
-          'device_pixel_ratio': tester.view.devicePixelRatio,
-          'native_reduce_motion':
-              binding.platformDispatcher.accessibilityFeatures.reduceMotion,
-          'sample_size_per_entry_condition': 1,
-          'timings': timings,
-        };
-        final holdObservers = <String, NativeHoldObserver>{};
-        final warmupTraces = <_NativeEntryWarmupTrace>[];
-        final mounted = <String, int>{};
-        final destinationMounts = <String, int>{};
-        Widget entry(String kind, GoRouterState state, BuildContext context) {
-          final Widget child;
-          if (kind == 'diet') {
-            final production = AppRouter.router.configuration.routes
-                .whereType<GoRoute>()
-                .singleWhere((route) => route.path == '/nutrition-plans');
-            // Production uses a NoTransitionPage so its real entry splash does
-            // not jump during navigation. Reuse that exact page composition.
-            final page = production.pageBuilder?.call(context, state);
-            if (page is NoTransitionPage) {
-              child = page.child;
-            } else if (production.builder != null) {
-              child = production.builder!(context, state);
-            } else {
-              throw StateError('Unsupported production diet page composition');
-            }
-          } else if (kind == 'coach') {
-            child = const IntelligenceCenterPage();
-          } else if (kind == 'community') {
-            child = CommunityEntryGate(
-              repository: community,
-              showWelcome: true,
-              child: _DestinationProbe(
-                kind,
-                () => destinationMounts[kind] =
-                    (destinationMounts[kind] ?? 0) + 1,
-              ),
-            );
+    testWidgets('native six feature entries $name with real platform fonts', (
+      tester,
+    ) async {
+      expect(
+        Platform.isAndroid || Platform.isIOS,
+        isTrue,
+        reason: 'This QA fixture requires an Android or iOS native target',
+      );
+      expect(_isExpectedNativeQaTarget(), isTrue);
+      expect(AppEnvironment.profile, EnvironmentProfile.testing);
+      expect(AppEnvironment.useSupabase, isFalse);
+      expect(
+        AppEnvironment.paymentsEnabled ||
+            AppEnvironment.pushEnabled ||
+            AppEnvironment.adsEnabled,
+        isFalse,
+      );
+      expect(AppEnvironment.supabaseRuntimeReady, isFalse);
+      expect(
+        _head.isNotEmpty && _fingerprint.isNotEmpty,
+        isTrue,
+        reason:
+            'Record the source actually used, including dirty-tree fingerprint',
+      );
+      final output = await _output();
+      final db = AppDatabase.forTesting(
+        NativeDatabase.memory(),
+        localOwnerId: 'native-feature-splashes-only',
+      );
+      await db.customSelect('SELECT 1').get();
+      final transport = _NoCloudTransport();
+      final client = SupabaseClient(
+        'https://native-splash.invalid',
+        'synthetic-unused-key',
+        httpClient: transport,
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+      );
+      final community = _CommunityEntryFixture(client);
+      final gateway = _NoModelGateway();
+      final timings = <Map<String, Object?>>[];
+      final source = <String, Object?>{
+        'classification':
+            'native ${Platform.operatingSystem} Flutter debug QA entrypoint',
+        'platform': Platform.operatingSystem,
+        'source_head': _head,
+        'source_fingerprint': _fingerprint,
+        'scene': name,
+        'platform_version': Platform.operatingSystemVersion,
+        'device_name': const String.fromEnvironment('BIL_QA_DEVICE_NAME'),
+        'fonts':
+            'actual platform theme; production BILDisplay/BILArabic overrides retained',
+        'text_scale': scene.scale,
+        'reduce_motion_source': 'controlled MediaQuery fixture override',
+        'physical_size':
+            '${tester.view.physicalSize.width}x${tester.view.physicalSize.height}',
+        'device_pixel_ratio': tester.view.devicePixelRatio,
+        'native_reduce_motion':
+            binding.platformDispatcher.accessibilityFeatures.reduceMotion,
+        'sample_size_per_entry_condition': 1,
+        'timings': timings,
+      };
+      final holdObservers = <String, NativeHoldObserver>{};
+      final warmupTraces = <_NativeEntryWarmupTrace>[];
+      final mounted = <String, int>{};
+      final destinationMounts = <String, int>{};
+      Widget entry(String kind, GoRouterState state, BuildContext context) {
+        final Widget child;
+        if (kind == 'diet') {
+          final production = AppRouter.router.configuration.routes
+              .whereType<GoRoute>()
+              .singleWhere((route) => route.path == '/nutrition-plans');
+          // Production uses a NoTransitionPage so its real entry splash does
+          // not jump during navigation. Reuse that exact page composition.
+          final page = production.pageBuilder?.call(context, state);
+          if (page is NoTransitionPage) {
+            child = page.child;
+          } else if (production.builder != null) {
+            child = production.builder!(context, state);
           } else {
-            child = BilFeatureEntrySplashGate(
-              kind: BilFeatureEntryKind.values.singleWhere(
-                (value) => value.name == kind,
-              ),
-              child: _DestinationProbe(
-                kind,
-                () => destinationMounts[kind] =
-                    (destinationMounts[kind] ?? 0) + 1,
-              ),
-            );
+            throw StateError('Unsupported production diet page composition');
           }
-          return _MountProbe(
-            onMount: () {
-              mounted[kind] = (mounted[kind] ?? 0) + 1;
-              holdObservers[kind]?.stop();
-              holdObservers[kind] = NativeHoldObserver(
-                welcome: _welcome(kind),
-                readVisibleFrame: () => _welcomeFrameDetails(kind),
-              )..start();
-              if (warmupTraces.isNotEmpty) {
-                warmupTraces.last.attach(kind, holdObservers[kind]!);
-              }
-            },
-            child: child,
+        } else if (kind == 'coach') {
+          child = const IntelligenceCenterPage();
+        } else if (kind == 'community') {
+          child = CommunityEntryGate(
+            repository: community,
+            showWelcome: true,
+            child: _DestinationProbe(
+              kind,
+              () =>
+                  destinationMounts[kind] = (destinationMounts[kind] ?? 0) + 1,
+            ),
+          );
+        } else {
+          child = BilFeatureEntrySplashGate(
+            kind: BilFeatureEntryKind.values.singleWhere(
+              (value) => value.name == kind,
+            ),
+            child: _DestinationProbe(
+              kind,
+              () =>
+                  destinationMounts[kind] = (destinationMounts[kind] ?? 0) + 1,
+            ),
           );
         }
-
-        final router = GoRouter(
-          initialLocation: '/native-origin',
-          routes: [
-            GoRoute(
-              path: '/native-origin',
-              builder: (context, _) => Scaffold(
-                body: SafeArea(
-                  child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text('Isolated native QA'),
-                        for (final kind in _kinds)
-                          TextButton(
-                            key: ValueKey('native-open-$kind'),
-                            onPressed: () => context.push(_location(kind)),
-                            child: Text(kind),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            for (final kind in _kinds)
-              GoRoute(
-                path: _location(kind),
-                pageBuilder: (context, state) => NoTransitionPage(
-                  key: state.pageKey,
-                  child: entry(kind, state, context),
-                ),
-              ),
-            GoRoute(
-              path: '/dashboard',
-              builder: (_, _) => const Scaffold(body: Text('QA fallback')),
-            ),
-          ],
+        return _MountProbe(
+          onMount: () {
+            mounted[kind] = (mounted[kind] ?? 0) + 1;
+            holdObservers[kind]?.stop();
+            holdObservers[kind] = NativeHoldObserver(
+              welcome: _welcome(kind),
+              readVisibleFrame: () => _welcomeFrameDetails(kind),
+            )..start();
+            if (warmupTraces.isNotEmpty) {
+              warmupTraces.last.attach(kind, holdObservers[kind]!);
+            }
+          },
+          child: child,
         );
-        try {
-          await tester.pumpWidget(
-            ProviderScope(
-              overrides: [
-                databaseProvider.overrideWithValue(db),
-                coachContextSnapshotProvider.overrideWith(
-                  (ref) async => CoachContextSnapshot.empty(),
-                ),
-                coachHealthBriefProvider.overrideWith(
-                  (ref) async => CoachContextSnapshot.empty(),
-                ),
-                intelligenceCenterModelGatewayProvider.overrideWithValue(
-                  gateway,
-                ),
-                intelligenceHealthContextProvider.overrideWith(
-                  (ref) async => const IntelligenceHealthContext(
-                    primaryMessage: '',
-                    explanation: [],
-                    confidence: 1,
-                    evidence: [],
-                    missingData: [],
+      }
+
+      final router = GoRouter(
+        initialLocation: '/native-origin',
+        routes: [
+          GoRoute(
+            path: '/native-origin',
+            builder: (context, _) => Scaffold(
+              body: SafeArea(
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Isolated native QA'),
+                      for (final kind in _kinds)
+                        TextButton(
+                          key: ValueKey('native-open-$kind'),
+                          onPressed: () => context.push(_location(kind)),
+                          child: Text(kind),
+                        ),
+                    ],
                   ),
-                ),
-                verifiedSubscriptionStateProvider.overrideWith(
-                  (ref) async => SubscriptionState(
-                    plan: CommercePlan.free,
-                    entitlements: const {},
-                    authority: EntitlementAuthority.localDefault,
-                    isPurchasable: false,
-                    canRestorePurchases: false,
-                  ),
-                ),
-                aiCoachCreditAccessProvider.overrideWith((ref) async => false),
-              ],
-              child: MaterialApp.router(
-                debugShowCheckedModeBanner: false,
-                routerConfig: router,
-                theme: BilFlagshipTheme.light(
-                  isArabic: scene.language == 'ar',
-                ).copyWith(platform: TargetPlatform.android),
-                locale: Locale(scene.language),
-                supportedLocales: AppLocalizations.supportedLocales,
-                localizationsDelegates: const [
-                  AppLocalizations.delegate,
-                  ...GlobalMaterialLocalizations.delegates,
-                ],
-                builder: (context, child) => MediaQuery(
-                  data: MediaQuery.of(context).copyWith(
-                    textScaler: TextScaler.linear(scene.scale),
-                    disableAnimations: scene.reduced,
-                  ),
-                  child: child!,
                 ),
               ),
             ),
-          );
-          await _nativeSettle(tester);
-          final originContext = tester.element(find.text('Isolated native QA'));
-          // Preparation is completed BEFORE entering each measured welcome.
-          // Production gates themselves still never wait on assets or network.
-          await precacheImage(
-            ResizeImage.resizeIfNeeded(
-              512,
-              null,
-              const AssetImage(bilApprovedAiCoachAsset),
+          ),
+          for (final kind in _kinds)
+            GoRoute(
+              path: _location(kind),
+              pageBuilder: (context, state) => NoTransitionPage(
+                key: state.pageKey,
+                child: entry(kind, state, context),
+              ),
             ),
-            originContext,
-          );
-          await precacheImage(
-            ResizeImage.resizeIfNeeded(
-              900,
-              null,
-              const AssetImage(CommunityWelcome.imageAsset),
-            ),
-            originContext,
-          );
-          for (final asset in bilFeatureEntryArtworkAssets.values) {
-            await precacheImage(
-              ResizeImage.resizeIfNeeded(900, null, AssetImage(asset)),
-              originContext,
-            );
-          }
-          if (Platform.isAndroid) {
-            await binding.convertFlutterSurfaceToImage();
-          }
-          await tester.pump();
-          for (final kind in _kinds) {
-            // Prime this real route's native text/raster work in an independent
-            // QA visit. No production hold is frozen or extended for warm-up.
-            await tester.ensureVisible(
-              find.byKey(ValueKey('native-open-$kind')),
-            );
-            final warmup = _NativeEntryWarmupTrace(kind)..start();
-            warmupTraces.add(warmup);
-            try {
-              await tester.tap(find.byKey(ValueKey('native-open-$kind')));
-              await warmup.complete(tester);
-            } finally {
-              warmup.stop();
-            }
-            router.pop();
-            await _nativeSettle(tester);
-            mounted.remove(kind);
-            destinationMounts.remove(kind);
-            await tester.ensureVisible(
-              find.byKey(ValueKey('native-open-$kind')),
-            );
-            await tester.tap(find.byKey(ValueKey('native-open-$kind')));
-            await tester.pump();
-            final observer = holdObservers[kind]!;
-            expect(
-              observer.timeline.firstFrameVisible,
-              isTrue,
-              reason:
-                  'The measured welcome must be present in its actual first frame.',
-            );
-            expect(
-              observer.firstVisibleFrame?['indicator_kind'],
-              'BIL_SPLASH_CAPSULE',
-            );
-            expect(
-              observer.firstVisibleFrame?['capsule_reduced_motion'],
-              scene.reduced,
-            );
-            expect(observer.firstVisibleFrame?['capsule_render_width'], 24);
-            expect(observer.firstVisibleFrame?['capsule_render_height'], 7);
-            expect(mounted[kind], 1);
-            if (kind == 'community') {
-              while (destinationMounts[kind] == null &&
-                  observer.watch.elapsedMilliseconds < 1900) {
-                await tester.pump(const Duration(milliseconds: 20));
-              }
-              expect(_welcome(kind), findsOneWidget);
-            }
-            if (!['diet', 'coach'].contains(kind)) {
-              expect(
-                destinationMounts[kind],
-                1,
-                reason: 'destination prewarms once during the hold',
-              );
-            }
-            if (kind == 'diet') {
-              expect(find.byType(NutritionPathwaysPage), findsOneWidget);
-            }
-            if (kind == 'coach') {
-              expect(find.byType(IntelligenceCenterPage), findsOneWidget);
-            }
-            // Measure the real unmodified hold without screenshot IPC. Native
-            // PNG encoding/host delivery can finish after the 2.2s Timer even
-            // when the PNG correctly contains the early welcome frame.
-            final observed = await observeNativeHoldEnd(tester, observer);
-            expect(
-              _welcome(kind),
-              findsNothing,
-              reason: 'no extra asset or data readiness hold',
-            );
-            expect(mounted[kind], 1);
-            if (!['diet', 'coach'].contains(kind)) {
-              expect(destinationMounts[kind], 1);
-            }
-            expect(tester.takeException(), isNull);
-            await _capture(binding, '$kind-$name-released', output);
-            await _returnToNativeOrigin(tester, router, kind);
-            final timedMountCount = mounted[kind];
-            // Independent visual visit. No frozen/extended production timer,
-            // replacement image, or screenshot latency counted as hold time.
-            await tester.ensureVisible(
-              find.byKey(ValueKey('native-open-$kind')),
-            );
-            await tester.tap(find.byKey(ValueKey('native-open-$kind')));
-            await tester.pump();
-            await tester.pump(const Duration(milliseconds: 80));
-            final captureObserver = holdObservers[kind]!;
-            final captureWatch = captureObserver.watch;
-            expect(_welcome(kind), findsOneWidget);
-            late final Map<String, Object?> capsulePaint;
-            try {
-              capsulePaint = await _verifyNativeCapsulePaint(
-                tester,
-                find.descendant(
-                  of: _welcome(kind),
-                  matching: find.byType(BilSplashCapsuleProgress),
+          GoRoute(
+            path: '/dashboard',
+            builder: (_, _) => const Scaffold(body: Text('QA fallback')),
+          ),
+        ],
+      );
+      try {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              databaseProvider.overrideWithValue(db),
+              coachContextSnapshotProvider.overrideWith(
+                (ref) async => CoachContextSnapshot.empty(),
+              ),
+              coachHealthBriefProvider.overrideWith(
+                (ref) async => CoachContextSnapshot.empty(),
+              ),
+              intelligenceCenterModelGatewayProvider.overrideWithValue(gateway),
+              intelligenceHealthContextProvider.overrideWith(
+                (ref) async => const IntelligenceHealthContext(
+                  primaryMessage: '',
+                  explanation: [],
+                  confidence: 1,
+                  evidence: [],
+                  missingData: [],
                 ),
-                reduced: scene.reduced,
-                onEvidence: (evidence) {
-                  final diagnostics =
-                      (source['capsule_paint_diagnostics'] ??=
-                              <String, Object?>{})
-                          as Map<String, Object?>;
-                  diagnostics[kind] = evidence;
-                },
-              );
-            } on Object catch (originalError) {
-              final requested = DateTime.now().toUtc();
-              final diagnosticName =
-                  'diagnostic-only-capsule-$kind-$name-${requested.microsecondsSinceEpoch}';
-              final diagnostic = <String, Object?>{
-                'qualification':
-                    'POST_FAILURE_DIAGNOSTIC_ONLY_NOT_PASS_OR_SAMPLE',
-                'original_error_type': originalError.runtimeType.toString(),
-                'requested_utc': requested.toIso8601String(),
-                'kind': kind,
-                'scene': name,
-                'file_name': '$diagnosticName.png',
-                'dart_driver_capture_manifest_registration': false,
-                'native_plugin_may_cache_named_screenshot': true,
-                'native_timeout_ms': 2000,
-                'file_write_timeout_ms': 1000,
-                'timeout_cancels_underlying_operation': false,
-              };
-              source['capsule_post_failure_native_png'] = diagnostic;
-              try {
-                final present = _welcome(kind).evaluate().isNotEmpty;
-                diagnostic['welcome_present_at_request'] = present;
-                if (present) {
-                  // Existing native screenshot callback, without adding a normal
-                  // SDK screenshot/manifest entry. One call, no pump or retry.
-                  final captured = await binding.callbackManager
-                      .takeScreenshot(diagnosticName)
-                      .timeout(const Duration(seconds: 2));
-                  diagnostic['native_returned_utc'] = DateTime.now()
-                      .toUtc()
-                      .toIso8601String();
-                  diagnostic['welcome_present_at_native_return'] = _welcome(
-                    kind,
-                  ).evaluate().isNotEmpty;
-                  final bytes = captured['bytes'];
-                  if (captured['screenshotName'] != diagnosticName ||
-                      bytes is! List<int> ||
-                      bytes.length > 16 * 1024 * 1024) {
-                    throw StateError('Invalid diagnostic native PNG response');
-                  }
-                  final png = inspectNativeCapturePng(bytes);
-                  await File('${output.path}/$diagnosticName.png')
-                      .writeAsBytes(bytes, flush: true)
-                      .timeout(const Duration(seconds: 1));
-                  diagnostic.addAll({
-                    'outcome': 'SAVED_POST_FAILURE_NATIVE_PNG',
-                    'byte_count': bytes.length,
-                    'width_pixels': png.width,
-                    'height_pixels': png.height,
-                    'completed_utc': DateTime.now().toUtc().toIso8601String(),
-                    'welcome_present_after_persist': _welcome(
-                      kind,
-                    ).evaluate().isNotEmpty,
-                  });
-                } else {
-                  diagnostic['outcome'] = 'SKIPPED_WELCOME_NO_LONGER_PRESENT';
-                }
-              } on Object catch (diagnosticError) {
-                diagnostic['outcome'] = 'DIAGNOSTIC_FAILED_OR_TIMED_OUT';
-                diagnostic['diagnostic_error_type'] = diagnosticError
-                    .runtimeType
-                    .toString();
-              }
-              diagnostic['diagnostic_finished_utc'] = DateTime.now()
-                  .toUtc()
-                  .toIso8601String();
-              // A diagnostic failure must never replace the strict original
-              // exception or its stack. This case remains failed unconditionally.
-              rethrow;
-            }
-            final captureAt = captureWatch.elapsedMilliseconds;
-            expect(captureAt, lessThan(1900));
-            await _capture(binding, '$kind-$name-welcome', output);
-            final captureCompleteAt = captureWatch.elapsedMilliseconds;
-            while (_welcome(kind).evaluate().isNotEmpty &&
-                captureWatch.elapsedMilliseconds < 4500) {
+              ),
+              verifiedSubscriptionStateProvider.overrideWith(
+                (ref) async => SubscriptionState(
+                  plan: CommercePlan.free,
+                  entitlements: const {},
+                  authority: EntitlementAuthority.localDefault,
+                  isPurchasable: false,
+                  canRestorePurchases: false,
+                ),
+              ),
+              aiCoachCreditAccessProvider.overrideWith((ref) async => false),
+            ],
+            child: MaterialApp.router(
+              debugShowCheckedModeBanner: false,
+              routerConfig: router,
+              theme: BilFlagshipTheme.light(
+                isArabic: scene.language == 'ar',
+              ).copyWith(platform: TargetPlatform.android),
+              locale: Locale(scene.language),
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                ...GlobalMaterialLocalizations.delegates,
+              ],
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  textScaler: TextScaler.linear(scene.scale),
+                  disableAnimations: scene.reduced,
+                ),
+                child: child!,
+              ),
+            ),
+          ),
+        );
+        await _nativeSettle(tester);
+        final originContext = tester.element(find.text('Isolated native QA'));
+        // Preparation is completed BEFORE entering each measured welcome.
+        // Production gates themselves still never wait on assets or network.
+        await precacheImage(
+          ResizeImage.resizeIfNeeded(
+            512,
+            null,
+            const AssetImage(bilApprovedAiCoachAsset),
+          ),
+          originContext,
+        );
+        await precacheImage(
+          ResizeImage.resizeIfNeeded(
+            900,
+            null,
+            const AssetImage(CommunityWelcome.imageAsset),
+          ),
+          originContext,
+        );
+        for (final asset in bilFeatureEntryArtworkAssets.values) {
+          await precacheImage(
+            ResizeImage.resizeIfNeeded(900, null, AssetImage(asset)),
+            originContext,
+          );
+        }
+        if (Platform.isAndroid) {
+          await binding.convertFlutterSurfaceToImage();
+        }
+        await tester.pump();
+        for (final kind in _kinds) {
+          // Prime this real route's native text/raster work in an independent
+          // QA visit. No production hold is frozen or extended for warm-up.
+          await tester.ensureVisible(find.byKey(ValueKey('native-open-$kind')));
+          final warmup = _NativeEntryWarmupTrace(kind)..start();
+          warmupTraces.add(warmup);
+          try {
+            await tester.tap(find.byKey(ValueKey('native-open-$kind')));
+            await warmup.complete(tester);
+          } finally {
+            warmup.stop();
+          }
+          router.pop();
+          await _nativeSettle(tester);
+          mounted.remove(kind);
+          destinationMounts.remove(kind);
+          await tester.ensureVisible(find.byKey(ValueKey('native-open-$kind')));
+          await tester.tap(find.byKey(ValueKey('native-open-$kind')));
+          await tester.pump();
+          final observer = holdObservers[kind]!;
+          expect(
+            observer.timeline.firstFrameVisible,
+            isTrue,
+            reason:
+                'The measured welcome must be present in its actual first frame.',
+          );
+          expect(
+            observer.firstVisibleFrame?['indicator_kind'],
+            'BIL_SPLASH_CAPSULE',
+          );
+          expect(
+            observer.firstVisibleFrame?['capsule_reduced_motion'],
+            scene.reduced,
+          );
+          expect(observer.firstVisibleFrame?['capsule_render_width'], 24);
+          expect(observer.firstVisibleFrame?['capsule_render_height'], 7);
+          expect(mounted[kind], 1);
+          if (kind == 'community') {
+            while (destinationMounts[kind] == null &&
+                observer.watch.elapsedMilliseconds < 1900) {
               await tester.pump(const Duration(milliseconds: 20));
             }
-            expect(_welcome(kind), findsNothing);
-            captureObserver.stop();
-            expect(tester.takeException(), isNull);
-            expect(mounted[kind], 2);
-            await _returnToNativeOrigin(tester, router, kind);
-            expect(transport.sends, 0);
-            expect(gateway.calls, 0);
-            expect(community.writes, 0);
-            timings.add({
-              'kind': kind,
-              'capture_started_ms': captureAt,
-              'capture_completed_ms': captureCompleteAt,
-              'capture_separate_visit': true,
-              'capsule_paint_separate_visit': capsulePaint,
-              ...observed,
-              'requested_observation_interval_ms': 20,
-              'qa_warmup_separate_visit': true,
-              'return_verified': true,
-              'mounted_once': timedMountCount == 1,
-              'capture_visit_mounted_once': mounted[kind] == 2,
-              'surface_conversion_during_timing': false,
-              'native_screenshot_during_timing': false,
-              'measurement_scope':
-                  'native debug QA renderer; PNG delivery observed in separate visit, not a production performance benchmark',
-            });
+            expect(_welcome(kind), findsOneWidget);
           }
-          // A real Community back control must also cancel its live welcome.
-          // This extra visit is not included in the six timing samples.
-          await tester.tap(find.byKey(const ValueKey('native-open-community')));
-          await tester.pump();
-          expect(_welcome('community'), findsOneWidget);
-          final earlyBack = find.byKey(const Key('community-safe-return'));
-          expect(earlyBack.hitTestable(), findsOneWidget);
-          await tester.tap(earlyBack);
-          await _nativeSettle(tester);
-          await tester.pump(const Duration(milliseconds: 2300));
-          expect(router.state.uri.path, '/native-origin');
-          expect(_welcome('community'), findsNothing);
+          if (!['diet', 'coach'].contains(kind)) {
+            expect(
+              destinationMounts[kind],
+              1,
+              reason: 'destination prewarms once during the hold',
+            );
+          }
+          if (kind == 'diet') {
+            expect(find.byType(NutritionPathwaysPage), findsOneWidget);
+          }
+          if (kind == 'coach') {
+            expect(find.byType(IntelligenceCenterPage), findsOneWidget);
+          }
+          // Measure the real unmodified hold without screenshot IPC. Native
+          // PNG encoding/host delivery can finish after the 2.2s Timer even
+          // when the PNG correctly contains the early welcome frame.
+          final observed = await observeNativeHoldEnd(tester, observer);
+          expect(
+            _welcome(kind),
+            findsNothing,
+            reason: 'no extra asset or data readiness hold',
+          );
+          expect(mounted[kind], 1);
+          if (!['diet', 'coach'].contains(kind)) {
+            expect(destinationMounts[kind], 1);
+          }
           expect(tester.takeException(), isNull);
-          expect(_dartNetworkDeny.blockedClientCreations, 0);
+          await _capture(binding, '$kind-$name-released', output);
+          await _returnToNativeOrigin(tester, router, kind);
+          final timedMountCount = mounted[kind];
+          // Independent visual visit. No frozen/extended production timer,
+          // replacement image, or screenshot latency counted as hold time.
+          await tester.ensureVisible(find.byKey(ValueKey('native-open-$kind')));
+          await tester.tap(find.byKey(ValueKey('native-open-$kind')));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 80));
+          final captureObserver = holdObservers[kind]!;
+          final captureWatch = captureObserver.watch;
+          expect(_welcome(kind), findsOneWidget);
+          late final Map<String, Object?> capsulePaint;
+          try {
+            capsulePaint = await _verifyNativeCapsulePaint(
+              tester,
+              find.descendant(
+                of: _welcome(kind),
+                matching: find.byType(BilSplashCapsuleProgress),
+              ),
+              reduced: scene.reduced,
+              onEvidence: (evidence) {
+                final diagnostics =
+                    (source['capsule_paint_diagnostics'] ??=
+                            <String, Object?>{})
+                        as Map<String, Object?>;
+                diagnostics[kind] = evidence;
+              },
+            );
+          } on Object catch (originalError) {
+            final requested = DateTime.now().toUtc();
+            final diagnosticName =
+                'diagnostic-only-capsule-$kind-$name-${requested.microsecondsSinceEpoch}';
+            final diagnostic = <String, Object?>{
+              'qualification':
+                  'POST_FAILURE_DIAGNOSTIC_ONLY_NOT_PASS_OR_SAMPLE',
+              'original_error_type': originalError.runtimeType.toString(),
+              'requested_utc': requested.toIso8601String(),
+              'kind': kind,
+              'scene': name,
+              'file_name': '$diagnosticName.png',
+              'dart_driver_capture_manifest_registration': false,
+              'native_plugin_may_cache_named_screenshot': true,
+              'native_timeout_ms': 2000,
+              'file_write_timeout_ms': 1000,
+              'timeout_cancels_underlying_operation': false,
+            };
+            source['capsule_post_failure_native_png'] = diagnostic;
+            try {
+              final present = _welcome(kind).evaluate().isNotEmpty;
+              diagnostic['welcome_present_at_request'] = present;
+              if (present) {
+                // Existing native screenshot callback, without adding a normal
+                // SDK screenshot/manifest entry. One call, no pump or retry.
+                final captured = await binding.callbackManager
+                    .takeScreenshot(diagnosticName)
+                    .timeout(const Duration(seconds: 2));
+                diagnostic['native_returned_utc'] = DateTime.now()
+                    .toUtc()
+                    .toIso8601String();
+                diagnostic['welcome_present_at_native_return'] = _welcome(
+                  kind,
+                ).evaluate().isNotEmpty;
+                final bytes = captured['bytes'];
+                if (captured['screenshotName'] != diagnosticName ||
+                    bytes is! List<int> ||
+                    bytes.length > 16 * 1024 * 1024) {
+                  throw StateError('Invalid diagnostic native PNG response');
+                }
+                final png = inspectNativeCapturePng(bytes);
+                await File('${output.path}/$diagnosticName.png')
+                    .writeAsBytes(bytes, flush: true)
+                    .timeout(const Duration(seconds: 1));
+                diagnostic.addAll({
+                  'outcome': 'SAVED_POST_FAILURE_NATIVE_PNG',
+                  'byte_count': bytes.length,
+                  'width_pixels': png.width,
+                  'height_pixels': png.height,
+                  'completed_utc': DateTime.now().toUtc().toIso8601String(),
+                  'welcome_present_after_persist': _welcome(
+                    kind,
+                  ).evaluate().isNotEmpty,
+                });
+              } else {
+                diagnostic['outcome'] = 'SKIPPED_WELCOME_NO_LONGER_PRESENT';
+              }
+            } on Object catch (diagnosticError) {
+              diagnostic['outcome'] = 'DIAGNOSTIC_FAILED_OR_TIMED_OUT';
+              diagnostic['diagnostic_error_type'] = diagnosticError.runtimeType
+                  .toString();
+            }
+            diagnostic['diagnostic_finished_utc'] = DateTime.now()
+                .toUtc()
+                .toIso8601String();
+            // A diagnostic failure must never replace the strict original
+            // exception or its stack. This case remains failed unconditionally.
+            rethrow;
+          }
+          final captureAt = captureWatch.elapsedMilliseconds;
+          expect(captureAt, lessThan(1900));
+          await _capture(binding, '$kind-$name-welcome', output);
+          final captureCompleteAt = captureWatch.elapsedMilliseconds;
+          while (_welcome(kind).evaluate().isNotEmpty &&
+              captureWatch.elapsedMilliseconds < 4500) {
+            await tester.pump(const Duration(milliseconds: 20));
+          }
+          expect(_welcome(kind), findsNothing);
+          captureObserver.stop();
+          expect(tester.takeException(), isNull);
+          expect(mounted[kind], 2);
+          await _returnToNativeOrigin(tester, router, kind);
           expect(transport.sends, 0);
           expect(gateway.calls, 0);
           expect(community.writes, 0);
-          source['early_community_return_cancelled'] = true;
-          source['cloud_sends'] = transport.sends;
-          source['model_calls'] = gateway.calls;
-          source['profile_writes'] = community.writes;
-        } finally {
-          source['cold_warmup_observations'] = [
-            for (final trace in warmupTraces) trace.toJson(),
-          ];
-          source['last_visit_hold_observations'] = {
-            for (final entry in holdObservers.entries)
-              entry.key: entry.value.toJson(),
-          };
-          for (final observer in holdObservers.values) {
-            observer.stop();
-          }
-          source['dart_network_client_creations_blocked'] =
-              _dartNetworkDeny.blockedClientCreations;
-          await File('${output.path}/$name-metadata.json').writeAsString(
-            const JsonEncoder.withIndent('  ').convert(source),
-            flush: true,
-          );
-          binding.reportData ??= <String, dynamic>{};
-          final reports =
-              (binding.reportData!['native_feature_splashes'] ??= <dynamic>[])
-                  as List<dynamic>;
-          reports.add(source);
-          await tester.pumpWidget(const SizedBox.shrink());
-          router.dispose();
-          await client.dispose();
-          transport.close();
-          await db.close();
+          timings.add({
+            'kind': kind,
+            'capture_started_ms': captureAt,
+            'capture_completed_ms': captureCompleteAt,
+            'capture_separate_visit': true,
+            'capsule_paint_separate_visit': capsulePaint,
+            ...observed,
+            'requested_observation_interval_ms': 20,
+            'qa_warmup_separate_visit': true,
+            'return_verified': true,
+            'mounted_once': timedMountCount == 1,
+            'capture_visit_mounted_once': mounted[kind] == 2,
+            'surface_conversion_during_timing': false,
+            'native_screenshot_during_timing': false,
+            'measurement_scope':
+                'native debug QA renderer; PNG delivery observed in separate visit, not a production performance benchmark',
+          });
         }
-      },
-      timeout: const Timeout(Duration(seconds: 90)),
-    );
+        // A real Community back control must also cancel its live welcome.
+        // This extra visit is not included in the six timing samples.
+        await tester.tap(find.byKey(const ValueKey('native-open-community')));
+        await tester.pump();
+        expect(_welcome('community'), findsOneWidget);
+        final earlyBack = find.byKey(const Key('community-safe-return'));
+        expect(earlyBack.hitTestable(), findsOneWidget);
+        await tester.tap(earlyBack);
+        await _nativeSettle(tester);
+        await tester.pump(const Duration(milliseconds: 2300));
+        expect(router.state.uri.path, '/native-origin');
+        expect(_welcome('community'), findsNothing);
+        expect(tester.takeException(), isNull);
+        expect(_dartNetworkDeny.blockedClientCreations, 0);
+        expect(transport.sends, 0);
+        expect(gateway.calls, 0);
+        expect(community.writes, 0);
+        source['early_community_return_cancelled'] = true;
+        source['cloud_sends'] = transport.sends;
+        source['model_calls'] = gateway.calls;
+        source['profile_writes'] = community.writes;
+      } finally {
+        source['cold_warmup_observations'] = [
+          for (final trace in warmupTraces) trace.toJson(),
+        ];
+        source['last_visit_hold_observations'] = {
+          for (final entry in holdObservers.entries)
+            entry.key: entry.value.toJson(),
+        };
+        for (final observer in holdObservers.values) {
+          observer.stop();
+        }
+        source['dart_network_client_creations_blocked'] =
+            _dartNetworkDeny.blockedClientCreations;
+        await File('${output.path}/$name-metadata.json').writeAsString(
+          const JsonEncoder.withIndent('  ').convert(source),
+          flush: true,
+        );
+        binding.reportData ??= <String, dynamic>{};
+        final reports =
+            (binding.reportData!['native_feature_splashes'] ??= <dynamic>[])
+                as List<dynamic>;
+        reports.add(source);
+        await tester.pumpWidget(const SizedBox.shrink());
+        router.dispose();
+        await client.dispose();
+        transport.close();
+        await db.close();
+      }
+    }, timeout: const Timeout(Duration(seconds: 90)));
   }
   _registerNativeCoachReveal(binding);
   _registerNativeSmartPlanSessions(binding);

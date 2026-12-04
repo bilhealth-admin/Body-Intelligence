@@ -126,29 +126,27 @@ void main() {
     const Duration(hours: 36),
     const Duration(hours: 36, milliseconds: 1),
   ]) {
-    testWidgets(
-      'sleep end respects the unchanged 36-hour boundary: $age',
-      (tester) async {
-        final end = _now.subtract(age);
-        await _pumpWatch(
-          tester,
-          _reading(
-            'sleep',
-            3.1,
-            'h',
-            _start,
-            attributes: {'endedAt': end.toIso8601String()},
-          ),
-        );
-        expect(
-          find.byKey(const Key('watch-metric-sleep')),
-          age == const Duration(hours: 36) ? findsOneWidget : findsNothing,
-        );
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-    );
+    testWidgets('sleep end respects the unchanged 36-hour boundary: $age', (
+      tester,
+    ) async {
+      final end = _now.subtract(age);
+      await _pumpWatch(
+        tester,
+        _reading(
+          'sleep',
+          3.1,
+          'h',
+          _start,
+          attributes: {'endedAt': end.toIso8601String()},
+        ),
+      );
+      expect(
+        find.byKey(const Key('watch-metric-sleep')),
+        age == const Duration(hours: 36) ? findsOneWidget : findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   }
 
   for (final (name, end) in <(String, Object?)>[
@@ -161,23 +159,18 @@ void main() {
     ('equal start', _start.toIso8601String()),
     ('future', _now.add(const Duration(minutes: 1)).toIso8601String()),
   ]) {
-    testWidgets(
-      'invalid sleep end cannot make an old start recent: $name',
-      (tester) async {
-        await _pumpWatch(
-          tester,
-          _reading('sleep', 3.1, 'h', _start, attributes: {'endedAt': end}),
-        );
-        expect(find.byKey(const Key('watch-metric-sleep')), findsNothing);
-        expect(
-          find.byKey(const Key('watch-no-recent-readings')),
-          findsOneWidget,
-        );
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-    );
+    testWidgets('invalid sleep end cannot make an old start recent: $name', (
+      tester,
+    ) async {
+      await _pumpWatch(
+        tester,
+        _reading('sleep', 3.1, 'h', _start, attributes: {'endedAt': end}),
+      );
+      expect(find.byKey(const Key('watch-metric-sleep')), findsNothing);
+      expect(find.byKey(const Key('watch-no-recent-readings')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   }
 
   testWidgets(

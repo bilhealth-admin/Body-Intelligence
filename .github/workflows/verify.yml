@@ -46,7 +46,7 @@ jobs:
       - name: Install Flutter stable
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
-          flutter-version: 3.44.6
+          flutter-version: 3.50.1
           cache: true
 
       - name: Resolve packages
@@ -79,11 +79,11 @@ jobs:
               exit 0
             }
             Write-Host "Format-checking $($targets.Count) changed Dart files."
-            dart format --output=none --set-exit-if-changed @targets
+            dart format --language-version=3.12 --output=none --set-exit-if-changed @targets
           } else {
             $targets = @('lib', 'test')
             if (Test-Path integration_test) { $targets += 'integration_test' }
-            dart format --output=none --set-exit-if-changed @targets
+            dart format --language-version=3.12 --output=none --set-exit-if-changed @targets
           }
 
       - name: Diagnose exact formatter diff on failure
@@ -135,7 +135,7 @@ jobs:
             'lib/shared/widgets/secondary_page_app_bar.dart',
             'test/bil_crystal_arrow_test.dart'
           )
-          dart format @formatTargets
+          dart format --language-version=3.12 @formatTargets
           git diff -- @formatTargets
 
       - name: Analyze complete source
@@ -240,7 +240,7 @@ jobs:
         run: python3 -B -m unittest discover -s tool/release -p 'test_prepare_ios_storekit_restore_codec_overlay*.py' -v
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
-          flutter-version: 3.44.6
+          flutter-version: 3.50.1
           cache: true
       - run: flutter pub get
       - name: Run critical regression test without weakening assertions
@@ -290,7 +290,7 @@ jobs:
       - name: Install Flutter stable
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
-          flutter-version: 3.44.6
+          flutter-version: 3.50.1
           cache: true
 
       - name: Resolve packages
@@ -435,7 +435,7 @@ jobs:
           persist-credentials: false
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
-          flutter-version: 3.44.6
+          flutter-version: 3.50.1
           cache: true
       - run: flutter pub get
       - name: Reproduce all historically failing domains before full shards
@@ -477,7 +477,7 @@ jobs:
       - name: Install Flutter stable
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
-          flutter-version: 3.44.6
+          flutter-version: 3.50.1
           cache: true
 
       - name: Resolve packages

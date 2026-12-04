@@ -165,11 +165,11 @@ void main() {
             await tester.pumpAndSettle();
             await tester.binding.handlePopRoute();
             await tester.pumpAndSettle();
-            expect(
-              decisions,
-              [false, true, null],
-              reason: 'Dismissal must never become an affirmative choice.',
-            );
+            expect(decisions, [
+              false,
+              true,
+              null,
+            ], reason: 'Dismissal must never become an affirmative choice.');
             expect(tester.takeException(), isNull);
           });
         }

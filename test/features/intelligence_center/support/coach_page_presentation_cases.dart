@@ -335,53 +335,51 @@ void registerCoachPresentationPageCases() {
     );
   }
 
-  testWidgets(
-    'same owner auth event preserves the existing readable visit',
-    (tester) async {
-      final database = await openMessagePresentationDatabase(tester);
-      final events = StreamController<String?>.broadcast(sync: true);
-      try {
-        await tester.runAsync(
-          () => PreferencesRepository(database).set(
-            'intelligenceConversationV1',
-            jsonEncode([
-              IntelligenceMessage(
-                id: 'same-owner-auth',
-                role: IntelligenceMessageRole.bil,
-                kind: IntelligenceMessageKind.coach,
-                text: 'Same owner remains readable.',
-                createdAt: presentationFixtureClock,
-              ).toJson(),
-            ]),
-          ),
-        );
-        await _mount(
-          tester,
-          database: database,
-          gateway: _HeldGateway(),
-          messageOwnerWitness: CoachNativeOwnerWitness(
-            readOwner: () => presentationFixtureOwner,
-            changes: events.stream,
-          ),
-        );
-        await _presentationPageReady(tester);
-        final originalState = tester.state(find.byType(IntelligenceCenterPage));
-        events.add(presentationFixtureOwner);
-        await tester.pump();
-        expect(
-          tester.state(find.byType(IntelligenceCenterPage)),
-          same(originalState),
-        );
-        expect(find.text('Same owner remains readable.'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      } finally {
-        await _unmount(tester);
-        await events.close();
-        await tester.runAsync(database.close);
-      }
-    },
-    timeout: const Timeout(Duration(seconds: 60)),
-  );
+  testWidgets('same owner auth event preserves the existing readable visit', (
+    tester,
+  ) async {
+    final database = await openMessagePresentationDatabase(tester);
+    final events = StreamController<String?>.broadcast(sync: true);
+    try {
+      await tester.runAsync(
+        () => PreferencesRepository(database).set(
+          'intelligenceConversationV1',
+          jsonEncode([
+            IntelligenceMessage(
+              id: 'same-owner-auth',
+              role: IntelligenceMessageRole.bil,
+              kind: IntelligenceMessageKind.coach,
+              text: 'Same owner remains readable.',
+              createdAt: presentationFixtureClock,
+            ).toJson(),
+          ]),
+        ),
+      );
+      await _mount(
+        tester,
+        database: database,
+        gateway: _HeldGateway(),
+        messageOwnerWitness: CoachNativeOwnerWitness(
+          readOwner: () => presentationFixtureOwner,
+          changes: events.stream,
+        ),
+      );
+      await _presentationPageReady(tester);
+      final originalState = tester.state(find.byType(IntelligenceCenterPage));
+      events.add(presentationFixtureOwner);
+      await tester.pump();
+      expect(
+        tester.state(find.byType(IntelligenceCenterPage)),
+        same(originalState),
+      );
+      expect(find.text('Same owner remains readable.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    } finally {
+      await _unmount(tester);
+      await events.close();
+      await tester.runAsync(database.close);
+    }
+  }, timeout: const Timeout(Duration(seconds: 60)));
 
   testWidgets(
     'actual page meal read fold copy share and reopening preserve SQLite facts',

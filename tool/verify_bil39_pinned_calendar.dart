@@ -300,7 +300,10 @@ class _DatePickerAdditionalAction extends RecursiveAstVisitor<void> {
         childrenArgument is NamedArgument &&
         childrenArgument.name.lexeme == 'children' &&
         overflowBar is Expression &&
-        identical(_headerCallArguments(overflowBar, 'OverflowBar'), arguments) &&
+        identical(
+          _headerCallArguments(overflowBar, 'OverflowBar'),
+          arguments,
+        ) &&
         actions != null &&
         actions.name.lexeme == 'actions' &&
         build != null &&
@@ -326,7 +329,6 @@ String normalizeDatePickerAdditionalActionPresentation(String source) {
   }
   return source;
 }
-
 
 // Verify the shipped date logic against the installed, pinned SDK rather than
 // trusting a copied filename or screenshots. AST serialization preserves string contents.

@@ -154,169 +154,160 @@ void main() {
   }
 
   for (final locale in ['en', 'ar']) {
-    testWidgets(
-      'previous meal opens review without copying ($locale)',
-      (tester) async {
-        final database = AppDatabase.forTesting(
-          DatabaseConnection(
-            NativeDatabase.memory(),
-            closeStreamsSynchronously: true,
-          ),
-        );
-        final repository = MealRepository(database);
-        final date = DateTime(2026, 10, 5);
-        final previousDate = DateTime(2026, 10, 3);
-        Future<List<Meal>> selectedMeals() async => [
-          for (final meal in await database.select(database.meals).get())
-            if (DateUtils.isSameDay(meal.date, date) && meal.deletedAt == null)
-              meal,
-        ];
-        Future<int> addEntry(DateTime day, String meal) =>
-            repository.addQuickMacroEntry(
-              date: day,
-              mealType: meal,
-              calories: 125,
-              protein: 3,
-              carbohydrates: 20,
-              fat: 4,
-              caloriesKnown: true,
-              proteinKnown: true,
-              carbohydratesKnown: true,
-              fatKnown: true,
-            );
-        try {
-          final current = await tester.runAsync(() async {
-            final yesterday = DateTime(2026, 10, 4);
-            await addEntry(yesterday, 'breakfast');
-            await addEntry(previousDate, 'lunch');
-            await addEntry(DateTime(2026, 10, 2), 'lunch');
-            await repository.createMeal(
-              date: yesterday,
-              name: 'Empty lunch',
-              type: 'lunch',
-            );
-            await addEntry(previousDate, 'dinner');
-            await addEntry(date, 'dinner');
-            await addEntry(DateTime(2026, 10, 6), 'snack');
-            await addEntry(DateTime(2026, 7, 1), 'snack');
-            return [
-              for (final meal in await selectedMeals())
-                MealWithItems(
-                  meal: meal,
-                  items: await repository.getMealItems(meal.id),
-                ),
-            ];
-          });
-          await tester.pumpWidget(
-            ProviderScope(
-              overrides: [
-                databaseProvider.overrideWithValue(database),
-                mealRepositoryProvider.overrideWithValue(repository),
-                selectedLogDateProvider.overrideWith((ref) => date),
-                diaryMealNamesProvider.overrideWithValue(
-                  const AsyncData([null, null, null, null]),
-                ),
+    testWidgets('previous meal opens review without copying ($locale)', (
+      tester,
+    ) async {
+      final database = AppDatabase.forTesting(
+        DatabaseConnection(
+          NativeDatabase.memory(),
+          closeStreamsSynchronously: true,
+        ),
+      );
+      final repository = MealRepository(database);
+      final date = DateTime(2026, 10, 5);
+      final previousDate = DateTime(2026, 10, 3);
+      Future<List<Meal>> selectedMeals() async => [
+        for (final meal in await database.select(database.meals).get())
+          if (DateUtils.isSameDay(meal.date, date) && meal.deletedAt == null)
+            meal,
+      ];
+      Future<int> addEntry(DateTime day, String meal) =>
+          repository.addQuickMacroEntry(
+            date: day,
+            mealType: meal,
+            calories: 125,
+            protein: 3,
+            carbohydrates: 20,
+            fat: 4,
+            caloriesKnown: true,
+            proteinKnown: true,
+            carbohydratesKnown: true,
+            fatKnown: true,
+          );
+      try {
+        final current = await tester.runAsync(() async {
+          final yesterday = DateTime(2026, 10, 4);
+          await addEntry(yesterday, 'breakfast');
+          await addEntry(previousDate, 'lunch');
+          await addEntry(DateTime(2026, 10, 2), 'lunch');
+          await repository.createMeal(
+            date: yesterday,
+            name: 'Empty lunch',
+            type: 'lunch',
+          );
+          await addEntry(previousDate, 'dinner');
+          await addEntry(date, 'dinner');
+          await addEntry(DateTime(2026, 10, 6), 'snack');
+          await addEntry(DateTime(2026, 7, 1), 'snack');
+          return [
+            for (final meal in await selectedMeals())
+              MealWithItems(
+                meal: meal,
+                items: await repository.getMealItems(meal.id),
+              ),
+          ];
+        });
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              databaseProvider.overrideWithValue(database),
+              mealRepositoryProvider.overrideWithValue(repository),
+              selectedLogDateProvider.overrideWith((ref) => date),
+              diaryMealNamesProvider.overrideWithValue(
+                const AsyncData([null, null, null, null]),
+              ),
+            ],
+            child: MaterialApp(
+              locale: Locale(locale),
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                GlobalMaterialLocalizations.delegate,
+                GlobalWidgetsLocalizations.delegate,
+                GlobalCupertinoLocalizations.delegate,
               ],
-              child: MaterialApp(
-                locale: Locale(locale),
-                supportedLocales: AppLocalizations.supportedLocales,
-                localizationsDelegates: const [
-                  AppLocalizations.delegate,
-                  GlobalMaterialLocalizations.delegate,
-                  GlobalWidgetsLocalizations.delegate,
-                  GlobalCupertinoLocalizations.delegate,
-                ],
-                home: Scaffold(
-                  body: SingleChildScrollView(
-                    child: DailyMealsList(
-                      arabic: locale == 'ar',
-                      compactRows: true,
-                      previousMealCopyDate: date,
-                      meals: AsyncData(current!),
-                      onAdd: (_) {},
-                      onQuickAdd: (_) {},
-                      onEdit: (_, _) async {},
-                      onActions: (_, _) async {},
-                    ),
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: DailyMealsList(
+                    arabic: locale == 'ar',
+                    compactRows: true,
+                    previousMealCopyDate: date,
+                    meals: AsyncData(current!),
+                    onAdd: (_) {},
+                    onQuickAdd: (_) {},
+                    onEdit: (_, _) async {},
+                    onActions: (_, _) async {},
                   ),
                 ),
               ),
             ),
+          ),
+        );
+        final review = find.byKey(
+          const Key('daily-meal-review-previous-lunch'),
+        );
+        for (var frame = 0; frame < 50 && review.evaluate().isEmpty; frame++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
           );
-          final review = find.byKey(
-            const Key('daily-meal-review-previous-lunch'),
-          );
-          for (
-            var frame = 0;
-            frame < 50 && review.evaluate().isEmpty;
-            frame++
-          ) {
-            await tester.runAsync(
-              () => Future<void>.delayed(const Duration(milliseconds: 10)),
-            );
-            await tester.pump();
-          }
-          expect(review, findsOneWidget);
-          expect(
-            find.byKey(const Key('daily-meal-review-previous-breakfast')),
-            findsOneWidget,
-          );
-          expect(
-            find.byKey(const Key('daily-meal-review-previous-dinner')),
-            findsNothing,
-          );
-          expect(
-            find.byKey(const Key('daily-meal-review-previous-snack')),
-            findsNothing,
-          );
-          final localDate = MaterialLocalizations.of(
-            tester.element(review),
-          ).formatShortDate(previousDate);
+          await tester.pump();
+        }
+        expect(review, findsOneWidget);
+        expect(
+          find.byKey(const Key('daily-meal-review-previous-breakfast')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('daily-meal-review-previous-dinner')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('daily-meal-review-previous-snack')),
+          findsNothing,
+        );
+        final localDate = MaterialLocalizations.of(
+          tester.element(review),
+        ).formatShortDate(previousDate);
+        expect(
+          find.descendant(of: review, matching: find.textContaining(localDate)),
+          findsOneWidget,
+        );
+        if (locale == 'ar') {
           expect(
             find.descendant(
               of: review,
-              matching: find.textContaining(localDate),
+              matching: find.text('مراجعة الوجبة السابقة'),
             ),
             findsOneWidget,
           );
-          if (locale == 'ar') {
-            expect(
-              find.descendant(
-                of: review,
-                matching: find.text('مراجعة الوجبة السابقة'),
-              ),
-              findsOneWidget,
-            );
-            expect(
-              find.descendant(of: review, matching: find.text('إضافة سريعة')),
-              findsOneWidget,
-            );
-            await tester.fling(review, const Offset(-120, 0), 600);
-          } else {
-            await tester.tap(review);
-          }
-          await tester.pumpAndSettle();
-          final copy = tester.widget<MealCopyPage>(find.byType(MealCopyPage));
-          expect(copy.source.meal.type, 'lunch');
-          expect(DateUtils.dateOnly(copy.source.meal.date), previousDate);
-          expect(copy.source.items.single.calories, 125);
-          expect(copy.initialDate, date);
           expect(
-            find.byKey(const Key('confirm-copy-selected-meal')),
+            find.descendant(of: review, matching: find.text('إضافة سريعة')),
             findsOneWidget,
           );
-          final rows = (await tester.runAsync(selectedMeals))!;
-          expect(rows.map((row) => row.id), current.map((row) => row.meal.id));
-          expect(rows.map((row) => row.type), ['dinner']);
-          expect(tester.takeException(), isNull);
-        } finally {
-          await tester.pumpWidget(const SizedBox.shrink());
-          await tester.pump();
-          await tester.runAsync(database.close);
+          await tester.fling(review, const Offset(-120, 0), 600);
+        } else {
+          await tester.tap(review);
         }
-      },
-      timeout: const Timeout(Duration(seconds: 60)),
-    );
+        await tester.pumpAndSettle();
+        final copy = tester.widget<MealCopyPage>(find.byType(MealCopyPage));
+        expect(copy.source.meal.type, 'lunch');
+        expect(DateUtils.dateOnly(copy.source.meal.date), previousDate);
+        expect(copy.source.items.single.calories, 125);
+        expect(copy.initialDate, date);
+        expect(
+          find.byKey(const Key('confirm-copy-selected-meal')),
+          findsOneWidget,
+        );
+        final rows = (await tester.runAsync(selectedMeals))!;
+        expect(rows.map((row) => row.id), current.map((row) => row.meal.id));
+        expect(rows.map((row) => row.type), ['dinner']);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        await tester.runAsync(database.close);
+      }
+    }, timeout: const Timeout(Duration(seconds: 60)));
   }
 
   testWidgets('compact meal unknown stays unknown and zero remains zero', (
