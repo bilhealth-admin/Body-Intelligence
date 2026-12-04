@@ -293,10 +293,18 @@ void main() {
                 of: find.byType(BilSmartPlanPage),
                 matching: find.byType(Scrollable),
               );
+              final planOptions = find.byKey(
+                const ValueKey('bil-smart-plan-options'),
+              );
               await _until(
                 tester,
-                () => planScroll.evaluate().isNotEmpty,
-                'Loaded My Plan scroll view',
+                () =>
+                    planScroll.evaluate().isNotEmpty &&
+                    planOptions.evaluate().isNotEmpty &&
+                    tester
+                        .widget<PopupMenuButton<String>>(planOptions)
+                        .enabled,
+                'Saved My Plan finishes loading before scrolling',
               );
               await tester.pumpAndSettle();
               await tester.scrollUntilVisible(

@@ -9,7 +9,7 @@ void main() {
     for (final contract in <String>[
       'namespace = "com.bilhealth.bodyintelligencelog"',
       'applicationId = "com.bilhealth.bodyintelligencelog"',
-      'compileSdk = 36',
+      'compileSdk = 37',
       'minSdk = 26',
       'targetSdk = 36',
       'versionCode = flutter.versionCode',
