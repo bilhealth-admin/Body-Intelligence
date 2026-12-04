@@ -65,7 +65,8 @@ bool _hasGlyph(ByteData data, int point) {
     final record = cmap + 4 + index * 8;
     final platform = data.getUint16(record);
     final encoding = data.getUint16(record + 2);
-    if (platform != 0 && !(platform == 3 && (encoding == 1 || encoding == 10))) {
+    if (platform != 0 &&
+        !(platform == 3 && (encoding == 1 || encoding == 10))) {
       continue;
     }
     final table = cmap + data.getUint32(record + 4);

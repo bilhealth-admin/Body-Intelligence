@@ -67,7 +67,9 @@ extension _CommunityMemberProfileActions on _CommunityMemberProfilePageState {
                 actions: [
                   TextButton(
                     onPressed: () => Navigator.of(dialogContext).pop(false),
-                    child: Text(communityText(dialogContext, 'Cancel', 'إلغاء')),
+                    child: Text(
+                      communityText(dialogContext, 'Cancel', 'إلغاء'),
+                    ),
                   ),
                   FilledButton(
                     key: const Key('community-member-confirm-block'),

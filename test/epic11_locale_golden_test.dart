@@ -22,7 +22,12 @@ void main() {
           () => loadIndicEvidenceFont(
             locale.languageCode,
             displayedText: [
-              for (final key in ['settings', 'welcome_back', 'empty_state', 'save'])
+              for (final key in [
+                'settings',
+                'welcome_back',
+                'empty_state',
+                'save',
+              ])
                 copy.get(key),
             ],
           ),
@@ -33,7 +38,9 @@ void main() {
           ? baseTheme
           : baseTheme.copyWith(
               textTheme: baseTheme.textTheme.apply(fontFamily: family),
-              primaryTextTheme: baseTheme.primaryTextTheme.apply(fontFamily: family),
+              primaryTextTheme: baseTheme.primaryTextTheme.apply(
+                fontFamily: family,
+              ),
             );
       await tester.pumpWidget(
         MaterialApp(

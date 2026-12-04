@@ -75,7 +75,9 @@ class _PlanPageState extends ConsumerState<PlanPage> {
           context: context,
           builder: (dialogContext) => BilPearlMaterialAlertDialog(
             title: Text(dialogContext.strings.text('Discard changes?')),
-            content: Text(dialogContext.strings.text('You have unsaved changes.')),
+            content: Text(
+              dialogContext.strings.text('You have unsaved changes.'),
+            ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext, false),
