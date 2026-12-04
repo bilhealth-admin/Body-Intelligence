@@ -16,7 +16,7 @@ void main() {
         'docs/release/BIL_ANDROID_V33_REVISED_CANDIDATE_2026-10-22.md',
       );
 
-      expect(gradle, contains('compileSdk = 36'));
+      expect(gradle, contains('compileSdk = 37'));
       expect(gradle, contains('minSdk = 26'));
       expect(gradle, contains('targetSdk = 36'));
       expect(gradle, contains('isMinifyEnabled = true'));

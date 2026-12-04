@@ -92,15 +92,15 @@ void main() {
 
     expect(
       settings,
-      contains('id("com.android.application") version "9.0.1" apply false'),
+      contains('id("com.android.application") version "9.1.1" apply false'),
     );
     expect(
       settings,
       contains(
-        'id("org.jetbrains.kotlin.android") version "2.3.20" apply false',
+        'id("org.jetbrains.kotlin.android") version "2.4.20" apply false',
       ),
     );
-    expect(wrapper, contains('gradle-9.1.0-all.zip'));
+    expect(wrapper, contains('gradle-9.3.1-all.zip'));
     expect(properties, contains('android.builtInKotlin=false'));
     expect(properties, contains('android.newDsl=false'));
   });

@@ -17,6 +17,7 @@ import 'package:body_intelligence_log/features/daily_log/daily_log_page.dart';
 import 'package:body_intelligence_log/features/daily_log/providers/daily_log_provider.dart';
 import 'package:body_intelligence_log/features/foods/providers/food_provider.dart';
 import 'package:body_intelligence_log/features/profile/providers/user_profile_provider.dart';
+import 'package:body_intelligence_log/features/settings/premium_meal_features_page.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -144,6 +145,7 @@ void main() {
               const AsyncData(NutritionGoalSchedule()),
             ),
             userProfileProvider.overrideWithValue(const AsyncData(null)),
+            mealCalorieGoalsProvider.overrideWithValue(const AsyncData({})),
             waterRepositoryProvider.overrideWithValue(
               WaterRepository(database),
             ),

@@ -22,7 +22,7 @@ void main() {
       gradle,
       contains('applicationId = "com.bilhealth.bodyintelligencelog"'),
     );
-    expect(gradle, contains('compileSdk = 36'));
+    expect(gradle, contains('compileSdk = 37'));
     expect(gradle, contains('targetSdk = 36'));
     expect(manifest, contains('android:resizeableActivity="true"'));
     expect(manifest, isNot(contains('android:screenOrientation=')));

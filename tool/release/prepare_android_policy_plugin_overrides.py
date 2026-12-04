@@ -34,6 +34,7 @@ ADS = "android/build.gradle"
 NOTIFICATIONS = "android/src/main/java/com/dexterous/flutterlocalnotifications/FlutterLocalNotificationsPlugin.java"
 RECEIVER = "android/src/main/java/com/dexterous/flutterlocalnotifications/ScheduledNotificationReceiver.java"
 JNI_CMAKE = "src/CMakeLists.txt"
+SECURE_STORAGE = "android/src/main/java/com/it_nomads/fluttersecurestorage/FlutterSecureStorage.java"
 SPECS = {
     "camera_android_camerax": ("0.7.6+4", {
         CAMERA: "f96be90b8b366619b4685177f4cc0d35ec5981bcb50ba68d5e0d046f5cbf979c",
@@ -49,6 +50,9 @@ SPECS = {
         NOTIFICATIONS: "af1839a916b7b8c7dcc60568f4f9845476797153d20d3182c024cf65edd14bc0",
         RECEIVER: "e2037fb296aa0900a1eef65111a78b2331b3c65cddb276b3c54f78c152e3814c",
     }),
+    "flutter_secure_storage": ("11.2.0", {
+        SECURE_STORAGE: "fe83c8fe978f0bc4e66a8cfe33d020b484683fe837a3e53fd6945a2cba758ed3",
+    }),
     "jni": ("1.2.1", {
         JNI_CMAKE: "14eb8b434dbd454ce0f9eec04875a49c28cdc501e1c74340bd9ea68fe7762063",
     }),
@@ -61,6 +65,7 @@ UPSTREAM_TREE_SHA256 = {
     "mobile_scanner": "d38efa3021e4f1d0da4d57a64d5a7e2ce14fc02c8e1f884181e8fd4b39e9448c",
     "google_mobile_ads": "ebe4e3e319bedd0c5061a189225adf26b4df5353c8af7ae2d054a50ce21f9cd0",
     "flutter_local_notifications": "c6d6eebe4e00c022226a98d455572a8c3af574c3d02c4e070b9a7c71defa9c36",
+    "flutter_secure_storage": "b6e2a6f5863dc30efdb0d4e75e764c02b4fbf17ffff60d6add3de39ac588266a",
     "jni": "65f6813feef9184d601061e9fc97074022ecb0b7bdb8149f2777bb32d9226dc8",
 }
 
@@ -161,6 +166,12 @@ def patch(relative: str, data: bytes) -> bytes:
             "    ]\n)\n"
         )
         text = _once(text, "class MobileScanner(", annotation + "class MobileScanner(", SCANNER)
+        text = _once(
+            text,
+            "@VisibleForTesting internal val inputImageFactory:",
+            "@get:VisibleForTesting internal val inputImageFactory:",
+            SCANNER,
+        )
     elif relative == LENS:
         text = _once(text, "object MobileScannerCameraLensSelector {",
                      interop + "object MobileScannerCameraLensSelector {", LENS)
@@ -209,6 +220,29 @@ def patch(relative: str, data: bytes) -> bytes:
         Log.w(TAG, "Notification not posted: POST_NOTIFICATIONS permission is not granted.");
       }"""
         text = _once(text, old, new, RECEIVER)
+    elif relative == SECURE_STORAGE:
+        old = """                public void onSuccess(BiometricPrompt.AuthenticationResult result) {
+                    try {
+                        StorageCipher freshCipher = storageCipherFactory.getCurrentStorageCipher(context, result.getCryptoObject().getCipher());
+                        callback.onSuccess(freshCipher);
+                    } catch (Exception e) {
+                        if (isRetryAfterRecovery) {"""
+        new = """                public void onSuccess(BiometricPrompt.AuthenticationResult result) {
+                    Cipher operationCipher = cipher;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        BiometricPrompt.CryptoObject crypto = result == null ? null : result.getCryptoObject();
+                        operationCipher = crypto == null ? null : crypto.getCipher();
+                    }
+                    if (operationCipher == null) {
+                        callback.onError(new IllegalStateException("Secure storage did not receive a usable cipher"));
+                        return;
+                    }
+                    try {
+                        StorageCipher freshCipher = storageCipherFactory.getCurrentStorageCipher(context, operationCipher);
+                        callback.onSuccess(freshCipher);
+                    } catch (Exception e) {
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || isRetryAfterRecovery) {"""
+        text = _once(text, old, new, SECURE_STORAGE)
     elif relative == JNI_CMAKE:
         text = _once(
             text,
