@@ -1,83 +1,10 @@
 name: BIL CodeQL security-extended
-
+run-name: BIL original CodeQL JavaScript generated worker exact replay on f9cfc193
 on:
-  push:
-    branches:
-      - main
-      - codex/bil43-android35-verified-20261108
-      - codex/bil44-android36-verified-20261115
-      - codex/bil45-android37-inactive-catalog-20261115
-      - codex/bil46-android38-reviewer-fixes-20261116
-      - codex/bil47-android39-subscription-stability-20261116
-      - codex/bil48-android40-passive-reconciliation-20261117
-      - codex/bil49-android41-native40-fixes-20261120
-      - integration/bil-qa-media-policy-20261011
-      - bil39/integration-20261025
-      - codex/bil40-device-fixes-20261028
-      - codex/bil41-android33-release-20261106
-  pull_request:
-    branches:
-      - main
-      - integration/bil-qa-media-policy-20261011
-    paths-ignore:
-      - 'docs/**'
   workflow_dispatch:
-    inputs:
-      supabase_only:
-        description: Run only the isolated Supabase migration and API integration job
-        required: false
-        type: boolean
-        default: false
-      android_only:
-        description: Run Java/Kotlin compiler analysis and produce the isolated static APK
-        required: false
-        type: boolean
-        default: false
-      ios_only:
-        description: Run only the Swift compiler analysis; both native source lanes run independently
-        required: false
-        type: boolean
-        default: false
-      source_audit_only:
-        description: Run Semgrep plus Actions, JavaScript and Python CodeQL without native builds
-        required: false
-        type: boolean
-        default: false
-      android_native_only:
-        description: Run only the Android API 33 native tests on a fresh accelerated runner
-        required: false
-        type: boolean
-        default: false
-      native_target:
-        description: Scope Android native-only reruns to the affected existing entrypoint
-        required: false
-        type: choice
-        options:
-          - all
-          - system-crypto
-          - feature-splashes
-        default: all
-      android_native_target:
-        description: Android-only scope override when iOS needs a different affected entrypoint
-        required: false
-        type: choice
-        options:
-          - inherit
-          - all
-          - system-crypto
-          - feature-splashes
-        default: inherit
-      mobsf_only:
-        description: Inspect an existing offline debug APK with pinned, network-disabled MobSF
-        required: false
-        type: boolean
-        default: false
-      android_artifact_run:
-        description: Completed run containing a verified isolated debug APK; used only by MobSF
-        required: false
-        type: string
-        default: ''
-
+concurrency:
+  group: bil-f9cfc-drift-worker-codeql-proof
+  cancel-in-progress: false
 permissions:
   actions: read
   contents: read
@@ -86,42 +13,68 @@ permissions:
 
 jobs:
   analyze:
-    if: ${{ inputs.mobsf_only != true && inputs.android_native_only != true && (inputs.source_audit_only == true || github.event_name != 'workflow_dispatch' || inputs.supabase_only != true || inputs.android_only == true || inputs.ios_only == true) }}
+    if: github.repository == 'bilhealth-admin/Body-Intelligence' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/bil-f9cfc-drift-worker-codeql-proof-20261205'
     name: CodeQL (${{ matrix.language }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.language == 'swift' && 180 || 60 }}
     strategy:
       fail-fast: false
-      matrix: >-
-        ${{ fromJSON(
-          (inputs.source_audit_only == true || (github.event_name == 'push' && github.ref == 'refs/heads/integration/bil-qa-media-policy-20261011')) &&
-            '{"include":[{"language":"actions","runner":"ubuntu-24.04","build-mode":"none","flutter-build":false},{"language":"javascript-typescript","runner":"ubuntu-24.04","build-mode":"none","flutter-build":false},{"language":"python","runner":"ubuntu-24.04","build-mode":"none","flutter-build":false}]}'
-          || inputs.android_only == true && inputs.ios_only == true &&
-            '{"include":[{"language":"java-kotlin","runner":"ubuntu-24.04","build-mode":"manual","flutter-build":"android"},{"language":"swift","runner":"macos-26-intel","build-mode":"manual","flutter-build":"ios"}]}'
-          || inputs.android_only == true &&
-            '{"include":[{"language":"java-kotlin","runner":"ubuntu-24.04","build-mode":"manual","flutter-build":"android"}]}'
-          || inputs.ios_only == true &&
-            '{"include":[{"language":"swift","runner":"macos-26-intel","build-mode":"manual","flutter-build":"ios"}]}'
-          || '{"include":[{"language":"actions","runner":"ubuntu-24.04","build-mode":"none","flutter-build":false},{"language":"javascript-typescript","runner":"ubuntu-24.04","build-mode":"none","flutter-build":"web-worker"},{"language":"python","runner":"ubuntu-24.04","build-mode":"none","flutter-build":false},{"language":"java-kotlin","runner":"ubuntu-24.04","build-mode":"manual","flutter-build":"android"},{"language":"swift","runner":"macos-26-intel","build-mode":"manual","flutter-build":"ios"}]}'
-        ) }}
-
+      matrix:
+        include:
+          - language: javascript-typescript
+            runner: ubuntu-24.04
+            build-mode: none
+            flutter-build: web-worker
     steps:
       - name: Check out accepted source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: f9cfc193d0ac95d8d7737a3abce8aef13209eca2
+
+      - name: Bind exact source tree, original lock and hosted generated worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "f9cfc193d0ac95d8d7737a3abce8aef13209eca2"
+          test "$(git rev-parse 'HEAD^{tree}')" = "cf0c2b157da09dbb1130350488218706cfbd9ecb"
+          printf '%s  %s\n' d12853e463b77f6644568d0c6502131c36f50276b08fee5cf61d41856384ec88 pubspec.lock | sha256sum -c -
+          printf '%s  %s\n' 8829c32082dd1439c54b17ae079ab4b1e77fa1487f1cd859436918516698737a web/drift_worker.dart.js | sha256sum -c -
 
       - name: Install Flutter stable
         if: matrix.flutter-build != false
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
-          flutter-version: 3.44.6
+          flutter-version: 3.50.1
           cache: true
 
       - name: Resolve Flutter dependencies
         if: matrix.flutter-build != false
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
+      - name: Install Java 21 for the exact Android toolchain
+        if: matrix.flutter-build == 'android'
+        with:
+          distribution: temurin
+          java-version: '21'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+      - name: Qualify SDK 37 and the exact Gradle wrapper
+        if: matrix.flutter-build == 'android'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "f9cfc193d0ac95d8d7737a3abce8aef13209eca2"
+          test "$(git rev-parse 'HEAD^{tree}')" = "2b4290f8027808a25d3d0e9aa7efd86b7920902c"
+          sdk_root="$(printenv ANDROID_HOME || printenv ANDROID_SDK_ROOT)"
+          "$sdk_root/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk_root" --channel=0 'platforms;android-37.0' 'build-tools;36.0.0'
+          test -s "$sdk_root/platforms/android-37.0/android.jar"
+          jar="$RUNNER_TEMP/bil-security-gradle-wrapper.jar"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' --tlsv1.2 https://raw.githubusercontent.com/gradle/gradle/v9.3.1/gradle/wrapper/gradle-wrapper.jar --output "$jar"
+          printf '%s  %s\n' b3a875ddc1f044746e1b1a55f645584505f4a10438c1afea9f15e92a7c42ec13 "$jar" | sha256sum -c -
+          test ! -e android/gradle/wrapper/gradle-wrapper.jar
+          install -m 0644 "$jar" android/gradle/wrapper/gradle-wrapper.jar
+          python3 -B tool/release/bootstrap_policy_android_gradle.py
+          chmod +x android/gradlew
       - name: Prepare pinned Android policy library repairs
         if: matrix.flutter-build == 'android'
         shell: bash
@@ -149,7 +102,16 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Prepare iOS pods and verify simulator build settings before CodeQL tracing
+      - name: Select the exact hosted Xcode for Swift CodeQL
+        if: matrix.flutter-build == 'ios'
+        run: |
+          set -euo pipefail
+          developer='/Applications/Xcode_27.2.app/Contents/Developer'
+          test -d "$developer"
+          DEVELOPER_DIR="$developer" xcodebuild -version
+          printf 'DEVELOPER_DIR=%s\n' "$developer" >> "$GITHUB_ENV"
+
+      - name: Prepare iOS simulator dependency graph and verify StoreKit before CodeQL tracing
         if: matrix.flutter-build == 'ios'
         shell: bash
         run: |
@@ -157,11 +119,45 @@ jobs:
           OUT=artifacts/qa/text18/ios37-simulators
           mkdir -p "$OUT"
           xcodebuild -version | tee "$OUT/xcode-version.txt"
+          test "$(xcrun --sdk iphonesimulator --show-sdk-version)" = 27.2
+          flutter --version --machine | tee "$OUT/ios-flutter-sdk.json"
+          python3 -c 'import json,sys; x=json.load(open(sys.argv[1])); assert (x["frameworkVersion"],x["dartSdkVersion"],x["frameworkRevision"])==("3.50.1","3.14.0","ae9b586f34a8443573f82ef57c3bf914a908cbf7")' "$OUT/ios-flutter-sdk.json"
+          xcrun simctl list devices available -j > "$OUT/codeql-simulator-runtimes.json"
+          DEVICE="$(python3 - "$OUT/codeql-simulator-runtimes.json" <<'PY_CODEQL_SIM'
+          import json
+          from pathlib import Path
+          import sys
+
+          rows = json.loads(Path(sys.argv[1]).read_text())['devices']
+          candidates = [
+              device for runtime, devices in rows.items() if runtime.endswith('.iOS-27-2')
+              for device in devices if device.get('isAvailable')
+              and device.get('deviceTypeIdentifier', '').split('.')[-1].startswith('iPhone-')
+          ]
+          if not candidates:
+              raise SystemExit('No registered iPhone simulator on iOS 27.2')
+          print(min(candidates, key=lambda row: (row['state'] != 'Booted', row['name'], row['udid']))['udid'])
+          PY_CODEQL_SIM
+          )"
+          [[ "$DEVICE" =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ ]]
+          xcrun simctl bootstatus "$DEVICE" -b
+          printf 'BIL_CODEQL_IOS_DEVICE=%s\n' "$DEVICE" >> "$GITHUB_ENV"
+          printf 'runtime=27.2\ndevice_id=%s\n' "$DEVICE" > "$OUT/codeql-simulator-destination.txt"
+          flutter --device-id "$DEVICE" build ios --simulator --debug --no-pub --no-codesign --config-only \
+            --build-number 37 \
+            --dart-define=BIL_ENVIRONMENT=testing \
+            --dart-define=BIL_USE_SUPABASE=false \
+            --dart-define=SUPABASE_URL= \
+            --dart-define=SUPABASE_ANON_KEY= \
+            --dart-define=BIL_PAYMENTS_ENABLED=false \
+            --dart-define=BIL_ADS_ENABLED=false \
+            --dart-define=BIL_COMMUNITY_ENABLED=false \
+            --dart-define=BIL_PUSH_ENABLED=false
+          test ! -f build/ios/iphonesimulator/Runner.app/Runner
           dart run tool/release/sanitize_flutter_release_plugins.dart --platform=ios --preserve-dev-native-plugins
-          python3 tool/release/prepare_ios_storekit_restore_codec_overlay.py \
+          python3 -B tool/release/prepare_ios_storekit_restore_codec_overlay.py \
             --project-root "$GITHUB_WORKSPACE" --verify-native-binding \
             | tee "$OUT/storekit-native-binding-before-codeql.json"
-          pod install --project-directory=ios 2>&1 | tee "$OUT/pod-install.log"
           SOURCE_PACKAGES="$GITHUB_WORKSPACE/build/ios/SourcePackages"
           mkdir -p "$SOURCE_PACKAGES"
           xcodebuild \
@@ -169,11 +165,10 @@ jobs:
             -skipPackageUpdates \
             -skipPackagePluginValidation \
             -skipPackageSignatureValidation \
-            -project "$GITHUB_WORKSPACE/ios/Runner.xcodeproj" \
+            -workspace "$GITHUB_WORKSPACE/ios/Runner.xcworkspace" \
             -scheme Runner \
             -configuration Debug \
-            -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
+            -destination "platform=iOS Simulator,id=$DEVICE" \
             -showBuildSettings \
             "BUILD_DIR=$GITHUB_WORKSPACE/build/ios" \
             > "$OUT/xcode-build-settings.log"
@@ -204,39 +199,11 @@ jobs:
 
       - name: Build iOS plugin sources for CodeQL
         if: matrix.flutter-build == 'ios'
-        # The full build remains traced. Flutter requires a concrete iOS
-        # simulator destination when the application embeds a Watch target.
         shell: bash
         run: |
           set -euo pipefail
-          OUT=artifacts/qa/text18/ios37-simulators
-          xcrun simctl list runtimes available -j > "$OUT/codeql-simulator-runtimes.json"
-          DEVICE_TYPE=com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro
-          RUNTIME="$(python3 - "$OUT/codeql-simulator-runtimes.json" "$DEVICE_TYPE" <<'PY_CODEQL_SIM'
-          import json
-          from pathlib import Path
-          import sys
-
-          rows = json.loads(Path(sys.argv[1]).read_text())['runtimes']
-          device_type = sys.argv[2]
-          supported = [
-              row for row in rows
-              if row.get('isAvailable')
-              and row['identifier'].startswith('com.apple.CoreSimulator.SimRuntime.iOS-')
-              and any(item.get('identifier') == device_type
-                      for item in row.get('supportedDeviceTypes', []))
-          ]
-          if not supported:
-              raise SystemExit('No CodeQL iOS runtime supports the reviewed iPhone simulator')
-          print(max(supported, key=lambda row: tuple(map(int, row['version'].split('.'))))['identifier'])
-          PY_CODEQL_SIM
-          )"
-          DEVICE="$(xcrun simctl create "BIL-CodeQL-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" "$DEVICE_TYPE" "$RUNTIME")"
-          [[ "$DEVICE" =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ ]]
-          trap 'xcrun simctl delete "$DEVICE"' EXIT
-          printf 'runtime=%s\ndevice_type=%s\ndevice_id=%s\n' "$RUNTIME" "$DEVICE_TYPE" "$DEVICE" \
-            > "$OUT/codeql-simulator-destination.txt"
-          flutter --verbose --device-id "$DEVICE" build ios --simulator --debug --no-codesign --no-pub \
+          : "${BIL_CODEQL_IOS_DEVICE:?registered simulator from preflight required}"
+          flutter --verbose --device-id "$BIL_CODEQL_IOS_DEVICE" build ios --simulator --debug --no-codesign --no-pub \
             --build-number 37 \
             --dart-define=BIL_ENVIRONMENT=testing \
             --dart-define=BIL_USE_SUPABASE=false \
@@ -246,6 +213,7 @@ jobs:
             --dart-define=BIL_ADS_ENABLED=false \
             --dart-define=BIL_COMMUNITY_ENABLED=false \
             --dart-define=BIL_PUSH_ENABLED=false
+          test -f build/ios/iphonesimulator/Runner.app/Runner
 
       - name: Verify the patched native StoreKit binding after the traced iOS build
         if: matrix.flutter-build == 'ios'
@@ -298,12 +266,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          flutter --version --machine | python3 -c 'import json,sys; v=json.load(sys.stdin); assert (v["frameworkVersion"],v["frameworkRevision"],v["dartSdkVersion"])==("3.50.1","ae9b586f34a8443573f82ef57c3bf914a908cbf7","3.14.0")'
           dart compile js -O2 -o web/drift_worker.dart.js tool/drift_worker.dart
           # The deps manifest and source map contain runner-local package URIs.
           # Compare the generated executable worker, which is the CodeQL input.
           git diff --exit-code -- web/drift_worker.dart.js
           test -s web/drift_worker.dart.js.deps
           test -s web/drift_worker.dart.js.map
+          printf '%s  %s\n' 8829c32082dd1439c54b17ae079ab4b1e77fa1487f1cd859436918516698737a web/drift_worker.dart.js | sha256sum -c -
 
       - name: Upload CodeQL results
         uses: github/codeql-action/analyze@24c54180a607b1449ed407dd24f251e4e9147c8d # v4.38.3
@@ -344,547 +314,3 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  local-supabase-integration:
-    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/integration/bil-qa-media-policy-20261011') && inputs.mobsf_only != true && inputs.android_native_only != true && inputs.source_audit_only != true && (github.event_name != 'workflow_dispatch' || (inputs.android_only != true && inputs.ios_only != true && inputs.supabase_only != true) || inputs.supabase_only == true) }}
-    name: Local Supabase migrations, SQL, Auth and RLS
-    runs-on: ubuntu-24.04
-    timeout-minutes: 180
-    permissions:
-      contents: read
-    steps:
-      - name: Check out accepted source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install Node.js 24
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
-        with:
-          node-version: 24
-
-      - name: Install Deno 2
-        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2
-        with:
-          deno-version: v2.x
-
-      - name: Install pinned Supabase CLI
-        uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359 # v3
-        with:
-          version: 2.121.0
-
-      - name: Verify local-only prerequisites and install SQL fixture dependency
-        shell: bash
-        run: |
-          set -euo pipefail
-          node --version
-          deno --version
-          supabase --version
-          supabase --help
-          supabase start --help
-          supabase db reset --help
-          supabase test --help
-          docker version
-          test ! -e supabase/config.toml
-          npm ci --prefix supabase/tests --ignore-scripts --no-audit --no-fund
-
-      - name: Start the disposable local Supabase stack
-        shell: bash
-        run: |
-          set -euo pipefail
-          supabase init
-          python3 tool/release/prepare_local_supabase_ci_stack.py \
-            --config supabase/config.toml --github-env "$GITHUB_ENV" \
-            --evidence-dir "$RUNNER_TEMP/bil-supabase-port-preflight"
-          BIL_LOCAL_DB_CONTAINER="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["exact_database_container"])' "$RUNNER_TEMP/bil-supabase-port-preflight/OWNED_LOCAL_STACK_CONFIG.json")"
-          export BIL_LOCAL_DB_CONTAINER
-          # Checked-in migrations require the operational owner, a legacy
-          # review moderator, and a reviewer identity referenced by an older
-          # migration. These disposable CI-only rows have no password and are
-          # created only in this local database.
-          test ! -e supabase/migrations/20260904025000_bil_local_ci_moderation_owner.sql
-          cat > supabase/migrations/20260904025000_bil_local_ci_moderation_owner.sql <<'SQL'
-          insert into auth.users (
-            id,
-            aud,
-            role,
-            email,
-            encrypted_password,
-            email_confirmed_at,
-            raw_app_meta_data,
-            raw_user_meta_data,
-            created_at,
-            updated_at
-          ) values
-          (
-            '00000000-0000-4000-8000-000000000018',
-            'authenticated', 'authenticated', 'kademcom@yahoo.com', '',
-            pg_catalog.now(),
-            '{"provider":"email","providers":["email"]}'::jsonb,
-            '{"bil_ci_fixture":true,"bil_ci_role":"operational_owner"}'::jsonb,
-            pg_catalog.now(), pg_catalog.now()
-          ),
-          (
-            '00000000-0000-4000-8000-000000000019',
-            'authenticated', 'authenticated', 'play-review@bilhealth.com', '',
-            pg_catalog.now(),
-            '{"provider":"email","providers":["email"]}'::jsonb,
-            '{"bil_ci_fixture":true,"bil_ci_role":"store_review_moderator"}'::jsonb,
-            pg_catalog.now(), pg_catalog.now()
-          ),
-          (
-            '00000000-0000-4000-8000-000000000020',
-            'authenticated', 'authenticated', 'bilhealth.app@gmail.com', '',
-            pg_catalog.now(),
-            '{"provider":"email","providers":["email"]}'::jsonb,
-            '{"bil_ci_fixture":true,"bil_ci_role":"store_review_account"}'::jsonb,
-            pg_catalog.now(), pg_catalog.now()
-          ),
-          (
-            '00000000-0000-4000-8000-000000000021',
-            'authenticated', 'authenticated', 'dr-reviewer@bil-test.invalid', '',
-            pg_catalog.now(),
-            '{"provider":"email","providers":["email"]}'::jsonb,
-            '{"bil_ci_fixture":true,"bil_ci_role":"store_review_account"}'::jsonb,
-            pg_catalog.now(), pg_catalog.now()
-          );
-          SQL
-          supabase start --exclude studio,logflare,vector,postgres-meta,supavisor,imgproxy,mailpit \
-            > "$RUNNER_TEMP/bil-supabase-start.log" 2>&1 || {
-              python3 - "$RUNNER_TEMP/bil-supabase-start.log" <<'PY'
-          import re
-          import sys
-          for line in open(sys.argv[1], encoding='utf-8', errors='replace'):
-              if re.search(r'(?i)(anon key|service.role key|jwt secret|password|secret key)', line):
-                  print('[redacted local Supabase credential line]')
-              else:
-                  print(line, end='')
-          PY
-              exit 1
-            }
-          python3 - "$RUNNER_TEMP/bil-supabase-start.log" <<'PY'
-          import re
-          import sys
-          for line in open(sys.argv[1], encoding='utf-8', errors='replace'):
-              if re.search(r'(?i)(anon key|service.role key|jwt secret|password|secret key)', line):
-                  print('[redacted local Supabase credential line]')
-              else:
-                  print(line, end='')
-          PY
-          supabase status --output env > "$RUNNER_TEMP/bil-supabase-local.env"
-          LOCAL_ANON_KEY="$(grep '^ANON_KEY=' "$RUNNER_TEMP/bil-supabase-local.env" | cut -d= -f2- | tr -d '\"')"
-          LOCAL_SERVICE_KEY="$(grep '^SERVICE_ROLE_KEY=' "$RUNNER_TEMP/bil-supabase-local.env" | cut -d= -f2- | tr -d '\"')"
-          test -n "$LOCAL_ANON_KEY"
-          test -n "$LOCAL_SERVICE_KEY"
-          echo "::add-mask::$LOCAL_ANON_KEY"
-          echo "::add-mask::$LOCAL_SERVICE_KEY"
-          {
-            echo "API_URL=$(grep '^API_URL=' "$RUNNER_TEMP/bil-supabase-local.env" | cut -d= -f2- | tr -d '\"')"
-            echo "ANON_KEY=$(grep '^ANON_KEY=' "$RUNNER_TEMP/bil-supabase-local.env" | cut -d= -f2- | tr -d '\"')"
-            echo "BIL_LOCAL_SERVICE_ROLE_KEY=$LOCAL_SERVICE_KEY"
-          } >> "$GITHUB_ENV"
-          # Never select a different project merely because it is listed first.
-          docker ps --format '{{.Names}}' | grep -Fx -- "$BIL_LOCAL_DB_CONTAINER"
-          test -n "$(grep '^API_URL=' "$RUNNER_TEMP/bil-supabase-local.env")"
-          test -n "$(grep '^ANON_KEY=' "$RUNNER_TEMP/bil-supabase-local.env")"
-          test -n "$BIL_LOCAL_DB_CONTAINER"
-
-      - name: Apply checked-in migrations and verify local authority preconditions
-        id: checked_in_migrations
-        shell: bash
-        run: |
-          set -euo pipefail
-          supabase db reset --local --no-seed
-          docker exec -i "$BIL_LOCAL_DB_CONTAINER" psql \
-            -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
-          do $local_moderator_fixture_assertion$
-          declare
-            v_admin_id uuid;
-            v_admin_count integer;
-            v_reviewer_account_id uuid;
-            v_reviewer_account_count integer;
-            v_second_reviewer_id uuid;
-            v_second_reviewer_count integer;
-            v_reviewer_id uuid;
-            v_reviewer_count integer;
-          begin
-            select pg_catalog.count(*)::integer
-              into v_admin_count
-            from auth.users
-            where pg_catalog.lower(email) = 'kademcom@yahoo.com';
-
-            if v_admin_count <> 1 then
-              raise exception 'local_moderator_fixture_auth_user_count_invalid';
-            end if;
-
-            select id into v_admin_id
-            from auth.users
-            where pg_catalog.lower(email) = 'kademcom@yahoo.com';
-
-            select pg_catalog.count(*)::integer
-              into v_reviewer_account_count
-            from auth.users
-            where pg_catalog.lower(email) = 'bilhealth.app@gmail.com';
-
-            if v_reviewer_account_count <> 1 then
-              raise exception 'local_moderator_fixture_reviewer_account_count_invalid';
-            end if;
-
-            select id into v_reviewer_account_id
-            from auth.users
-            where pg_catalog.lower(email) = 'bilhealth.app@gmail.com';
-
-            select pg_catalog.count(*)::integer
-              into v_second_reviewer_count
-            from auth.users
-            where pg_catalog.lower(email) = 'dr-reviewer@bil-test.invalid';
-
-            if v_second_reviewer_count <> 1 then
-              raise exception 'local_moderator_fixture_second_reviewer_count_invalid';
-            end if;
-
-            select id into v_second_reviewer_id
-            from auth.users
-            where pg_catalog.lower(email) = 'dr-reviewer@bil-test.invalid';
-
-            select pg_catalog.count(*)::integer
-              into v_reviewer_count
-            from auth.users
-            where pg_catalog.lower(email) = 'play-review@bilhealth.com';
-
-            if v_reviewer_count <> 1 then
-              raise exception 'local_moderator_fixture_reviewer_count_invalid';
-            end if;
-
-            select id into v_reviewer_id
-            from auth.users
-            where pg_catalog.lower(email) = 'play-review@bilhealth.com';
-
-            -- The October 15 migration deliberately REMOVES the legacy
-            -- store reviewer moderator bootstrap. This must stay absent.
-            if exists (
-              select 1 from public.bil_community_moderators
-              where user_id = v_reviewer_id
-            ) or exists (
-              select 1 from private.bil_ai_coach_admins
-              where user_id = v_reviewer_id and active
-            ) then
-              raise exception 'local_store_reviewer_privilege_separation_failed';
-            end if;
-
-            if not exists (
-              select 1 from public.bil_community_moderators
-              where user_id = v_admin_id
-            ) or not exists (
-              select 1 from private.bil_ai_coach_admins
-              where user_id = v_admin_id and active
-            ) or not exists (
-              select 1 from public.bil_ai_closed_test_grants
-              where owner_id = v_admin_id
-                and active
-                and expires_at > pg_catalog.now()
-            ) then
-              raise exception 'local_moderator_fixture_entitlements_incomplete';
-            end if;
-
-            -- The operational owner and their approved secondary account
-            -- are the only two active admins; no store/test reviewer is one.
-            if (select pg_catalog.count(*)
-                from private.bil_ai_coach_admins
-                where active) <> 2
-              or not exists (
-                select 1 from private.bil_ai_coach_admins
-                where user_id = v_reviewer_account_id and active
-              )
-              or exists (
-                select 1 from private.bil_ai_coach_admins
-                where user_id in (v_reviewer_id, v_second_reviewer_id)
-                  and active
-              )
-              or not exists (
-                select 1 from private.bil_ai_coach_admins
-                where user_id = v_admin_id and active
-              ) then
-              raise exception 'local_moderator_fixture_reviewer_admin_separation_invalid';
-            end if;
-          end
-          $local_moderator_fixture_assertion$;
-          SQL
-
-      - name: Execute PostgreSQL migration and RLS tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          # These suites use RAISE/DO assertions, not the pgTAP protocol.
-          # Preserve every assertion and propagate the first SQL error.
-          sql_tests=(supabase/tests/*_test.sql)
-          test -f "${sql_tests[0]}"
-          for sql_test in "${sql_tests[@]}"; do
-            printf 'RUN SQL assertion suite: %s\n' "$sql_test"
-            docker exec -i "$BIL_LOCAL_DB_CONTAINER" \
-              psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres < "$sql_test"
-            printf 'PASS SQL assertion suite: %s\n' "$sql_test"
-          done
-          printf 'SQL assertion suites passed: %s\n' "${#sql_tests[@]}" \
-            >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Exercise Auth sessions and owner-scoped RLS through local APIs
-        shell: bash
-        run: |
-          set -euo pipefail
-          node --test \
-            supabase/tests/local_supabase_test_support_test.mjs \
-            supabase/tests/local_supabase_storage_fixture_test.mjs \
-            supabase/tests/local_supabase_auth_rls_e2e_test.mjs \
-            supabase/tests/local_supabase_product_rpc_e2e_test.mjs \
-            supabase/tests/local_supabase_storage_realtime_e2e_test.mjs
-
-      - name: Install Flutter for the actual SQLite to Supabase restore cycle
-        if: ${{ !cancelled() && steps.checked_in_migrations.outcome == 'success' }}
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-        with:
-          flutter-version: 3.44.6
-          cache: true
-
-      - name: Restore independent SQLite databases through real local Auth and PostgREST
-        if: ${{ !cancelled() && steps.checked_in_migrations.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          flutter pub get
-          command -v pwsh
-          PRIVATE="$RUNNER_TEMP/bil-sqlite-supabase-cycle"
-          mkdir -p "$PRIVATE"
-          node supabase/tests/local_supabase_sqlite_cycle_fixture.mjs prepare "$PRIVATE/session.json"
-          trap 'node supabase/tests/local_supabase_sqlite_cycle_fixture.mjs cleanup "$PRIVATE/session.json"' EXIT
-          BIL_LOCAL_RESTORE_CONFIG="$PRIVATE/session.json" \
-          BIL_TEST_PWSH="$(command -v pwsh)" \
-          BIL_CLOSURE_CAPTURE_STAGE=supabase-real-cycle \
-            flutter test --no-pub --concurrency=1 --timeout=10m --reporter expanded \
-              tools/qa/flutter/cloud_restore_postgres_cycle_test.dart
-          OUT=artifacts/qa/text18/supabase-sqlite-cycle
-          mkdir -p "$OUT"
-          cp "$PRIVATE/cycle-proof.json" "$OUT/cycle-proof.json"
-          cp build/stage1-closure/images/supabase-real-cycle-*.png "$OUT/"
-
-      - name: Upload restored-reader proof without sessions or databases
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: bil-supabase-sqlite-cycle-${{ github.sha }}
-          path: |
-            artifacts/qa/text18/supabase-sqlite-cycle
-            ${{ runner.temp }}/bil-supabase-port-preflight
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Run all isolated PostgreSQL and Edge Function suites
-        if: ${{ !cancelled() && steps.checked_in_migrations.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          npm test --prefix supabase/tests
-          # Include the checked-in isolated SQL/owner/privacy TypeScript suites.
-          # The npm script and functions/ discovery do not include this directory.
-          shopt -s nullglob
-          isolated_sql_tests=(supabase/tests/*_test.ts)
-          test "${#isolated_sql_tests[@]}" -gt 0
-          root_sql_tests=()
-          package_sql_tests=()
-          for sql_test in "${isolated_sql_tests[@]}"; do
-            if [[ "$sql_test" == "supabase/tests/community_food_explicit_publication_pglite_test.ts" ]]; then
-              package_sql_tests+=("${sql_test#supabase/tests/}")
-            else
-              root_sql_tests+=("$sql_test")
-            fi
-          done
-          test "${#package_sql_tests[@]}" -eq 1
-          test "${#root_sql_tests[@]}" -gt 0
-          test "$(( ${#root_sql_tests[@]} + ${#package_sql_tests[@]} ))" -eq "${#isolated_sql_tests[@]}"
-          deno test --no-lock --allow-env --allow-read --allow-net "${root_sql_tests[@]}"
-          (
-            cd supabase/tests
-            deno test --no-lock --allow-env --allow-read --allow-net "${package_sql_tests[@]}"
-          )
-          deno test --allow-env --allow-read --allow-net supabase/functions
-
-  isolated-source-audit:
-    if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/integration/bil-qa-media-policy-20261011' || github.ref == 'refs/heads/bil39/integration-20261025' || github.ref == 'refs/heads/codex/bil40-device-fixes-20261028' || github.ref == 'refs/heads/codex/bil41-android33-release-20261106' || github.ref == 'refs/heads/codex/bil43-android35-verified-20261108' || github.ref == 'refs/heads/codex/bil44-android36-verified-20261115' || github.ref == 'refs/heads/codex/bil45-android37-inactive-catalog-20261115' || github.ref == 'refs/heads/codex/bil46-android38-reviewer-fixes-20261116')) || (github.event_name == 'workflow_dispatch' && inputs.source_audit_only == true && inputs.mobsf_only != true) }}
-    name: Isolated Semgrep source audit
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - name: Check out accepted source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install pinned free scanner in a temporary environment
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -m venv "$RUNNER_TEMP/bil-semgrep"
-          "$RUNNER_TEMP/bil-semgrep/bin/pip" install --disable-pip-version-check 'semgrep==1.181.0'
-
-      - name: Scan locally without source upload or telemetry
-        shell: bash
-        env:
-          SEMGREP_SEND_METRICS: 'off'
-          SEMGREP_ENABLE_VERSION_CHECK: '0'
-        run: |
-          set -euo pipefail
-          OUT=artifacts/qa/text18/source-audit
-          mkdir -p "$OUT"
-          SCAN_STATUS=0
-          "$RUNNER_TEMP/bil-semgrep/bin/semgrep" scan \
-            --config p/security-audit --config p/secrets --jobs 2 \
-            --timeout 60 --timeout-threshold 0 \
-            --metrics off --disable-version-check --json \
-            --output "$RUNNER_TEMP/bil-semgrep-raw.json" \
-            > "$RUNNER_TEMP/bil-semgrep-private.log" 2>&1 || SCAN_STATUS=$?
-          # Successful execution and zero findings are separate outcomes.
-          # Keep matched source/credential text out of public artifacts.
-          python3 tools/qa/bil_sanitize_semgrep_evidence.py \
-            "$RUNNER_TEMP/bil-semgrep-raw.json" "$OUT/semgrep.json"
-          test "$SCAN_STATUS" -eq 0
-
-      - name: Upload sanitized source audit evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: bil-source-audit-${{ github.sha }}
-          path: artifacts/qa/text18/source-audit
-          if-no-files-found: error
-          retention-days: 14
-
-  macro-domain-generated-checks:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.source_audit_only == true }}
-    name: Bounded macro editor generated checks, mutants and VM coverage
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - name: Check out accepted source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install Flutter stable
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-        with:
-          flutter-version: 3.44.6
-          cache: true
-      - name: Resolve existing package map
-        run: flutter pub get
-      - name: Measure the real unchanged editor and temporary behavioral mutants
-        run: python3 tools/qa/bil_macro_goal_generated_checks.py --dart "$FLUTTER_ROOT/bin/cache/dart-sdk/bin/dart"
-      - name: Upload bounded results without VM service URLs or temporary source copies
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: bil-macro-generated-${{ github.sha }}
-          path: build/qa/macro-generated/**/result.json
-          if-no-files-found: warn
-          retention-days: 14
-
-  android-native-only:
-    if: >-
-      ${{ inputs.source_audit_only != true && inputs.mobsf_only != true &&
-          (inputs.android_native_only == true ||
-           (inputs.android_only != true && inputs.ios_only != true && inputs.supabase_only != true)) }}
-    name: Android API 33 native integration without CodeQL tracing
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    permissions:
-      contents: read
-    env:
-      BIL_NATIVE_TARGET: ${{ inputs.android_native_target != 'inherit' && inputs.android_native_target || inputs.native_target }}
-    steps:
-      - name: Check out accepted source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install Flutter stable
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-        with:
-          flutter-version: 3.44.6
-          cache: true
-      - name: Resolve existing Flutter dependencies
-        run: flutter pub get
-      - name: Verify affected health and reply regressions before the native feature run
-        if: env.BIL_NATIVE_TARGET != 'system-crypto'
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p artifacts/qa/text18/android-api33
-          flutter test --no-pub --reporter expanded \
-            test/connected_health/apple_health_permission_flow_test.dart \
-            test/features/connected_health/health_cache_first_regression_test.dart \
-            test/features/connected_health/health_controller_disposal_test.dart \
-            test/features/connected_health/explicit_sync_deadline_test.dart \
-            test/features/connected_health/health_sync_responsiveness_test.dart \
-            test/connected_health/dashboard_health_cache_startup_contract_test.dart \
-            test/features/intelligence_center/coach_reply_arrival_test.dart \
-            tools/qa/flutter/native_visual_observer_regression_test.dart \
-            2>&1 | tee artifacts/qa/text18/android-api33/affected-source-tests.log
-      - name: Enable and require hardware acceleration on the disposable runner
-        shell: bash
-        run: bash .github/scripts/bil_prepare_android_kvm.sh
-      - name: Run the existing native integration suite on API 33
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
-        with:
-          api-level: 33
-          arch: x86_64
-          target: google_apis
-          profile: pixel_6
-          disable-animations: true
-          emulator-boot-timeout: 1200
-          script: >-
-            bash .github/scripts/bil_android_offline_debug.sh
-            bash .github/scripts/bil_android33_native_integration.sh
-      - name: Upload native integration evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: bil-android33-native-only-${{ github.sha }}
-          path: artifacts/qa/text18/android-api33
-          if-no-files-found: warn
-          retention-days: 14
-
-  # Native iOS coverage is mandatory in bil39_iphone_native.yml and
-  # bil39_ipad_native.yml through the same-commit reusable workflow. Both
-  # exact-source artifacts are required by the release prerequisite gate;
-  # CodeQL does not repeat the retired combined Simulator orchestration.
-
-  offline-mobile-static-audit:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mobsf_only == true }}
-    name: Offline MobSF static debug APK audit
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - name: Check out accepted source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Audit the existing APK in a network-disabled disposable scanner
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BIL_ANDROID_ARTIFACT_RUN: ${{ inputs.android_artifact_run }}
-          BIL_AUDIT_BRANCH: ${{ github.ref_name }}
-        run: >-
-          python3 tools/qa/bil_mobsf_offline_static.py
-          --artifact-run "$BIL_ANDROID_ARTIFACT_RUN"
-          --expected-branch "$BIL_AUDIT_BRANCH"
-          --output artifacts/qa/text18/offline-mobsf/summary.json
-      - name: Upload sanitized static artifact evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: bil-offline-mobsf-${{ github.sha }}
-          path: artifacts/qa/text18/offline-mobsf
-          if-no-files-found: warn
-          retention-days: 14
