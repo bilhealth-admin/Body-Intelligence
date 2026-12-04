@@ -296,20 +296,16 @@ void main() {
               final planOptions = find.byKey(
                 const ValueKey('bil-smart-plan-options'),
               );
-              await _until(
-                tester,
-                () {
-                  if (planScroll.evaluate().isEmpty ||
-                      planOptions.evaluate().isEmpty) {
-                    return false;
-                  }
-                  final options = tester.widget<PopupMenuButton<String>>(
-                    planOptions,
-                  );
-                  return options.enabled;
-                },
-                'Saved My Plan finishes loading before scrolling',
-              );
+              await _until(tester, () {
+                if (planScroll.evaluate().isEmpty ||
+                    planOptions.evaluate().isEmpty) {
+                  return false;
+                }
+                final options = tester.widget<PopupMenuButton<String>>(
+                  planOptions,
+                );
+                return options.enabled;
+              }, 'Saved My Plan finishes loading before scrolling');
               await tester.pumpAndSettle();
               await tester.scrollUntilVisible(
                 review,
