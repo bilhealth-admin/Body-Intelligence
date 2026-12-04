@@ -7,7 +7,7 @@ void main() {
     'Android keeps verified GATT only until a remote disconnect clears it',
     () {
       final bridge = File(
-        'android/app/src/main/kotlin/com/bilhealth/bodyintelligencelog/'
+        'android/app/src/experimental/kotlin/com/bilhealth/bodyintelligencelog/'
         'BILFitnessBleBridge.kt',
       ).readAsStringSync();
       final readStart = bridge.indexOf('private fun read(');

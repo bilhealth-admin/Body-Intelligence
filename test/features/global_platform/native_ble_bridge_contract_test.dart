@@ -2,12 +2,12 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('native BLE release exposes approved fitness profiles only', () {
+  test('native BLE implementations cover approved fitness profiles only', () {
     final swift = File(
       'ios/Runner/BILFitnessBleBridge.swift',
     ).readAsStringSync();
     final kotlin = File(
-      'android/app/src/main/kotlin/com/bilhealth/bodyintelligencelog/BILFitnessBleBridge.kt',
+      'android/app/src/experimental/kotlin/com/bilhealth/bodyintelligencelog/BILFitnessBleBridge.kt',
     ).readAsStringSync();
     for (final token in ['181D', '181B', '180D']) {
       expect(swift, contains(token));
@@ -55,12 +55,32 @@ void main() {
     );
   });
 
+  test('Android build variants exclude the experimental fitness BLE bridge', () {
+    for (final sourceSet in ['main', 'debug', 'release']) {
+      expect(
+        File(
+          'android/app/src/$sourceSet/kotlin/com/bilhealth/bodyintelligencelog/'
+          'BILFitnessBleBridge.kt',
+        ).existsSync(),
+        isFalse,
+      );
+    }
+    for (final path in [
+      'android/app/build.gradle.kts',
+      'android/app/proguard-rules.pro',
+    ]) {
+      final config = File(path).readAsStringSync();
+      expect(config, isNot(contains('experimental')));
+      expect(config, isNot(contains('BILFitnessBleBridge')));
+    }
+  });
+
   test('native BLE connection and discovery timeouts are truthful', () {
     final swift = File(
       'ios/Runner/BILFitnessBleBridge.swift',
     ).readAsStringSync();
     final kotlin = File(
-      'android/app/src/main/kotlin/com/bilhealth/bodyintelligencelog/BILFitnessBleBridge.kt',
+      'android/app/src/experimental/kotlin/com/bilhealth/bodyintelligencelog/BILFitnessBleBridge.kt',
     ).readAsStringSync();
 
     expect(swift, contains('args["timeoutMs"]'));
@@ -103,7 +123,7 @@ void main() {
     'Android BLE discovery is session-scoped and permission-revocation safe',
     () {
       final kotlin = File(
-        'android/app/src/main/kotlin/com/bilhealth/bodyintelligencelog/BILFitnessBleBridge.kt',
+        'android/app/src/experimental/kotlin/com/bilhealth/bodyintelligencelog/BILFitnessBleBridge.kt',
       ).readAsStringSync();
       final discoverStart = kotlin.indexOf('private fun discover(');
       final discoverEnd = kotlin.indexOf('private fun pair(', discoverStart);
@@ -145,7 +165,7 @@ void main() {
       'ios/Runner/BILFitnessBleBridge.swift',
     ).readAsStringSync();
     final kotlin = File(
-      'android/app/src/main/kotlin/com/bilhealth/bodyintelligencelog/BILFitnessBleBridge.kt',
+      'android/app/src/experimental/kotlin/com/bilhealth/bodyintelligencelog/BILFitnessBleBridge.kt',
     ).readAsStringSync();
 
     final kotlinHandler = kotlin.substring(

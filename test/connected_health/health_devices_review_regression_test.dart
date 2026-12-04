@@ -805,7 +805,7 @@ void main() {
       expect(ble, contains('peripheral.setNotifyValue(false'));
       expect(ble, contains('central.retrievePeripherals(withIdentifiers:'));
       final androidBle = File(
-        'android/app/src/main/kotlin/com/bilhealth/bodyintelligencelog/BILFitnessBleBridge.kt',
+        'android/app/src/experimental/kotlin/com/bilhealth/bodyintelligencelog/BILFitnessBleBridge.kt',
       ).readAsStringSync();
       expect(
         androidBle,

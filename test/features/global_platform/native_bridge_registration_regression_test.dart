@@ -29,7 +29,7 @@ void main() {
         'android/app/src/main/kotlin/com/bilhealth/bodyintelligencelog/MainActivity.kt',
       ).readAsStringSync();
       final androidFitness = File(
-        'android/app/src/main/kotlin/com/bilhealth/bodyintelligencelog/BILFitnessBleBridge.kt',
+        'android/app/src/experimental/kotlin/com/bilhealth/bodyintelligencelog/BILFitnessBleBridge.kt',
       ).readAsStringSync();
       expect(swift, contains('HKAnchoredObjectQuery'));
       expect(swift, contains('requestAuthorization'));
