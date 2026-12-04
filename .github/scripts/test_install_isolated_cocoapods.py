@@ -21,8 +21,10 @@ class IsolatedCocoaPodsTests(unittest.TestCase):
                     "GITHUB_PATH": str(self.root / "path"), "PATH": "/runner/ruby/bin",
                     "GEM_HOME": "/existing/global", "GEM_PATH": "/existing/global"}
         self.calls = []
-        self.probe_version = "1.16.2"
-        self.executable_version = "1.16.2"
+        self.probe_version = "1.17.0"
+        self.executable_version = "1.17.0"
+        self.xcodeproj_version = "1.28.1"
+        self.transitive_version = "4.1.0"
         self.escape_dependency = False
         self.fail_install = False
         self.fail_probe = False
@@ -45,16 +47,24 @@ class IsolatedCocoaPodsTests(unittest.TestCase):
             if self.timeout_probe:
                 raise subprocess.TimeoutExpired(args, 90, output="synthetic-secret-output", stderr="synthetic-secret-error")
             home = Path(env["GEM_HOME"])
-            value = {"cocoapods_version": self.probe_version, "xcodeproj_version": "1.28.1",
-                     "cocoapods_gem_path": str(home / "gems/cocoapods-1.16.2"),
-                     "xcodeproj_gem_path": "/existing/global/xcodeproj" if self.escape_dependency else str(home / "gems/xcodeproj-1.28.1"),
-                     "resolved_gems": [{"name": "cocoapods", "version": self.probe_version}, {"name": "xcodeproj", "version": "1.28.1"}]}
+            gems = [{"name": "cocoapods", "version": self.probe_version},
+                    {"name": "xcodeproj", "version": self.xcodeproj_version},
+                    {"name": "ruby-macho", "version": self.transitive_version}]
+            value = {"cocoapods_version": self.probe_version,
+                     "xcodeproj_version": self.xcodeproj_version,
+                     "cocoapods_gem_path": str(home / "gems" / f"cocoapods-{self.probe_version}"),
+                     "xcodeproj_gem_path": "/existing/global/xcodeproj" if self.escape_dependency else str(
+                         home / "gems" / f"xcodeproj-{self.xcodeproj_version}"),
+                     "ruby_version": "3.4.1", "ruby_platform": "arm64-darwin",
+                     "resolved_gems": gems,
+                     "installed_gems": [dict(row, platform="ruby") for row in reversed(gems)]}
             return SimpleNamespace(stdout=json.dumps(value), returncode=0)
         return SimpleNamespace(stdout=self.executable_version + "\n", returncode=0)
 
-    def install(self):
+    def install(self, expected_inventory_sha256=None):
         with patch.object(module.shutil, "which", side_effect=lambda x, **_: "/runner/ruby/bin/" + x):
-            return module.install(self.root / "receipt.json", run=self.fake_run, environ=self.env)
+            return module.install(self.root / "receipt.json", run=self.fake_run, environ=self.env,
+                                  expected_inventory_sha256=expected_inventory_sha256)
 
     def failure_receipt(self, stage, exit_code=1):
         raw = (self.root / "receipt.json").read_bytes()
@@ -63,7 +73,8 @@ class IsolatedCocoaPodsTests(unittest.TestCase):
         self.assertEqual(value["stage"], stage)
         self.assertEqual(value["exit_code"], exit_code)
         for field in ("cocoapods_version", "xcodeproj_version", "resolved_gems",
-                      "isolated_installation_verified"):
+                      "installed_gems", "gem_inventory_sha256",
+                      "reviewed_gem_inventory_matched", "isolated_installation_verified"):
             self.assertNotIn(field, value)
         self.assertNotIn(b"synthetic-secret", raw)
         self.assertNotIn(b"/existing/global", raw)
@@ -75,18 +86,24 @@ class IsolatedCocoaPodsTests(unittest.TestCase):
         before = dict(self.env)
         receipt = self.install()
         self.assertEqual(before, self.env)
-        args, options = self.calls[0]
-        self.assertEqual(args[:6], ["/runner/ruby/bin/gem", "install", "cocoapods", "--norc", "--version", "1.16.2"])
+        xcode_args, _ = self.calls[0]
+        args, options = self.calls[1]
+        self.assertEqual(xcode_args[:6], ["/runner/ruby/bin/gem", "install", "xcodeproj", "--norc", "--version", "1.28.1"])
+        self.assertEqual(args[:6], ["/runner/ruby/bin/gem", "install", "cocoapods", "--norc", "--version", "1.17.0"])
         self.assertIn("--clear-sources", args)
+        self.assertIn("--remote", args)
         self.assertIn("https://rubygems.org", args)
         self.assertEqual(options["timeout"], 600)
         self.assertTrue(Path(options["env"]["GEM_HOME"]).resolve().is_relative_to(self.root.resolve()))
         self.assertEqual(options["env"]["GEM_HOME"], options["env"]["GEM_PATH"])
         self.assertNotIn("/existing/global", options["env"]["GEM_PATH"])
         shim = next(self.root.glob("bil-cocoapods-*/bin/pod"))
-        self.assertIn("gem 'cocoapods', '=1.16.2'", shim.read_text())
-        self.assertIn("Gem.bin_path('cocoapods', 'pod', '=1.16.2')", shim.read_text())
+        self.assertIn("gem 'xcodeproj', '=1.28.1'", shim.read_text())
+        self.assertIn("gem 'cocoapods', '=1.17.0'", shim.read_text())
+        self.assertIn("Gem.bin_path('cocoapods', 'pod', '=1.17.0')", shim.read_text())
         self.assertEqual(receipt["xcodeproj_version"], "1.28.1")
+        self.assertRegex(receipt["gem_inventory_sha256"], r"^[0-9a-f]{64}$")
+        self.assertFalse(receipt["reviewed_gem_inventory_matched"])
         self.assertEqual(receipt["status"], "PASS")
         self.assertEqual(receipt["exit_code"], 0)
         self.assertFalse(receipt["global_gem_directories_modified"])
@@ -105,15 +122,15 @@ class IsolatedCocoaPodsTests(unittest.TestCase):
         self.assertTrue(home.resolve().is_relative_to(alias.resolve()))
         self.assertIn(str(home), (self.root / "env").read_text())
 
-    def test_observed_runner_pod117_remains_rejected(self):
-        self.probe_version = "1.17.0"
+    def test_observed_old_runner_pod116_is_rejected(self):
+        self.probe_version = "1.16.2"
         with self.assertRaisesRegex(ValueError, "Exact CocoaPods"):
             self.install()
         self.assertFalse((self.root / "env").exists())
         self.failure_receipt("dependency_validation")
 
     def test_executable_selection_mismatch_blocks_publication(self):
-        self.executable_version = "1.17.0"
+        self.executable_version = "1.16.2"
         with self.assertRaisesRegex(ValueError, "pod executable"):
             self.install()
         self.assertFalse((self.root / "path").exists())
@@ -126,6 +143,30 @@ class IsolatedCocoaPodsTests(unittest.TestCase):
         self.assertFalse((self.root / "env").exists())
         self.failure_receipt("dependency_validation")
 
+    def test_wrong_xcodeproj_version_blocks_publication(self):
+        self.xcodeproj_version = "1.28.0"
+        with self.assertRaisesRegex(ValueError, "Exact Xcodeproj"):
+            self.install()
+        self.assertFalse((self.root / "env").exists())
+        self.failure_receipt("dependency_validation")
+
+    def test_reviewed_inventory_matches_across_fresh_isolated_homes(self):
+        reviewed = self.install()["gem_inventory_sha256"]
+        receipt = self.install(reviewed)
+        self.assertEqual(receipt["gem_inventory_sha256"], reviewed)
+        self.assertTrue(receipt["reviewed_gem_inventory_matched"])
+
+    def test_transitive_gem_drift_blocks_reviewed_selection(self):
+        reviewed = self.install()["gem_inventory_sha256"]
+        (self.root / "env").unlink()
+        (self.root / "path").unlink()
+        self.transitive_version = "4.1.1"
+        with self.assertRaisesRegex(ValueError, "differs from the reviewed digest"):
+            self.install(reviewed)
+        self.assertFalse((self.root / "env").exists())
+        self.assertFalse((self.root / "path").exists())
+        self.failure_receipt("dependency_validation")
+
     def test_dependency_symlink_outside_isolated_gem_home_is_rejected(self):
         isolated = self.root / "isolated-home"
         (isolated / "gems").mkdir(parents=True)
@@ -133,10 +174,10 @@ class IsolatedCocoaPodsTests(unittest.TestCase):
         outside.mkdir()
         link = isolated / "gems" / "linked-xcodeproj"
         link.symlink_to(outside, target_is_directory=True)
-        probe = {"cocoapods_version": "1.16.2", "xcodeproj_version": "1.28.1",
-                 "cocoapods_gem_path": str(isolated / "gems" / "cocoapods-1.16.2"),
+        probe = {"cocoapods_version": "1.17.0", "xcodeproj_version": "1.28.1",
+                 "cocoapods_gem_path": str(isolated / "gems" / "cocoapods-1.17.0"),
                  "xcodeproj_gem_path": str(link),
-                 "resolved_gems": [{"name": "cocoapods", "version": "1.16.2"}]}
+                 "resolved_gems": [{"name": "cocoapods", "version": "1.17.0"}]}
         self.assertTrue(link.is_relative_to(isolated / "gems"))
         with self.assertRaisesRegex(ValueError, "escaped"):
             module.validate_probe(probe, isolated)
