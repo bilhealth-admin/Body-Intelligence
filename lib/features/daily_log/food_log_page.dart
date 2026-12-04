@@ -576,7 +576,10 @@ class _FoodLogPageState extends ConsumerState<FoodLogPage> {
         ),
       ),
       bottomNavigationBar:
-          multiAdd || basket.receipt != null || basket.loadFailed
+          multiAdd ||
+              basket.receipt != null ||
+              basket.loadFailed ||
+              basket.needsRepair
           ? _basketBar(context, basket, multiAdd)
           : null,
       body: mealImageBusy

@@ -134,7 +134,6 @@ final class TrustedRecipeIngredientReconciler {
         );
         continue;
       }
-      final normalized = FoodSearchNormalizer.normalize(ingredient.name);
       final localExact = await _search.findExactLocalNameCandidates(
         ingredient.name,
         limit: 8,
@@ -167,9 +166,7 @@ final class TrustedRecipeIngredientReconciler {
         includeCommunity: false,
       )).foods;
       final exact = candidates
-          .where(
-            (food) => FoodSearchNormalizer.normalize(food.name) == normalized,
-          )
+          .where((food) => _search.matchesExactFoodName(food, ingredient.name))
           .toList(growable: false);
       if (exact.length == 1) {
         output.add(

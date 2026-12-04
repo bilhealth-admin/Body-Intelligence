@@ -295,10 +295,23 @@ class _FitnessDeviceSection extends ConsumerWidget {
                   appleIconOverride: Icons.bluetooth_connected_rounded,
                 ),
                 title: Text(device.name),
-                subtitle: Text(
-                  device.profiles
-                      .map((profile) => _fitnessProfileLabel(context, profile))
-                      .join(' • '),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      device.profiles
+                          .map((profile) => _fitnessProfileLabel(context, profile))
+                          .join(' • '),
+                    ),
+                    Text(
+                      snapshot.connectedDeviceId == device.id
+                          ? tr('Connected', 'متصل')
+                          : tr('Disconnected', 'غير متصل'),
+                    ),
+                    _FitnessDeviceReadingLine(
+                      reading: controller.lastReadingFor(device.id),
+                    ),
+                  ],
                 ),
                 trailing: snapshot.connectedDeviceId == device.id
                     ? Wrap(
@@ -369,6 +382,34 @@ class _FitnessDeviceSection extends ConsumerWidget {
         ],
       ),
     );
+  }
+}
+
+class _FitnessDeviceReadingLine extends StatelessWidget {
+  const _FitnessDeviceReadingLine({required this.reading});
+
+  final FitnessDeviceReading? reading;
+
+  @override
+  Widget build(BuildContext context) {
+    final sample = reading;
+    if (sample == null) {
+      return Text(connectedHealthText(
+        context,
+        'No reading received',
+        'لم يصل أي قياس',
+      ));
+    }
+    final localDate = sample.observedAt.toLocal();
+    final date = MaterialLocalizations.of(context).formatShortDate(localDate);
+    final time = TimeOfDay.fromDateTime(localDate).format(context);
+    final kind = switch (sample.kind) {
+      'weight' => connectedHealthText(context, 'Weight', 'الوزن'),
+      'body_fat' => connectedHealthText(context, 'Body fat', 'دهون الجسم'),
+      'heart_rate' => connectedHealthText(context, 'Heart rate', 'نبض القلب'),
+      _ => connectedHealthText(context, 'Last reading', 'آخر قياس'),
+    };
+    return Text('$kind · ${sample.value.toStringAsFixed(1)} ${sample.unit} · $date $time');
   }
 }
 

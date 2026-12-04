@@ -20,6 +20,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 
 void main() {
   test('calendar periods are bounded and preserve leap and quarter dates', () {
@@ -77,6 +78,15 @@ void main() {
           localOwnerId: 'period-goal-history-owner',
         );
         final today = DateTime(2026, 8, 11);
+        final imperial = locale.languageCode == 'fr';
+        final preferences = PreferencesRepository(db);
+        await preferences.set('units', imperial ? 'imperial' : 'metric');
+        final decimal = NumberFormat('0.#', locale.toString());
+        final expectedUnit = imperial ? 'lb' : 'kg';
+        final expectedWeight =
+            '${decimal.format(imperial ? 169.8 : 77)} $expectedUnit';
+        final expectedWeightChange =
+            '${decimal.format(imperial ? -3.3 : -1.5)} $expectedUnit';
         await db.transaction(
           () => GoalHistoryRepository(db, clock: () => today).record(
             GoalChangeKind.weight,
@@ -130,6 +140,11 @@ void main() {
                   ],
                   weights: [
                     WeeklyWeightObservation(
+                      dayKey: '2026-08-10',
+                      observedAt: DateTime(2026, 8, 10),
+                      weightKg: 78.5,
+                    ),
+                    WeeklyWeightObservation(
                       dayKey: '2026-08-11',
                       observedAt: today,
                       weightKg: 77,
@@ -155,7 +170,20 @@ void main() {
         await tester.tap(find.byKey(const Key('calendar-report-open')));
         await tester.pumpAndSettle();
         expect(find.text(summaryLabel), findsOneWidget);
-        expect(find.byKey(const Key('calendar-metric-weight')), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('calendar-metric-weight')),
+            matching: find.text(expectedWeight),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('calendar-metric-weight-change')),
+            matching: find.text(expectedWeightChange),
+          ),
+          findsOneWidget,
+        );
         final quarter = find.text(quarterLabel);
         expect(Directionality.of(tester.element(quarter)), direction);
         await tester.tap(quarter);
@@ -180,7 +208,13 @@ void main() {
         await tester.ensureVisible(option);
         await tester.tap(option);
         await tester.pumpAndSettle();
-        expect(find.byKey(shareField), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(shareField),
+            matching: find.text(expectedWeight),
+          ),
+          findsOneWidget,
+        );
         await tester.ensureVisible(option);
         await tester.tap(option);
         await tester.pumpAndSettle();

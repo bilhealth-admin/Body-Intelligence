@@ -41,7 +41,7 @@ void main() {
     addTearDown(
       () => messenger.setMockMethodCallHandler(timeZoneChannel, null),
     );
-    final repository = WaterRepository(database);
+    final repository = _RetryWaterEditRepository(database);
     final selectedDate = DateTime(2026, 8, 21);
     final rootHistory = DateTime(2026, 8, 19);
     final eventInstant = DateTime(2026, 8, 25, 1, 4, 37);
@@ -215,11 +215,20 @@ void main() {
       findsOneWidget,
     );
     expect(await repository.totalForDay(selectedDate), 837);
-    await tester.enterText(edit, '٠٫٣');
+    await tester.enterText(edit, '٠٫٣٥');
+    await tester.tap(editSave);
+    await tester.pumpAndSettle();
+    expect(edit, findsOneWidget);
+    expect(find.text('٠٫٣٥'), findsOneWidget);
+    expect(find.text('Water could not be saved. Try again.'), findsOneWidget);
+    expect(await repository.totalForDay(selectedDate), 837);
+    expect(repository.attemptedAmounts, [350]);
+
     await tester.tap(editSave);
     await tester.pumpAndSettle();
     expect(edit, findsNothing);
-    expect(find.text('Water total: 0.887 L'), findsOneWidget);
+    expect(repository.attemptedAmounts, [350, 350]);
+    expect(find.text('Water total: 0.937 L'), findsOneWidget);
     final updated = (await tester.runAsync(
       () => database.select(database.waterEntries).get(),
     ))!.singleWhere((row) => row.id == original.id);
@@ -248,10 +257,10 @@ void main() {
     await tester.tapAt(Offset(backTarget.center.dx, backTarget.top + 3));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('daily-log-water-shortcut')), findsOneWidget);
-    expect(find.text('887 ml'), findsOneWidget);
+    expect(find.text('937 ml'), findsOneWidget);
     expect(root.read(selectedLogDateProvider), rootHistory);
     expect(
-      find.text('Today: 887 ml'),
+      find.text('Today: 937 ml'),
       findsNothing,
       reason: 'A historical selected day must not be labelled Today',
     );
@@ -374,5 +383,26 @@ class _RecordingWaterRepository extends WaterRepository {
     DateTime? diaryDate,
   }) async {
     return ++writeCount;
+  }
+}
+
+class _RetryWaterEditRepository extends WaterRepository {
+  _RetryWaterEditRepository(super.database);
+
+  final attemptedAmounts = <int>[];
+
+  @override
+  Future<void> updateAmount({
+    required WaterEntry entry,
+    required int amountMl,
+    bool Function()? isCurrent,
+  }) async {
+    attemptedAmounts.add(amountMl);
+    if (attemptedAmounts.length == 1) throw StateError('Temporary failure');
+    await super.updateAmount(
+      entry: entry,
+      amountMl: amountMl,
+      isCurrent: isCurrent,
+    );
   }
 }

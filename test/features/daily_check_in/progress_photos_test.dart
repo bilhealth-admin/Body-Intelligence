@@ -331,15 +331,23 @@ void main() {
       await tester.tap(share);
       await _waitFor(tester, confirmShare);
       await tester.pump(const Duration(milliseconds: 400));
+      final exportDate = find.byKey(const Key('progress-photo-export-date'));
+      final exportWeight = find.byKey(
+        const Key('progress-photo-export-weight'),
+      );
+      expect(tester.widget<CheckboxListTile>(exportDate).value, isFalse);
+      expect(tester.widget<CheckboxListTile>(exportWeight).value, isFalse);
+      await tester.tap(exportDate);
+      await tester.pump();
+      expect(tester.widget<CheckboxListTile>(exportDate).value, isTrue);
       await tester.tap(confirmShare);
       await _waitUntil(
         tester,
         () => shares.isNotEmpty,
-        reason: 'share the two sanitized copies',
+        reason: 'share one sanitized comparison card',
       );
       expect(shares.single.map((file) => file.filename), [
-        'BIL-progress-1.jpg',
-        'BIL-progress-2.jpg',
+        'BIL-progress-comparison.png',
       ]);
       for (final file in shares.single) {
         expect(

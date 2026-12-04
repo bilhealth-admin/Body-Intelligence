@@ -79,6 +79,44 @@ void main() {
     expect(find.textContaining('Updated locally'), findsOneWidget);
   });
 
+  testWidgets('an explicit night saves to its own diary record', (
+    tester,
+  ) async {
+    final database = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(database.close);
+    final repository = DailyLogRepository(database);
+    final today = DateTime(2026, 10, 15, 10);
+    final night = DateTime(2026, 10, 12);
+    await repository.save(date: today, sleepHours: 8);
+    await repository.save(date: night, sleepHours: 5, notes: 'older note');
+
+    await _pumpSleep(
+      tester,
+      database,
+      repository,
+      diaryDay: DiaryRouteDay(date: night, database: database),
+      now: () => today,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Recorded sleep: 5.0 h'), findsOneWidget);
+    expect(find.textContaining('Recorded today:'), findsNothing);
+
+    await tester.drag(find.byType(Slider), const Offset(80, 0));
+    await tester.pump();
+    final selected = tester.widget<Slider>(find.byType(Slider)).value;
+    expect(selected, isNot(5));
+    await tester.tap(find.widgetWithText(FilledButton, 'Save sleep'));
+    await tester.pumpAndSettle();
+
+    final saved = await repository.getForDay(night);
+    expect(saved?.sleepHours, selected);
+    expect(saved?.notes, 'older note');
+    expect((await repository.getForDay(today))?.sleepHours, 8);
+    expect(find.textContaining('Sleep saved for'), findsOneWidget);
+    expect(find.text('Sleep saved to today’s health record.'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('record load failure exposes a working retry', (tester) async {
     final database = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(database.close);
@@ -574,11 +612,14 @@ Future<void> _pumpSleep(
   DailyLogRepository repository, {
   BilNotificationService? notifications,
   TargetPlatform platform = TargetPlatform.android,
+  DiaryRouteDay? diaryDay,
+  DateTime Function()? now,
 }) => tester.pumpWidget(
   ProviderScope(
     overrides: [
       databaseProvider.overrideWithValue(database),
       dailyLogRepositoryProvider.overrideWithValue(repository),
+      if (now != null) sleepNowProvider.overrideWithValue(now),
       if (notifications != null)
         fastingNotificationServiceProvider.overrideWithValue(notifications),
     ],
@@ -592,7 +633,7 @@ Future<void> _pumpSleep(
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      home: const SleepTrackerPage(),
+      home: SleepTrackerPage(diaryDay: diaryDay),
     ),
   ),
 );

@@ -187,6 +187,26 @@ void main() {
         saved.exerciseNotes,
       );
       expect(await repository.getForDay(occurredAt), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        app(repository: repository, clock: () => occurredAt),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('History'));
+      await tester.pumpAndSettle();
+      final localizations = MaterialLocalizations.of(
+        tester.element(find.text('Brisk walk')),
+      );
+      expect(
+        find.text('20 min · ${localizations.formatShortDate(selectedDay)}'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('20 min · ${localizations.formatShortDate(occurredAt)}'),
+        findsNothing,
+      );
     },
   );
 

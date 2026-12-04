@@ -8,6 +8,7 @@ import 'package:body_intelligence_log/data/database/stored_printed_label_nutriti
 import 'package:body_intelligence_log/data/repositories/food_repository.dart';
 import 'package:body_intelligence_log/features/nutrition/domain/confirmed_printed_label_nutrition.dart';
 import 'package:body_intelligence_log/features/nutrition/domain/printed_nutrition_label_draft.dart';
+import 'package:body_intelligence_log/features/nutrition/domain/product_label_basis.dart';
 import 'package:body_intelligence_log/features/nutrition/domain/unified_food.dart'
     show FoodNutrient;
 import 'package:body_intelligence_log/features/nutrition/presentation/custom_food_dialog.dart';
@@ -118,11 +119,13 @@ PrintedLabelReading _read(
   PrintedLabelField field,
   String text, {
   String? unit,
+  String? column,
   int image = 0,
 }) => PrintedLabelReading(
   field: field,
   rawText: text,
   rawUnit: unit,
+  column: column,
   imageIndex: image,
 );
 
@@ -305,6 +308,47 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('chooses one printed column before opening review', (
+    tester,
+  ) async {
+    final harness = _Harness();
+    const raw = 'Raw / 100 g';
+    const cooked = 'Cooked / 100 g';
+    await harness.mount(
+      tester,
+      draft: PrintedNutritionLabelDraft.fromReadings(
+        readings: [
+          _read(PrintedLabelField.productName, 'Printed food'),
+          _read(PrintedLabelField.basis, '100 g', column: raw),
+          _read(PrintedLabelField.protein, '5', unit: 'g', column: raw),
+          _read(PrintedLabelField.basis, '100 g', column: cooked, image: 1),
+          _read(PrintedLabelField.fat, '2', unit: 'g', column: cooked, image: 1),
+        ],
+      ),
+    );
+    expect(find.byKey(const Key('custom-product-label-basis')), findsNothing);
+    await _tap(tester, find.text(cooked));
+
+    final basis = find.byKey(const Key('custom-product-label-basis'));
+    expect(
+      tester.widget<DropdownButtonFormField<ProductLabelBasis>>(basis).onChanged,
+      isNull,
+    );
+    String value(int index) => tester
+        .widget<TextFormField>(
+          find.byKey(ValueKey('printed-label-value-$index')),
+        )
+        .controller!
+        .text;
+    expect(value(6), isEmpty);
+    expect(value(8), '2.0');
+    final confirmation =
+        find.byKey(const Key('printed-label-review-confirmation'));
+    expect(tester.widget<CheckboxListTile>(confirmation).value, isFalse);
+    expect(await harness.rows(tester), isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets(
     'a different printed column needs newly reviewed carbohydrate values',

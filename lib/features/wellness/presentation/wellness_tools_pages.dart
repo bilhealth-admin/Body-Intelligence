@@ -17,6 +17,7 @@ import 'package:intl/intl.dart' show NumberFormat;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../app/theme/bil_semantic_icons.dart';
+import '../../../shared/utils/localized_number_input.dart';
 import '../../connected_health/connected_health_copy.dart';
 import '../../connected_health/connected_health_page.dart'
     show connectedHealthStatusText;

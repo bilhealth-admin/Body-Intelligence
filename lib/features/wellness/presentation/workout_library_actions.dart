@@ -135,6 +135,7 @@ extension _WorkoutLibraryActions on _WorkoutLibraryPageState {
       final parsed = <_WorkoutHistoryEntry>[];
       final latestAllowed = DateTime.now().add(const Duration(minutes: 5));
       for (final log in logs) {
+        final diaryDate = DateTime.tryParse(log.dayKey) ?? log.date;
         final raw = log.exerciseNotes?.trim();
         if (raw == null || raw.isEmpty) continue;
         for (final line in const LineSplitter().convert(raw)) {
@@ -169,7 +170,8 @@ extension _WorkoutLibraryActions on _WorkoutLibraryPageState {
                 id: id,
                 name: name,
                 minutes: rawMinutes,
-                date: timestamp,
+                recordedAt: timestamp,
+                diaryDate: diaryDate,
               ),
             );
           } catch (_) {
@@ -177,7 +179,7 @@ extension _WorkoutLibraryActions on _WorkoutLibraryPageState {
           }
         }
       }
-      parsed.sort((a, b) => b.date.compareTo(a.date));
+      parsed.sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
       final recent = parsed.take(200).toList(growable: false);
       if (mounted) {
         _updateState(() {

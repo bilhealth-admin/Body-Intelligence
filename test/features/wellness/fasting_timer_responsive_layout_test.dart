@@ -13,6 +13,50 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  for (final input in ['١٦', '۱۶', '16']) {
+    testWidgets('custom fasting accepts localized hours and retains invalid draft: $input', (tester) async {
+      SharedPreferences.setMockInitialValues(const {});
+      final database = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(database.close);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            preferencesRepositoryProvider.overrideWithValue(PreferencesRepository(database)),
+            fastingNotificationServiceProvider.overrideWithValue(_TestFastingNotificationService()),
+          ],
+          child: MaterialApp(
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            home: const FastingTimerPage(),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 700));
+      final custom = find.byKey(const Key('fasting-custom-window'));
+      await tester.scrollUntilVisible(custom, 250, scrollable: find.byType(Scrollable).last);
+      await tester.tap(find.widgetWithText(ChoiceChip, '13:11'));
+      await tester.pump();
+      await tester.tap(custom);
+      await tester.pumpAndSettle();
+      final field = find.byType(TextField);
+      await tester.enterText(field, '١٦٫٥');
+      await tester.tap(find.text('Apply'));
+      await tester.pump();
+      expect(tester.widget<TextField>(field).controller!.text, '١٦٫٥');
+      await tester.enterText(field, input);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '16:8')).selected, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    });
+  }
+
   for (final locale in const [Locale('en'), Locale('ar')]) {
     testWidgets(
       '${locale.languageCode} fasting title and timer do not overlap at narrow 160%',

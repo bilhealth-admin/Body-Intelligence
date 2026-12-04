@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../commerce/presentation/app_purchase_presentation_routes.dart';
 import '../../commerce/providers/commerce_providers.dart';
 import '../providers/ad_providers.dart';
 import '../services/admob_ump_consent_gate.dart';
@@ -49,10 +50,11 @@ class _BilMobileUmpBootstrapState extends ConsumerState<BilMobileUmpBootstrap>
   String? _lastSignature;
   int _generation = 0;
   bool _scheduledForSignature = false;
+  bool _retryFrameScheduled = false;
 
   late final bool _waitForIosForeground =
       !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
-  bool _iosRefreshInFlight = false;
+  bool _refreshInFlight = false;
   bool _iosNeedsAuthorizationRetry = false;
   bool _iosWasInBackground = false;
   int _iosForegroundVisit = 0;
@@ -61,16 +63,46 @@ class _BilMobileUmpBootstrapState extends ConsumerState<BilMobileUmpBootstrap>
       !_waitForIosForeground ||
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
+  bool get _canPresentRefresh =>
+      _canStartRefresh && !bilStorePresentationRouteObserver.blocked;
+
   @override
   void initState() {
     super.initState();
     if (_waitForIosForeground) WidgetsBinding.instance.addObserver(this);
+    bilStorePresentationRouteObserver.changed.addListener(
+      _retryWhenPresentable,
+    );
   }
 
   @override
   void dispose() {
+    bilStorePresentationRouteObserver.changed.removeListener(
+      _retryWhenPresentable,
+    );
     if (_waitForIosForeground) WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _retryWhenPresentable() {
+    if (!mounted ||
+        _retryFrameScheduled ||
+        _scheduledForSignature ||
+        _refreshInFlight ||
+        !_canPresentRefresh) {
+      return;
+    }
+    _retryFrameScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _retryFrameScheduled = false;
+      if (mounted &&
+          !_scheduledForSignature &&
+          !_refreshInFlight &&
+          _canPresentRefresh) {
+        setState(() {});
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   @override
@@ -91,9 +123,7 @@ class _BilMobileUmpBootstrapState extends ConsumerState<BilMobileUmpBootstrap>
           ++_iosForegroundVisit;
           if (_iosNeedsAuthorizationRetry) _scheduledForSignature = false;
         }
-        if (!_scheduledForSignature && !_iosRefreshInFlight) {
-          setState(() {});
-        }
+        _retryWhenPresentable();
     }
   }
 
@@ -109,14 +139,14 @@ class _BilMobileUmpBootstrapState extends ConsumerState<BilMobileUmpBootstrap>
       _scheduledForSignature = false;
       _iosNeedsAuthorizationRetry = false;
     }
-    if (_scheduledForSignature || !_canStartRefresh || _iosRefreshInFlight) {
+    if (_scheduledForSignature || !_canPresentRefresh || _refreshInFlight) {
       return;
     }
     _scheduledForSignature = true;
     final generation = _generation;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || generation != _generation) return;
-      if (!_canStartRefresh) {
+      if (!_canPresentRefresh || _refreshInFlight) {
         _scheduledForSignature = false;
         return;
       }
@@ -138,17 +168,27 @@ class _BilMobileUmpBootstrapState extends ConsumerState<BilMobileUmpBootstrap>
     required int generation,
   }) async {
     if (!enabled || !audienceEligible || accountKey == null) return;
-    bool stillEligible() =>
-        mounted &&
-        generation == _generation &&
-        (widget.audienceEligible ??
-            ref.read(registeredAdultFreeAdAudienceProvider)) &&
-        (widget.accountKey ??
-                ref.read(verifiedEntitlementOwnerProvider).asData?.value) ==
-            accountKey;
-    if (!stillEligible()) return;
+    var deferredByModal = false;
+    bool stillEligible() {
+      if (!mounted || generation != _generation) return false;
+      if (bilStorePresentationRouteObserver.blocked) deferredByModal = true;
+      return !deferredByModal &&
+          (widget.enabled ??
+              (_coordinator.isApplicable &&
+                  ref.read(contextualAdGatewayProvider).isConfigured)) &&
+          (widget.audienceEligible ??
+              ref.read(registeredAdultFreeAdAudienceProvider)) &&
+          (widget.accountKey ??
+                  ref.read(verifiedEntitlementOwnerProvider).asData?.value) ==
+              accountKey;
+    }
+
+    if (!stillEligible()) {
+      if (deferredByModal) _scheduledForSignature = false;
+      return;
+    }
     final foregroundVisit = _iosForegroundVisit;
-    if (_waitForIosForeground) _iosRefreshInFlight = true;
+    _refreshInFlight = true;
     try {
       final authorization = ref.read(iosAdSdkPrivacyProvider);
       final allowed = await authorization.requestAuthorizationIfNeeded(
@@ -171,27 +211,27 @@ class _BilMobileUmpBootstrapState extends ConsumerState<BilMobileUmpBootstrap>
         _scheduledForSignature = false;
         return;
       }
-      final coordinator = widget.coordinator ?? AdMobUmpConsentGate.instance;
-      await coordinator.refresh(force: true, stillEligible: stillEligible);
+      await _coordinator.refresh(force: true, stillEligible: stillEligible);
     } on Object {
       // UMP itself remains fail closed. Startup never turns a platform or
       // network failure into permission to request an ad.
     } finally {
-      if (_waitForIosForeground) {
-        _iosRefreshInFlight = false;
-        if (mounted && _canStartRefresh && !_scheduledForSignature) {
-          setState(() {});
-        }
+      _refreshInFlight = false;
+      if (deferredByModal && generation == _generation) {
+        _scheduledForSignature = false;
       }
+      _retryWhenPresentable();
     }
   }
 
+  UmpConsentCoordinator get _coordinator =>
+      widget.coordinator ?? AdMobUmpConsentGate.instance;
+
   @override
   Widget build(BuildContext context) {
-    final coordinator = widget.coordinator ?? AdMobUmpConsentGate.instance;
     final enabled =
         widget.enabled ??
-        (coordinator.isApplicable &&
+        (_coordinator.isApplicable &&
             ref.watch(contextualAdGatewayProvider).isConfigured);
     final owner = ref.watch(verifiedEntitlementOwnerProvider);
     final accountKey = widget.accountKey ?? owner.asData?.value;

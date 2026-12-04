@@ -5,12 +5,13 @@ final class _WorkoutHistoryEntry {
     required this.id,
     required this.name,
     required this.minutes,
-    required this.date,
+    required this.recordedAt,
+    required this.diaryDate,
   });
 
   final String id, name;
   final int minutes;
-  final DateTime date;
+  final DateTime recordedAt, diaryDate;
 }
 
 class _WorkoutDiscoveryHero extends StatelessWidget {

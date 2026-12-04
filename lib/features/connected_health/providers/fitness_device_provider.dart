@@ -18,6 +18,13 @@ enum FitnessDeviceConnectionStatus {
   failed,
 }
 
+typedef FitnessDeviceReading = ({
+  String kind,
+  double value,
+  String unit,
+  DateTime observedAt,
+});
+
 final class FitnessDeviceSnapshot {
   const FitnessDeviceSnapshot({
     required this.status,
@@ -78,6 +85,41 @@ final class FitnessDeviceController
   final BleFitnessBridge _bridge;
   final GlobalDurableStore? _store;
   final Set<String> _seenSamples = <String>{};
+  final _lastReadings = <String, FitnessDeviceReading>{};
+
+  FitnessDeviceReading? lastReadingFor(String deviceId) =>
+      _lastReadings[deviceId];
+
+  bool _rememberReadings(String deviceId, Iterable<Object?> packets) {
+    final previous = _lastReadings[deviceId];
+    var latest = previous;
+    for (final packet in packets.whereType<Map<Object?, Object?>>()) {
+      final kind = packet['kind'];
+      final value = packet['value'];
+      final unit = packet['unit'];
+      final rawTime = packet['observedAt'];
+      if (kind is! String || unit is! String || value is! num ||
+          rawTime is! String || !value.isFinite) {
+        continue;
+      }
+      final policy = BleMeasurementPolicy.supported[kind];
+      final observedAt = DateTime.tryParse(rawTime);
+      if (policy == null || unit != policy.canonicalUnit ||
+          value < policy.minimum || value > policy.maximum || observedAt == null) {
+        continue;
+      }
+      if (latest != null && !observedAt.isAfter(latest.observedAt)) continue;
+      latest = (
+        kind: kind,
+        value: value.toDouble(),
+        unit: unit,
+        observedAt: observedAt.toUtc(),
+      );
+    }
+    if (latest == null || latest == previous) return false;
+    _lastReadings[deviceId] = latest;
+    return true;
+  }
 
   Future<void> _restoreLocalRegistry() async {
     final store = _store;
@@ -93,6 +135,10 @@ final class FitnessDeviceController
             BleFitnessProfile.values.byName('$name'),
       }.intersection(bleFitnessProfiles);
       if (profiles.isEmpty) continue;
+      final saved = await store.get('connected_fitness_measurements', id);
+      if (!mounted) return;
+      final measurements = saved?['measurements'];
+      if (measurements is List) _rememberReadings(id, measurements);
       devices.add(
         BlePeripheral(
           id: id,
@@ -103,7 +149,10 @@ final class FitnessDeviceController
         ),
       );
     }
-    if (devices.isNotEmpty) {
+    if (devices.isNotEmpty &&
+        mounted &&
+        state.status == FitnessDeviceConnectionStatus.idle &&
+        state.devices.isEmpty) {
       state = FitnessDeviceSnapshot(
         status: FitnessDeviceConnectionStatus.idle,
         devices: devices,
@@ -208,6 +257,7 @@ final class FitnessDeviceController
           .map((packet) => _normalizeDisplayPacket(packet, receivedAt))
           .whereType<Map<String, Object?>>()
           .toList(growable: false);
+      final hasNewReading = _rememberReadings(peripheral.id, accepted);
       state = FitnessDeviceSnapshot(
         status: FitnessDeviceConnectionStatus.connected,
         devices: state.devices,
@@ -224,16 +274,16 @@ final class FitnessDeviceController
           'connectedAt': DateTime.now().toUtc().toIso8601String(),
         },
       );
-      await _store?.put(
-        'connected_fitness_measurements',
-        peripheral.id,
-        <String, Object?>{
-          'lastMeasurementAt': accepted.isEmpty
-              ? null
-              : receivedAt.toIso8601String(),
-          'measurements': accepted,
-        },
-      );
+      if (hasNewReading) {
+        await _store?.put(
+          'connected_fitness_measurements',
+          peripheral.id,
+          <String, Object?>{
+            'lastMeasurementAt': receivedAt.toIso8601String(),
+            'measurements': accepted,
+          },
+        );
+      }
     } catch (error) {
       state = FitnessDeviceSnapshot(
         status: FitnessDeviceConnectionStatus.failed,
@@ -255,7 +305,7 @@ final class FitnessDeviceController
         }
       }
     }
-    if (id == null || device == null) return;
+    if (id == null || device == null || device.id != id) return;
     try {
       final receivedAt = DateTime.now().toUtc();
       final packets = await _bridge.readMeasurements(
@@ -266,6 +316,8 @@ final class FitnessDeviceController
           .map((packet) => _normalizeDisplayPacket(packet, receivedAt))
           .whereType<Map<String, Object?>>()
           .toList(growable: false);
+      if (!mounted || state.connectedDeviceId != id) return;
+      final hasNewReading = _rememberReadings(id, accepted);
       state = FitnessDeviceSnapshot(
         status: FitnessDeviceConnectionStatus.connected,
         devices: state.devices,
@@ -274,13 +326,18 @@ final class FitnessDeviceController
         lastMeasurementAt: accepted.isEmpty ? null : receivedAt,
         batteryPercent: state.batteryPercent,
       );
-      await _store?.put('connected_fitness_measurements', id, <String, Object?>{
-        'lastMeasurementAt': accepted.isEmpty
-            ? null
-            : receivedAt.toIso8601String(),
-        'measurements': accepted,
-      });
+      if (hasNewReading) {
+        await _store?.put(
+          'connected_fitness_measurements',
+          id,
+          <String, Object?>{
+            'lastMeasurementAt': receivedAt.toIso8601String(),
+            'measurements': accepted,
+          },
+        );
+      }
     } catch (error) {
+      if (!mounted || state.connectedDeviceId != id) return;
       final failureCode = _bleFailureCode(error);
       // A failed measurement operation no longer provides evidence of a live
       // GATT connection. Never leave the device green/connected on stale data.
@@ -372,6 +429,7 @@ final class FitnessDeviceController
     await _store?.remove('connected_fitness_device_state', peripheralId);
     await _store?.remove('connected_fitness_measurements', peripheralId);
     _seenSamples.removeWhere((sample) => sample.startsWith('$peripheralId:'));
+    _lastReadings.remove(peripheralId);
     state = FitnessDeviceSnapshot(
       status: FitnessDeviceConnectionStatus.idle,
       devices: state.devices

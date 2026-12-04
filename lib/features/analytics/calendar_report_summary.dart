@@ -151,12 +151,18 @@ typedef _CalendarMetric = ({String key, String label, String value});
 List<_CalendarMetric> _calendarReportMetrics(
   BuildContext context,
   WeeklyReportSnapshot report,
+  MeasurementSystem units,
 ) {
   final strings = context.strings;
   final locale = Localizations.localeOf(context).toString();
   final integer = NumberFormat.decimalPattern(locale);
   final decimal = NumberFormat('0.#', locale);
   String count(int number) => integer.format(number);
+  final weightUnit = UnitConverter.weightUnit(units);
+  String weightValue(double kilograms) {
+    final weight = UnitConverter.weightFromKg(kilograms, units);
+    return '${decimal.format(weight)} $weightUnit';
+  }
 
   final waterDays = report.days.where((day) => day.hasWater).length;
   final stepDays = report.days.where((day) => day.steps != null).length;
@@ -216,13 +222,13 @@ List<_CalendarMetric> _calendarReportMetrics(
       (
         key: 'weight',
         label: strings.text('Weight'),
-        value: '${decimal.format(weight)} kg',
+        value: weightValue(weight),
       ),
     if (weightChange != null)
       (
         key: 'weight-change',
         label: strings.text('Weight change'),
-        value: '${decimal.format(weightChange)} kg',
+        value: weightValue(weightChange),
       ),
   ];
 }
@@ -260,6 +266,9 @@ class _CalendarReportSummaryState
     final visibleRange = _humanWeekRange(context, window.first, window.last);
     final report = state.asData?.value;
     final databaseIdentity = ref.watch(databaseProvider);
+    final units =
+        ref.watch(measurementSystemProvider).asData?.value ??
+        MeasurementSystem.metric;
     final copy = _calendarCopy(context);
     return Scaffold(
       appBar: AppBar(
@@ -343,7 +352,7 @@ class _CalendarReportSummaryState
                   ),
                 ),
                 data: (report) {
-                  final metrics = _calendarReportMetrics(context, report);
+                  final metrics = _calendarReportMetrics(context, report, units);
                   final recordedDays = report.days.reversed
                       .where((day) => day.hasAnyRecord)
                       .toList();
@@ -505,7 +514,10 @@ class _CalendarReportSharePreviewState
     if (!identical(widget.databaseIdentity, ref.watch(databaseProvider))) {
       return const SizedBox.shrink();
     }
-    final metrics = _calendarReportMetrics(context, widget.report);
+    final units =
+        ref.watch(measurementSystemProvider).asData?.value ??
+        MeasurementSystem.metric;
+    final metrics = _calendarReportMetrics(context, widget.report, units);
     final theme = Theme.of(context);
     final title = _calendarCopy(context).title;
     return SafeArea(

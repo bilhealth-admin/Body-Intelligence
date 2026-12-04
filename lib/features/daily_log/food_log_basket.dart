@@ -383,6 +383,8 @@ extension _FoodLogBaskets on _FoodLogPageState {
         ? '${copy.text('Draft')} · ${copy.text('Unavailable')}'
         : basket.saving
         ? copy.text('Saving…')
+        : basket.needsRepair
+        ? '${copy.text('Unavailable')} (${copy.number(basket.unavailableRows)})'
         : rows.isNotEmpty
         ? '${copy.text('Draft')} · ${copy.text('Saved')}'
         : null;
@@ -401,7 +403,7 @@ extension _FoodLogBaskets on _FoodLogPageState {
           shrinkWrap: true,
           padding: EdgeInsets.zero,
           children: [
-            if (multiAdd || basket.loadFailed)
+            if (multiAdd || basket.loadFailed || basket.needsRepair)
               ListTile(
                 key: const Key('food-log-basket-summary'),
                 title: Text(
@@ -426,6 +428,32 @@ extension _FoodLogBaskets on _FoodLogPageState {
                           if (current()) basket.reload();
                         },
                         child: Text(copy.text('Retry')),
+                      )
+                    : basket.needsRepair
+                    ? TextButton(
+                        key: const Key('food-log-basket-remove-unavailable'),
+                        onPressed:
+                            basket.saving || basket.loading || basket.busy
+                            ? null
+                            : () async {
+                                if (!current()) return;
+                                try {
+                                  await basket.removeUnavailableRows(
+                                    isCurrent: current,
+                                  );
+                                } on Object {
+                                  if (context.mounted && current()) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          copy.text('Could not save changes.'),
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
+                        child: Text(copy.text('Remove')),
                       )
                     : TextButton(
                         key: const Key('food-log-basket-checkout'),

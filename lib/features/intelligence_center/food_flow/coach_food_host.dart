@@ -70,7 +70,11 @@ final class CoachFoodHost {
     )) {
       return const CoachFoodHostIgnored();
     }
-    final parsed = _parser.parse(input, referenceLocal: referenceLocal);
+    final parsed = _parser.parse(
+      input,
+      referenceLocal: referenceLocal,
+      localeTag: localeTag,
+    );
     if (parsed.kind == CoachFoodTurnKind.none) {
       return const CoachFoodHostIgnored();
     }

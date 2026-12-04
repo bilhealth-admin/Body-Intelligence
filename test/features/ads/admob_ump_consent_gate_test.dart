@@ -7,6 +7,7 @@ import 'package:body_intelligence_log/features/ads/domain/ad_policy.dart';
 import 'package:body_intelligence_log/features/ads/presentation/ad_runtime_bootstrap.dart';
 import 'package:body_intelligence_log/features/ads/services/admob_contextual_ad_gateway.dart';
 import 'package:body_intelligence_log/features/ads/services/admob_ump_consent_gate.dart';
+import 'package:body_intelligence_log/features/commerce/presentation/app_purchase_presentation_routes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -320,40 +321,151 @@ void main() {
       ),
     );
 
-    testWidgets('iOS waits for an active launch before checking ATT', (
-      tester,
-    ) async {
-      final coordinator = _FakeCoordinator(
-        const UmpConsentSnapshot.uninitialized(),
+    testWidgets(
+      'iOS waits for an active launch before checking ATT',
+      (tester) async {
+        final coordinator = _FakeCoordinator(
+          const UmpConsentSnapshot.uninitialized(),
+        );
+        final calls = <String>[];
+        nativeStatusMessenger.setMockMethodCallHandler(nativeStatusChannel, (
+          call,
+        ) async {
+          calls.add(call.method);
+          return {
+            'trackingAuthorizationStatus':
+                call.method == 'iosAdPrivacyStatus' && calls.length == 1
+                ? 'notDetermined'
+                : 'authorized',
+          };
+        });
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        await tester.pumpWidget(app(coordinator));
+        await tester.pumpAndSettle();
+        expect(calls, isEmpty);
+        expect(coordinator.refreshCalls, 0);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+        expect(calls, [
+          'iosAdPrivacyStatus',
+          'requestIosAdTrackingAuthorization',
+          'iosAdPrivacyStatus',
+        ]);
+        expect(coordinator.refreshCalls, 1);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+
+    for (final popupBeforeEligibility in [true, false]) {
+      testWidgets(
+        popupBeforeEligibility
+            ? 'iOS waits to check privacy until an existing Flutter dialog closes'
+            : 'iOS defers an ATT request when a Flutter dialog opens during status check',
+        (tester) async {
+          final coordinator = _FakeCoordinator(
+            const UmpConsentSnapshot.uninitialized(),
+          );
+          final owner = ValueNotifier<String?>(null);
+          addTearDown(owner.dispose);
+          final calls = <String>[];
+          final firstStatus = Completer<void>();
+          var authorized = false;
+          nativeStatusMessenger.setMockMethodCallHandler(nativeStatusChannel, (
+            call,
+          ) async {
+            calls.add(call.method);
+            if (call.method == 'requestIosAdTrackingAuthorization') {
+              authorized = true;
+            } else if (calls.length == 1 && !popupBeforeEligibility) {
+              await firstStatus.future;
+            }
+            return {
+              'trackingAuthorizationStatus': authorized
+                  ? 'authorized'
+                  : 'notDetermined',
+            };
+          });
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          await tester.pumpWidget(
+            ProviderScope(
+              child: ValueListenableBuilder<String?>(
+                valueListenable: owner,
+                builder: (context, account, child) => BilMobileUmpBootstrap(
+                  enabled: true,
+                  audienceEligible: account != null,
+                  accountKey: account,
+                  coordinator: coordinator,
+                  child: child!,
+                ),
+                child: MaterialApp(
+                  navigatorObservers: [bilStorePresentationRouteObserver],
+                  home: Builder(
+                    builder: (context) => Scaffold(
+                      body: TextButton(
+                        onPressed: () => showDialog<void>(
+                          context: context,
+                          builder: (dialogContext) => AlertDialog(
+                            title: const Text('Backup privacy'),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(dialogContext),
+                                child: const Text('Close privacy dialog'),
+                              ),
+                            ],
+                          ),
+                        ),
+                        child: const Text('Open backup privacy'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          if (!popupBeforeEligibility) {
+            owner.value = 'free-a';
+            await tester.pumpAndSettle();
+            expect(calls, ['iosAdPrivacyStatus']);
+          }
+          await tester.tap(find.text('Open backup privacy'));
+          await tester.pumpAndSettle();
+          expect(bilStorePresentationRouteObserver.blocked, isTrue);
+          if (popupBeforeEligibility) {
+            owner.value = 'free-a';
+          } else {
+            firstStatus.complete();
+          }
+          await tester.pumpAndSettle();
+          expect(
+            calls,
+            popupBeforeEligibility ? isEmpty : ['iosAdPrivacyStatus'],
+          );
+          expect(coordinator.refreshCalls, 0);
+
+          await tester.tap(find.text('Close privacy dialog'));
+          await tester.pumpAndSettle();
+          expect(calls, [
+            if (!popupBeforeEligibility) 'iosAdPrivacyStatus',
+            'iosAdPrivacyStatus',
+            'requestIosAdTrackingAuthorization',
+            'iosAdPrivacyStatus',
+          ]);
+          expect(coordinator.refreshCalls, 1);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.iOS),
       );
-      final calls = <String>[];
-      nativeStatusMessenger.setMockMethodCallHandler(nativeStatusChannel, (
-        call,
-      ) async {
-        calls.add(call.method);
-        return {
-          'trackingAuthorizationStatus':
-              call.method == 'iosAdPrivacyStatus' && calls.length == 1
-              ? 'notDetermined'
-              : 'authorized',
-        };
-      });
-
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      await tester.pumpWidget(app(coordinator));
-      await tester.pumpAndSettle();
-      expect(calls, isEmpty);
-      expect(coordinator.refreshCalls, 0);
-
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await tester.pumpAndSettle();
-      expect(calls, [
-        'iosAdPrivacyStatus',
-        'requestIosAdTrackingAuthorization',
-        'iosAdPrivacyStatus',
-      ]);
-      expect(coordinator.refreshCalls, 1);
-    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+    }
 
     testWidgets(
       'iOS foreground transitions during a pending ATT sheet preserve one request',

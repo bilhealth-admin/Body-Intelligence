@@ -49,6 +49,22 @@ void main() {
         closeTo(onion.amount * .4, .00001),
       );
       expect(result.verifyAmount, isEmpty);
+      expect(result.hasEnoughOfEveryIngredient, isFalse);
+
+      final enough = PlannerPantryMatch.review(
+        detail,
+        [
+          for (final ingredient in releasedRecipeGroceries(detail, 3, 'en'))
+            PlannerPantryEntry(
+              ingredient.title,
+              amount: ingredient.amount,
+              unit: PlannerPantryUnit.g,
+            ),
+        ],
+        servings: 3,
+        locale: 'en',
+      );
+      expect(enough.hasEnoughOfEveryIngredient, isTrue);
     },
   );
 

@@ -100,7 +100,12 @@ extension _OnboardingDetailSteps on _OnboardingPageState {
         helper: _UnitRangeHint(rangeText),
         border: const OutlineInputBorder(),
       ),
-      onChanged: (raw) => onChanged(double.tryParse(raw.replaceAll(',', '.'))),
+      onChanged: (raw) => onChanged(
+        parseLocalizedNumber(
+          raw,
+          localeTag: Localizations.localeOf(context).toLanguageTag(),
+        ),
+      ),
       onSubmitted: (_) => unawaited(_goNext()),
     ),
   );
@@ -175,7 +180,10 @@ extension _OnboardingDetailSteps on _OnboardingPageState {
               border: const OutlineInputBorder(),
             ),
             onChanged: (raw) {
-              final parsed = double.tryParse(raw.replaceAll(',', '.'));
+              final parsed = parseLocalizedNumber(
+                raw,
+                localeTag: Localizations.localeOf(context).toLanguageTag(),
+              );
               final cm = parsed == null
                   ? null
                   : UnitConverter.heightToCm(parsed, _draft.system);

@@ -1,5 +1,51 @@
 part of 'custom_food_dialog.dart';
 
+Future<PrintedNutritionLabelDraft?> _choosePrintedLabelColumn(
+  BuildContext context,
+  PrintedNutritionLabelDraft draft,
+  MealVisionReviewLifetime? lifetime,
+) async {
+  final columns = draft.selectableColumns.toList();
+  if (columns.isEmpty) return draft;
+  return showDialog<PrintedNutritionLabelDraft>(
+    context: context,
+    builder: (dialog) {
+      String text(String en, String ar) => nutritionText(dialog, en, ar);
+      return guardMealVisionReview(
+        lifetime: lifetime,
+        child: BilPearlMaterialAlertDialog(
+          scrollable: true,
+          title: Text(text('Choose a label column', 'اختر عمودًا من الملصق')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final column in columns)
+                ListTile(
+                  title: Text(column.heading),
+                  subtitle: Text(
+                    '${text('Image', 'الصورة')} ${column.imageIndex + 1}',
+                  ),
+                  onTap: () =>
+                      Navigator.of(dialog).pop(draft.selectColumn(column)),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(),
+              child: Text(MaterialLocalizations.of(dialog).cancelButtonLabel),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(draft),
+              child: Text(text('Enter manually', 'أدخل يدويًا')),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
 Future<Food?> showCreateCustomFoodDialog(
   BuildContext context, {
   required FoodRepository repository,
@@ -15,6 +61,16 @@ Future<Food?> showCreateCustomFoodDialog(
   bool current() => context.mounted && isCurrent();
   if (!current()) return null;
 
+  final draft = initialLabelDraft;
+  final labelDraft = draft != null &&
+          draft.selectedColumn == null &&
+          draft.hasMultipleColumns
+      ? await _choosePrintedLabelColumn(context, draft, labelLifetime)
+      : draft;
+  if (!context.mounted || !isCurrent() || (draft != null && labelDraft == null)) {
+    return null;
+  }
+
   int? createdId;
   final accepted = await showDialog<_FoodDraft>(
     context: context,
@@ -29,7 +85,7 @@ Future<Food?> showCreateCustomFoodDialog(
             initialLabelDraft != null ||
             reviewPrintedLabelNutrition,
         reviewPrintedLabelNutrition: reviewPrintedLabelNutrition,
-        initialLabelDraft: initialLabelDraft,
+        initialLabelDraft: labelDraft,
         labelPreview: labelPreview,
         lockBarcode: lockBarcode,
         onSave: (draft) async {

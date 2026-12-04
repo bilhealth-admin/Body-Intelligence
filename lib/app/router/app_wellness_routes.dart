@@ -23,16 +23,23 @@ List<RouteBase> _wellnessRoutes() => <RouteBase>[
   ),
   GoRoute(
     path: '/wellness/sleep',
-    pageBuilder: (_, state) => bilNoTransitionPage(
-      state: state,
-      child: PremiumRouteGlassGate(
-        feature: PremiumGateFeature.sleep,
-        child: BilFeatureEntrySplashGate(
-          kind: BilFeatureEntryKind.sleep,
-          child: SleepTrackerPage(),
+    pageBuilder: (_, state) {
+      final extra = state.extra;
+      final diaryDay = extra is DiaryRouteDay ? extra : null;
+      return bilNoTransitionPage(
+        state: state,
+        child: PremiumRouteGlassGate(
+          feature: PremiumGateFeature.sleep,
+          child: BilFeatureEntrySplashGate(
+            kind: BilFeatureEntryKind.sleep,
+            child: SleepTrackerPage(
+              key: ObjectKey(diaryDay),
+              diaryDay: diaryDay,
+            ),
+          ),
         ),
-      ),
-    ),
+      );
+    },
   ),
   GoRoute(
     path: '/wellness/workouts',

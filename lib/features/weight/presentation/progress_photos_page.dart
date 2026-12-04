@@ -1,4 +1,7 @@
+import 'dart:ui' as ui;
+
 import 'package:file_selector/file_selector.dart';
+import 'package:image/image.dart' as img;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +15,7 @@ import '../../../core/units/measurement_units.dart';
 import '../../../data/database/app_database.dart';
 import '../../../data/database/database_provider.dart';
 import '../../../data/database/date_keys.dart';
+import '../../../shared/media/private_image_pixels.dart';
 import '../../../shared/widgets/bil_pearl_material.dart';
 import '../../../shared/widgets/calendar/bil_crystal_date_picker.dart';
 import '../../profile/providers/user_profile_provider.dart';
@@ -282,6 +286,103 @@ class _ProgressPhotoAlbumState extends ConsumerState<_ProgressPhotoAlbum> {
           ? box.localToGlobal(Offset.zero) & box.size
           : null;
       await ref.read(progressPhotoShareProvider)(files, origin);
+    });
+  }
+
+  Future<void> _shareComparison(
+    List<ProgressPhoto> photos,
+    List<WeightEntry> weights,
+    MeasurementSystem system,
+    BuildContext anchor,
+  ) async {
+    if (photos.length != 2 || _busy || !_isCurrent()) return;
+    var includeDate = false;
+    var includeWeight = false;
+    final canIncludeWeight = photos.any(
+      (photo) => _linkedWeight(photo, weights, system) != null,
+    );
+    final direction = Directionality.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => Consumer(
+        builder: (dialog, dialogRef, _) {
+          final currentStore = dialogRef.watch(progressPhotoStoreProvider);
+          return StatefulBuilder(
+            builder: (dialog, update) {
+            final current = identical(widget.store, currentStore) && _isCurrent();
+            return BilPearlMaterialAlertDialog(
+              title: Text(progressPhotoText(dialog, ProgressPhotoCopy.compare)),
+              content: current
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CheckboxListTile(
+                          key: const Key('progress-photo-export-date'),
+                          value: includeDate,
+                          title: Text(progressPhotoText(dialog, ProgressPhotoCopy.date)),
+                          onChanged: (value) =>
+                              update(() => includeDate = value == true),
+                        ),
+                        if (canIncludeWeight)
+                          CheckboxListTile(
+                            key: const Key('progress-photo-export-weight'),
+                            value: includeWeight,
+                            title: Text(progressPhotoAction(dialog, 'Weight')),
+                            onChanged: (value) =>
+                                update(() => includeWeight = value == true),
+                          ),
+                      ],
+                    )
+                  : null,
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialog).pop(false),
+                  child: Text(MaterialLocalizations.of(dialog).cancelButtonLabel),
+                ),
+                if (current)
+                  FilledButton(
+                    key: const ValueKey('progress-photo-confirm-Share'),
+                    onPressed: () => Navigator.of(dialog).pop(true),
+                    child: Text(progressPhotoAction(dialog, 'Share')),
+                  ),
+              ],
+            );
+            },
+          );
+        },
+      ),
+    );
+    if (!mounted || confirmed != true || !_isCurrent()) return;
+    final dates = MaterialLocalizations.of(context);
+    final panelCaptions = [
+      for (final photo in photos)
+        [
+          if (includeDate) dates.formatMediumDate(photo.date),
+          if (includeWeight)
+            if (_linkedWeight(photo, weights, system) case final value?) value,
+        ].join('  ·  '),
+    ];
+
+    await _perform(() async {
+      final panels = <({Uint8List pixels, String caption})>[];
+      for (final (index, photo) in photos.indexed) {
+        final bytes = await widget.store.read(photo.id, isCurrent: _isCurrent);
+        if (!_isCurrent()) return;
+        if (bytes == null) throw StateError('progress_photo_copy_unavailable');
+        panels.add((pixels: bytes, caption: panelCaptions[index]));
+      }
+      final card = await _renderProgressComparison(panels, direction);
+      if (!_isCurrent() || !anchor.mounted) return;
+      final box = anchor.findRenderObject();
+      final origin = box is RenderBox && box.hasSize
+          ? box.localToGlobal(Offset.zero) & box.size
+          : null;
+      await ref.read(progressPhotoShareProvider)([
+        (
+          copy: XFile.fromData(card, mimeType: 'image/png'),
+          filename: 'BIL-progress-comparison.png',
+        ),
+      ], origin);
     });
   }
 

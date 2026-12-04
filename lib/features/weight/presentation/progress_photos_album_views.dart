@@ -177,40 +177,45 @@ extension _ProgressPhotoAlbumViews on _ProgressPhotoAlbumState {
     key: const Key('progress-photo-comparison'),
     padding: const EdgeInsets.all(12),
     children: [
-      Wrap(
-        spacing: 12,
-        runSpacing: 12,
-        children: [
-          for (final (index, photo) in photos.indexed)
-            SizedBox(
-              width: 162,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _text(
-                      index == 0
-                          ? ProgressPhotoCopy.earlier
-                          : ProgressPhotoCopy.later,
-                    ),
+      Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 960),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final (index, photo) in photos.indexed) ...[
+                if (index > 0) const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _text(
+                          index == 0
+                              ? ProgressPhotoCopy.earlier
+                              : ProgressPhotoCopy.later,
+                        ),
+                      ),
+                      Text(
+                        MaterialLocalizations.of(context).formatMediumDate(photo.date),
+                      ),
+                      if (_linkedWeight(photo, weights, system) case final weight?)
+                        Text(weight),
+                      AspectRatio(aspectRatio: .75, child: _preview(photo)),
+                    ],
                   ),
-                  Text(
-                    MaterialLocalizations.of(
-                      context,
-                    ).formatMediumDate(photo.date),
-                  ),
-                  if (_linkedWeight(photo, weights, system) case final weight?)
-                    Text(weight),
-                  SizedBox(height: 216, child: _preview(photo)),
-                ],
-              ),
-            ),
-        ],
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
       Builder(
         builder: (anchor) => TextButton.icon(
           key: const Key('progress-photo-share-comparison'),
-          onPressed: _busy ? null : () => _sharePhotos(photos, anchor),
+          onPressed: _busy
+              ? null
+              : () => _shareComparison(photos, weights, system, anchor),
           label: Text(_action('Share')),
           icon: const Icon(Icons.ios_share_outlined),
         ),
@@ -243,6 +248,97 @@ extension _ProgressPhotoAlbumViews on _ProgressPhotoAlbumState {
       decimalDigits: 1,
     ).format(UnitConverter.weightFromKg(actual.weight, system));
     return '$value ${UnitConverter.weightUnit(system)}';
+  }
+}
+
+Future<Uint8List> _renderProgressComparison(
+  List<({Uint8List pixels, String caption})> panels,
+  TextDirection direction,
+) async {
+  const panelWidth = 468;
+  const panelHeight = 568;
+  const margin = 24;
+  const width = panelWidth * 2 + margin * 3;
+  final captionHeight = panels.any((panel) => panel.caption.isNotEmpty) ? 56 : 0;
+  final height = panelHeight + margin * 2 + captionHeight;
+  final images = <ui.Image>[];
+  try {
+    for (final panel in panels) {
+      final codec = await ui.instantiateImageCodec(
+        panel.pixels,
+        targetWidth: panelWidth,
+        allowUpscaling: false,
+      );
+      try {
+        images.add((await codec.getNextFrame()).image);
+      } finally {
+        codec.dispose();
+      }
+    }
+
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    canvas.drawColor(const Color(0xFFF5F5F8), BlendMode.src);
+    for (final (index, image) in images.indexed) {
+      final column = direction == TextDirection.rtl ? 1 - index : index;
+      final x = (margin + column * (panelWidth + margin)).toDouble();
+      final frame = Rect.fromLTWH(
+        x,
+        margin.toDouble(),
+        panelWidth.toDouble(),
+        panelHeight.toDouble(),
+      );
+      canvas.drawRect(frame, Paint()..color = const Color(0xFFE4EAF0));
+      final sourceSize = Size(image.width.toDouble(), image.height.toDouble());
+      final fitting = applyBoxFit(BoxFit.contain, sourceSize, frame.size);
+      canvas.drawImageRect(
+        image,
+        Offset.zero & sourceSize,
+        Alignment.center.inscribe(fitting.destination, frame),
+        Paint()..filterQuality = FilterQuality.medium,
+      );
+
+      if (panels[index].caption.isEmpty) continue;
+      final caption = TextPainter(
+        text: TextSpan(
+          text: panels[index].caption,
+          style: const TextStyle(color: Color(0xFF182A3B), fontSize: 24),
+        ),
+        textDirection: direction,
+        maxLines: 2,
+        ellipsis: '…',
+      )..layout(maxWidth: frame.width);
+      caption.paint(
+        canvas,
+        Offset(frame.left + (frame.width - caption.width) / 2, frame.bottom + 10),
+      );
+      caption.dispose();
+    }
+
+    final picture = recorder.endRecording();
+    try {
+      final image = await picture.toImage(width, height);
+      try {
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        if (bytes == null) throw StateError('progress_photo_comparison_encoding');
+        final encoded = bytes.buffer.asUint8List(
+          bytes.offsetInBytes,
+          bytes.lengthInBytes,
+        );
+        if (imageBytesAreMetadataFree(encoded)) return encoded;
+        final decoded = img.decodePng(encoded);
+        if (decoded == null) throw StateError('progress_photo_comparison_decoding');
+        return img.encodePng(privateImagePixels(decoded, flattenAlpha: true));
+      } finally {
+        image.dispose();
+      }
+    } finally {
+      picture.dispose();
+    }
+  } finally {
+    for (final image in images) {
+      image.dispose();
+    }
   }
 }
 

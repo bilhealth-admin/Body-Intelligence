@@ -401,10 +401,21 @@ void main() {
         closeTo(100, .001),
       );
 
+      final reading = controller.lastReadingFor('scale-1');
+      expect(reading?.value, closeTo(100, .001));
+      expect(reading?.unit, 'kg');
+      expect(controller.lastReadingFor('another-scale'), isNull);
+
       await controller.refreshMeasurements();
       expect(controller.state.measurements, isEmpty);
+      expect(controller.lastReadingFor('scale-1'), reading);
+      expect(
+        await store.get('connected_fitness_measurements', 'scale-1'),
+        isNotNull,
+      );
 
       await controller.removeDevice('scale-1');
+      expect(controller.lastReadingFor('scale-1'), isNull);
       expect(bridge.disconnected, isTrue);
       expect(bridge.forgotten, isTrue);
       expect(controller.state.devices, isEmpty);

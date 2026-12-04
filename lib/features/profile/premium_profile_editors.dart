@@ -43,6 +43,7 @@ extension _PremiumProfileEditors on _PremiumProfilePageState {
       return false;
     }
     final system = profileWeightSystem;
+    final locale = Localizations.localeOf(context).toLanguageTag();
     final displayed = UnitConverter.weightFromKg(
       currentKg,
       system,
@@ -51,6 +52,13 @@ extension _PremiumProfileEditors on _PremiumProfilePageState {
       '$title (${UnitConverter.weightUnit(system)})',
       displayed,
       number: true,
+      validate: (raw) {
+        final amount = parseNutritionNumber(raw, localeTag: locale);
+        final kg = amount == null ? null : UnitConverter.weightToKg(amount, system);
+        return kg != null && kg.isFinite && kg >= 20 && kg <= 500
+            ? null
+            : tr('Enter a valid weight.', 'أدخل وزنًا صالحًا.');
+      },
     );
     if (!mounted ||
         hydrationIdentityKey != identityKey ||
@@ -60,7 +68,7 @@ extension _PremiumProfileEditors on _PremiumProfilePageState {
         profileWeightSystem != system) {
       return false;
     }
-    final parsed = parseNutritionNumber(value ?? '');
+    final parsed = parseNutritionNumber(value ?? '', localeTag: locale);
     // Applying the rounded display, even with localized digits/separators,
     // must retain the exact canonical weight and must not create a measurement.
     if (parsed == null || parsed == parseNutritionNumber(displayed)) {
@@ -105,6 +113,8 @@ extension _PremiumProfileEditors on _PremiumProfilePageState {
     if (_heightEditorOpen) return false;
     _heightEditorOpen = true;
     var editorUnit = heightUnits;
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    String? heightError;
     final controller = TextEditingController(
       text: editorUnit == 'metric'
           ? height.toStringAsFixed(0)
@@ -142,14 +152,22 @@ extension _PremiumProfileEditors on _PremiumProfilePageState {
                     ),
                     IconButton(
                       onPressed: () {
-                        final parsed = double.tryParse(
-                          controller.text.replaceAll(',', '.'),
+                        final parsed = parseNutritionNumber(
+                          controller.text,
+                          localeTag: locale,
                         );
-                        if (parsed == null) return;
-                        Navigator.pop(
-                          sheetContext,
-                          editorUnit == 'metric' ? parsed : parsed * 2.54,
-                        );
+                        final cm = parsed == null
+                            ? null
+                            : editorUnit == 'metric' ? parsed : parsed * 2.54;
+                        if (cm == null || !cm.isFinite || cm < 100 || cm > 250) {
+                          setSheetState(() {
+                            heightError = editorUnit == 'metric'
+                                ? '100–250 cm'
+                                : '39.4–98.4 in';
+                          });
+                          return;
+                        }
+                        Navigator.pop(sheetContext, cm);
                       },
                       icon: const Icon(Icons.check_rounded),
                     ),
@@ -171,6 +189,7 @@ extension _PremiumProfileEditors on _PremiumProfilePageState {
                     final next = selection.first;
                     if (next == editorUnit) return;
                     editorUnit = next;
+                    heightError = null;
                     controller.text = next == 'metric'
                         ? height.toStringAsFixed(0)
                         : (height / 2.54).toStringAsFixed(1);
@@ -188,6 +207,7 @@ extension _PremiumProfileEditors on _PremiumProfilePageState {
                   ),
                   decoration: InputDecoration(
                     suffixText: editorUnit == 'metric' ? 'cm' : 'in',
+                    errorText: heightError,
                   ),
                 ),
               ],

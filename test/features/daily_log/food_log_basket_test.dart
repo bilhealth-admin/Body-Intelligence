@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:body_intelligence_log/app/localization/app_localizations.dart';
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/database/database_provider.dart';
+import 'package:body_intelligence_log/data/database/database_scope.dart';
 import 'package:body_intelligence_log/data/repositories/food_repository.dart';
 import 'package:body_intelligence_log/data/repositories/meal_repository.dart';
 import 'package:body_intelligence_log/data/repositories/preferences_repository.dart';
@@ -17,7 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   testWidgets(
-    'Food basket restores reviewed portions and Undo after a cold database reopen',
+    'Food basket repairs a damaged row after reopening and preserves Undo',
     (tester) async {
       final directory = Directory.systemTemp.createTempSync(
         'bil-food-basket-reopen-',
@@ -184,11 +186,33 @@ void main() {
         await show();
         expect(find.text('Food basket (1)'), findsOneWidget);
         await restartA();
+        final preferences = PreferencesRepository(a);
+        final ownerKey = LocalDatabaseScope.keyForOwner(a.localOwnerId);
+        final draftKey = 'foodBasketDraftV1.$ownerKey.2026-11-15.lunch';
+        final original =
+            jsonDecode((await preferences.get(draftKey))!)
+                as Map<String, dynamic>;
+        final originalRows = original['rows'] as List<dynamic>;
+        final damaged = jsonEncode({
+          ...original,
+          'rows': [
+            ...originalRows,
+            {'food': 'damaged'},
+          ],
+        });
+        await preferences.set(draftKey, damaged);
         await show();
         expect(find.text('Food basket (1)'), findsOneWidget);
-        expect(find.textContaining('Draft · Saved'), findsOneWidget);
+        expect(find.textContaining('Unavailable (1)'), findsOneWidget);
+        expect(key('food-log-basket-checkout'), findsNothing);
         await tap('food-log-basket-summary');
         expect(find.text('125 g'), findsOneWidget);
+        expect(await preferences.get(draftKey), damaged);
+        expect((await active(a)).single.id, earlier.id);
+        await tap('food-log-basket-remove-unavailable');
+        expect(find.textContaining('Draft · Saved'), findsOneWidget);
+        expect(jsonDecode((await preferences.get(draftKey))!), original);
+        expect((await active(a)).single.id, earlier.id);
         await tap('food-log-add-${second.id}');
         final save = tester
             .widget<TextButton>(key('food-log-basket-checkout'))

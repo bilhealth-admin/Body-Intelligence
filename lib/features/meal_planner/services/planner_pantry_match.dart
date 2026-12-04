@@ -38,6 +38,9 @@ final class PlannerPantryMatch {
   final List<PlannerGroceryItem> verifyAmount;
   final List<PlannerGroceryItem> toBuy;
 
+  bool get hasEnoughOfEveryIngredient =>
+      atHome.isNotEmpty && verifyAmount.isEmpty && toBuy.isEmpty;
+
   int get overlappingIngredients => atHome.length + verifyAmount.length;
 
   int get recipeIngredients =>
@@ -107,7 +110,8 @@ extension ReleasedMealPlanPantry on ReleasedMealPlanCatalog {
     if (confirmed.isEmpty) return const [];
     final typed = confirmed.map((row) => row.nameKey).toSet();
     final matchesName = <String, bool>{};
-    final shortlist = <({RecipeCatalogSummary recipe, int hits})>[];
+    final shortlist =
+        <({RecipeCatalogSummary recipe, int hits, bool canBeComplete})>[];
     for (final row in await repository.loadIndex()) {
       if (!_allowsSummary(row, preferences, dietary)) continue;
       var hits = 0;
@@ -127,9 +131,16 @@ extension ReleasedMealPlanPantry on ReleasedMealPlanCatalog {
           hits++;
         }
       }
-      if (hits > 0) shortlist.add((recipe: row, hits: hits));
+      if (hits > 0) {
+        shortlist.add((
+          recipe: row,
+          hits: hits,
+          canBeComplete: hits == names.length ~/ 2,
+        ));
+      }
     }
     shortlist.sort((a, b) {
+      if (a.canBeComplete != b.canBeComplete) return a.canBeComplete ? -1 : 1;
       final score = b.hits.compareTo(a.hits);
       if (score != 0) return score;
       final time = a.recipe.totalMinutes.compareTo(b.recipe.totalMinutes);
@@ -140,6 +151,7 @@ extension ReleasedMealPlanPantry on ReleasedMealPlanCatalog {
     // The index identifies ingredients. Purchase quantities always come from
     // verified full records and the selected serving count.
     for (final candidate in shortlist) {
+      if (!candidate.canBeComplete && matches.length >= 12) break;
       final detail = await repository.loadDetail(candidate.recipe);
       if (!_allowsDetail(detail, preferences, dietary)) continue;
       final match = PlannerPantryMatch.review(
@@ -149,9 +161,11 @@ extension ReleasedMealPlanPantry on ReleasedMealPlanCatalog {
         locale: locale,
       );
       if (match.overlappingIngredients > 0) matches.add(match);
-      if (matches.length == 12) break;
     }
     matches.sort((a, b) {
+      if (a.hasEnoughOfEveryIngredient != b.hasEnoughOfEveryIngredient) {
+        return a.hasEnoughOfEveryIngredient ? -1 : 1;
+      }
       final coverage = (b.overlappingIngredients * a.recipeIngredients)
           .compareTo(a.overlappingIngredients * b.recipeIngredients);
       if (coverage != 0) return coverage;

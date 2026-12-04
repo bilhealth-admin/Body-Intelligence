@@ -128,7 +128,12 @@ extension _CustomFoodPrintedLabelFields on _CustomFoodDialogState {
         ),
       ),
       children: [
-        if (draft.hasMultipleColumns)
+        if (draft.selectedColumn case final column?)
+          Text(
+            '${text('Column', 'العمود')}: ${column.heading} · '
+            '${text('Image', 'الصورة')} ${column.imageIndex + 1}',
+          )
+        else if (draft.hasMultipleColumns)
           Text(
             text(
               'Multiple columns were read. Choose one printed basis and enter only its values.',
@@ -275,7 +280,7 @@ extension _CustomFoodPrintedLabelFields on _CustomFoodDialogState {
           for (final basis in ProductLabelBasis.values)
             DropdownMenuItem(value: basis, child: Text(basisLabel(basis))),
         ],
-        onChanged: saving
+        onChanged: saving || widget.initialLabelDraft?.selectedColumn != null
             ? null
             : (value) => _updatePrintedLabelFields(() {
                 if (labelNutritionReview &&

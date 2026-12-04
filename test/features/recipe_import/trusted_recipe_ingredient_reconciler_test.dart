@@ -132,6 +132,44 @@ void main() {
     expect(pasted.single.food, isNull);
   });
 
+  test('reviewed Arabic alias resolves one exact recipe ingredient', () async {
+    final database = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(database.close);
+    final foods = FoodRepository(database);
+    final id = await foods.addFood(
+      name: 'Yogurt',
+      category: 'dairy',
+      calories: 59,
+      protein: 10,
+      carbs: 4,
+      fats: 0,
+      servingSize: 100,
+      servingUnit: 'g',
+    );
+    final authority = FoodRuntimeSearchAuthority(
+      foods,
+      catalogResolver: () async => null,
+    );
+    final result = await TrustedRecipeIngredientReconciler(
+      authority,
+      localeTag: 'ar',
+    ).reconcile(
+      const TrustedRecipeDraft(
+        name: 'Breakfast bowl',
+        servings: 1,
+        prepMinutes: 1,
+        cookMinutes: 1,
+        ingredients: [
+          TrustedRecipeIngredient(name: 'زبادي', quantity: 100, unit: 'g'),
+        ],
+        steps: ['Mix.'],
+        sourceUrl: null,
+      ),
+    );
+    expect(result.single.status, IngredientMatchStatus.exact);
+    expect(result.single.foodId, id);
+  });
+
   test('multiple normalized exact foods remain ambiguous', () async {
     final database = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(database.close);

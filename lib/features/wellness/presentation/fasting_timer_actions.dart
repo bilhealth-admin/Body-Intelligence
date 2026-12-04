@@ -214,6 +214,7 @@ extension _FastingTimerActions on _FastingTimerPageState {
 
   Future<void> _chooseCustomWindow() async {
     final controller = TextEditingController(text: '$targetHours');
+    final locale = Localizations.localeOf(context).toLanguageTag();
     final selected = await showDialog<int>(
       context: context,
       builder: (dialogContext) => BilPearlMaterialAlertDialog(
@@ -227,7 +228,7 @@ extension _FastingTimerActions on _FastingTimerPageState {
             helperText: '1–23',
           ),
           onSubmitted: (value) {
-            final hours = int.tryParse(value.trim());
+            final hours = parseLocalizedInteger(value, localeTag: locale);
             if (hours != null && hours >= 1 && hours <= 23) {
               Navigator.pop(dialogContext, hours);
             }
@@ -240,7 +241,7 @@ extension _FastingTimerActions on _FastingTimerPageState {
           ),
           FilledButton(
             onPressed: () {
-              final hours = int.tryParse(controller.text.trim());
+              final hours = parseLocalizedInteger(controller.text, localeTag: locale);
               if (hours != null && hours >= 1 && hours <= 23) {
                 Navigator.pop(dialogContext, hours);
               }

@@ -27,6 +27,58 @@ import 'package:go_router/go_router.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  for (final (heightText, weightText) in [
+    ('١٧٥', '٧٢٫٥'),
+    ('۱۷۵', '۷۲٫۵'),
+    ('175', '72.5'),
+  ]) {
+    testWidgets('localized profile numbers retain invalid drafts: $heightText', (tester) async {
+      final owner = 'localized-profile-$heightText';
+      final database = await _seedDatabase(localOwnerId: owner);
+      addTearDown(database.close);
+      await PreferencesRepository(database).setMany({
+        'units': 'metric',
+        'units.height': 'Centimeters',
+      });
+      await _pumpProfile(
+        tester,
+        database,
+        identity: ProfileAuthIdentity(ownerId: owner, email: null),
+      );
+      final heightRow = find.byKey(const Key('profile-height-row'));
+      await tester.scrollUntilVisible(heightRow, 240, scrollable: find.byType(Scrollable).first);
+      await tester.tap(heightRow);
+      await tester.pumpAndSettle();
+      final heightField = find.byKey(const Key('profile-height-editor'));
+      await tester.enterText(heightField, '999');
+      await tester.tap(find.byIcon(Icons.check_rounded));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(heightField).controller!.text, '999');
+      expect((await UserProfileRepository(database).getProfile())!.height, 181);
+      await tester.enterText(heightField, heightText);
+      await tester.tap(find.byIcon(Icons.check_rounded));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      expect((await UserProfileRepository(database).getProfile())!.height, 175);
+
+      final weightField = await _openProfileWeightEditor(tester, 'profile-current-weight-row');
+      await tester.enterText(weightField, 'invalid');
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(weightField).controller!.text, 'invalid');
+      expect((await UserProfileRepository(database).getProfile())!.currentWeight, 93.4);
+      await tester.enterText(weightField, weightText);
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect((await UserProfileRepository(database).getProfile())!.currentWeight, 72.5);
+      expect((await WeightRepository(database).getAll()).first.weight, 72.5);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    });
+  }
+
+
   for (final language in ['en', 'ar']) {
     for (final unitCase in [0, 1, 2]) {
       final imperialWeight = unitCase != 0;

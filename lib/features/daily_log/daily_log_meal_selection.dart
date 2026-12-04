@@ -99,7 +99,10 @@ extension _DailyLogMealSelection on _DailyLogPageState {
       foodServingUnit: food.servingUnit,
     );
     final typedServing = voicePortion == null
-        ? FoodServingSearchIntent.parse(returnQuery)
+        ? FoodServingSearchIntent.parse(
+            returnQuery,
+            localeTag: Localizations.localeOf(context).toLanguageTag(),
+          )
         : null;
     final authority = ref.read(foodRuntimeSearchAuthorityProvider);
     final lookup = _prepareFoodSelection(
@@ -126,7 +129,8 @@ extension _DailyLogMealSelection on _DailyLogPageState {
       food,
       authority,
       lookup,
-      preferredCount: typedServing?.unit == FoodSearchServingUnit.piece
+      preferredCount: typedServing?.requiresAmount != true &&
+              typedServing?.unit == FoodSearchServingUnit.piece
           ? typedServing?.amount ?? 1
           : null,
     );

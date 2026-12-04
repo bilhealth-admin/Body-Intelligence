@@ -17,6 +17,7 @@ import '../auth/services/local_account_sign_out.dart';
 
 import '../../app/localization/bil_locale_policy.dart';
 import '../../core/units/measurement_units.dart';
+import '../../shared/utils/localized_number_input.dart';
 import '../../data/database/database_provider.dart';
 import '../../shared/widgets/bil_coach_identity.dart';
 import '../../shared/widgets/bil_premium_trust_surface.dart';

@@ -8,6 +8,13 @@ class _AccountDeletionCopy {
   String get heading => values['heading']!;
   String get body => values['body']!;
   String get confirmationLabel => values['confirmationLabel']!;
+  String get confirmationWord => values['confirmationWord'] ?? 'DELETE';
+
+  bool confirms(String input) {
+    final word = input.trim().toUpperCase();
+    return word == confirmationWord || word == 'DELETE';
+  }
+
   String get submit => values['submit']!;
   String get signInRequired => values['signInRequired']!;
   String get confirmationRequired => values['confirmationRequired']!;
@@ -366,10 +373,11 @@ class _AccountDeletionCopy {
       'manageSubscription': 'إدارة الاشتراك',
       'pendingTimingNotice':
           'إذا تعذرت المعالجة الفورية، يعيد BIL محاولة الحذف المجدول خلال 15 دقيقة. احتفظ بالمرجع حتى اكتمال الحذف.',
-      'confirmationLabel': 'اكتب DELETE للتأكيد',
+      'confirmationLabel': 'اكتب «حذف» للتأكيد',
+      'confirmationWord': 'حذف',
       'submit': 'طلب الحذف',
       'signInRequired': 'سجّل الدخول إلى الحساب الذي تريد حذفه ثم حاول مجددًا.',
-      'confirmationRequired': 'اكتب DELETE تمامًا للمتابعة.',
+      'confirmationRequired': 'اكتب «حذف» تمامًا للمتابعة.',
       'requestReceived': 'تم استلام طلب الحذف',
       'requestReceivedBody':
           'تم تسجيل طلبك. لم يتم تأكيد حذف الحساب والبيانات السحابية بعد. احتفظ بالحالة والمرجع أدناه للاستفسار.',

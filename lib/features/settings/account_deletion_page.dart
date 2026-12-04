@@ -101,7 +101,7 @@ class _AccountDeletionPageState extends State<AccountDeletionPage> {
     final accountOwnerId = client.auth.currentUser!.id.trim();
     final usedAppleSignIn = accountUsesAppleSignIn(client.auth.currentUser);
     final appleOwnerId = usedAppleSignIn ? accountOwnerId : null;
-    if (_confirmation.text.trim().toUpperCase() != 'DELETE') {
+    if (!copy.confirms(_confirmation.text)) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(copy.confirmationRequired)));
@@ -325,7 +325,7 @@ class _AccountDeletionPageState extends State<AccountDeletionPage> {
                   textCapitalization: TextCapitalization.characters,
                   decoration: InputDecoration(
                     labelText: copy.confirmationLabel,
-                    hintText: 'DELETE',
+                    hintText: copy.confirmationWord,
                   ),
                   onChanged: (_) => setState(() {}),
                 ),

@@ -1,7 +1,9 @@
 part of 'wellness_tools_pages.dart';
 
 class SleepTrackerPage extends ConsumerStatefulWidget {
-  const SleepTrackerPage({super.key});
+  const SleepTrackerPage({super.key, this.diaryDay});
+
+  final DiaryRouteDay? diaryDay;
 
   @override
   ConsumerState<SleepTrackerPage> createState() => _SleepTrackerPageState();
@@ -25,14 +27,19 @@ class _SleepTrackerPageState extends ConsumerState<SleepTrackerPage>
   Object? insightsRepository;
   int insightsRevision = 0;
   Stream<List<DailyLog>>? insightsStream;
-  late final DateTime recordDate;
+  late final AppDatabase recordDatabase;
+  late final bool recordScopeAvailable;
+  late DateTime recordDate;
   DateTime? foodDiaryDate;
   late final TabController tabController;
 
   @override
   void initState() {
     super.initState();
-    recordDate = ref.read(sleepNowProvider)();
+    recordDatabase = ref.read(databaseProvider);
+    final selectedDay = widget.diaryDay?.selectedDateFor(recordDatabase);
+    recordDate = DateUtils.dateOnly(selectedDay ?? _today);
+    recordScopeAvailable = widget.diaryDay == null || selectedDay != null;
     tabController = TabController(length: 2, vsync: this);
     sleepScheduleStore = SleepScheduleStore();
     Future<void>.microtask(_loadRecord);
@@ -45,9 +52,19 @@ class _SleepTrackerPageState extends ConsumerState<SleepTrackerPage>
     super.dispose();
   }
 
+  DateTime get _today =>
+      DateUtils.dateOnly(ref.read(sleepNowProvider)().toLocal());
+
+  bool get _recordIsCurrent =>
+      mounted &&
+      recordScopeAvailable &&
+      identical(ref.read(databaseProvider), recordDatabase);
+
   @override
   Widget build(BuildContext context) {
-    final today = recordDate;
+    final recordAvailable =
+        recordScopeAvailable &&
+        identical(ref.watch(databaseProvider), recordDatabase);
     return BilCalmVisualScope(
       builder: (context) => PopScope(
         canPop: !saving,
@@ -66,6 +83,16 @@ class _SleepTrackerPageState extends ConsumerState<SleepTrackerPage>
               icon: const BilCrystalArrow(child: BackButtonIcon()),
             ),
             title: Text(tr('Sleep', 'النوم')),
+            actions: [
+              IconButton(
+                key: const Key('sleep-record-date'),
+                tooltip: tr('Choose sleep date', 'اختر تاريخ النوم'),
+                onPressed: recordAvailable && !saving && !recordLoading
+                    ? _pickRecordDate
+                    : null,
+                icon: const Icon(Icons.calendar_today_outlined),
+              ),
+            ],
             bottom: TabBar(
               controller: tabController,
               onTap: (index) {
@@ -85,20 +112,31 @@ class _SleepTrackerPageState extends ConsumerState<SleepTrackerPage>
               ],
             ),
           ),
-          body: TabBarView(
-            controller: tabController,
-            physics: saving ? const NeverScrollableScrollPhysics() : null,
-            children: [_recordTab(today), _insightsTab()],
-          ),
+          body: recordAvailable
+              ? TabBarView(
+                  controller: tabController,
+                  physics: saving ? const NeverScrollableScrollPhysics() : null,
+                  children: [_recordTab(recordDate), _insightsTab()],
+                )
+              : _sleepState(
+                  Icons.error_outline_rounded,
+                  tr('Sleep history unavailable', 'سجل النوم غير متاح'),
+                  tr(
+                    'Reopen Sleep from this account.',
+                    'أعد فتح النوم من هذا الحساب.',
+                  ),
+                ),
         ),
       ),
     );
   }
 
-  Widget _recordTab(DateTime today) {
+  Widget _recordTab(DateTime date) {
+    final isToday = DateUtils.isSameDay(date, _today);
     final health = ref.watch(connectedHealthProvider);
     final connectedSleep = _connectedSleepEvidence(
       health.isLoading || health.hasError ? null : health.value,
+      night: isToday ? null : date,
     );
     return ListView(
       key: const Key('sleep-log-tab'),
@@ -108,7 +146,9 @@ class _SleepTrackerPageState extends ConsumerState<SleepTrackerPage>
           imageAsset:
               'assets/images/brand/generated/sleep_hero_photoreal_v1.png',
           icon: Icons.bedtime_rounded,
-          title: tr('Record last night', 'سجّل نوم الليلة الماضية'),
+          title: isToday
+              ? tr('Record last night', 'سجّل نوم الليلة الماضية')
+              : MaterialLocalizations.of(context).formatFullDate(date),
           subtitle: tr(
             'Your real sleep record can inform recovery guidance and Body Twin confidence.',
             'يساعد سجل نومك الحقيقي في فهم التعافي ورفع ثقة التوأم الجسدي.',
@@ -194,7 +234,7 @@ class _SleepTrackerPageState extends ConsumerState<SleepTrackerPage>
             ),
           )
         else if (connectedSleep == null)
-          _sleepEditorCard(),
+          _sleepEditorCard(isToday: isToday),
         if (connectedSleep == null && recordedHours != null) ...[
           const SizedBox(height: 10),
           BilPearlMaterialCard(
@@ -219,9 +259,13 @@ class _SleepTrackerPageState extends ConsumerState<SleepTrackerPage>
         if (connectedSleep == null)
           FilledButton.icon(
             onPressed:
-                saving || recordLoading || recordError != null || hours == null
+                saving ||
+                    recordLoading ||
+                    recordError != null ||
+                    hours == null ||
+                    date.isAfter(_today)
                 ? null
-                : () => _save(today),
+                : () => _save(date),
             icon: const Icon(Icons.check_rounded),
             label: Text(
               saving
@@ -235,13 +279,18 @@ class _SleepTrackerPageState extends ConsumerState<SleepTrackerPage>
   }
 
   _ConnectedSleepEvidence? _connectedSleepEvidence(
-    ConnectedHealthSnapshot? snapshot,
-  ) {
+    ConnectedHealthSnapshot? snapshot, {
+    DateTime? night,
+  }) {
     if (snapshot == null || !hasVerifiedSleepConnection(snapshot)) return null;
     final now = ref.read(sleepNowProvider)();
     ConnectedHealthSignalView? latest;
     for (final signal in snapshot.signals) {
-      if (verifiedNativeSleepNight(signal, now) == null) continue;
+      final observedNight = verifiedNativeSleepNight(signal, now);
+      if (observedNight == null ||
+          (night != null && !DateUtils.isSameDay(night, observedNight))) {
+        continue;
+      }
       if (latest == null || signal.observedAt.isAfter(latest.observedAt)) {
         latest = signal;
       }
@@ -252,7 +301,7 @@ class _SleepTrackerPageState extends ConsumerState<SleepTrackerPage>
     return _ConnectedSleepEvidence(signal: latest, lastSyncAt: sync);
   }
 
-  Widget _sleepEditorCard() => BilPearlMaterialCard(
+  Widget _sleepEditorCard({required bool isToday}) => BilPearlMaterialCard(
     child: Padding(
       padding: const EdgeInsets.all(22),
       child: Column(
@@ -296,10 +345,15 @@ class _SleepTrackerPageState extends ConsumerState<SleepTrackerPage>
           if (recordedHours != null) ...[
             const SizedBox(height: 12),
             Text(
-              tr(
-                'Recorded today: ${recordedHours!.toStringAsFixed(1)} h',
-                'المسجل اليوم: ${recordedHours!.toStringAsFixed(1)} ساعة',
-              ),
+              isToday
+                  ? tr(
+                      'Recorded today: ${recordedHours!.toStringAsFixed(1)} h',
+                      'المسجل اليوم: ${recordedHours!.toStringAsFixed(1)} ساعة',
+                    )
+                  : tr(
+                      'Recorded sleep: ${recordedHours!.toStringAsFixed(1)} h',
+                      'النوم المسجّل: ${recordedHours!.toStringAsFixed(1)} ساعة',
+                    ),
             ),
           ],
         ],
@@ -740,18 +794,65 @@ class _SleepTrackerPageState extends ConsumerState<SleepTrackerPage>
     }
   }
 
-  Future<void> _loadRecord() async {
-    if (mounted) {
-      setState(() {
-        recordLoading = true;
-        recordError = null;
-      });
+  Future<void> _pickRecordDate() async {
+    if (!_recordIsCurrent || saving || recordLoading) return;
+    final today = _today;
+    final picked = await showBilCrystalDatePicker(
+      context: context,
+      initialDate: diaryCalendarClamp(recordDate, today),
+      firstDate: DateTime(2000),
+      lastDate: today,
+      currentDate: today,
+    );
+    if (!_recordIsCurrent ||
+        picked == null ||
+        DateUtils.isSameDay(picked, recordDate)) {
+      return;
     }
+    if (hours != recordedHours) {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => BilPearlMaterialAlertDialog(
+          title: Text(
+            tr(
+              'Discard unsaved sleep changes?',
+              'تجاهل تعديلات النوم غير المحفوظة؟',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(tr('Cancel', 'إلغاء')),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(tr('Discard', 'تجاهل')),
+            ),
+          ],
+        ),
+      );
+      if (!_recordIsCurrent || discard != true) return;
+    }
+    setState(() {
+      recordDate = DateUtils.dateOnly(picked);
+      hours = null;
+      recordedHours = null;
+      manualUpdatedAt = null;
+      tabController.index = 0;
+    });
+    await _loadRecord();
+  }
+
+  Future<void> _loadRecord() async {
+    if (!_recordIsCurrent) return;
+    final date = recordDate;
+    setState(() {
+      recordLoading = true;
+      recordError = null;
+    });
     try {
-      final record = await ref
-          .read(dailyLogRepositoryProvider)
-          .getForDay(recordDate);
-      if (!mounted) return;
+      final record = await ref.read(dailyLogRepositoryProvider).getForDay(date);
+      if (!_recordIsCurrent || date != recordDate) return;
       setState(() {
         recordedHours = record?.sleepHours;
         hours = record?.sleepHours;
@@ -759,7 +860,7 @@ class _SleepTrackerPageState extends ConsumerState<SleepTrackerPage>
         recordLoading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!_recordIsCurrent || date != recordDate) return;
       setState(() {
         recordError = error;
         recordLoading = false;
@@ -769,12 +870,19 @@ class _SleepTrackerPageState extends ConsumerState<SleepTrackerPage>
 
   Future<void> _save(DateTime date) async {
     final selectedHours = hours;
-    if (saving || selectedHours == null) return;
+    if (!_recordIsCurrent ||
+        saving ||
+        recordLoading ||
+        date != recordDate ||
+        date.isAfter(_today) ||
+        selectedHours == null) {
+      return;
+    }
     setState(() => saving = true);
     try {
       final repository = ref.read(dailyLogRepositoryProvider);
       await repository.updateSleepHours(date: date, sleepHours: selectedHours);
-      if (!mounted) return;
+      if (!_recordIsCurrent) return;
       DailyLog? saved;
       try {
         saved = await repository.getForDay(date);
@@ -782,7 +890,7 @@ class _SleepTrackerPageState extends ConsumerState<SleepTrackerPage>
         // The write already committed. A missing optional timestamp must not
         // report a failed save or invite repeating the completed write.
       }
-      if (!mounted) return;
+      if (!_recordIsCurrent) return;
       setState(() {
         recordedHours = selectedHours;
         manualUpdatedAt = saved?.updatedAt;
@@ -790,15 +898,20 @@ class _SleepTrackerPageState extends ConsumerState<SleepTrackerPage>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            tr(
-              'Sleep saved to today’s health record.',
-              'تم حفظ النوم في سجل اليوم الصحي.',
-            ),
+            DateUtils.isSameDay(date, _today)
+                ? tr(
+                    'Sleep saved to today’s health record.',
+                    'تم حفظ النوم في سجل اليوم الصحي.',
+                  )
+                : tr(
+                    'Sleep saved for ${MaterialLocalizations.of(context).formatMediumDate(date)}.',
+                    'تم حفظ النوم لتاريخ ${MaterialLocalizations.of(context).formatMediumDate(date)}.',
+                  ),
           ),
         ),
       );
     } catch (_) {
-      if (!mounted) return;
+      if (!_recordIsCurrent) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(

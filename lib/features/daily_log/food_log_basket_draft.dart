@@ -21,9 +21,11 @@ class _FoodBasket extends ChangeNotifier {
   bool busy = false;
   bool loading = true;
   bool loadFailed = false;
+  int unavailableRows = 0;
 
   bool get saving => _writeCount != 0;
-  bool get blocked => busy || saving || loading || loadFailed;
+  bool get needsRepair => unavailableRows != 0;
+  bool get blocked => busy || saving || loading || loadFailed || needsRepair;
   String get _key =>
       'foodBasketDraftV1.${_scope.owner}.${_scope.day}.${_scope.meal}';
 
@@ -56,6 +58,7 @@ class _FoodBasket extends ChangeNotifier {
       _stored = raw;
       _operationId = recovered == null ? operationId : null;
       rows = recovered == null ? draft?.rows ?? const [] : const [];
+      unavailableRows = recovered == null ? draft?.unavailableRows ?? 0 : 0;
       receipt = restoredReceipt?.undone == true ? null : restoredReceipt;
       revision++;
       loadFailed = false;
@@ -74,7 +77,11 @@ class _FoodBasket extends ChangeNotifier {
     ready = _load();
   }
 
-  Future<void> _persist(List<_BasketRow> next, String? operationId) async {
+  Future<void> _persist(
+    List<_BasketRow> next,
+    String? operationId, {
+    bool Function()? isCurrent,
+  }) async {
     _checkOwner();
     final snapshot = jsonEncode({
       'owner': _scope.owner,
@@ -91,7 +98,7 @@ class _FoodBasket extends ChangeNotifier {
         throw StateError('The food basket changed in another visit.');
       }
       return snapshot;
-    });
+    }, isCurrent: isCurrent);
   }
 
   Future<void> add(_BasketRow row) => addAll([row]);
@@ -112,18 +119,38 @@ class _FoodBasket extends ChangeNotifier {
   Future<void> remove(_BasketRow row) =>
       _changeRows((next) => next.remove(row));
 
-  Future<void> _changeRows(bool Function(List<_BasketRow>) change) {
+  Future<void> removeUnavailableRows({required bool Function() isCurrent}) =>
+      _changeRows((_) => needsRepair, repairIsCurrent: isCurrent);
+
+  Future<void> _changeRows(
+    bool Function(List<_BasketRow>) change, {
+    bool Function()? repairIsCurrent,
+  }) {
     _writeCount++;
     _notify();
     final changed = _pendingWrites
         .then((_) async {
-          if (busy || loading || loadFailed) {
+          if (busy ||
+              loading ||
+              loadFailed ||
+              (needsRepair && repairIsCurrent == null)) {
             throw StateError('The food basket is unavailable.');
           }
           final next = List.of(rows);
           if (!change(next)) return;
-          await _persist(next, null);
+          // A completed checkout takes precedence over repairing its old draft.
+          final pending = _operationId;
+          if (repairIsCurrent != null && pending != null) {
+            final recovered = await _readReceipt(pending);
+            if (!repairIsCurrent()) return;
+            if (recovered != null) {
+              committed(recovered);
+              return;
+            }
+          }
+          await _persist(next, null, isCurrent: repairIsCurrent);
           rows = List.unmodifiable(next);
+          unavailableRows = 0;
           revision++;
           _operationId = null;
         })
@@ -159,6 +186,7 @@ class _FoodBasket extends ChangeNotifier {
   void committed(ReviewedMealBatchReceipt result) {
     revision++;
     rows = const [];
+    unavailableRows = 0;
     _operationId = null;
     receipt = result.undone ? null : result;
   }
@@ -188,7 +216,12 @@ class _FoodBasket extends ChangeNotifier {
   }
 }
 
-({List<_BasketRow> rows, String? operationId, String? receiptId})
+({
+  List<_BasketRow> rows,
+  int unavailableRows,
+  String? operationId,
+  String? receiptId,
+})
 _decodeBasketDraft(String raw, _FoodBasketScope scope) {
   final body = jsonDecode(raw) as Map<String, dynamic>;
   if (body['owner'] != scope.owner ||
@@ -196,12 +229,19 @@ _decodeBasketDraft(String raw, _FoodBasketScope scope) {
       body['meal'] != scope.meal) {
     throw const FormatException('Invalid food basket destination');
   }
+  final rows = <_BasketRow>[];
+  var unavailableRows = 0;
+  for (final value in body['rows'] as List<dynamic>) {
+    try {
+      rows.add(_decodeBasketRow(value as Map<String, dynamic>));
+    } on Object {
+      // One damaged item must not hide the other items in this draft.
+      unavailableRows++;
+    }
+  }
   return (
-    rows: List.unmodifiable(
-      (body['rows'] as List<dynamic>).cast<Map<String, dynamic>>().map(
-        _decodeBasketRow,
-      ),
-    ),
+    rows: List.unmodifiable(rows),
+    unavailableRows: unavailableRows,
     operationId: body['operationId'] as String?,
     receiptId: body['receiptId'] as String?,
   );
@@ -231,11 +271,19 @@ Map<String, Object> _encodeBasketRow(_BasketRow row) => {
 
 _BasketRow _decodeBasketRow(Map<String, dynamic> body) {
   final count = body['count'] as Map<String, dynamic>?;
+  final entered = (body['entered'] as num).toDouble();
+  final quantity = (body['quantity'] as num).toDouble();
+  if (!entered.isFinite ||
+      entered <= 0 ||
+      !quantity.isFinite ||
+      quantity <= 0) {
+    throw const FormatException('Invalid food basket portion');
+  }
   return _BasketRow(
     food: Food.fromJson(body['food'] as Map<String, dynamic>),
-    entered: (body['entered'] as num).toDouble(),
+    entered: entered,
     unit: body['unit'] as String,
-    quantity: (body['quantity'] as num).toDouble(),
+    quantity: quantity,
     quantityInGrams: body['quantityInGrams'] as bool,
     calories: (body['calories'] as num?)?.toDouble(),
     documentedCount: count == null

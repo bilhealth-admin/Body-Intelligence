@@ -7,6 +7,7 @@ import '../domain/serving_measure.dart';
 import '../services/food_presentation_localizer.dart';
 import '../services/food_serving_search_intent.dart';
 import 'package:intl/intl.dart' as intl;
+import '../../../shared/utils/localized_number_input.dart';
 
 String nutritionEntryText(BuildContext context, String en, String ar) =>
     Localizations.localeOf(context).languageCode == 'ar'
@@ -77,26 +78,17 @@ class DocumentedFoodServingAttribution extends StatelessWidget {
   }
 }
 
-String canonicalNutritionNumberInput(String input) {
-  const arabic = '٠١٢٣٤٥٦٧٨٩', persian = '۰۱۲۳۴۵۶۷۸۹';
-  return input
-      .trim()
-      .replaceAll('٫', '.')
-      .replaceAll(',', '.')
-      .replaceAll('٬', '')
-      .replaceAllMapped(RegExp(r'[٠-٩۰-۹]'), (match) {
-        final digit = match[0]!;
-        return '${arabic.contains(digit) ? arabic.indexOf(digit) : persian.indexOf(digit)}';
-      });
-}
+String canonicalNutritionNumberInput(String input, {String? localeTag}) =>
+    canonicalLocalizedNumberInput(input, localeTag: localeTag) ??
+    normalizeLocalizedNumberDigits(input)
+        .replaceAll('٫', '.')
+        .replaceAll('٬', '');
 
 String formatNutritionPortionInput(double amount) =>
     intl.NumberFormat('0.##########', 'en').format(amount);
 
-double? parseNutritionNumber(String input) {
-  final number = double.tryParse(canonicalNutritionNumberInput(input));
-  return number != null && number.isFinite ? number : null;
-}
+double? parseNutritionNumber(String input, {String? localeTag}) =>
+    parseLocalizedNumber(input, localeTag: localeTag);
 
 const nutritionMealTypes = ['breakfast', 'lunch', 'dinner', 'snack'];
 String nutritionMealType(BuildContext context, String type) => switch (type) {

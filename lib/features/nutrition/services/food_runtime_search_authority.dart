@@ -204,7 +204,7 @@ class FoodRuntimeSearchAuthority {
     }
   }
 
-  /// Returns every local row whose normalized name is exactly [query].
+  /// Returns every local row with an exact name or reviewed alias for [query].
   ///
   /// This deliberately runs before semantic search deduplication. Importers
   /// need to distinguish a single authoritative local match from two separate
@@ -219,10 +219,24 @@ class FoodRuntimeSearchAuthority {
     if (normalized.isEmpty) return const <Food>[];
     final candidates = await _searchLocal(query, limit: limit);
     return candidates
-        .where(
-          (food) => FoodSearchNormalizer.normalize(food.name) == normalized,
-        )
+        .where((food) => matchesExactFoodName(food, query))
         .toList(growable: false);
+  }
+
+  bool matchesExactFoodName(Food food, String query) {
+    final normalized = FoodSearchNormalizer.normalize(query);
+    if (normalized.isEmpty) return false;
+    final name = FoodSearchNormalizer.normalize(food.name);
+    final arabic = food.arabicName;
+    if (name == normalized ||
+        (arabic != null && FoodSearchNormalizer.normalize(arabic) == normalized)) {
+      return true;
+    }
+    final alternatives = _searchAssistance
+        .identityVariants(query)
+        .where((variant) => variant != normalized)
+        .toSet();
+    return alternatives.length == 1 && alternatives.single == name;
   }
 
   Future<Food?> findExact(String id) async {

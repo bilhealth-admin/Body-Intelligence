@@ -467,14 +467,14 @@ class _WorkoutLibraryPageState extends ConsumerState<WorkoutLibraryPage>
                     children: [
                       ListTile(
                         key: Key(
-                          'workout-history-${entry.id}-${entry.date.millisecondsSinceEpoch}',
+                          'workout-history-${entry.id}-${entry.recordedAt.millisecondsSinceEpoch}',
                         ),
                         minTileHeight: 62,
                         title: Text(_historyDisplayName(entry)),
                         subtitle: Text(
                           tr(
-                            '${entry.minutes} min · ${MaterialLocalizations.of(context).formatShortDate(entry.date)}',
-                            '${entry.minutes} دقيقة · ${MaterialLocalizations.of(context).formatShortDate(entry.date)}',
+                            '${entry.minutes} min · ${MaterialLocalizations.of(context).formatShortDate(entry.diaryDate)}',
+                            '${entry.minutes} دقيقة · ${MaterialLocalizations.of(context).formatShortDate(entry.diaryDate)}',
                           ),
                         ),
                         trailing: Icon(

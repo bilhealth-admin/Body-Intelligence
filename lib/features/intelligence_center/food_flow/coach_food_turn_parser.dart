@@ -1,3 +1,4 @@
+import 'coach_food_command_normalizer.dart';
 import '../domain/coach_question_purpose.dart';
 import '../services/coach_date_resolver.dart';
 import '../services/coach_request_intent.dart';
@@ -76,9 +77,13 @@ final class CoachFoodParsedTurn {
 final class CoachFoodTurnParser {
   const CoachFoodTurnParser();
 
-  CoachFoodParsedTurn parse(String input, {required DateTime referenceLocal}) {
+  CoachFoodParsedTurn parse(
+    String input, {
+    required DateTime referenceLocal,
+    String? localeTag,
+  }) {
     final normalized = _normalize(input);
-    final commandText = _foodCommandText(input);
+    final commandText = _foodCommandText(input, localeTag);
     if (normalized.isEmpty ||
         commandText == null ||
         coachExplicitlyForbidsActions(input) ||
@@ -140,7 +145,7 @@ final class CoachFoodTurnParser {
     if (correction != null) {
       final correctionBody = _stripCorrectionWords(commandText);
       final amountOnly = RegExp(
-        r'^(\d+(?:[\.,]\d+)?)\s*(g|غ|جرام|غرام|ml|مل|ملي|item|items|piece|pieces|حبه|حبة|حبات|scoop|scoops|سكوب|serving|servings|حصة|حصه)$',
+        r'^(\d+(?:[\.,]\d+)?|bilunresolvedquantity)\s*(g|غ|جرام|غرام|ml|مل|ملي|item|items|piece|pieces|حبه|حبة|حبات|scoop|scoops|سكوب|serving|servings|حصة|حصه)$',
         caseSensitive: false,
         unicode: true,
       ).firstMatch(correctionBody.trim());
@@ -149,7 +154,7 @@ final class CoachFoodTurnParser {
           : <CoachFoodParsedItem>[
               CoachFoodParsedItem(
                 concept: '',
-                amount: _number(amountOnly.group(1)!),
+                amount: _declaredAmount(amountOnly.group(1)!),
                 unit: normalizeFoodUnit(amountOnly.group(2)!),
               ),
             ];
@@ -193,7 +198,7 @@ final class CoachFoodTurnParser {
   // An affirmative consumption/diary clause owns a Food turn. Answer requests
   // can contain the same verbs as literal examples or presentation commands;
   // they must reach normal Coach routing instead of becoming food concepts.
-  static String? _foodCommandText(String input) {
+  static String? _foodCommandText(String input, String? localeTag) {
     final sentences = input
         .replaceAllMapped(
           RegExp(
@@ -226,7 +231,7 @@ final class CoachFoodTurnParser {
       // In an answer-owned sentence the verb list itself may be literal:
       // "Translate the words add, log, and record" declares no food facts.
       if (coachRequestsReasonedOrFormattedAnswer(
-        _commandClauseMeaning(parts.first),
+        _commandClauseMeaning(parts.first, localeTag),
       )) {
         return [sentence];
       }
@@ -234,7 +239,7 @@ final class CoachFoodTurnParser {
     });
     final commands = <String>[];
     for (final clause in clauses) {
-      var value = _commandClauseMeaning(clause);
+      var value = _commandClauseMeaning(clause, localeTag);
       // A presentation preference belongs to the reply, never the identity
       // of a declared food. A separate explanation clause is handled above.
       value = value.replaceFirst(
@@ -269,7 +274,8 @@ final class CoachFoodTurnParser {
 
   static String _commandClauseMeaning(
     String clause,
-  ) => _normalizeCommandClause(clause)
+    String? localeTag,
+  ) => normalizeCoachFoodCommandClause(clause, localeTag: localeTag)
       .replaceFirst(
         RegExp(
           r'^(?:(?:please|can you|could you|would you|من فضلك|لو سمحت|ممكن|رجاء|ارجوك)\s+)+',
@@ -277,20 +283,6 @@ final class CoachFoodTurnParser {
         '',
       )
       .replaceFirst(RegExp(r'^(?:today|yesterday|اليوم|امس|مبارح)\s+'), '');
-
-  // Catalog identity normalization drops punctuation. Keep declared decimal
-  // amounts intact while normalizing the surrounding command and food words.
-  static String _normalizeCommandClause(String clause) => clause
-      .splitMapJoin(
-        RegExp(r'[\d٠-٩۰-۹]+[.,٫][\d٠-٩۰-۹]+'),
-        onMatch: (match) {
-          final parts = match[0]!.split(RegExp(r'[.,٫]'));
-          return ' ${_normalize(parts[0])}.${_normalize(parts[1])} ';
-        },
-        onNonMatch: (part) => ' ${_normalize(part)} ',
-      )
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
 
   // Explicit observation targets in other native domains cannot be food
   // identities. A missing/invalid workout or sleep payload still belongs to
@@ -470,7 +462,7 @@ final class CoachFoodTurnParser {
       chunk = _stripContextWords(chunk);
       if (chunk.isEmpty) continue;
       final leading = RegExp(
-        r'^(\d+(?:[\.,]\d+)?)\s*(g|غ|جرام|غرام|ml|مل|ملي|item|items|piece|pieces|حبه|حبة|حبات|scoop|scoops|سكوب|serving|servings|حصة|حصه)?\s+(.+)$',
+        r'^(\d+(?:[\.,]\d+)?|bilunresolvedquantity)\s*(g|غ|جرام|غرام|ml|مل|ملي|item|items|piece|pieces|حبه|حبة|حبات|scoop|scoops|سكوب|serving|servings|حصة|حصه)?\s+(.+)$',
         caseSensitive: false,
         unicode: true,
       ).firstMatch(chunk);
@@ -478,7 +470,7 @@ final class CoachFoodTurnParser {
         result.add(
           CoachFoodParsedItem(
             concept: _cleanConcept(leading.group(3)!),
-            amount: _number(leading.group(1)!),
+            amount: _declaredAmount(leading.group(1)!),
             unit: leading.group(2) == null
                 ? null
                 : normalizeFoodUnit(leading.group(2)!),
@@ -487,7 +479,7 @@ final class CoachFoodTurnParser {
         continue;
       }
       final trailing = RegExp(
-        r'^(.+?)\s+(\d+(?:[\.,]\d+)?)\s*(g|غ|جرام|غرام|ml|مل|ملي|item|items|piece|pieces|حبه|حبة|حبات|scoop|scoops|سكوب|serving|servings|حصة|حصه)$',
+        r'^(.+?)\s+(\d+(?:[\.,]\d+)?|bilunresolvedquantity)\s*(g|غ|جرام|غرام|ml|مل|ملي|item|items|piece|pieces|حبه|حبة|حبات|scoop|scoops|سكوب|serving|servings|حصة|حصه)$',
         caseSensitive: false,
         unicode: true,
       ).firstMatch(chunk);
@@ -495,7 +487,7 @@ final class CoachFoodTurnParser {
         result.add(
           CoachFoodParsedItem(
             concept: _cleanConcept(trailing.group(1)!),
-            amount: _number(trailing.group(2)!),
+            amount: _declaredAmount(trailing.group(2)!),
             unit: normalizeFoodUnit(trailing.group(3)!),
           ),
         );
@@ -690,6 +682,9 @@ final class CoachFoodTurnParser {
       )
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
+
+  static double? _declaredAmount(String value) =>
+      value == 'bilunresolvedquantity' ? null : _number(value);
 
   static double _number(String value) =>
       double.parse(value.replaceAll(',', '.'));

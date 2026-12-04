@@ -44,6 +44,11 @@ void main() {
               ),
             ),
           );
+          final field = tester.widget<TextField>(find.byType(TextField));
+          expect(field.decoration?.hintText, tag == 'ar' ? 'حذف' : 'DELETE');
+          if (tag == 'ar') {
+            expect(field.decoration?.labelText, 'اكتب «حذف» للتأكيد');
+          }
           expect(tester.takeException(), isNull);
         },
       );

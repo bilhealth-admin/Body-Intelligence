@@ -24,7 +24,10 @@ extension _FoodLogActions on _FoodLogPageState {
     );
     final typedServing =
         voicePortion == null && origin?.row.$1 == _FoodLogRowGroup.search
-        ? FoodServingSearchIntent.parse(search.text)
+        ? FoodServingSearchIntent.parse(
+            search.text,
+            localeTag: Localizations.localeOf(context).toLanguageTag(),
+          )
         : null;
     final authority = ref.read(foodRuntimeSearchAuthorityProvider);
     final voiceRevision = voiceDraft.revision;
@@ -63,8 +66,8 @@ extension _FoodLogActions on _FoodLogPageState {
         }
         return;
       }
-      if (basket.busy || basket.loadFailed) {
-        if (basket.loadFailed && context.mounted) {
+      if (basket.busy || basket.loadFailed || basket.needsRepair) {
+        if ((basket.loadFailed || basket.needsRepair) && context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(_t(context, 'Could not add food'))),
           );
@@ -128,7 +131,7 @@ extension _FoodLogActions on _FoodLogPageState {
       final proposedQuantity = typedServing == null
           ? voicePortion?.amount ?? initialQuantity
           : usesCount
-          ? typedServing.amount ?? 1.0
+          ? typedServing.requiresAmount ? null : typedServing.amount ?? 1.0
           : useTypedGrams
           ? typedServing.amount
           : null;
@@ -532,6 +535,7 @@ extension _FoodLogActions on _FoodLogPageState {
           if (!ownerIsCurrent() ||
               basket.busy ||
               basket.loadFailed ||
+              basket.needsRepair ||
               date != ref.read(selectedLogDateProvider) ||
               requestedMeal != mealType ||
               (voicePortion != null && !voiceDraft.isCurrent(voiceRevision))) {

@@ -208,66 +208,110 @@ class _DailyWaterPageState extends ConsumerState<DailyWaterPage> {
     final unit = _unit;
     final form = GlobalKey<FormState>();
     var input = unit.formatMilliliters(entry.amountMl, 'en');
-    final amount = await showDialog<int>(
+    var submitting = false;
+    var failed = false;
+    await showDialog<void>(
       context: context,
-      builder: (dialogContext) {
-        final copy = dialogContext.strings;
-        final label = switch (unit) {
-          WaterVolumeUnit.milliliters => 'Water amount (ml)',
-          WaterVolumeUnit.liters => 'Water amount (L)',
-          WaterVolumeUnit.usFluidOunces => 'Water amount (US fl oz)',
-        };
-        int? readAmount() => unit.toMilliliters(parseNutritionNumber(input));
-        void save() {
-          if (form.currentState!.validate()) {
-            Navigator.pop(dialogContext, readAmount());
-          }
-        }
+      builder: (_) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final copy = dialogContext.strings;
+          final label = switch (unit) {
+            WaterVolumeUnit.milliliters => 'Water amount (ml)',
+            WaterVolumeUnit.liters => 'Water amount (L)',
+            WaterVolumeUnit.usFluidOunces => 'Water amount (US fl oz)',
+          };
+          final failureCopy = Localizations.localeOf(dialogContext).languageCode ==
+                  'ar'
+              ? 'تعذّر حفظ كمية الماء. حاول مجددًا.'
+              : copy.text('Water could not be saved. Try again.');
 
-        return BilPearlMaterialAlertDialog(
-          title: Text(copy.text('Edit')),
-          content: Form(
-            key: form,
-            child: TextFormField(
-              key: const Key('daily-water-edit-amount'),
-              initialValue: input,
-              autofocus: true,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
+          int? readAmount() => unit.toMilliliters(parseNutritionNumber(input));
+
+          Future<void> save() async {
+            if (submitting || form.currentState?.validate() != true) return;
+            if (!current()) {
+              Navigator.of(dialogContext).pop();
+              return;
+            }
+            final amount = readAmount();
+            if (amount == null) return;
+            setDialogState(() {
+              submitting = true;
+              failed = false;
+            });
+
+            final outcome = await mutations.edit(
+              repository: repository,
+              entry: entry,
+              amountMl: amount,
+              canWrite: () => ensureDiaryOpen(date, repository, visit),
+              isCurrent: current,
+            );
+            final stillCurrent = current();
+            final saved = outcome == WaterMutationOutcome.success;
+            if (saved && stillCurrent) {
+              ref.invalidate(dailyWaterProvider);
+              ref.invalidate(selectedDailyLedgerProvider);
+            }
+            if (!dialogContext.mounted) return;
+            if (saved || !stillCurrent) {
+              final dialog = ModalRoute.of(dialogContext);
+              if (dialog?.isCurrent == true) {
+                Navigator.of(dialogContext).pop();
+              }
+              return;
+            }
+            setDialogState(() {
+              submitting = false;
+              failed = outcome == WaterMutationOutcome.failure;
+            });
+          }
+
+          return PopScope(
+            canPop: !submitting,
+            child: BilPearlMaterialAlertDialog(
+              title: Text(copy.text('Edit')),
+              content: Form(
+                key: form,
+                child: TextFormField(
+                  key: const Key('daily-water-edit-amount'),
+                  initialValue: input,
+                  autofocus: true,
+                  readOnly: submitting,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: copy.text(label),
+                    errorText: failed ? failureCopy : null,
+                  ),
+                  onChanged: (value) {
+                    input = value;
+                    if (failed) setDialogState(() => failed = false);
+                  },
+                  onFieldSubmitted: (_) => save(),
+                  validator: (_) => readAmount() == null
+                      ? copy.text('Enter a water amount from 1 to 5000 ml.')
+                      : null,
+                ),
               ),
-              decoration: InputDecoration(labelText: copy.text(label)),
-              onChanged: (value) => input = value,
-              onFieldSubmitted: (_) => save(),
-              validator: (_) => readAmount() == null
-                  ? copy.text('Enter a water amount from 1 to 5000 ml.')
-                  : null,
+              actions: [
+                TextButton(
+                  onPressed: submitting
+                      ? null
+                      : () => Navigator.of(dialogContext).pop(),
+                  child: Text(copy.text('Cancel')),
+                ),
+                FilledButton(
+                  onPressed: submitting ? null : save,
+                  child: Text(copy.text('Save')),
+                ),
+              ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: Text(copy.text('Cancel')),
-            ),
-            FilledButton(onPressed: save, child: Text(copy.text('Save'))),
-          ],
-        );
-      },
+          );
+        },
+      ),
     );
-    if (amount == null || !current()) return;
-    final outcome = await mutations.edit(
-      repository: repository,
-      entry: entry,
-      amountMl: amount,
-      canWrite: () => ensureDiaryOpen(date, repository, visit),
-      isCurrent: current,
-    );
-    if (!current()) return;
-    if (outcome == WaterMutationOutcome.success) {
-      ref.invalidate(dailyWaterProvider);
-      ref.invalidate(selectedDailyLedgerProvider);
-    } else if (outcome == WaterMutationOutcome.failure) {
-      message('Water could not be saved. Try again.');
-    }
   }
 
   @override

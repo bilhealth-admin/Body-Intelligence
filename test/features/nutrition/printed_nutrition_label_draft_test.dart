@@ -52,6 +52,24 @@ void main() {
     () {
       final draft = _draft([
         PrintedLabelReading(
+          field: PrintedLabelField.basis,
+          rawText: '100 g',
+          column: 'raw / 100 g',
+        ),
+        PrintedLabelReading(
+          field: PrintedLabelField.basis,
+          rawText: '100 g',
+          column: 'cooked / 100 g',
+          imageIndex: 1,
+        ),
+        _reading(PrintedLabelField.fiber, '1', unit: 'g'),
+        PrintedLabelReading(
+          field: PrintedLabelField.sugar,
+          rawText: '8',
+          rawUnit: 'g',
+          column: 'cooked / 100 g',
+        ),
+        PrintedLabelReading(
           field: PrintedLabelField.preparationState,
           rawText: 'raw',
           column: 'raw / 100 g',
@@ -84,6 +102,24 @@ void main() {
         draft.field(PrintedLabelField.fat).readings.single.column,
         'cooked / 100 g',
       );
+
+      const cooked = (imageIndex: 1, heading: 'cooked / 100 g');
+      expect(draft.selectableColumns, hasLength(2));
+      expect(draft.selectColumn((imageIndex: 0, heading: cooked.heading)), isNull);
+      final selected = draft.selectColumn(cooked)!;
+      expect(selected.prefill(PrintedLabelField.basis)!.basis,
+          ProductLabelBasis.per100Grams);
+      expect(selected.prefill(PrintedLabelField.preparationState)!.text,
+          'cooked');
+      expect(selected.prefill(PrintedLabelField.fat)!.amount, 2);
+      for (final field in [
+        PrintedLabelField.protein,
+        PrintedLabelField.sugar,
+        PrintedLabelField.fiber,
+      ]) {
+        expect(selected.prefill(field), isNull);
+      }
+      expect(selected.readings, draft.readings);
     },
   );
 
@@ -203,6 +239,7 @@ void main() {
     expect(draft.prefill(PrintedLabelField.energy), isNull);
     expect(draft.prefill(PrintedLabelField.protein), isNull);
     expect(draft.prefill(PrintedLabelField.basis), isNull);
+    expect(draft.selectableColumns, isEmpty);
     expect(
       draft.field(PrintedLabelField.protein).readings.single.column,
       'per serving',

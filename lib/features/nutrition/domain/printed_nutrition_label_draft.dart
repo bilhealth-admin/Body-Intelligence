@@ -146,72 +146,115 @@ class PrintedLabelFieldReview {
       : _values.first;
 }
 
+/// Printed headings are only unique within their source image.
+typedef PrintedLabelColumn = ({int imageIndex, String heading});
+
+const _columnIndependentFields = {
+  PrintedLabelField.productName,
+  PrintedLabelField.arabicName,
+  PrintedLabelField.barcode,
+  PrintedLabelField.packageServings,
+};
+
 /// Engine-independent review input. It performs no OCR, network or persistence.
 /// The existing editable form remains the only authority for saving a food.
 class PrintedNutritionLabelDraft {
   PrintedNutritionLabelDraft.fromReadings({
     required List<PrintedLabelReading> readings,
     List<String> rawTextByImage = const [],
+  }) : this._(readings, rawTextByImage);
+
+  PrintedNutritionLabelDraft._(
+    List<PrintedLabelReading> readings,
+    List<String> rawTextByImage, {
+    this.selectedColumn,
   }) : readings = List.unmodifiable(readings),
-       rawTextByImage = List.unmodifiable(rawTextByImage),
-       _fields = {
-         for (final field in PrintedLabelField.values)
-           field: PrintedLabelFieldReview._(
-             readings.where((reading) => reading.field == field).toList(),
-           ),
-       };
+       rawTextByImage = List.unmodifiable(rawTextByImage);
 
   final List<PrintedLabelReading> readings;
   final List<String> rawTextByImage;
-  final Map<PrintedLabelField, PrintedLabelFieldReview> _fields;
+  final PrintedLabelColumn? selectedColumn;
+  late final _fields = _reviewFields(readings);
+  late final _columns = _groupColumns();
+  late final _selectedFields = _reviewFields(
+    _columns[selectedColumn] ?? const [],
+  );
 
   PrintedLabelFieldReview field(PrintedLabelField field) => _fields[field]!;
 
-  bool get hasMultipleColumns =>
-      readings
-          .where(
-            (reading) => !const {
-              PrintedLabelField.productName,
-              PrintedLabelField.arabicName,
-              PrintedLabelField.barcode,
-              PrintedLabelField.printedServingWeight,
-              PrintedLabelField.packageServings,
-            }.contains(reading.field),
-          )
-          .map((reading) => reading.column?.trim())
-          .whereType<String>()
-          .where((column) => column.isNotEmpty)
-          .toSet()
-          .length >
-      1;
+  bool get hasMultipleColumns => _columns.length > 1;
 
-  /// Nutrition values require one unambiguous printed column before prefill.
-  /// Names, barcode, package count and serving weight do not choose a column.
+  Iterable<PrintedLabelColumn> get selectableColumns sync* {
+    for (final entry in _columns.entries) {
+      final basis = _reviewField(entry.value, PrintedLabelField.basis);
+      final preparation = _reviewField(
+        entry.value,
+        PrintedLabelField.preparationState,
+      );
+      if (basis.value?.basis != null &&
+          !preparation.hasConflict &&
+          !preparation.hasUnreadableReading) {
+        yield entry.key;
+      }
+    }
+  }
+
+  PrintedNutritionLabelDraft? selectColumn(PrintedLabelColumn column) =>
+      selectableColumns.contains(column)
+      ? PrintedNutritionLabelDraft._(
+          readings,
+          rawTextByImage,
+          selectedColumn: column,
+        )
+      : null;
+
+  Map<PrintedLabelColumn, List<PrintedLabelReading>> _groupColumns() {
+    final columns = <PrintedLabelColumn, List<PrintedLabelReading>>{};
+    for (final reading in readings) {
+      if (_columnIndependentFields.contains(reading.field)) continue;
+      final heading = reading.column?.trim();
+      if (heading == null || heading.isEmpty) continue;
+      final column = (imageIndex: reading.imageIndex, heading: heading);
+      columns.putIfAbsent(column, () => []).add(reading);
+    }
+    return columns;
+  }
+
+  static Map<PrintedLabelField, PrintedLabelFieldReview> _reviewFields(
+    List<PrintedLabelReading> readings,
+  ) => {
+    for (final field in PrintedLabelField.values)
+      field: _reviewField(readings, field),
+  };
+
+  static PrintedLabelFieldReview _reviewField(
+    List<PrintedLabelReading> readings,
+    PrintedLabelField field,
+  ) => PrintedLabelFieldReview._(
+    readings.where((reading) => reading.field == field).toList(),
+  );
+
+  /// Column-dependent values come only from the explicitly selected image and
+  /// heading. The full extraction remains available as evidence for review.
   PrintedLabelValue? prefill(PrintedLabelField field) {
+    // Older extraction payloads did not distinguish total from net.
+    if (field == PrintedLabelField.carbohydrates) return null;
+    if (_columnIndependentFields.contains(field)) return this.field(field).value;
+    if (hasMultipleColumns && selectedColumn == null) return null;
+
+    final fields = selectedColumn != null ? _selectedFields : _fields;
     final nutrient = !const {
-      PrintedLabelField.productName,
-      PrintedLabelField.arabicName,
-      PrintedLabelField.barcode,
       PrintedLabelField.basis,
       PrintedLabelField.printedServingWeight,
-      PrintedLabelField.packageServings,
       PrintedLabelField.preparationState,
     }.contains(field);
-    // Older extraction payloads did not distinguish total from net. Retain
-    // those sightings for review without silently supplying total-carb data.
-    if (field == PrintedLabelField.carbohydrates) return null;
+    final preparation = fields[PrintedLabelField.preparationState]!;
     if (nutrient &&
-        this.field(PrintedLabelField.preparationState).requiresConfirmation &&
-        this.field(PrintedLabelField.preparationState).value == null) {
+        ((preparation.requiresConfirmation && preparation.value == null) ||
+            fields[PrintedLabelField.basis]!.value == null)) {
       return null;
     }
-    if ((nutrient || field == PrintedLabelField.basis) && hasMultipleColumns) {
-      return null;
-    }
-    if (nutrient && this.field(PrintedLabelField.basis).value == null) {
-      return null;
-    }
-    return this.field(field).value;
+    return fields[field]!.value;
   }
 }
 

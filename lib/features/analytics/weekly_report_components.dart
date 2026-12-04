@@ -1,13 +1,17 @@
 part of 'weekly_report_page.dart';
 
-class _WeeklyEvidenceDeck extends StatelessWidget {
+class _WeeklyEvidenceDeck extends ConsumerWidget {
   const _WeeklyEvidenceDeck({required this.report});
   final WeeklyReportSnapshot report;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     String value(double? number, String unit, {int decimals = 1}) =>
         number == null ? '—' : '${number.toStringAsFixed(decimals)} $unit';
+    final units =
+        ref.watch(measurementSystemProvider).asData?.value ??
+        MeasurementSystem.metric;
+    final weight = report.latestWeightKg;
     final activityLabel = _weeklySurfaceText(context, 'Active energy');
     final activityValue = report.totalVerifiedActiveEnergyKcal != null
         ? value(report.totalVerifiedActiveEnergyKcal, 'kcal', decimals: 0)
@@ -24,7 +28,10 @@ class _WeeklyEvidenceDeck extends StatelessWidget {
       ),
       (
         context.strings.text('Weight'),
-        value(report.latestWeightKg, 'kg'),
+        value(
+          weight == null ? null : UnitConverter.weightFromKg(weight, units),
+          UnitConverter.weightUnit(units),
+        ),
         Icons.monitor_weight_outlined,
       ),
       (

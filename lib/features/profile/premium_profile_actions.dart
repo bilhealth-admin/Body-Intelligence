@@ -280,8 +280,15 @@ extension _PremiumProfileActions on _PremiumProfilePageState {
     String title,
     String value, {
     bool number = false,
+    String? Function(String)? validate,
   }) async {
     final controller = TextEditingController(text: value);
+    final error = ValueNotifier<String?>(null);
+    void submit(BuildContext sheetContext, String raw) {
+      final value = raw.trim();
+      error.value = validate?.call(value);
+      if (error.value == null) Navigator.pop(sheetContext, value);
+    }
     final result = await showBilPearlBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -300,19 +307,21 @@ extension _PremiumProfileActions on _PremiumProfilePageState {
           children: [
             Text(title, style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: 18),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              keyboardType: number
-                  ? const TextInputType.numberWithOptions(decimal: true)
-                  : TextInputType.text,
-              decoration: InputDecoration(labelText: title),
-              onSubmitted: (value) => Navigator.pop(sheetContext, value.trim()),
+            ValueListenableBuilder<String?>(
+              valueListenable: error,
+              builder: (context, message, child) => TextField(
+                controller: controller,
+                autofocus: true,
+                keyboardType: number
+                    ? const TextInputType.numberWithOptions(decimal: true)
+                    : TextInputType.text,
+                decoration: InputDecoration(labelText: title, errorText: message),
+                onSubmitted: (value) => submit(sheetContext, value),
+              ),
             ),
             const SizedBox(height: 18),
             FilledButton(
-              onPressed: () =>
-                  Navigator.pop(sheetContext, controller.text.trim()),
+              onPressed: () => submit(sheetContext, controller.text),
               child: Text(tr('Apply', 'اعتماد')),
             ),
           ],
@@ -322,6 +331,7 @@ extension _PremiumProfileActions on _PremiumProfilePageState {
     await WidgetsBinding.instance.endOfFrame;
     await Future<void>.delayed(const Duration(milliseconds: 300));
     controller.dispose();
+    error.dispose();
     return result;
   }
 
