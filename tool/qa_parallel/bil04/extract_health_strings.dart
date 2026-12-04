@@ -250,16 +250,13 @@ final class _StringsVisitor extends RecursiveAstVisitor<void> {
       for (var index = 0; index < enArgs.length; index++) {
         final a = enArgs[index];
         final b = arArgs[index];
-        if (a is NamedExpression &&
-            b is NamedExpression &&
-            a.name.label.name == 'suffix' &&
-            b.name.label.name == 'suffix') {
-          pair(a.expression, b.expression, 'unit_suffix');
+        if (a is NamedArgument &&
+            b is NamedArgument &&
+            a.name.lexeme == 'suffix' &&
+            b.name.lexeme == 'suffix') {
+          pair(a.argumentExpression, b.argumentExpression, 'unit_suffix');
         }
-        nested(
-          a is NamedExpression ? a.expression : a,
-          b is NamedExpression ? b.expression : b,
-        );
+        nested(a.argumentExpression, b.argumentExpression);
       }
     }
   }
@@ -269,14 +266,26 @@ final class _StringsVisitor extends RecursiveAstVisitor<void> {
     final name = node.methodName.name;
     final args = node.argumentList.arguments;
     if ((name == 'tr' || name == 'copy') && args.length == 2) {
-      pair(args[0], args[1], 'translation_call');
+      pair(
+        args[0].argumentExpression,
+        args[1].argumentExpression,
+        'translation_call',
+      );
     } else if ((name == 'intelligenceTextFor' || name == 'intelligenceText') &&
         args.length == 3) {
-      pair(args[1], args[2], 'translation_call');
+      pair(
+        args[1].argumentExpression,
+        args[2].argumentExpression,
+        'translation_call',
+      );
     } else if (name == 'action' &&
         args.length == 4 &&
         (spec['path'] as String).endsWith('coach_health_parser.dart')) {
-      pair(args[2], args[3], 'parser_action_label');
+      pair(
+        args[2].argumentExpression,
+        args[3].argumentExpression,
+        'parser_action_label',
+      );
     }
     super.visitMethodInvocation(node);
   }
@@ -288,11 +297,16 @@ final class _StringsVisitor extends RecursiveAstVisitor<void> {
         fields[0] is StringLiteral &&
         fields[1] is StringLiteral &&
         RegExp(r'[\u0600-\u06ff]').hasMatch(fields[1].toSource())) {
-      pair(fields[0], fields[1], 'bilingual_record');
+      pair(
+        fields[0].fieldExpression,
+        fields[1].fieldExpression,
+        'bilingual_record',
+      );
     } else {
       final named = <String, Expression>{
         for (final field in fields)
-          if (field is NamedExpression) field.name.label.name: field.expression,
+          if (field is RecordLiteralNamedField)
+            field.name.lexeme: field.fieldExpression,
       };
       if (named['name'] != null && named['nameAr'] != null) {
         pair(named['name']!, named['nameAr']!, 'catalog_display_name');
