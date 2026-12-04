@@ -72,11 +72,11 @@ void main() {
     }
   });
 
-  test('startup verifier requires the fitness-only BLE bridge', () {
+  test('startup verifier requires the experimental fitness BLE source', () {
     final script = read('tool/startup_readiness/verify_startup_readiness.ps1');
     expect(
       RegExp(
-        r"com/bilhealth/bodyintelligencelog/BILFitnessBleBridge\.kt'",
+        r"src/experimental/kotlin/com/bilhealth/bodyintelligencelog/BILFitnessBleBridge\.kt'",
       ).allMatches(script).length,
       2,
     );

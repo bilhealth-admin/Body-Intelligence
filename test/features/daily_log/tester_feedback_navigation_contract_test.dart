@@ -198,7 +198,7 @@ void main() {
 
   test('shipping BLE and Android permissions remain fitness-only', () {
     final androidBridge = File(
-      'android/app/src/main/kotlin/com/bilhealth/bodyintelligencelog/BILFitnessBleBridge.kt',
+      'android/app/src/experimental/kotlin/com/bilhealth/bodyintelligencelog/BILFitnessBleBridge.kt',
     ).readAsStringSync();
     final iosBridge = File(
       'ios/Runner/BILFitnessBleBridge.swift',
