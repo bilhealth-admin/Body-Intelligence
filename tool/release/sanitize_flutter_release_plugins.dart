@@ -614,7 +614,7 @@ void main(List<String> arguments) {
       if (proof is! Map<String, dynamic> ||
           proof['recipe'] != 'bil-storekit-unverified-restore-codec-count-v1' ||
           proof['swift_sha256'] !=
-              'be93cbd553c31c89d2aef0bfc021180da4bc70c43809fbf7c0e76e156b142bf2' ||
+              'e9620994727f39b343f6cde8f46ef28485abd4ef130c812fdda6ae75c5c7519f' ||
           !{
             'prepared',
             'already-prepared',

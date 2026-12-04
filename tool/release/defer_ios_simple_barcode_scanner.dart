@@ -4,7 +4,7 @@ import 'dart:io';
 part 'deferred_simple_barcode_provenance.dart';
 
 const String deferredIosSimpleBarcodeScannerPlugin = 'simple_barcode_scanner';
-const String _expectedVersion = '0.6.0';
+const String _expectedVersion = '0.6.1';
 const String _overrideDirectoryName = 'bil_release_plugin_overrides';
 const String _markerName = '.bil-deferred-ios-simple-barcode-scanner.json';
 
@@ -120,12 +120,12 @@ void _verifyPackageIdentity(String source) {
     multiLine: true,
   ).allMatches(source);
   final versionMatches = RegExp(
-    r'^version:[ \t]*0\.6\.0[ \t]*(?:#.*)?$',
+    r'^version:[ \t]*0\.6\.1[ \t]*(?:#.*)?$',
     multiLine: true,
   ).allMatches(source);
   if (nameMatches.length != 1 || versionMatches.length != 1) {
     throw const FormatException(
-      'Package override source must be simple_barcode_scanner 0.6.0.',
+      'Package override source must be simple_barcode_scanner 0.6.1.',
     );
   }
 }

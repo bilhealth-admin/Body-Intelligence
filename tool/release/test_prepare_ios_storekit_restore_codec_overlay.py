@@ -11,11 +11,11 @@ from pathlib import Path
 
 HERE=Path(__file__).resolve().parent
 HELPER=HERE/"prepare_ios_storekit_restore_codec_overlay.py"
-FIXTURES=HERE/"fixtures"/"storekit_0_4_13_plus_1"
+FIXTURES=HERE/"fixtures"/"storekit_0_4_17"
 REL=Path("darwin/in_app_purchase_storekit/Sources/in_app_purchase_storekit/StoreKit2/InAppPurchasePlugin+StoreKit2.swift")
-BEFORE="ee03daa8c3006114b2dc38d6c50b5730bfd89b6c849e419e26d90f2d1fc56304"
-AFTER="be93cbd553c31c89d2aef0bfc021180da4bc70c43809fbf7c0e76e156b142bf2"
-ARCHIVE="8e4c0523b5bbac99e87a2d4cd9ece58958166e3ef5fa5b2ed96b2de936d89c71"
+BEFORE="f6e0d4c4a54610bd2b7a626b2e01bc02f459da5a1849dea526801fa398543fbe"
+AFTER="e9620994727f39b343f6cde8f46ef28485abd4ef130c812fdda6ae75c5c7519f"
+ARCHIVE="e9278eb778170ce65a9e2d17672924f41b0f2f3ad958cd9f6ea7ffc0826efa29"
 PLUGIN="in_app_purchase_storekit"
 def digest(value):return hashlib.sha256(value).hexdigest()
 def tree(root):
@@ -32,7 +32,7 @@ FIXTURE_MANIFEST=tree(FIXTURES)
 class OverlayActualTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
-  if H.VERSION!="0.4.13+1" or H.BEFORE_SHA!=BEFORE or H.AFTER_SHA!=AFTER or H.LOCK_ARCHIVE_SHA!=ARCHIVE:
+  if H.VERSION!="0.4.17" or H.BEFORE_SHA!=BEFORE or H.AFTER_SHA!=AFTER or H.LOCK_ARCHIVE_SHA!=ARCHIVE:
    raise RuntimeError("Exact official StoreKit version/hash contract drift")
   if digest(SWIFT)!=BEFORE:
    raise RuntimeError("Actual official Swift fixture preimage drift")
@@ -40,7 +40,7 @@ class OverlayActualTests(unittest.TestCase):
   self.work_root=Path(tempfile.gettempdir()).resolve()
   self.temp=tempfile.TemporaryDirectory(prefix="storekit-actual-")
   self.base=Path(self.temp.name).resolve();self.project=self.base/"app";self.project.mkdir()
-  self.source=self.base/"synthetic-pub-cache"/"in_app_purchase_storekit-0.4.13+1"
+  self.source=self.base/"synthetic-pub-cache"/"in_app_purchase_storekit-0.4.17"
   self.make_package(self.source)
   dart=self.project/".dart_tool";dart.mkdir()
   self.config_path=dart/"package_config.json"
@@ -61,7 +61,7 @@ class OverlayActualTests(unittest.TestCase):
    "ios":[row(PLUGIN,self.source),*[row(name,p) for name,p in self.other_paths.items()]],
    "macos":[row(PLUGIN,self.source)],"android":[{"name":"mobile_scanner","path":"synthetic-preserved-android","native_build":True}]},"dependencyGraph":[{"name":PLUGIN,"dependencies":[]}],"date_created":"synthetic-fixed"}
   write_json(self.config_path,self.config);write_json(self.graph_path,self.graph)
-  self.lock="packages:\n  in_app_purchase_storekit:\n    dependency: transitive\n    description:\n      name: in_app_purchase_storekit\n      sha256: \""+ARCHIVE+"\"\n      url: \"https://pub.dev\"\n    source: hosted\n    version: \"0.4.13+1\"\n"
+  self.lock="packages:\n  in_app_purchase_storekit:\n    dependency: transitive\n    description:\n      name: in_app_purchase_storekit\n      sha256: "+ARCHIVE+"\n      url: \"https://pub.dev\"\n    source: hosted\n    version: \"0.4.17\"\n"
   self.lock_path.write_text(self.lock,encoding="utf-8")
   self.initial_config=self.config_path.read_bytes();self.initial_graph=self.graph_path.read_bytes()
   if os.name!="nt":self.make_native_graph()
@@ -76,11 +76,11 @@ class OverlayActualTests(unittest.TestCase):
  def make_package(self,path):
   (path/REL).parent.mkdir(parents=True)
   (path/REL).write_bytes(SWIFT)
-  (path/"pubspec.yaml").write_text("name: in_app_purchase_storekit\nversion: 0.4.13+1\n",encoding="utf-8")
+  (path/"pubspec.yaml").write_text("name: in_app_purchase_storekit\nversion: 0.4.17\n",encoding="utf-8")
   (path/"LICENSE").write_bytes(FIXTURE_LICENSE)
   (path/"README.md").write_bytes(b"Companion bytes must remain unchanged.\n")
   (path/"darwin"/PLUGIN/"Package.swift").write_text('// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: "in_app_purchase_storekit", products: [], targets: [])\n',encoding="utf-8")
- def make_native_graph(self,alias_name=PLUGIN+"-0.4.13+1",target=None):
+ def make_native_graph(self,alias_name=PLUGIN+"-0.4.17",target=None):
   managed=self.project/"ios"/"Flutter"/"ephemeral"/"Packages"
   aliases=managed/".packages";aliases.mkdir(parents=True,exist_ok=True)
   self.native_manifest=managed/"FlutterGeneratedPluginSwiftPackage"/"Package.swift"
@@ -170,11 +170,14 @@ class OverlayActualTests(unittest.TestCase):
    self.native_alias.symlink_to(new/H.NATIVE_PACKAGE,target_is_directory=True)
   self.assertEqual(self.prepare()["status"],"prepared");self.assertEqual(tree(new),self.cache_manifest)
  def test_wrong_lock_version_fails_closed(self):
-  self.lock_path.write_text(self.lock.replace('version: "0.4.13+1"','version: "0.4.12"'),encoding="utf-8");self.assert_rejected_no_writes()
+  self.lock_path.write_text(self.lock.replace('version: "0.4.17"','version: "0.4.12"'),encoding="utf-8");self.assert_rejected_no_writes()
+ def test_exact_quoted_archive_hash_remains_supported(self):
+  self.lock_path.write_text(self.lock.replace(ARCHIVE, '"' + ARCHIVE + '"'),encoding="utf-8")
+  self.assertEqual(self.prepare()["status"],"prepared")
  def test_wrong_archive_hash_fails_closed(self):
   self.lock_path.write_text(self.lock.replace(ARCHIVE,"0"*64),encoding="utf-8");self.assert_rejected_no_writes()
  def test_wrong_version_cannot_be_hidden_by_matching_comment(self):
-  value=self.lock.replace('version: "0.4.13+1"','version: "0.4.12"\n    # version: "0.4.13+1"')
+  value=self.lock.replace('version: "0.4.17"','version: "0.4.12"\n    # version: "0.4.17"')
   self.lock_path.write_text(value,encoding="utf-8");self.assert_rejected_no_writes()
  def test_wrong_hash_cannot_be_hidden_by_matching_comment(self):
   value=self.lock.replace(ARCHIVE,"0"*64)+"    # expected sha256: "+ARCHIVE+"\n"

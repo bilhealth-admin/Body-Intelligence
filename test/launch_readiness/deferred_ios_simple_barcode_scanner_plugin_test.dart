@@ -7,13 +7,13 @@ import '../../tool/release/defer_ios_simple_barcode_scanner.dart';
 import '../../tool/release/sanitize_flutter_release_plugins.dart';
 
 void main() {
-  test('removes only iOS support from simple_barcode_scanner 0.6.0', () {
+  test('removes only iOS support from simple_barcode_scanner 0.6.1', () {
     final sanitized = removeIosPlatformFromSimpleBarcodeScannerPubspec(
       _barcodePubspec,
     );
 
     expect(sanitized, contains('name: simple_barcode_scanner'));
-    expect(sanitized, contains('version: 0.6.0'));
+    expect(sanitized, contains('version: 0.6.1'));
     expect(sanitized, contains('windows:'));
     expect(sanitized, contains('web:'));
     expect(sanitized, contains('FlutterBarcodeScannerPlugin'));
@@ -77,7 +77,7 @@ void main() {
     );
     expect(
       () => removeIosPlatformFromSimpleBarcodeScannerPubspec(
-        _barcodePubspec.replaceFirst('version: 0.6.0', 'version: 0.6.1'),
+        _barcodePubspec.replaceFirst('version: 0.6.1', 'version: 0.6.0'),
       ),
       throwsFormatException,
     );
@@ -226,7 +226,7 @@ void main() {
       _restoreSourceBinding(fixture);
       final original = fixture.sourcePubspec.parent;
       final other = Directory(
-        '${fixture.root.path}/other-cache/simple_barcode_scanner-0.6.0',
+        '${fixture.root.path}/other-cache/simple_barcode_scanner-0.6.1',
       )..createSync(recursive: true);
       for (final entity in original.listSync(
         recursive: true,
@@ -260,7 +260,7 @@ void main() {
   for (final changed in <String, Object?>{
     'status': 'unknown',
     'plugin': 'lookalike',
-    'version': '0.6.1',
+    'version': '0.6.0',
     'source_root_uri': 'noncanonical',
     'android_removed': 'true',
     'unknown_marker_key': true,
@@ -518,7 +518,7 @@ final class _Fixture {
   factory _Fixture.create() {
     final root = Directory.systemTemp.createTempSync('bil-ios-barcode-defer-');
     final source = Directory(
-      '${root.path}${Platform.pathSeparator}cache${Platform.pathSeparator}simple_barcode_scanner-0.6.0',
+      '${root.path}${Platform.pathSeparator}cache${Platform.pathSeparator}simple_barcode_scanner-0.6.1',
     )..createSync(recursive: true);
     final sourcePubspec = File(
       '${source.path}${Platform.pathSeparator}pubspec.yaml',
@@ -643,7 +643,7 @@ final class _Fixture {
 
 const String _barcodePubspec = '''name: simple_barcode_scanner
 description: test fixture
-version: 0.6.0
+version: 0.6.1
 platforms:
   android:
   ios:

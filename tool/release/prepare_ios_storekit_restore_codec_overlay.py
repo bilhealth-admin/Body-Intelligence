@@ -18,12 +18,12 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import url2pathname
 
 PLUGIN = 'in_app_purchase_storekit'
-VERSION = '0.4.13+1'
+VERSION = '0.4.17'
 RECIPE = 'bil-storekit-unverified-restore-codec-count-v1'
 RELATIVE_SWIFT = Path('darwin/in_app_purchase_storekit/Sources/in_app_purchase_storekit/StoreKit2/InAppPurchasePlugin+StoreKit2.swift')
-BEFORE_SHA = 'ee03daa8c3006114b2dc38d6c50b5730bfd89b6c849e419e26d90f2d1fc56304'
-AFTER_SHA = 'be93cbd553c31c89d2aef0bfc021180da4bc70c43809fbf7c0e76e156b142bf2'
-LOCK_ARCHIVE_SHA = '8e4c0523b5bbac99e87a2d4cd9ece58958166e3ef5fa5b2ed96b2de936d89c71'
+BEFORE_SHA = 'f6e0d4c4a54610bd2b7a626b2e01bc02f459da5a1849dea526801fa398543fbe'
+AFTER_SHA = 'e9620994727f39b343f6cde8f46ef28485abd4ef130c812fdda6ae75c5c7519f'
+LOCK_ARCHIVE_SHA = 'e9278eb778170ce65a9e2d17672924f41b0f2f3ad958cd9f6ea7ffc0826efa29'
 OLD_BLOCK = '          completion(\n            .failure(\n              PigeonError(\n                code: "storekit2_restore_failed",\n                message:\n                  "This purchase could not be restored.",\n                details: unverifiedPurchases)))'
 NEW_BLOCK = '          completion(\n            .failure(Self.bilUnverifiedRestoreFailure(\n              unverifiedCount: unverifiedPurchases.count)))'
 FACTORY = '  // A Pigeon error must contain only standard-codec values. Do not expose\n  // receipt/JWS data, transaction identifiers, or native Error objects here.\n  static func bilUnverifiedRestoreFailure(unverifiedCount: Int) -> PigeonError {\n    PigeonError(\n      code: "storekit2_restore_failed",\n      message: "This purchase could not be restored.",\n      details: ["unverifiedPurchaseCount": unverifiedCount])\n  }\n\n'
@@ -204,7 +204,7 @@ def native_alias_name(manifest: bytes) -> str:
         body = code[match.end():end - 1]
         named = re.findall(r'\bname\s*:\s*"([^"\\]*)"', body)
         if PLUGIN not in named:
-            if re.search(r'\bpath\s*:\s*"\.\./\.packages/in_app_purchase_storekit(?:-0\.4\.13\+1)?"', body):
+            if re.search(r'\bpath\s*:\s*"\.\./\.packages/in_app_purchase_storekit(?:-[0-9]+(?:\.[0-9]+){2}(?:\+[0-9]+)?)?"', body):
                 raise ValueError('unnamed_or_aliased_storekit_spm_dependency')
             continue
         entry = re.fullmatch(
@@ -348,7 +348,11 @@ def prepare(project_root: Path, *, verify_native_binding: bool = False) -> dict:
         raise ValueError('exact_locked_package_required')
     block = matches[0]['body']
     versions = re.findall(r'(?m)^    version: "([^"\n]+)"[ \t]*(?:#.*)?$', block)
-    checksums = re.findall(r'(?m)^      sha256: "([a-f0-9]{64})"[ \t]*(?:#.*)?$', block)
+    checksums = [
+        quoted or plain for quoted, plain in re.findall(
+            r'(?m)^      sha256: (?:"([a-f0-9]{64})"|([a-f0-9]{64}))[ \t]*(?:#.*)?$', block
+        )
+    ]
     if versions != [VERSION] or checksums != [LOCK_ARCHIVE_SHA]:
         raise ValueError('exact_locked_package_required')
     config_bytes, graph_bytes = config_path.read_bytes(), graph_path.read_bytes()

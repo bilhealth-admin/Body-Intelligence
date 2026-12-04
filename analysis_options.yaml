@@ -21,6 +21,12 @@ analyzer:
     - ai_coach_debug_bundle/**
     - artifacts/**
     - build/**
+    - android/**
+    - ios/**
+    - web/**
+    - windows/**
+    - macos/**
+    - linux/**
 
 linter:
   # The lint rules applied to this project can be customized in the
