@@ -207,7 +207,10 @@ extension _ProgressPhotoAlbumViews on _ProgressPhotoAlbumState {
                             if (_linkedWeight(photo, weights, system)
                                 case final weight?)
                               Text(weight),
-                            AspectRatio(aspectRatio: .75, child: _preview(photo)),
+                            AspectRatio(
+                              aspectRatio: .75,
+                              child: _preview(photo),
+                            ),
                           ],
                         ),
                       ),
