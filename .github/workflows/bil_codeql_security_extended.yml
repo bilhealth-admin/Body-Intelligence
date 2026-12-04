@@ -1,4 +1,5 @@
 name: BIL CodeQL security-extended
+run-name: BIL original security-full on 360587273d7494616688234ce27568a5d5bb2e07
 
 on:
   push:
@@ -97,12 +98,12 @@ jobs:
           (inputs.source_audit_only == true || (github.event_name == 'push' && github.ref == 'refs/heads/integration/bil-qa-media-policy-20261011')) &&
             '{"include":[{"language":"actions","runner":"ubuntu-24.04","build-mode":"none","flutter-build":false},{"language":"javascript-typescript","runner":"ubuntu-24.04","build-mode":"none","flutter-build":false},{"language":"python","runner":"ubuntu-24.04","build-mode":"none","flutter-build":false}]}'
           || inputs.android_only == true && inputs.ios_only == true &&
-            '{"include":[{"language":"java-kotlin","runner":"ubuntu-24.04","build-mode":"manual","flutter-build":"android"},{"language":"swift","runner":"macos-26-intel","build-mode":"manual","flutter-build":"ios"}]}'
+            '{"include":[{"language":"java-kotlin","runner":"ubuntu-24.04","build-mode":"manual","flutter-build":"android"},{"language":"swift","runner":"xcode-27","build-mode":"manual","flutter-build":"ios"}]}'
           || inputs.android_only == true &&
             '{"include":[{"language":"java-kotlin","runner":"ubuntu-24.04","build-mode":"manual","flutter-build":"android"}]}'
           || inputs.ios_only == true &&
-            '{"include":[{"language":"swift","runner":"macos-26-intel","build-mode":"manual","flutter-build":"ios"}]}'
-          || '{"include":[{"language":"actions","runner":"ubuntu-24.04","build-mode":"none","flutter-build":false},{"language":"javascript-typescript","runner":"ubuntu-24.04","build-mode":"none","flutter-build":"web-worker"},{"language":"python","runner":"ubuntu-24.04","build-mode":"none","flutter-build":false},{"language":"java-kotlin","runner":"ubuntu-24.04","build-mode":"manual","flutter-build":"android"},{"language":"swift","runner":"macos-26-intel","build-mode":"manual","flutter-build":"ios"}]}'
+            '{"include":[{"language":"swift","runner":"xcode-27","build-mode":"manual","flutter-build":"ios"}]}'
+          || '{"include":[{"language":"actions","runner":"ubuntu-24.04","build-mode":"none","flutter-build":false},{"language":"javascript-typescript","runner":"ubuntu-24.04","build-mode":"none","flutter-build":"web-worker"},{"language":"python","runner":"ubuntu-24.04","build-mode":"none","flutter-build":false},{"language":"java-kotlin","runner":"ubuntu-24.04","build-mode":"manual","flutter-build":"android"},{"language":"swift","runner":"xcode-27","build-mode":"manual","flutter-build":"ios"}]}'
         ) }}
 
     steps:
@@ -110,18 +111,42 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: 360587273d7494616688234ce27568a5d5bb2e07
 
       - name: Install Flutter stable
         if: matrix.flutter-build != false
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
-          flutter-version: 3.44.6
+          flutter-version: 3.50.1
           cache: true
 
       - name: Resolve Flutter dependencies
         if: matrix.flutter-build != false
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
+      - name: Install Java 21 for the exact Android toolchain
+        if: matrix.flutter-build == 'android'
+        with:
+          distribution: temurin
+          java-version: '21'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+      - name: Qualify SDK 37 and the exact Gradle wrapper
+        if: matrix.flutter-build == 'android'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "360587273d7494616688234ce27568a5d5bb2e07"
+          test "$(git rev-parse 'HEAD^{tree}')" = "2b4290f8027808a25d3d0e9aa7efd86b7920902c"
+          sdk_root="$(printenv ANDROID_HOME || printenv ANDROID_SDK_ROOT)"
+          "$sdk_root/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk_root" --channel=0 'platforms;android-37.0' 'build-tools;36.0.0'
+          test -s "$sdk_root/platforms/android-37.0/android.jar"
+          jar="$RUNNER_TEMP/bil-security-gradle-wrapper.jar"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' --tlsv1.2 https://raw.githubusercontent.com/gradle/gradle/v9.3.1/gradle/wrapper/gradle-wrapper.jar --output "$jar"
+          printf '%s  %s\n' b3a875ddc1f044746e1b1a55f645584505f4a10438c1afea9f15e92a7c42ec13 "$jar" | sha256sum -c -
+          test ! -e android/gradle/wrapper/gradle-wrapper.jar
+          install -m 0644 "$jar" android/gradle/wrapper/gradle-wrapper.jar
+          python3 -B tool/release/bootstrap_policy_android_gradle.py
+          chmod +x android/gradlew
       - name: Prepare pinned Android policy library repairs
         if: matrix.flutter-build == 'android'
         shell: bash
@@ -149,7 +174,16 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Prepare iOS pods and verify simulator build settings before CodeQL tracing
+      - name: Select the exact hosted Xcode for Swift CodeQL
+        if: matrix.flutter-build == 'ios'
+        run: |
+          set -euo pipefail
+          developer='/Applications/Xcode_27.2.app/Contents/Developer'
+          test -d "$developer"
+          DEVELOPER_DIR="$developer" xcodebuild -version
+          printf 'DEVELOPER_DIR=%s\n' "$developer" >> "$GITHUB_ENV"
+
+      - name: Prepare iOS simulator dependency graph and verify StoreKit before CodeQL tracing
         if: matrix.flutter-build == 'ios'
         shell: bash
         run: |
@@ -157,11 +191,45 @@ jobs:
           OUT=artifacts/qa/text18/ios37-simulators
           mkdir -p "$OUT"
           xcodebuild -version | tee "$OUT/xcode-version.txt"
+          test "$(xcrun --sdk iphonesimulator --show-sdk-version)" = 27.2
+          flutter --version --machine | tee "$OUT/ios-flutter-sdk.json"
+          python3 -c 'import json,sys; x=json.load(open(sys.argv[1])); assert (x["frameworkVersion"],x["dartSdkVersion"],x["frameworkRevision"])==("3.50.1","3.14.0","ae9b586f34a8443573f82ef57c3bf914a908cbf7")' "$OUT/ios-flutter-sdk.json"
+          xcrun simctl list devices available -j > "$OUT/codeql-simulator-runtimes.json"
+          DEVICE="$(python3 - "$OUT/codeql-simulator-runtimes.json" <<'PY_CODEQL_SIM'
+          import json
+          from pathlib import Path
+          import sys
+
+          rows = json.loads(Path(sys.argv[1]).read_text())['devices']
+          candidates = [
+              device for runtime, devices in rows.items() if runtime.endswith('.iOS-27-2')
+              for device in devices if device.get('isAvailable')
+              and device.get('deviceTypeIdentifier', '').split('.')[-1].startswith('iPhone-')
+          ]
+          if not candidates:
+              raise SystemExit('No registered iPhone simulator on iOS 27.2')
+          print(min(candidates, key=lambda row: (row['state'] != 'Booted', row['name'], row['udid']))['udid'])
+          PY_CODEQL_SIM
+          )"
+          [[ "$DEVICE" =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ ]]
+          xcrun simctl bootstatus "$DEVICE" -b
+          printf 'BIL_CODEQL_IOS_DEVICE=%s\n' "$DEVICE" >> "$GITHUB_ENV"
+          printf 'runtime=27.2\ndevice_id=%s\n' "$DEVICE" > "$OUT/codeql-simulator-destination.txt"
+          flutter --device-id "$DEVICE" build ios --simulator --debug --no-pub --no-codesign --config-only \
+            --build-number 37 \
+            --dart-define=BIL_ENVIRONMENT=testing \
+            --dart-define=BIL_USE_SUPABASE=false \
+            --dart-define=SUPABASE_URL= \
+            --dart-define=SUPABASE_ANON_KEY= \
+            --dart-define=BIL_PAYMENTS_ENABLED=false \
+            --dart-define=BIL_ADS_ENABLED=false \
+            --dart-define=BIL_COMMUNITY_ENABLED=false \
+            --dart-define=BIL_PUSH_ENABLED=false
+          test ! -f build/ios/iphonesimulator/Runner.app/Runner
           dart run tool/release/sanitize_flutter_release_plugins.dart --platform=ios --preserve-dev-native-plugins
-          python3 tool/release/prepare_ios_storekit_restore_codec_overlay.py \
+          python3 -B tool/release/prepare_ios_storekit_restore_codec_overlay.py \
             --project-root "$GITHUB_WORKSPACE" --verify-native-binding \
             | tee "$OUT/storekit-native-binding-before-codeql.json"
-          pod install --project-directory=ios 2>&1 | tee "$OUT/pod-install.log"
           SOURCE_PACKAGES="$GITHUB_WORKSPACE/build/ios/SourcePackages"
           mkdir -p "$SOURCE_PACKAGES"
           xcodebuild \
@@ -169,11 +237,10 @@ jobs:
             -skipPackageUpdates \
             -skipPackagePluginValidation \
             -skipPackageSignatureValidation \
-            -project "$GITHUB_WORKSPACE/ios/Runner.xcodeproj" \
+            -workspace "$GITHUB_WORKSPACE/ios/Runner.xcworkspace" \
             -scheme Runner \
             -configuration Debug \
-            -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
+            -destination "platform=iOS Simulator,id=$DEVICE" \
             -showBuildSettings \
             "BUILD_DIR=$GITHUB_WORKSPACE/build/ios" \
             > "$OUT/xcode-build-settings.log"
@@ -204,39 +271,11 @@ jobs:
 
       - name: Build iOS plugin sources for CodeQL
         if: matrix.flutter-build == 'ios'
-        # The full build remains traced. Flutter requires a concrete iOS
-        # simulator destination when the application embeds a Watch target.
         shell: bash
         run: |
           set -euo pipefail
-          OUT=artifacts/qa/text18/ios37-simulators
-          xcrun simctl list runtimes available -j > "$OUT/codeql-simulator-runtimes.json"
-          DEVICE_TYPE=com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro
-          RUNTIME="$(python3 - "$OUT/codeql-simulator-runtimes.json" "$DEVICE_TYPE" <<'PY_CODEQL_SIM'
-          import json
-          from pathlib import Path
-          import sys
-
-          rows = json.loads(Path(sys.argv[1]).read_text())['runtimes']
-          device_type = sys.argv[2]
-          supported = [
-              row for row in rows
-              if row.get('isAvailable')
-              and row['identifier'].startswith('com.apple.CoreSimulator.SimRuntime.iOS-')
-              and any(item.get('identifier') == device_type
-                      for item in row.get('supportedDeviceTypes', []))
-          ]
-          if not supported:
-              raise SystemExit('No CodeQL iOS runtime supports the reviewed iPhone simulator')
-          print(max(supported, key=lambda row: tuple(map(int, row['version'].split('.'))))['identifier'])
-          PY_CODEQL_SIM
-          )"
-          DEVICE="$(xcrun simctl create "BIL-CodeQL-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" "$DEVICE_TYPE" "$RUNTIME")"
-          [[ "$DEVICE" =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ ]]
-          trap 'xcrun simctl delete "$DEVICE"' EXIT
-          printf 'runtime=%s\ndevice_type=%s\ndevice_id=%s\n' "$RUNTIME" "$DEVICE_TYPE" "$DEVICE" \
-            > "$OUT/codeql-simulator-destination.txt"
-          flutter --verbose --device-id "$DEVICE" build ios --simulator --debug --no-codesign --no-pub \
+          : "${BIL_CODEQL_IOS_DEVICE:?registered simulator from preflight required}"
+          flutter --verbose --device-id "$BIL_CODEQL_IOS_DEVICE" build ios --simulator --debug --no-codesign --no-pub \
             --build-number 37 \
             --dart-define=BIL_ENVIRONMENT=testing \
             --dart-define=BIL_USE_SUPABASE=false \
@@ -246,6 +285,7 @@ jobs:
             --dart-define=BIL_ADS_ENABLED=false \
             --dart-define=BIL_COMMUNITY_ENABLED=false \
             --dart-define=BIL_PUSH_ENABLED=false
+          test -f build/ios/iphonesimulator/Runner.app/Runner
 
       - name: Verify the patched native StoreKit binding after the traced iOS build
         if: matrix.flutter-build == 'ios'
@@ -356,6 +396,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: 360587273d7494616688234ce27568a5d5bb2e07
 
       - name: Install Node.js 24
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
@@ -642,7 +683,7 @@ jobs:
         if: ${{ !cancelled() && steps.checked_in_migrations.outcome == 'success' }}
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
-          flutter-version: 3.44.6
+          flutter-version: 3.50.1
           cache: true
 
       - name: Restore independent SQLite databases through real local Auth and PostgREST
@@ -650,7 +691,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          flutter pub get
+          flutter pub get --enforce-lockfile
           command -v pwsh
           PRIVATE="$RUNNER_TEMP/bil-sqlite-supabase-cycle"
           mkdir -p "$PRIVATE"
@@ -719,6 +760,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: 360587273d7494616688234ce27568a5d5bb2e07
 
       - name: Install pinned free scanner in a temporary environment
         shell: bash
@@ -770,13 +812,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: 360587273d7494616688234ce27568a5d5bb2e07
       - name: Install Flutter stable
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
-          flutter-version: 3.44.6
+          flutter-version: 3.50.1
           cache: true
       - name: Resolve existing package map
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
       - name: Measure the real unchanged editor and temporary behavioral mutants
         run: python3 tools/qa/bil_macro_goal_generated_checks.py --dart "$FLUTTER_ROOT/bin/cache/dart-sdk/bin/dart"
       - name: Upload bounded results without VM service URLs or temporary source copies
@@ -805,13 +848,41 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: 360587273d7494616688234ce27568a5d5bb2e07
       - name: Install Flutter stable
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
-          flutter-version: 3.44.6
+          flutter-version: 3.50.1
           cache: true
       - name: Resolve existing Flutter dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
+      - name: Install Java 21 for the exact Android toolchain
+        with:
+          distribution: temurin
+          java-version: '21'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+      - name: Qualify SDK 37 and the exact Gradle wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "360587273d7494616688234ce27568a5d5bb2e07"
+          test "$(git rev-parse 'HEAD^{tree}')" = "2b4290f8027808a25d3d0e9aa7efd86b7920902c"
+          sdk_root="$(printenv ANDROID_HOME || printenv ANDROID_SDK_ROOT)"
+          "$sdk_root/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk_root" --channel=0 'platforms;android-37.0' 'build-tools;36.0.0'
+          test -s "$sdk_root/platforms/android-37.0/android.jar"
+          jar="$RUNNER_TEMP/bil-security-gradle-wrapper.jar"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' --tlsv1.2 https://raw.githubusercontent.com/gradle/gradle/v9.3.1/gradle/wrapper/gradle-wrapper.jar --output "$jar"
+          printf '%s  %s\n' b3a875ddc1f044746e1b1a55f645584505f4a10438c1afea9f15e92a7c42ec13 "$jar" | sha256sum -c -
+          test ! -e android/gradle/wrapper/gradle-wrapper.jar
+          install -m 0644 "$jar" android/gradle/wrapper/gradle-wrapper.jar
+          python3 -B tool/release/bootstrap_policy_android_gradle.py
+          chmod +x android/gradlew
+      - name: Keep the native integration test plugins in the exact graph
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B tool/release/prepare_android_policy_plugin_overrides.py
+          dart run tool/release/sanitize_flutter_release_plugins.dart --platform=android --preserve-dev-native-plugins
       - name: Verify affected health and reply regressions before the native feature run
         if: env.BIL_NATIVE_TARGET != 'system-crypto'
         shell: bash
@@ -870,6 +941,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: 360587273d7494616688234ce27568a5d5bb2e07
       - name: Audit the existing APK in a network-disabled disposable scanner
         env:
           GH_TOKEN: ${{ github.token }}
