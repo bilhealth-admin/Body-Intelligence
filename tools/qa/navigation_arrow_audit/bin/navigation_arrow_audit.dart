@@ -52,8 +52,8 @@ class _Icons extends RecursiveAstVisitor<void> {
     ).hasMatch(argument);
     if (found.isEmpty && !dynamicIcon) return;
     final slot = node.parent;
-    if (slot is NamedExpression &&
-        slot.name.label.name == 'backButtonIcon' &&
+    if (slot is NamedArgument &&
+        slot.name.lexeme == 'backButtonIcon' &&
         slot.parent is ArgumentList) {
       final call = slot.parent!.parent;
       if (call is InstanceCreationExpression &&

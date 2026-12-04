@@ -23,15 +23,15 @@ void main() {
     final button = _constructor(visitor.savingBranches.single.thenExpression);
     expect(button.$1, 'IconButton');
     final arguments = {
-      for (final value in button.$2.arguments.whereType<NamedExpression>())
-        value.name.label.name: value.expression,
+      for (final value in button.$2.arguments.whereType<NamedArgument>())
+        value.name.lexeme: value.argumentExpression,
     };
     expect(arguments['onPressed'], isA<NullLiteral>());
     final icon = _constructor(arguments['icon']!);
     expect(icon.$1, 'BilCrystalArrow');
-    final child = icon.$2.arguments.whereType<NamedExpression>().single;
-    expect(child.name.label.name, 'child');
-    expect(_constructor(child.expression).$1, 'BackButtonIcon');
+    final child = icon.$2.arguments.whereType<NamedArgument>().single;
+    expect(child.name.lexeme, 'child');
+    expect(_constructor(child.argumentExpression).$1, 'BackButtonIcon');
   });
 
   test('BIL-14/BIL-18 Steps uses a push stack and safe root fallback', () {

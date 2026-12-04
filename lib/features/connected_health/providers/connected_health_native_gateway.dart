@@ -552,7 +552,7 @@ final class NativeConnectedHealthGateway
       }
       if (_isAndroid &&
           await _androidPermissionsChanged(initialAndroidReadTypes)) {
-        return load();
+        return await load();
       }
       if (selected.isEmpty &&
           (cached.signals.isNotEmpty || cached.stepHistory.isNotEmpty)) {

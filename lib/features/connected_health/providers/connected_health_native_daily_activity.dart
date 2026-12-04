@@ -231,7 +231,7 @@ Future<ConnectedHealthSnapshot> _loadNativeDailyActivity(
         .toList(growable: false);
     if (gateway._isAndroid &&
         await gateway._androidPermissionsChanged(initialAndroidReadTypes)) {
-      return gateway.load();
+      return await gateway.load();
     }
     final stored = await gateway._store.get('connected_health_ui', 'snapshot');
     final storedSignals = [

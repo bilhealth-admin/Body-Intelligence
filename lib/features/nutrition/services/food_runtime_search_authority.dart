@@ -615,7 +615,7 @@ class FoodRuntimeSearchAuthority {
             source: food.sourceLabel,
           ) ||
           !BarcodeFoodContract.acceptsUnified(food, identity)) {
-        return onlineOrKnown(catalogProductFallback);
+        return await onlineOrKnown(catalogProductFallback);
       }
 
       // The bundled barcode index can contain an older name-only row. Treat

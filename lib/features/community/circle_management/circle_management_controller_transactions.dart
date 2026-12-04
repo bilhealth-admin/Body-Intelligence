@@ -316,7 +316,7 @@ extension CircleManagementControllerTransactions on CircleManagementController {
         // published, cancelled or superseded current projection is historical
         // state, not a reason to replay the mutation or invent an upload.
         _applyReceipt(receipt);
-        return _terminalState(
+        return await _terminalState(
           command,
           CircleMutationPhase.succeeded,
           receipt: receipt,
@@ -356,7 +356,7 @@ extension CircleManagementControllerTransactions on CircleManagementController {
           }
         }
       }
-      return _terminalState(
+      return await _terminalState(
         command,
         receipt.operation == 'media_cancel'
             ? CircleMutationPhase.cancelled

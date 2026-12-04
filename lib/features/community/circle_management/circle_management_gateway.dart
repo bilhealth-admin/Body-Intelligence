@@ -287,7 +287,7 @@ class RepositoryCircleManagementGateway extends CircleManagementGateway {
         if (circle.slug != slug) {
           throw const FormatException('Circle target mismatch');
         }
-        return _hydrateCircle(circle);
+        return await _hydrateCircle(circle);
       } on PostgrestException catch (error) {
         if (error.code == 'PGRST202' &&
             error.message.contains('bil_circle_read_v1')) {

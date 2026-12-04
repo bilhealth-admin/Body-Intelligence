@@ -422,7 +422,7 @@ class _Fixture {
         if (holdNextA && owner == _ownerA) {
           holdNextA = false;
           heldRequest = request;
-          return held.future;
+          return await held.future;
         }
         return response(request, receipt());
       }

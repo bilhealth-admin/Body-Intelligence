@@ -29,10 +29,10 @@ Map<String, Expression>? _exactHeaderArguments(
   if (arguments == null) return null;
   final result = <String, Expression>{};
   for (final argument in arguments.arguments) {
-    if (argument is! NamedExpression) return null;
-    final key = argument.name.label.name;
+    if (argument is! NamedArgument) return null;
+    final key = argument.name.lexeme;
     if (!expected.contains(key) || result.containsKey(key)) return null;
-    result[key] = argument.expression;
+    result[key] = argument.argumentExpression;
   }
   return result.length == expected.length ? result : null;
 }
@@ -41,10 +41,10 @@ Expression? _headerChild(Expression? node, String name) {
   final arguments = _headerCallArguments(node, name);
   if (arguments == null) return null;
   final children = arguments.arguments
-      .whereType<NamedExpression>()
-      .where((argument) => argument.name.label.name == 'child')
+      .whereType<NamedArgument>()
+      .where((argument) => argument.name.lexeme == 'child')
       .toList();
-  return children.length == 1 ? children.single.expression : null;
+  return children.length == 1 ? children.single.argumentExpression : null;
 }
 
 T? _headerAncestor<T extends AstNode>(AstNode node) {
@@ -104,11 +104,11 @@ class _AdaptiveHeaderPresentation extends RecursiveAstVisitor<void> {
     final columnArguments = _headerCallArguments(column, 'Column');
     if (columnArguments == null) return;
     final childLists = columnArguments.arguments
-        .whereType<NamedExpression>()
-        .where((argument) => argument.name.label.name == 'children')
+        .whereType<NamedArgument>()
+        .where((argument) => argument.name.lexeme == 'children')
         .toList();
     if (childLists.length != 1) return;
-    final children = childLists.single.expression;
+    final children = childLists.single.argumentExpression;
     if (children is! ListLiteral || children.elements.length != 4) return;
     final first = children.elements[0];
     final help = children.elements[1];
@@ -199,11 +199,24 @@ class _DatePickerAdditionalAction extends RecursiveAstVisitor<void> {
       identical(local.parent?.parent?.parent, body.block);
 
   @override
-  void visitDefaultFormalParameter(DefaultFormalParameter node) {
+  void visitRegularFormalParameter(RegularFormalParameter node) {
+    _inspectOptionalActionParameter(node);
+    super.visitRegularFormalParameter(node);
+  }
+
+  @override
+  void visitFieldFormalParameter(FieldFormalParameter node) {
+    _inspectOptionalActionParameter(node);
+    super.visitFieldFormalParameter(node);
+  }
+
+  void _inspectOptionalActionParameter(FormalParameter node) {
     final parameters = node.parent;
     final owner = parameters?.parent;
     final declaration = _headerAncestor<FunctionDeclaration>(node);
-    if (parameters is FormalParameterList && node.isNamed) {
+    if (parameters is FormalParameterList &&
+        node.isOptionalNamed &&
+        node.defaultClause == null) {
       if (owner is FunctionExpression &&
           declaration?.name.lexeme == 'showBilCrystalDatePicker' &&
           identical(owner.parent, declaration) &&
@@ -230,11 +243,10 @@ class _DatePickerAdditionalAction extends RecursiveAstVisitor<void> {
         _remove('optional action constructor parameter', node);
       }
     }
-    super.visitDefaultFormalParameter(node);
   }
 
   @override
-  void visitNamedExpression(NamedExpression node) {
+  void visitNamedArgument(NamedArgument node) {
     final arguments = node.parent;
     final call = arguments?.parent;
     final dialog = call?.parent;
@@ -259,7 +271,7 @@ class _DatePickerAdditionalAction extends RecursiveAstVisitor<void> {
         )) {
       _remove('optional action forwarding', node);
     }
-    super.visitNamedExpression(node);
+    super.visitNamedArgument(node);
   }
 
   @override
@@ -285,8 +297,8 @@ class _DatePickerAdditionalAction extends RecursiveAstVisitor<void> {
         children is ListLiteral &&
         children.elements.length == 3 &&
         identical(children.elements.first, node) &&
-        childrenArgument is NamedExpression &&
-        childrenArgument.name.label.name == 'children' &&
+        childrenArgument is NamedArgument &&
+        childrenArgument.name.lexeme == 'children' &&
         overflowBar is Expression &&
         identical(_headerCallArguments(overflowBar, 'OverflowBar'), arguments) &&
         actions != null &&
@@ -322,13 +334,13 @@ class _UnwrapCrystals extends RecursiveAstVisitor<void> {
   final edits = <(int, int, String)>[];
   void inspect(AstNode node, String name, ArgumentList args) {
     if (name != 'BilCrystalArrow' && name != 'FittedBox') return;
-    final child = args.arguments.whereType<NamedExpression>().singleWhere(
-      (argument) => argument.name.label.name == 'child',
+    final child = args.arguments.whereType<NamedArgument>().singleWhere(
+      (argument) => argument.name.lexeme == 'child',
     );
-    if (child.name.label.name != 'child') {
+    if (child.name.lexeme != 'child') {
       throw StateError('Unexpected crystal argument');
     }
-    edits.add((node.offset, node.end, child.expression.toSource()));
+    edits.add((node.offset, node.end, child.argumentExpression.toSource()));
   }
 
   @override
