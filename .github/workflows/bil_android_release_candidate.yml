@@ -1,96 +1,61 @@
-name: BIL android 33 signed artifact preparation
-run-name: "BIL android 33 exact-source signed artifact; no store upload"
+# INERT. Remove the two false guards only after binding this workflow to its dedicated controller.
+name: BIL Android 45 original Android43 pre-sign diagnostics
+run-name: BIL Android 45 original pre-sign diagnostics 1b8452c
 on:
   workflow_dispatch:
     inputs:
       expected_source_sha:
-        description: Final committed SHA that passed every candidate prerequisite
-        required: true
+        description: Exact reviewed candidate app SHA
         type: string
-      qa_run_ids:
-        description: Complete exact-source lane-id to successful run-id JSON
         required: true
-        type: string
+      run_source_preflight:
+        description: Run missing historical source validations
+        type: boolean
+        default: true
+      run_historical_apksigner:
+        description: Recreate the already-passed historical debug tool evidence only if needed
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
-  security-events: read
-concurrency:
-  group: bil-android-33-artifact-${{ github.ref }}
-  cancel-in-progress: false
-env:
-  BIL_TESTED_SOURCE_SHA: ${{ inputs.expected_source_sha }}
-  BIL_ORIGINAL_SHA: 31554b3e078667a38bd3c53aa105f5f1d2a4dc96
 jobs:
-  signed-android-aab:
+  source-preflight:
+    name: Original release source checks
+    if: ${{ github.repository == 'bilhealth-admin/Body-Intelligence' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/bil-1.1.0-android45-pre-sign-diagnostics-20261204' && inputs.expected_source_sha == '1b8452c4e757eb69d896649e46447ef95b1e834b' && inputs.run_source_preflight == true }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 20
     steps:
-      - name: Checkout the exact dispatched and tested candidate
+      - name: Checkout controller and verify it changed only this workflow
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.expected_source_sha }}
-          fetch-depth: 0
+          ref: ${{ github.sha }}
+          fetch-depth: 2
           persist-credentials: false
-      - name: Require complete exact-source CI, security and accepted manifest before credentials
+      - name: Verify single historical workflow carrier and exact application source
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          QA_RUN_IDS: ${{ inputs.qa_run_ids }}
         run: |
           set -euo pipefail
-          python3 tools/qa/bil_candidate_release.py --verify-ci --platform android --expected-head "$BIL_TESTED_SOURCE_SHA"
-          echo "BIL_AUDITED_FREEZE_MANIFEST_SHA256=$(python3 -c 'import hashlib,pathlib;print(hashlib.sha256(pathlib.Path("docs/release/BIL_ANDROID_V33_REVISED_CANDIDATE_2026-10-22.md").read_bytes()).hexdigest())')" >> "$GITHUB_ENV"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA 1b8452c4e757eb69d896649e46447ef95b1e834b"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD)" = ".github/workflows/bil_android_release_candidate.yml"
+          git checkout --detach 1b8452c4e757eb69d896649e46447ef95b1e834b
+          test "$(git rev-parse HEAD)" = "1b8452c4e757eb69d896649e46447ef95b1e834b"
+          test "$(git rev-parse 'HEAD^{tree}')" = "ac71396daef7d14835efa52951819aea7c0473fc"
+          test -z "$(git status --porcelain=v1 --untracked-files=no)"
+
       - name: Install Flutter stable
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
           flutter-version: 3.44.6
           cache: true
 
-      - name: Validate release build number
+      - name: Resolve dependencies without changing the exact lockfile
         shell: bash
-        env:
-          BUILD_NUMBER: '33'
         run: |
           set -euo pipefail
-          [[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]] || {
-            echo 'build_number must be a positive integer.' >&2
-            exit 1
-          }
-          (( BUILD_NUMBER == 33 )) || {
-            echo 'build_number must be exactly 33 for the Android release candidate; build 32 and earlier must never be promoted.' >&2
-            exit 1
-          }
-
-      - name: Require release signing secrets
-        shell: bash
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          EXPECTED_UPLOAD_CERT_SHA256: ${{ secrets.ANDROID_UPLOAD_CERTIFICATE_SHA256 }}
-          MOBILE_INTEGRITY_BACKEND_RELEASE_ID: ${{ secrets.BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID }}
-          PLAY_INTEGRITY_PROJECT_NUMBER: ${{ vars.BIL_PLAY_INTEGRITY_PROJECT_NUMBER }}
-        run: |
-          set -euo pipefail
-          test -n "${KEYSTORE_BASE64:-}" || { echo 'Missing GitHub secret: ANDROID_KEYSTORE_BASE64'; exit 1; }
-          test -n "${STORE_PASSWORD:-}" || { echo 'Missing GitHub secret: ANDROID_KEYSTORE_PASSWORD'; exit 1; }
-          test -n "${KEY_ALIAS:-}" || { echo 'Missing GitHub secret: ANDROID_KEY_ALIAS'; exit 1; }
-          test -n "${KEY_PASSWORD:-}" || { echo 'Missing GitHub secret: ANDROID_KEY_PASSWORD'; exit 1; }
-          test -n "${EXPECTED_UPLOAD_CERT_SHA256:-}" || { echo 'Missing GitHub secret: ANDROID_UPLOAD_CERTIFICATE_SHA256'; exit 1; }
-          [[ "${MOBILE_INTEGRITY_BACKEND_RELEASE_ID:-}" =~ [^[:space:]] ]] || { echo 'OWNER_INPUT_REQUIRED: BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID (set only after the migration, app-attest/play-integrity functions, guarded functions, and production server configuration are verified)'; exit 1; }
-          [[ "${PLAY_INTEGRITY_PROJECT_NUMBER:-}" =~ ^[1-9][0-9]+$ ]] || { echo 'OWNER_INPUT_REQUIRED: numeric BIL_PLAY_INTEGRITY_PROJECT_NUMBER repository variable from the Play-linked Cloud project'; exit 1; }
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
-          {
-            echo 'storeFile=app/upload-keystore.jks'
-            echo "storePassword=$STORE_PASSWORD"
-            echo "keyAlias=$KEY_ALIAS"
-            echo "keyPassword=$KEY_PASSWORD"
-          } > android/key.properties
-
-      - name: Resolve dependencies
-        run: flutter pub get --enforce-lockfile
+          flutter pub get --enforce-lockfile
+          test "$(git hash-object --no-filters pubspec.lock)" = d84b00714d4cc82f7bf55472c567c46d228de5c9
 
       - name: Prepare pinned Android policy library repairs
         shell: bash
@@ -98,82 +63,6 @@ jobs:
           set -euo pipefail
           python3 tool/release/prepare_android_policy_plugin_overrides.py
           dart run tool/release/sanitize_flutter_release_plugins.dart --platform=android --preserve-dev-native-plugins
-
-      - name: Analyze release source
-        run: flutter analyze --no-pub
-
-      - name: Validate frozen production configuration
-        shell: bash
-        env:
-          BIL_RELEASE_PRODUCTION: true
-          BIL_RELEASE_PLATFORM: android
-          BIL_RELEASE_APPLICATION_ID: com.bilhealth.bodyintelligencelog
-          BIL_USE_SUPABASE: true
-          SUPABASE_URL: https://tgmanzhqulksykhslrzb.supabase.co
-          SUPABASE_ANON_KEY: sb_publishable_eMoUVfgwfU0RpQOwPJr-yw_ZgtStgld
-          BIL_RECEIPT_SERVER_URL: https://tgmanzhqulksykhslrzb.supabase.co/functions/v1/verify-store-purchase
-          BIL_PAYMENTS_ENABLED: true
-          BIL_STORE_CONFIGURED: true
-          BIL_FACEBOOK_REQUIRED: true
-          BIL_FACEBOOK_LOGIN_ENABLED: true
-          BIL_FACEBOOK_LOGIN_READY: true
-          BIL_ADS_ENABLED: true
-          BIL_AD_PROVIDER_READY: true
-          BIL_ADMOB_PRODUCTION_READY: true
-          BIL_ADMOB_PUBLISHER_ID: pub-9688223318643509
-          BIL_ADMOB_ANDROID_APP_ID: ca-app-pub-9688223318643509~2357875410
-          BIL_ADMOB_ANDROID_BANNER_ID: ca-app-pub-9688223318643509/9430375211
-          BIL_ADMOB_IOS_APP_ID: ca-app-pub-9688223318643509~4090504347
-          BIL_ADMOB_IOS_BANNER_ID: ca-app-pub-9688223318643509/6445204944
-          BIL_PUSH_ENABLED: true
-          BIL_PUSH_PROVIDER_READY: true
-          BIL_MOBILE_INTEGRITY_REQUIRED: true
-          BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID: ${{ secrets.BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID }}
-          BIL_PLAY_INTEGRITY_PROJECT_NUMBER: ${{ vars.BIL_PLAY_INTEGRITY_PROJECT_NUMBER }}
-          BIL_SOURCE_COMMIT: ${{ github.sha }}
-          BIL_AUDITED_SOURCE_COMMIT: ${{ github.sha }}
-          BIL_COUNTERPART_AUDITED_SOURCE_COMMIT: ${{ github.sha }}
-          BIL_RELEASE_MANIFEST_PATH: docs/release/BIL_ANDROID_V33_REVISED_CANDIDATE_2026-10-22.md
-          BIL_RELEASE_EXPECTED_BUILD_NUMBER: '33'
-        run: dart run tool/release/validate_release_configuration.dart
-
-      - name: Verify focused payment and subscription regressions only
-        # The broader owner suite is running independently; no repeat of 9k tests.
-        run: |
-          flutter test --no-pub --concurrency 1 --timeout 30s \
-            --dart-define=BIL_SMART_PLAN_CLOUD_ENABLED=true --dart-define=BIL_PAYMENTS_ENABLED=true \
-            test/features/commerce/app_purchase_confirmation_test.dart \
-            test/features/commerce/app_subscription_confirmation_test.dart
-
-      - name: Run explicit system-crypto source gate
-        run: >-
-          flutter test --no-pub
-          test/launch_readiness/system_crypto_export_compliance_contract_test.dart
-          --timeout 2m
-
-      - name: Enable KVM for the Android system-crypto gate
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
-            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - name: Run native AES-GCM gate on Android emulator
-        id: native_crypto_runtime_gate
-        uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808
-        with:
-          api-level: 35
-          arch: x86_64
-          target: google_apis
-          profile: pixel_6
-          disable-animations: true
-          script: >-
-            flutter test --no-pub
-            integration_test/system_crypto_bridge_integration_test.dart
-            -d emulator-5554
-            --timeout 10m
 
       - name: Exclude dev-only native plugins from Android release
         run: dart run tool/release/sanitize_flutter_release_plugins.dart --platform=android
@@ -193,270 +82,210 @@ jobs:
           python3 tool/release/validate_admob_production_configuration.py \
             | tee BIL-android-production-admob-source.txt
 
-      - name: Build signed Android App Bundle
-        id: android_aab_build
-        env:
-          BUILD_NUMBER: '33'
-          PLAY_INTEGRITY_PROJECT_NUMBER: ${{ vars.BIL_PLAY_INTEGRITY_PROJECT_NUMBER }}
-          BIL_ADMOB_ANDROID_APP_ID: ca-app-pub-9688223318643509~2357875410
-        run: >-
-          flutter build appbundle --release --no-pub
-          --build-number "$BUILD_NUMBER"
-          --dart-define=BIL_ENVIRONMENT=production
-          --dart-define=BIL_MOBILE_INTEGRITY_REQUIRED=true
-          --dart-define=BIL_PLAY_INTEGRITY_PROJECT_NUMBER="$PLAY_INTEGRITY_PROJECT_NUMBER"
-          --dart-define=BIL_SMART_PLAN_CLOUD_ENABLED=true --dart-define=BIL_PAYMENTS_ENABLED=true
-          --dart-define=BIL_TERMS_URL=https://www.bilhealth.com/terms
-          --dart-define=BIL_PRIVACY_URL=https://www.bilhealth.com/privacy
-          --dart-define=BIL_MEAL_VISION_ENDPOINT=https://tgmanzhqulksykhslrzb.supabase.co/functions/v1/analyze-meal
-          --dart-define=BIL_WELLNESS_MANIFEST_URL=https://workouts.bilhealth.com/v2/manifest/wellness-workouts-v2-af6082ff28856f9154216067f16fe6a7147548c9a29f8e205b43bb81bc34efe8.json
-          --dart-define=BIL_RECIPE_IMAGE_DELIVERY_ENABLED=true
-          --dart-define=BIL_FACEBOOK_LOGIN_ENABLED=true
-          --dart-define=BIL_FACEBOOK_LOGIN_READY=true
-          --dart-define=BIL_PUSH_ENABLED=true
-          --dart-define=BIL_PUSH_PROVIDER_READY=true
-          --dart-define=BIL_ADS_ENABLED=true
-          --dart-define=BIL_AD_PROVIDER_READY=true
-          --dart-define=BIL_ADMOB_PUBLISHER_ID=pub-9688223318643509
-          --dart-define=BIL_ADMOB_ANDROID_APP_ID=ca-app-pub-9688223318643509~2357875410
-          --dart-define=BIL_ADMOB_ANDROID_BANNER_ID=ca-app-pub-9688223318643509/9430375211
-          --dart-define=BIL_ADMOB_IOS_APP_ID=ca-app-pub-9688223318643509~4090504347
-          --dart-define=BIL_ADMOB_IOS_BANNER_ID=ca-app-pub-9688223318643509/6445204944
-          --dart-define=BIL_ENABLE_CATALOG_TEST_ACCESS=false
-
-      - name: Verify final AAB SDK, optional hardware, 16 KB packaging, and ELF alignment
-        id: android_16k_gate
+      - name: Replay the original signed-artifact verifier unit cases without a signed artifact
         shell: bash
         run: |
           set -euo pipefail
-          AAB=build/app/outputs/bundle/release/app-release.aab
-          BUNDLETOOL_VERSION=1.18.3
-          BUNDLETOOL_SHA256=a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29
-          BUNDLETOOL_URL="https://github.com/google/bundletool/releases/download/${BUNDLETOOL_VERSION}/bundletool-all-${BUNDLETOOL_VERSION}.jar"
-          BUNDLETOOL_JAR="$RUNNER_TEMP/bundletool-all-${BUNDLETOOL_VERSION}.jar"
-          EVIDENCE_DIR=BIL-android-16k-evidence
-          mkdir -p "$EVIDENCE_DIR"
-          {
-            echo "BUNDLETOOL_VERSION=$BUNDLETOOL_VERSION"
-            echo "BUNDLETOOL_URL=$BUNDLETOOL_URL"
-            echo "EXPECTED_BUNDLETOOL_SHA256=$BUNDLETOOL_SHA256"
-            echo 'BUNDLETOOL_DOWNLOAD_CHECKSUM_GATE=NOT_COMPLETED'
-          } > "$EVIDENCE_DIR/BIL-android-bundletool-install.txt"
-          test -s "$AAB" || {
-            echo 'The final release AAB is missing or empty.' >&2
-            exit 1
-          }
-          curl --proto '=https' --tlsv1.2 --fail --location --retry 3 \
-            --output "$BUNDLETOOL_JAR" "$BUNDLETOOL_URL"
-          ACTUAL_BUNDLETOOL_SHA256="$(sha256sum "$BUNDLETOOL_JAR" | cut -d ' ' -f 1)"
-          echo "ACTUAL_BUNDLETOOL_SHA256=$ACTUAL_BUNDLETOOL_SHA256" \
-            >> "$EVIDENCE_DIR/BIL-android-bundletool-install.txt"
-          test "$ACTUAL_BUNDLETOOL_SHA256" = "$BUNDLETOOL_SHA256" || {
-            echo 'Pinned official bundletool checksum mismatch.' >&2
-            exit 1
-          }
-          echo 'BUNDLETOOL_DOWNLOAD_CHECKSUM_GATE=PASS' \
-            >> "$EVIDENCE_DIR/BIL-android-bundletool-install.txt"
-          java -jar "$BUNDLETOOL_JAR" dump manifest \
-            --bundle="$AAB" \
-            --module=base \
-            > "$EVIDENCE_DIR/BIL-android-base-manifest.xml"
-          BIL_ADMOB_PRODUCTION_READY=true \
-          BIL_ADMOB_PUBLISHER_ID=pub-9688223318643509 \
-          BIL_ADMOB_ANDROID_APP_ID=ca-app-pub-9688223318643509~2357875410 \
-          BIL_ADMOB_ANDROID_BANNER_ID=ca-app-pub-9688223318643509/9430375211 \
-          BIL_ADMOB_IOS_APP_ID=ca-app-pub-9688223318643509~4090504347 \
-          BIL_ADMOB_IOS_BANNER_ID=ca-app-pub-9688223318643509/6445204944 \
-          python3 tool/release/validate_admob_production_configuration.py \
-            --android-manifest "$EVIDENCE_DIR/BIL-android-base-manifest.xml" \
-            | tee "$EVIDENCE_DIR/BIL-android-production-admob.txt"
-          python3 tool/release/verify_android_target_sdk.py \
-            --manifest "$EVIDENCE_DIR/BIL-android-base-manifest.xml" \
-            --text-evidence "$EVIDENCE_DIR/BIL-android-target-sdk.txt" \
-            --json-evidence "$EVIDENCE_DIR/BIL-android-target-sdk.json"
-          python3 tool/release/verify_android_optional_device_features.py \
-            --manifest "$EVIDENCE_DIR/BIL-android-base-manifest.xml" \
-            --text-evidence "$EVIDENCE_DIR/BIL-android-optional-hardware.txt" \
-            --json-evidence "$EVIDENCE_DIR/BIL-android-optional-hardware.json"
-          python3 tool/release/verify_android_16k_alignment.py \
-            --aab "$AAB" \
-            --bundletool "$BUNDLETOOL_JAR" \
-            --bundletool-version "$BUNDLETOOL_VERSION" \
-            --readelf readelf \
-            --evidence-dir "$EVIDENCE_DIR"
+          python3 -m unittest discover -s tool/release -p test_verify_final_artifact_identity.py -v
+          python3 -m unittest discover -s tool/release -p test_verify_android33_review_scope.py -v
 
-      - name: Upload final AAB platform evidence
-        if: ${{ always() && steps.android_aab_build.outcome == 'success' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+  historical-apksigner:
+    name: Original historical build33 apksigner tool diagnostic
+    if: ${{ github.repository == 'bilhealth-admin/Body-Intelligence' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/bil-1.1.0-android45-pre-sign-diagnostics-20261204' && inputs.expected_source_sha == '1b8452c4e757eb69d896649e46447ef95b1e834b' && inputs.run_historical_apksigner == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout controller and verify it changed only this workflow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          name: bil-android-16k-evidence-${{ github.sha }}
-          if-no-files-found: error
-          retention-days: 14
-          path: |
-            BIL-android-16k-evidence/BIL-android-bundletool-install.txt
-            BIL-android-16k-evidence/BIL-android-base-manifest.xml
-            BIL-android-16k-evidence/BIL-android-production-admob.txt
-            BIL-android-16k-evidence/BIL-android-target-sdk.txt
-            BIL-android-16k-evidence/BIL-android-target-sdk.json
-            BIL-android-16k-evidence/BIL-android-optional-hardware.txt
-            BIL-android-16k-evidence/BIL-android-optional-hardware.json
-            BIL-android-16k-evidence/BIL-android-16k-bundletool.txt
-            BIL-android-16k-evidence/BIL-android-16k-elf.txt
-            BIL-android-16k-evidence/BIL-android-16k-summary.json
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify single historical workflow carrier and exact application source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA 1b8452c4e757eb69d896649e46447ef95b1e834b"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD)" = ".github/workflows/bil_android_release_candidate.yml"
+          git checkout --detach 1b8452c4e757eb69d896649e46447ef95b1e834b
+          test "$(git rev-parse HEAD)" = "1b8452c4e757eb69d896649e46447ef95b1e834b"
+          test "$(git rev-parse 'HEAD^{tree}')" = "ac71396daef7d14835efa52951819aea7c0473fc"
+          test -z "$(git status --porcelain=v1 --untracked-files=no)"
 
-      - name: Capture release evidence
+      - name: Preflight actual Ubuntu apksigner API on authenticated historical build33 debug APK; no app build
+        id: apk_signer_preflight
         shell: bash
         env:
-          BUILD_NUMBER: '33'
-          EXPECTED_UPLOAD_CERT_SHA256: ${{ secrets.ANDROID_UPLOAD_CERTIFICATE_SHA256 }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          AAB=build/app/outputs/bundle/release/app-release.aab
-          test -s "$AAB"
-          jarsigner -verify -verbose -certs "$AAB" > BIL-android-signature.txt
-          ACTUAL_UPLOAD_CERT_SHA256="$(keytool -printcert -rfc -jarfile "$AAB" \
-            | openssl x509 -noout -fingerprint -sha256 \
-            | cut -d '=' -f 2 \
-            | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
-          EXPECTED_NORMALIZED="$(printf '%s' "$EXPECTED_UPLOAD_CERT_SHA256" \
-            | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
-          test -n "$ACTUAL_UPLOAD_CERT_SHA256"
-          test "$ACTUAL_UPLOAD_CERT_SHA256" = "$EXPECTED_NORMALIZED" || {
-            echo 'Signed AAB certificate does not match the expected Play upload certificate.' >&2
-            exit 1
+          APKSIGNER="$(find "${ANDROID_HOME:?}/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)"
+          test -n "$APKSIGNER" && test -x "$APKSIGNER"
+          APKSIGNER_JAR="$(dirname "$APKSIGNER")/lib/apksigner.jar"
+          test -s "$APKSIGNER_JAR"
+          mkdir "$RUNNER_TEMP/bil-apk-der-classes"
+          cat > "$RUNNER_TEMP/VerifyApkCertificate.java" <<'JAVA_DER'
+          import com.android.apksig.ApkVerifier;
+          import java.io.File;
+          import java.nio.charset.StandardCharsets;
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.security.MessageDigest;
+          import java.security.cert.X509Certificate;
+          import java.util.HexFormat;
+          import java.util.LinkedHashSet;
+          import java.util.Set;
+          
+          /** Verifies APK signatures and DER identities; CLI presentation is not a trust input. */
+          public final class VerifyApkCertificate {
+              private static String digest(X509Certificate certificate) throws Exception {
+                  return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                          .digest(certificate.getEncoded()));
+              }
+          
+              private static void require(boolean condition, String code) {
+                  if (!condition) throw new IllegalStateException(code);
+              }
+          
+              public static void main(String[] args) {
+                  try {
+                      require(args.length == 3, "ARGUMENTS");
+                      String expected = System.getenv("EXPECTED_UPLOAD_CERT_SHA256");
+                      require(expected != null, "EXPECTED_CERT_MISSING");
+                      boolean discoverDebugOnly = args[2].equals("debug-preflight")
+                              && expected.equals("DISCOVER_VERIFIED_DEBUG_IDENTITY_ONLY");
+                      expected = expected.replaceAll("[:\\s]", "").toLowerCase(java.util.Locale.ROOT);
+                      require(discoverDebugOnly || expected.matches("[0-9a-f]{64}"), "EXPECTED_CERT_FORMAT");
+                      File apk = new File(args[0]);
+                      Path output = Path.of(args[1]);
+                      require(apk.isFile() && apk.length() > 0 && !Files.exists(output), "INPUT_OUTPUT");
+                      require(args[2].equals("release") || args[2].equals("debug-preflight"), "SCOPE");
+                      ApkVerifier.Result result = new ApkVerifier.Builder(apk).build().verify();
+                      require(result.isVerified() && !result.containsErrors(), "APK_SIGNATURE_INVALID");
+                      require(result.getSignerCertificates().size() == 1, "APK_SIGNER_COUNT");
+                      if (discoverDebugOnly) expected = digest(result.getSignerCertificates().get(0));
+                      Set<String> identities = new LinkedHashSet<>();
+                      identities.add(digest(result.getSignerCertificates().get(0)));
+                      for (var signer : result.getV1SchemeSigners()) {
+                          require(!signer.containsErrors(), "V1_SIGNER_ERROR");
+                          identities.add(digest(signer.getCertificate()));
+                      }
+                      for (var signer : result.getV2SchemeSigners()) {
+                          require(!signer.containsErrors(), "V2_SIGNER_ERROR");
+                          identities.add(digest(signer.getCertificate()));
+                      }
+                      for (var signer : result.getV3SchemeSigners()) {
+                          require(!signer.containsErrors(), "V3_SIGNER_ERROR");
+                          identities.add(digest(signer.getCertificate()));
+                      }
+                      for (var signer : result.getV31SchemeSigners()) {
+                          require(!signer.containsErrors(), "V31_SIGNER_ERROR");
+                          identities.add(digest(signer.getCertificate()));
+                      }
+                      for (var signer : result.getV4SchemeSigners()) {
+                          require(!signer.containsErrors(), "V4_SIGNER_ERROR");
+                          identities.add(digest(signer.getCertificate()));
+                      }
+                      require(identities.size() == 1 && identities.contains(expected), "APK_CERTIFICATE_MISMATCH");
+                      String json = "{\n"
+                              + "  \"status\": \"VERIFIED_APK_SIGNATURE_AND_DER_IDENTITY\",\n"
+                              + "  \"scope\": \"" + args[2] + "\",\n"
+                              + "  \"apk_signature_verified\": true,\n"
+                              + "  \"current_signer_count\": 1,\n"
+                              + "  \"distinct_verified_scheme_leaf_certificates\": 1,\n"
+                              + "  \"certificate_sha256\": \"" + expected + "\",\n"
+                              + "  \"verified_v1\": " + result.isVerifiedUsingV1Scheme() + ",\n"
+                              + "  \"verified_v2\": " + result.isVerifiedUsingV2Scheme() + ",\n"
+                              + "  \"verified_v3\": " + result.isVerifiedUsingV3Scheme() + ",\n"
+                              + "  \"verified_v31\": " + result.isVerifiedUsingV31Scheme() + ",\n"
+                              + "  \"verified_v4\": " + result.isVerifiedUsingV4Scheme() + ",\n"
+                              + "  \"play_delivery_proven\": false\n}\n";
+                      Files.writeString(output, json, StandardCharsets.UTF_8,
+                              java.nio.file.StandardOpenOption.CREATE_NEW);
+                      System.out.println("APK_SIGNATURE_AND_DER_CERTIFICATE=PASS");
+                  } catch (Exception exception) {
+                      // Neither tool exceptions nor environment values belong in diagnostic artifacts.
+                      System.err.println("APK_SIGNATURE_AND_DER_CERTIFICATE=FAIL");
+                      System.exit(1);
+                  }
+              }
           }
-          printf '%s\n' 'ANDROID_UPLOAD_CERTIFICATE_SHA256=MATCH' \
-            > BIL-android-upload-certificate.txt
-          python3 -m unittest discover -s tool/release \
-            -p test_verify_final_artifact_identity.py -v
-          python3 tool/release/verify_final_artifact_identity.py \
-            --android-manifest BIL-android-16k-evidence/BIL-android-base-manifest.xml \
-            --package com.bilhealth.bodyintelligencelog \
-            --version 1.0.0 --build "$BUILD_NUMBER" \
-            --output BIL-android-final-artifact-identity.json
-          sha256sum "$AAB" | tee BIL-android-aab.sha256
-          stat --printf='%s\n' "$AAB" | tee BIL-android-aab.size
-          git rev-parse HEAD | tee BIL-source-head.txt
-          printf '%s\n' "BUILD_NUMBER=$BUILD_NUMBER" > BIL-build-number.txt
-
-      - name: Reject forbidden bundled crypto implementations in signed AAB
-        shell: bash
-        run: |
-          set -euo pipefail
-          AAB=build/app/outputs/bundle/release/app-release.aab
-          SCAN_DIR="$RUNNER_TEMP/bil-android-crypto-scan"
-          rm -rf "$SCAN_DIR"
-          mkdir -p "$SCAN_DIR"
-          unzip -qq "$AAB" -d "$SCAN_DIR"
-          if find "$SCAN_DIR" -type f -name '*.so' \
-            -exec strings {} + 2>/dev/null \
-            | grep -Eiq 'pointycastle|PcAESEngine|PcPBKDF2KeyDerivator|PcHMac|GCMBlockCipher|ZipCrypto'; then
-            echo 'Forbidden non-OS crypto implementation marker found in signed AAB.' >&2
+          JAVA_DER
+          javac --release 17 -cp "$APKSIGNER_JAR" -d "$RUNNER_TEMP/bil-apk-der-classes" "$RUNNER_TEMP/VerifyApkCertificate.java"
+          {
+            echo "BIL_APKSIGNER=$APKSIGNER"
+            echo "BIL_APKSIGNER_JAR=$APKSIGNER_JAR"
+            echo "BIL_DER_VERIFIER_CLASSES=$RUNNER_TEMP/bil-apk-der-classes"
+          } >> "$GITHUB_ENV"
+          "$APKSIGNER" version > BIL-apksigner-tool-version.txt
+          sha256sum "$APKSIGNER_JAR" > BIL-apksigner-tool-jar.sha256
+          gh api repos/bilhealth-admin/Body-Intelligence/actions/artifacts/14687623525 > "$RUNNER_TEMP/debug-artifact-metadata.json"
+          python3 - <<'PY_DEBUG_META'
+          import json,pathlib,os
+          meta=json.loads((pathlib.Path(os.environ['RUNNER_TEMP'])/'debug-artifact-metadata.json').read_text())
+          assert meta['id']==14687623525 and meta['expired'] is False
+          assert meta['name']=='bil-android-codeql-apk-a626536de190099969fc8a12e9df90abe4b4ac8d-1'
+          assert meta['digest']=='sha256:9dc970b44a0de725d7fbef590fd823895568ea94496853f9e52894e4fc518bec'
+          assert meta['workflow_run']['id']==44856632284 and meta['workflow_run']['head_sha']=='a626536de190099969fc8a12e9df90abe4b4ac8d'
+          assert meta['workflow_run']['head_branch']=='codex/bil49-android41-native40-fixes-20261120'
+          pathlib.Path('BIL-apksigner-preflight-artifact.json').write_text(json.dumps({'artifact_id':meta['id'],'name':meta['name'],'zip_digest':meta['digest'],'run_id':44856632284,'source_sha':'a626536de190099969fc8a12e9df90abe4b4ac8d','scope':'DEBUG_APK_TOOL_PREFLIGHT_ONLY_NOT_UPLOAD_CERTIFICATE_PROOF'},indent=2)+'\n')
+          PY_DEBUG_META
+          gh api repos/bilhealth-admin/Body-Intelligence/actions/artifacts/14687623525/zip > "$RUNNER_TEMP/bil-s3-debug-apk.zip"
+          echo "9dc970b44a0de725d7fbef590fd823895568ea94496853f9e52894e4fc518bec  $RUNNER_TEMP/bil-s3-debug-apk.zip" | sha256sum --check -
+          python3 - <<'PY_DEBUG_ZIP'
+          import hashlib,os,pathlib,zipfile
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          with zipfile.ZipFile(root/'bil-s3-debug-apk.zip') as archive:
+              candidates=[i for i in archive.infolist() if not i.is_dir() and pathlib.PurePosixPath(i.filename).suffix.lower()=='.apk']
+              assert len(candidates)==1 and candidates[0].filename=='offline-debug-build33.apk'
+              assert candidates[0].file_size==323004668
+              with archive.open(candidates[0]) as source,(root/'bil-s3-debug.apk').open('xb') as target:
+                  import shutil
+                  shutil.copyfileobj(source,target)
+          with (root/'bil-s3-debug.apk').open('rb') as source:
+              actual=hashlib.file_digest(source,'sha256').hexdigest()
+          assert actual=='c18400c7e414560ead01d7c32dfbce3af34212f431d99059d83b8336f14853ea'
+          proof=pathlib.Path('BIL-apksigner-preflight-artifact.json')
+          data=__import__('json').loads(proof.read_text())
+          data.update({'apk_member':'offline-debug-build33.apk','apk_member_bytes':323004668,'apk_sha256':actual,'apk_member_count':1})
+          proof.write_text(__import__('json').dumps(data,indent=2)+'\n')
+          PY_DEBUG_ZIP
+          "$APKSIGNER" verify --verbose --print-certs "$RUNNER_TEMP/bil-s3-debug.apk" > BIL-apksigner-preflight-cli.txt
+          EXPECTED_UPLOAD_CERT_SHA256=DISCOVER_VERIFIED_DEBUG_IDENTITY_ONLY \
+            java -cp "$RUNNER_TEMP/bil-apk-der-classes:$APKSIGNER_JAR" VerifyApkCertificate \
+            "$RUNNER_TEMP/bil-s3-debug.apk" BIL-apksigner-preflight-der.json debug-preflight
+          if EXPECTED_UPLOAD_CERT_SHA256=0000000000000000000000000000000000000000000000000000000000000000 \
+            java -cp "$RUNNER_TEMP/bil-apk-der-classes:$APKSIGNER_JAR" VerifyApkCertificate \
+            "$RUNNER_TEMP/bil-s3-debug.apk" "$RUNNER_TEMP/debug-negative-must-not-exist.json" debug-preflight >/dev/null 2>&1; then
+            echo 'APK_DER_NEGATIVE_IDENTITY_FIXTURE=FAIL' >&2
             exit 1
           fi
-          printf '%s\n' 'SIGNED_AAB_FORBIDDEN_CRYPTO_MARKERS=0' \
-            | tee BIL-android-crypto-scan.txt
+          test ! -e "$RUNNER_TEMP/debug-negative-must-not-exist.json"
+          python3 - <<'PY_DEBUG_RESULT'
+          import json,pathlib,re
+          result=json.loads(pathlib.Path('BIL-apksigner-preflight-der.json').read_text())
+          assert result['status']=='VERIFIED_APK_SIGNATURE_AND_DER_IDENTITY' and result['scope']=='debug-preflight'
+          assert result['apk_signature_verified'] is True and result['current_signer_count']==1
+          text=pathlib.Path('BIL-apksigner-preflight-cli.txt').read_text()
+          result['legacy_signer_number_regex_matches']=len(re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F:]+)$',text,re.M))
+          result['sdk_scoped_cli_records']=len(re.findall(r'^Signer \(minSdkVersion=.*certificate SHA-256 digest:',text,re.M))
+          result['negative_expected_identity_rejected']=True
+          pathlib.Path('BIL-apksigner-preflight-der.json').write_text(json.dumps(result,indent=2)+'\n')
+          PY_DEBUG_RESULT
+          rm -f "$RUNNER_TEMP/bil-s3-debug-apk.zip" "$RUNNER_TEMP/bil-s3-debug.apk"
+          echo 'APK_DER_TOOL_PREFLIGHT=PASS;DEBUG_CERTIFICATE_IS_NOT_RELEASE_IDENTITY_PROOF'
 
-      - name: Derive a signed recording APK from the verified final AAB
-        shell: bash
-        env:
-          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          EXPECTED_UPLOAD_CERT_SHA256: ${{ secrets.ANDROID_UPLOAD_CERTIFICATE_SHA256 }}
-        run: |
-          set -euo pipefail
-          umask 077
-          BUNDLETOOL_JAR="$RUNNER_TEMP/bundletool-all-1.18.3.jar"
-          echo "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  $BUNDLETOOL_JAR" | sha256sum --check -
-          SECRET_DIR="$(mktemp -d "$RUNNER_TEMP/bil-apk-secret.XXXXXX")"
-          trap 'rm -f "$SECRET_DIR/store.pass" "$SECRET_DIR/key.pass"; rmdir "$SECRET_DIR"' EXIT
-          printf '%s' "$STORE_PASSWORD" > "$SECRET_DIR/store.pass"
-          printf '%s' "$KEY_PASSWORD" > "$SECRET_DIR/key.pass"
-          mkdir -p build/app/outputs/recording-apk
-          java -jar "$BUNDLETOOL_JAR" build-apks \
-            --bundle=build/app/outputs/bundle/release/app-release.aab \
-            --output="$RUNNER_TEMP/bil-android33-recording.apks" --mode=universal \
-            --ks=android/app/upload-keystore.jks --ks-key-alias="$KEY_ALIAS" \
-            --ks-pass="file:$SECRET_DIR/store.pass" --key-pass="file:$SECRET_DIR/key.pass"
-          APK=build/app/outputs/recording-apk/BIL-Android33-derived-universal.apk
-          unzip -p "$RUNNER_TEMP/bil-android33-recording.apks" universal.apk > "$APK"
-          APKSIGNER="$(find "${ANDROID_HOME:?}/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)"
-          test -n "$APKSIGNER"
-          "$APKSIGNER" verify --verbose --print-certs "$APK" > BIL-android-recording-apk-signature.txt
-          "${ANDROID_HOME}/cmdline-tools/latest/bin/apkanalyzer" manifest print "$APK" > BIL-android-recording-apk-manifest.xml
-          python3 tool/release/verify_final_artifact_identity.py \
-            --android-manifest BIL-android-recording-apk-manifest.xml \
-            --package com.bilhealth.bodyintelligencelog --version 1.0.0 --build 33 \
-            --output BIL-android-recording-apk-identity.json
-          python3 - <<'PY'
-          import hashlib,json,os,pathlib,re
-          def digest(path):
-              with pathlib.Path(path).open('rb') as stream:
-                  return hashlib.file_digest(stream,'sha256').hexdigest()
-          signature=pathlib.Path('BIL-android-recording-apk-signature.txt').read_text()
-          certificates=re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F:]+)$',signature,re.M)
-          expected=os.environ['EXPECTED_UPLOAD_CERT_SHA256'].replace(':','').lower()
-          assert re.fullmatch('[0-9a-f]{64}',expected) and len(certificates)==1
-          assert certificates[0].replace(':','').lower()==expected
-          aab=digest('build/app/outputs/bundle/release/app-release.aab')
-          assert pathlib.Path('BIL-android-aab.sha256').read_text().split()[0]==aab
-          source=os.environ['GITHUB_SHA']
-          assert source==os.environ['BIL_TESTED_SOURCE_SHA'] and re.fullmatch('[0-9a-f]{40}',source)
-          receipt={'status':'VERIFIED_DERIVED_SIGNED_QA_APK','source_sha':source,'build':33,'package':'com.bilhealth.bodyintelligencelog','aab_sha256':aab,'apk_sha256':digest('build/app/outputs/recording-apk/BIL-Android33-derived-universal.apk'),'certificate_sha256':expected,'installation_source':'not_installed','scope':'Universal APK derived from the verified final AAB and signed with the upload certificate. Not Play-delivered, not proof of Play App Signing, billing or Integrity recognition.','app_recompiled':False,'play_upload_performed':False}
-          pathlib.Path('BIL-android-recording-apk-receipt.json').write_text(json.dumps(receipt,indent=2)+'\n')
-          print('DERIVED_SIGNED_ANDROID33_QA_APK_IDENTITY=PASS;PLAY_DELIVERY=NOT_PROVEN')
-          PY
-
-      - name: Record code and physical-device gate boundary
-        shell: bash
-        env:
-          NATIVE_CRYPTO_OUTCOME: ${{ steps.native_crypto_runtime_gate.outcome }}
-        run: |
-          test "$NATIVE_CRYPTO_OUTCOME" = success
-          NATIVE_CRYPTO_GATE_STATUS='PASS'
-          printf '%s\n' \
-            'CODE_GATE=PASS' \
-            "NATIVE_CRYPTO_GATE=$NATIVE_CRYPTO_GATE_STATUS" \
-            'FACEBOOK_LOGIN_COMPILED_GATE=SUPABASE_BROWSER_OAUTH_SOURCE_PRESENT' \
-            'FACEBOOK_LOGIN_SIGNED_DEVICE_GATE=REQUIRED' \
-            'ADS_COMPILED_GATE=ENABLED_PRODUCTION' \
-            'ADMOB_ANDROID_PRODUCTION_CONFIGURATION_GATE=PASS' \
-            'ADMOB_ANDROID_UMP_AND_NATIVE_CONFIGURATION_GATE=REQUIRED_AND_CONFIGURED' \
-            'MOBILE_INTEGRITY_CLIENT_GATE=ENABLED' \
-            'MOBILE_INTEGRITY_BACKEND_GATE=OWNER_EVIDENCE_PRESENT_NOT_LIVE_VERIFIED' \
-            'PHYSICAL_DEVICE_GATE=REQUIRED' \
-            'PHYSICAL_DEVICE_SCOPE=Google Credential Manager sign-in and Facebook OAuth browser flow with Supabase token exchange,Play Integrity JIT token/request binding/replay denial,Health Connect,Wear OS via Health Connect,fitness BLE,Play billing,AdMob consent and served ad review' \
-            > BIL-android-gate-status.txt
-          printf '%s\n' "NATIVE_CRYPTO_GATE=$NATIVE_CRYPTO_GATE_STATUS" \
-            >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload signed release candidate
+      - name: Preserve public signer-tool preflight evidence before application compilation
+        if: ${{ always() && steps.apk_signer_preflight.outcome != 'skipped' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: bil-android-signed-aab-${{ github.sha }}
-          if-no-files-found: error
+          name: bil-android45-history33-tool-preflight-1b8452c4e757eb69d896649e46447ef95b1e834b-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          if-no-files-found: warn
           retention-days: 14
           path: |
-            build/app/outputs/bundle/release/app-release.aab
-            build/app/outputs/recording-apk/BIL-Android33-derived-universal.apk
-            BIL-android-recording-apk-receipt.json
-            BIL-android-recording-apk-identity.json
-            BIL-android-recording-apk-signature.txt
-            BIL-android-recording-apk-manifest.xml
-            BIL-android-signature.txt
-            BIL-android-aab.sha256
-            BIL-android-aab.size
-            BIL-android-crypto-scan.txt
-            BIL-android-upload-certificate.txt
-            BIL-android-final-artifact-identity.json
-            BIL-android-production-admob-source.txt
-            BIL-android-gate-status.txt
-            BIL-build-number.txt
-            BIL-source-head.txt
-            BIL-android-16k-evidence/
-
-      - name: Remove signing material
-        if: always()
-        shell: bash
-        run: rm -f android/app/upload-keystore.jks android/key.properties
+            BIL-apksigner-preflight-artifact.json
+            BIL-apksigner-preflight-der.json
+            BIL-apksigner-preflight-cli.txt
+            BIL-apksigner-tool-version.txt
+            BIL-apksigner-tool-jar.sha256
