@@ -144,7 +144,7 @@ void main() {
   for (final pair in <(String, String)>[
     (appGradle, 'applicationId = "com.bilhealth.bodyintelligencelog"'),
     (appGradle, 'namespace = "com.bilhealth.bodyintelligencelog"'),
-    (appGradle, 'compileSdk = 36'),
+    (appGradle, 'compileSdk = 37'),
     (appGradle, 'targetSdk = 36'),
     (appGradle, 'minSdk = 26'),
     (appGradle, 'isMinifyEnabled = true'),
@@ -152,7 +152,7 @@ void main() {
     (appGradle, 'proguard-rules.pro'),
     (appGradle, 'abiFilters += listOf("arm64-v8a", "x86_64")'),
     (appGradle, 'excludes += setOf("**/armeabi-v7a/**")'),
-    (settings, 'com.android.application") version "9.0.1"'),
+    (settings, 'com.android.application") version "9.1.1"'),
     (properties, 'android.builtInKotlin=false'),
     (manifest, 'android:allowBackup="false"'),
     (manifest, 'android:usesCleartextTraffic="false"'),

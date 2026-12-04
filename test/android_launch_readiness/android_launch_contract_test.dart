@@ -33,7 +33,7 @@ void main() {
       'android/app/src/main/res/drawable/bil_splash_transparent_icon.xml',
     ).readAsStringSync();
 
-    expect(gradle, contains('compileSdk = 36'));
+    expect(gradle, contains('compileSdk = 37'));
     expect(gradle, contains('targetSdk = 36'));
     expect(
       gradle,
