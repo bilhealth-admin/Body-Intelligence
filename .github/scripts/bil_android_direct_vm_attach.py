@@ -31,7 +31,7 @@ PACKAGE = 'com.bilhealth.bodyintelligencelog'
 REPOSITORY = 'bilhealth-admin/Body-Intelligence'
 WORKFLOW = '.github/workflows/bil_codeql_security_extended.yml'
 SELF = '.github/scripts/bil_android_direct_vm_attach.py'
-PUB_LOCK = '1cea672bdc3392aa1a0aa2e6adeb2e9b9caa9df33a963b4d51b41bbc9565f88a'
+PUB_LOCK = 'd12853e463b77f6644568d0c6502131c36f50276b08fee5cf61d41856384ec88'
 SCOPES = {
     'system-crypto': ('integration_test/system_crypto_bridge_integration_test.dart', None),
     'native-settings': ('integration_test/native_settings_polish_test.dart', 'test_driver/native_settings_capture_driver.dart'),
@@ -162,10 +162,29 @@ def require_source_caller(deadline=None):
          and ((event == 'pull_request' and re.fullmatch(r'refs/pull/[1-9][0-9]*/merge', ref))
               or (event in ('push', 'workflow_dispatch') and re.fullmatch(r'refs/(?:heads|tags)/[^\s]+', ref))),
          'EXACT_EXISTING_CODEQL_NATIVE_CALLER_REQUIRED')
-    remaining = 30 if deadline is None else min(30, deadline - time.monotonic())
-    need(remaining > 0, 'ORIGINAL_CALLER_DEADLINE_EXPIRED')
-    head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True, timeout=remaining).strip()
-    need(re.fullmatch(r'[a-f0-9]{40}', head) and head == os.environ.get('GITHUB_SHA'), 'EXACT_CURRENT_SOURCE_HEAD_REQUIRED')
+    def git_read(*args):
+        remaining = 30 if deadline is None else min(30, deadline - time.monotonic())
+        need(remaining > 0, 'ORIGINAL_CALLER_DEADLINE_EXPIRED')
+        return subprocess.check_output(['git', *args], text=True, timeout=remaining).strip()
+
+    head = git_read('rev-parse', 'HEAD')
+    controller = os.environ.get('GITHUB_SHA', '')
+    need(all(re.fullmatch(r'[a-f0-9]{40}', value) for value in (head, controller)),
+         'EXACT_CURRENT_SOURCE_HEAD_REQUIRED')
+    if head == controller:
+        return head
+    # A manual QA workflow may use its immutable one-file child as the event
+    # commit. Check the actual Git object instead of trusting a source override.
+    need(event == 'workflow_dispatch' and os.environ.get('GITHUB_WORKFLOW_SHA') == controller,
+         'EXACT_MANUAL_CONTROLLER_EVENT_REQUIRED')
+    controller_tree = git_read('rev-parse', controller + '^{tree}')
+    parents = raw_commit_parents(git_read('cat-file', '-p', controller), controller_tree)
+    need(parents == [head], 'EXACT_CONTROLLER_SOLE_SOURCE_PARENT_REQUIRED')
+    delta = git_read('diff-tree', '--no-commit-id', '--no-renames', '--no-abbrev',
+                     '--raw', '-r', head, controller)
+    need(re.fullmatch(r':100644 100644 [a-f0-9]{40} [a-f0-9]{40} M\t'
+                      + re.escape(WORKFLOW), delta), 'EXACT_CONTROLLER_ONLY_WORKFLOW_DELTA_REQUIRED')
+    return head
 
 
 def raw_commit_parents(raw, tree):
@@ -342,7 +361,7 @@ def barrier_preflight(args):
             raise RuntimeError('PREFLIGHT_OWNED_CLEANUP_FAILED')
 
 
-def worker(args):
+def worker(args, source_head):
     root = Path.cwd().resolve()
     output = Path(args.output).resolve()
     output.relative_to(root / 'artifacts/qa/text18/android-api33')
@@ -427,7 +446,7 @@ def worker(args):
         tree = subprocess.check_output(['git', 'rev-parse', 'HEAD^{tree}'], text=True).strip()
         raw_commit = subprocess.check_output(['git', 'cat-file', '-p', 'HEAD'], text=True, timeout=remaining(30))
         parents = raw_commit_parents(raw_commit, tree)
-        need(head == os.environ['GITHUB_SHA'] and hashlib.sha256((root / 'pubspec.lock').read_bytes()).hexdigest() == PUB_LOCK, 'EXACT_SOURCE_AND_PUB_LOCK_REQUIRED')
+        need(head == source_head and hashlib.sha256((root / 'pubspec.lock').read_bytes()).hexdigest() == PUB_LOCK, 'EXACT_SOURCE_AND_PUB_LOCK_REQUIRED')
         receipt.update(source_head=head, source_tree=tree, source_parents=parents,
                        source_event=os.environ['GITHUB_EVENT_NAME'], source_ref=os.environ['GITHUB_REF'],
                        source_workflow=WORKFLOW, source_job='android-native-only')
@@ -579,7 +598,7 @@ def main():
     if args.worker:
         need(args.deadline is not None and math.isfinite(args.deadline)
              and args.deadline <= started + 1800, 'ORIGINAL_BOOTSTRAP_DEADLINE_REQUIRED')
-    require_source_caller(args.deadline if args.worker else started + (30 if args.redact_logcat or args.barrier_preflight else 1800))
+    source_head = require_source_caller(args.deadline if args.worker else started + (30 if args.redact_logcat or args.barrier_preflight else 1800))
     if args.barrier_preflight:
         need(not args.redact_logcat and not args.worker and args.scope is None and args.output is None
              and args.log is None and args.receipt is not None and args.deadline is None, 'EXACT_PREFLIGHT_ARGUMENTS_REQUIRED')
@@ -597,7 +616,7 @@ def main():
         def interrupt(signum, frame):
             raise InterruptedError('SUPERVISOR_INTERRUPTED')
         signal.signal(signal.SIGTERM, interrupt)
-        return worker(args)
+        return worker(args, source_head)
     command = [sys.executable, str(Path(__file__).resolve()), '--worker', '--scope', args.scope,
                '--device', args.device, '--output', args.output, '--log', args.log, '--receipt', args.receipt,
                '--deadline', str(started + 1800)]
