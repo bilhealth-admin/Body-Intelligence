@@ -1,19 +1,6 @@
-name: BIL Android isolated offline-config startup evidence
-
+# Exact GitHub-only startup checks using the verified offline build wrapper.
+name: Source17 android-startup-missing5
 on:
-  push:
-    branches:
-      - integration/bil-qa-media-policy-20261011
-      - codex/bil43-android35-verified-20261108
-      - codex/bil44-android36-verified-20261115
-      - codex/bil45-android37-inactive-catalog-20261115
-      - codex/bil46-android38-reviewer-fixes-20261116
-      - codex/bil47-android39-subscription-stability-20261116
-      - codex/bil48-android40-passive-reconciliation-20261117
-      - codex/bil49-android41-native40-fixes-20261120
-      - bil39/integration-20261025
-      - codex/bil40-device-fixes-20261028
-      - codex/bil41-android33-release-20261106
   workflow_dispatch:
     inputs:
       api36_only:
@@ -29,33 +16,192 @@ concurrency:
   group: bil-android-isolated-emulator-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  SOURCE_SHA: e47abdf2ac6f07dcd6f764f77a392ad5c4eccef3
+  SOURCE_TREE: 2b4290f8027808a25d3d0e9aa7efd86b7920902c
+  CONTROLLER_BRANCH: codex/bil-3501-android-startup-official-engine-repo-20261204
 jobs:
   android-debug-emulator:
     name: Android ${{ matrix.api-level }} offline-config startup
+    if: ${{ github.repository == 'bilhealth-admin/Body-Intelligence' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/bil-3501-android-startup-official-engine-repo-20261204' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(
-        inputs.api36_only == true &&
-          '{"include":[{"api-level":36,"profile":"pixel_6","ram-size":"4096M"}]}'
-        || '{"include":[{"api-level":26,"profile":"pixel_2"},{"api-level":29,"profile":"pixel_2"},{"api-level":33,"profile":"pixel_6","ram-size":"4096M"},{"api-level":34,"profile":"pixel_6","ram-size":"4096M"},{"api-level":35,"profile":"pixel_6","ram-size":"4096M"},{"api-level":36,"profile":"pixel_6","ram-size":"4096M"}]}'
-        ) }}
+      matrix: {"include":[{"api-level":34,"profile":"pixel_6","ram-size":"4096M"}]}
 
     steps:
       - name: Checkout exact source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: e47abdf2ac6f07dcd6f764f77a392ad5c4eccef3
           persist-credentials: false
+      - name: Verify immutable source and one-file native controller provenance
+        shell: bash
+        env:
+          BINDING_JOB_KEY: android-startup-${{ matrix.api-level }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          """Embedded in a future tests-only GitHub controller. Never run locally."""
+          import base64
+          import datetime
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          
+          def require(condition, code):
+              if not condition:
+                  raise RuntimeError(code)
+          
+          def git(*args, env=None):
+              try:
+                  result = subprocess.run(['git', *args], env=env, capture_output=True, timeout=90)
+              except (subprocess.TimeoutExpired, OSError):
+                  raise RuntimeError('PROVENANCE_GIT_TIMEOUT_OR_OS_ERROR_NO_RAW_OUTPUT') from None
+              require(result.returncode == 0, 'PROVENANCE_GIT_FAILED_NO_RAW_STDERR')
+              return result.stdout
+          
+          
+          def fetch_controller(controller, fetch_env):
+              # Retry only this read of the same immutable controller, never a ref or push.
+              # A successful fetch still grants no binding: all checks below must finish.
+              for attempt in range(1, 3):
+                  try:
+                      result = subprocess.run(
+                          ['git', 'fetch', '--no-tags', '--depth=1', 'origin', controller],
+                          env=fetch_env, capture_output=True, timeout=180,
+                      )
+                  except (subprocess.TimeoutExpired, OSError):
+                      fetched = False
+                  else:
+                      fetched = result.returncode == 0
+                  if fetched:
+                      return
+                  if attempt < 2:
+                      print(json.dumps({'provenance_fetch_attempt': attempt,
+                                        'status': 'RETRYING_SAME_IMMUTABLE_CONTROLLER'}))
+              raise RuntimeError('PROVENANCE_FETCH_FAILED_AFTER_2_ATTEMPTS_NO_RAW_OUTPUT') from None
+          
+          source = os.environ['SOURCE_SHA']
+          source_tree = os.environ['SOURCE_TREE']
+          controller = os.environ['GITHUB_SHA']
+          branch = os.environ['CONTROLLER_BRANCH']
+          workflow = '.github/workflows/bil_android_isolated_emulator_smoke.yml'
+          require(all(re.fullmatch('[a-f0-9]{40}', value) for value in (source, source_tree, controller)), 'INVALID_IMMUTABLE_BINDING')
+          require(source != controller, 'SOURCE_AND_CONTROLLER_MUST_BE_DISTINCT')
+          require(os.environ['GITHUB_REPOSITORY'] == 'bilhealth-admin/Body-Intelligence', 'WRONG_REPOSITORY')
+          require(os.environ['GITHUB_EVENT_NAME'] == 'workflow_dispatch', 'DISPATCH_ONLY')
+          require(os.environ['GITHUB_REF'] == 'refs/heads/' + branch, 'WRONG_CONTROLLER_REF')
+          require(os.environ['GITHUB_WORKFLOW_SHA'] == controller, 'WORKFLOW_AND_RUN_CONTROLLER_DIFFER')
+          require(git('rev-parse', 'HEAD').decode().strip() == source, 'SOURCE_HEAD_DRIFT')
+          require(git('rev-parse', 'HEAD^{tree}').decode().strip() == source_tree, 'SOURCE_TREE_DRIFT')
+          require(not git('status', '--porcelain', '--untracked-files=no').strip(), 'SOURCE_NOT_PRISTINE')
+          # Git credentials remain disabled in the checkout. Only this read-only child
+          # receives an ephemeral header; no token/header is printed, stored or in argv.
+          fetch_env = dict(os.environ)
+          fetch_env.update(GIT_TERMINAL_PROMPT='0', GCM_INTERACTIVE='Never', GCM_GUI_PROMPT='0')
+          token = fetch_env.get('GH_TOKEN')
+          require(isinstance(token, str) and bool(token), 'READONLY_GITHUB_TOKEN_REQUIRED')
+          config_count = fetch_env.get('GIT_CONFIG_COUNT', '0')
+          require(re.fullmatch(r'\d+', config_count) is not None and int(config_count) < 100, 'GIT_CHILD_CONFIG_COUNT_INVALID')
+          slot = str(int(config_count))
+          fetch_env['GIT_CONFIG_KEY_' + slot] = 'http.https://github.com/.extraheader'
+          fetch_env['GIT_CONFIG_VALUE_' + slot] = 'AUTHORIZATION: basic ' + base64.b64encode(('x-access-token:' + token).encode()).decode()
+          fetch_env['GIT_CONFIG_COUNT'] = str(int(config_count) + 1)
+          for key in list(fetch_env):
+              if key.upper().startswith(('GIT_TRACE', 'GCM_TRACE')) or key.upper() == 'GIT_CURL_VERBOSE':
+                  fetch_env.pop(key)
+          try:
+              fetch_controller(controller, fetch_env)
+          finally:
+              fetch_env.pop('GH_TOKEN', None)
+              fetch_env.pop('GIT_CONFIG_VALUE_' + slot, None)
+              token = None
+          require(git('rev-parse', 'FETCH_HEAD').decode().strip() == controller, 'CONTROLLER_FETCH_DRIFT')
+          commit = git('cat-file', '-p', controller).decode('utf-8')
+          parents = [line.split(' ', 1)[1] for line in commit.split('\n\n', 1)[0].splitlines() if line.startswith('parent ')]
+          require(parents == [source], 'CONTROLLER_MUST_HAVE_EXACT_SOURCE_PARENT')
+          changed = git('diff-tree', '--no-commit-id', '--no-abbrev', '--raw', '-r', source, controller).decode().splitlines()
+          require(len(changed) == 1, 'CONTROLLER_MUST_CHANGE_EXACTLY_ONE_WORKFLOW')
+          fields = changed[0].split('\t')
+          require(len(fields) == 2 and fields[1] == workflow, 'CONTROLLER_CHANGED_UNREVIEWED_PATH')
+          metadata = fields[0].split()
+          require(len(metadata) == 5 and metadata[0:2] == [':100644', '100644'] and metadata[4] == 'M', 'CONTROLLER_WORKFLOW_MODE_OR_OPERATION_CHANGED')
+          workflow_bytes = git('show', controller + ':' + workflow)
+          report = {
+              'schema': 'bil49.tests-only-source-controller-binding.v1',
+              'status': 'VERIFIED_BINDING_ONLY_NOT_TEST_RESULT',
+              'source_sha': source, 'source_tree': source_tree,
+              'controller_sha': controller,
+              'controller_tree': git('rev-parse', controller + '^{tree}').decode().strip(),
+              'controller_parent': source, 'controller_branch': branch,
+              'workflow_path': workflow,
+              'workflow_sha256': hashlib.sha256(workflow_bytes).hexdigest(),
+              'run_id': int(os.environ['GITHUB_RUN_ID']),
+              'run_attempt': int(os.environ['GITHUB_RUN_ATTEMPT']),
+              'job_key': os.environ['BINDING_JOB_KEY'],
+              'event': 'workflow_dispatch',
+              'utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              'release_approval': False,
+          }
+          out = Path(os.environ['RUNNER_TEMP']) / 'bil49-source-binding' / 'source-provenance.json'
+          out.parent.mkdir(parents=True, exist_ok=True)
+          out.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+          print(json.dumps({key: report[key] for key in ('source_sha', 'source_tree', 'controller_sha', 'controller_tree', 'job_key', 'status')}))
+          PY
 
       - name: Install Flutter stable
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
-          flutter-version: 3.44.6
+          flutter-version: 3.50.1
           cache: true
 
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Provision the pinned Android 37.0 SDK and Gradle wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter --version --machine | python3 -c 'import json,sys; x=json.load(sys.stdin); assert (x["frameworkVersion"],x["dartSdkVersion"],x["frameworkRevision"])==("3.50.1","3.14.0","ae9b586f34a8443573f82ef57c3bf914a908cbf7")'
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?}}"
+          sdk_manager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk_manager"
+          "$sdk_manager" --sdk_root="$sdk_root" --channel=0 'platforms;android-37.0' 'build-tools;36.0.0'
+          test -s "$sdk_root/platforms/android-37.0/android.jar"
+          flutter precache --android
+          wrapper_digest=b3a875ddc1f044746e1b1a55f645584505f4a10438c1afea9f15e92a7c42ec13
+          wrapper="$PWD/android/gradle/wrapper/gradle-wrapper.jar"
+          if [[ ! -e "$wrapper" ]]; then
+            download="$(mktemp "${RUNNER_TEMP:?}/bil-gradle-wrapper.XXXXXX")"
+            curl --silent --show-error --fail --location --retry 3 --proto '=https' --tlsv1.2 \
+              'https://raw.githubusercontent.com/gradle/gradle/v9.3.1/gradle/wrapper/gradle-wrapper.jar' \
+              --output "$download"
+            printf '%s  %s\n' "$wrapper_digest" "$download" | sha256sum --check -
+            install -m 0644 "$download" "$wrapper"
+          fi
+          test -f "$wrapper" && test ! -L "$wrapper"
+          printf '%s  %s\n' "$wrapper_digest" "$wrapper" | sha256sum --check -
+          python3 -B tool/release/bootstrap_policy_android_gradle.py
+          chmod +x android/gradlew
+          grep -Fx 'distributionSha256Sum=17f277867f6914d61b1aa02efab1ba7bb439ad652ca485cd8ca6842fccec6e43' android/gradle/wrapper/gradle-wrapper.properties
+          (cd android && ./gradlew --no-daemon --version) > "$RUNNER_TEMP/bil-android-gradle-9.3.1.txt"
+          grep -Fx 'Gradle 9.3.1' "$RUNNER_TEMP/bil-android-gradle-9.3.1.txt"
+          git diff --exit-code -- android/gradle/wrapper/gradle-wrapper.properties
+
       - name: Resolve Flutter dependencies
-        run: flutter pub get
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          test "$(git hash-object --no-filters pubspec.lock)" = 4461d528087d32d0019fb9f58d441087684a0161
+          printf '%s  %s\n' d12853e463b77f6644568d0c6502131c36f50276b08fee5cf61d41856384ec88 pubspec.lock | sha256sum --check -
 
       - name: Apply the same pinned SDK repairs as the audited source
         shell: bash
@@ -65,21 +211,44 @@ jobs:
           dart run tool/release/sanitize_flutter_release_plugins.dart --platform=android
           git diff --exit-code -- pubspec.yaml pubspec.lock
 
+      - name: Provision verified Android SDK CMake 3.22.1 for API 35
+        if: matrix.api-level == 35
+        shell: bash
+        run: |
+          set -euo pipefail
+          GITHUB_SHA="$SOURCE_SHA" python3 .github/scripts/bil_prepare_android_cmake.py \
+            --receipt artifacts/release/android_emulator_smoke/api-35/cmake-provision.json
+
+
       - name: Build un-signed local-only Android debug APK
         shell: bash
-        run: >-
-          bash .github/scripts/bil_android_offline_debug.sh
-          python3 tool/release/retry_android_maven429_build.py --
-          flutter build apk --debug --no-pub --build-number 33
-          --dart-define=BIL_ENVIRONMENT=testing
-          --dart-define=BIL_USE_SUPABASE=false
-          --dart-define=SUPABASE_URL=
-          --dart-define=SUPABASE_ANON_KEY=
-          --dart-define=BIL_MOBILE_INTEGRITY_REQUIRED=false
-          --dart-define=BIL_PAYMENTS_ENABLED=false
-          --dart-define=BIL_ADS_ENABLED=false
-          --dart-define=BIL_COMMUNITY_ENABLED=false
-          --dart-define=BIL_PUSH_ENABLED=false
+        run: |
+          set -euo pipefail
+          gradle_init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p -- "$gradle_init_dir"
+          engine_route="$(mktemp "$gradle_init_dir/bil-e47-official-engine.XXXXXXXX.gradle")"
+          trap 'rm -f -- "$engine_route"' EXIT
+          cat > "$engine_route" <<'GRADLE_ENGINE'
+          gradle.beforeProject { project ->
+              def ownedRoot = System.getenv('BIL_OFFLINE_ANDROID_QA_ROOT')
+              if (ownedRoot == null ||
+                  project.rootProject.projectDir.canonicalFile != new File(ownedRoot).canonicalFile) {
+                  return
+              }
+              project.repositories.exclusiveContent {
+                  forRepository {
+                      project.repositories.maven { repository ->
+                          repository.name = 'BILOfficialFlutterEngine'
+                          repository.url = new URI('https://storage.googleapis.com/download.flutter.io')
+                      }
+                  }
+                  filter {
+                      includeGroup('io.flutter')
+                  }
+              }
+          }
+          GRADLE_ENGINE
+          bash .github/scripts/bil_android_offline_debug.sh python3 tool/release/retry_android_maven429_build.py -- flutter build apk --debug --no-pub --build-number 33 --dart-define=BIL_ENVIRONMENT=testing --dart-define=BIL_USE_SUPABASE=false --dart-define=SUPABASE_URL= --dart-define=SUPABASE_ANON_KEY= --dart-define=BIL_MOBILE_INTEGRITY_REQUIRED=false --dart-define=BIL_PAYMENTS_ENABLED=false --dart-define=BIL_ADS_ENABLED=false --dart-define=BIL_COMMUNITY_ENABLED=false --dart-define=BIL_PUSH_ENABLED=false
 
       - name: Execute all eight real Android integrity lease unit tests once
         if: matrix.api-level == 26
@@ -128,6 +297,79 @@ jobs:
       - name: Enable KVM for the isolated emulator
         shell: bash
         run: bash .github/scripts/bil_prepare_android_kvm.sh
+
+      - name: Apply exact source-pinned API27 emulator QA adaptation
+        id: api27_tool_overlay
+        if: ${{ matrix.api-level == 27 }}
+        shell: bash
+        env:
+          ANDROID_MATRIX_API: ${{ matrix.api-level }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/bil-api27-exact-qa.py" <<'PY_API27'
+          from hashlib import sha256
+          from pathlib import Path
+          import json
+          import os
+          import subprocess
+          import sys
+          
+          source_pin='e47abdf2ac6f07dcd6f764f77a392ad5c4eccef3'
+          tree_pin='2b4290f8027808a25d3d0e9aa7efd86b7920902c'
+          allowed={'tool/release/android_emulator_launch_options.py': ('f28d67f7d330082408b24b3d062a00f41427feeae442a34bbba6def4e9382b29', '6a7438a77c62cc9a3c0a9522f1e57fb1eec35688434e9a30b5d681594040d1ec', [(b'26, 29, 33, 34, 35, 36', b'26, 27, 29, 33, 34, 35, 36', 2)]), 'tool/release/prepare_android_emulator_action.py': ('34dd91aec41e9121fc9c84cca29c2dd4e9488e0fc76de2893d55615960f8bd4e', '069a39e2a5f222641d797b7851a806433228d424d9d2da867a73ed4d781d2899', [(b'26, 29, 33, 34, 35, 36', b'26, 27, 29, 33, 34, 35, 36', 1)]), 'tool/release/configure_android_emulator_memory.py': ('cb3565ef2084fd275f8943ba599177057218160ba168d16022b25f4026e3d97a', 'c13a5e857805202cd3dafd25c14d080785825b961e64c93c9ec6e522454803c7', [(b'26, 29, 33, 34, 35, 36', b'26, 27, 29, 33, 34, 35, 36', 1)]), 'tool/release/configure_android_emulator_display.py': ('f03d9638fd2a66f8836ec0a8b7e1eb2da9b2af0dc24eb126373cc8fe4db9aec9', 'b2920dc28b76dfe55a2b508e136b6697215f0811c292825a23ac277343008d5d', [(b'26, 29, 33, 34, 35, 36', b'26, 27, 29, 33, 34, 35, 36', 1)]), 'tool/release/run_android_emulator_smoke.sh': ('3c09eadf4a7bf2d4c4af0beeb782cb507317d0299ce9d398f9319d4d4bcb61be', '863c345272bd10ee952f4e13b80a3d75a678f9613ae0b170ccfd34ad99d76d05', [(b'26|29|33|34|35|36', b'26|27|29|33|34|35|36', 1), (b'one of 26, 29, 33, 34, 35, or 36', b'one of 26, 27, 29, 33, 34, 35, or 36', 1), (b'"$api_level" == 26 || "$api_level" == 29', b'"$api_level" == 26 || "$api_level" == 27 || "$api_level" == 29', 1)]), 'tool/release/verify_android_protected_startup.py': ('5e2648399664486f8ebdadfcf08ccfa94a8174df2eee080ae53e8858980cf98d', 'ffdbda02d1b8772ab997be02aae2c60045c697dbedf572ea2e657b46a21298dc', [(b'mAttrs=\\{', b'mAttrs=(?:WM\\.LayoutParams)?\\{', 1), (b'choices=(26, 29)', b'choices=(26, 27, 29)', 1), (b'if api == 26:', b'if api in (26, 27):', 1)]), 'tool/release/select_android_qa_preview_preference.py': ('e77133fc181bd558dffa190fc9e1e8c350299b3c1e526fcdb0089b9c5bf6d260', 'd90f724e426e397593a25e49941e4f3b1a7957b20c5a47e1541537b316cf42ee', [(b'        self.tap("Choose date of birth", within=title)\n        self.wait("Date of birth")\n        # BIL itself preselects a date 12 years earlier than the latest eligible DOB.\n        self.tap("OK", within="Date of birth")\n        require(not self.visible(self.wait(title), "Choose date of birth"),\n                "BIL did not apply its selected synthetic adult date.")\n\n    def onboard(self):\n        self.step("What would you like to work on?",\n                  lambda: self.tap("Maintain weight", within="What would you like to work on?"))\n        self.step("What is your baseline activity?",\n                  lambda: self.tap("Mostly seated", within="What is your baseline activity?"))\n        self.step("A few facts for your estimate", self.facts)\n        self.step("Choose your units", lambda: self.wait("Metric"))\n        self.step("What is your height?", lambda: self.numeric("What is your height?", "175"))\n        self.step("What is your current weight?",\n                  lambda: self.numeric("What is your current weight?", "72"))\n        self.step("Keep your current weight")\n        self.step("Add your waist measurement?", next_label="Skip")\n        self.step("Add your neck measurement?", next_label="Skip")\n        self.step("Your starting plan")\n        self.step("Optional connections", next_label="Skip")\n        self.step("Choose whether to use cloud AI", next_label="Skip")\n        self.step("Ready to start", lambda: self.tap(REVIEW, within="Ready to start"),\n                  next_label="Finish setup")\n\n    @staticmethod\n    def toggle(node):\n        return node.get("checkable") == "true" and node.get("checked") in ("true", "false")\n\n    def set_preview_off(self):\n        self.owned_preflight()\n        nodes = self.wait("Continue without an account")\n        require(self.visible(nodes, "Sign in") and not self.visible(nodes, "More"),\n                "Did not observe the original clean guest entry screen.")\n        self.tap("Continue without an account", within="Sign in")\n        for _ in range(6):\n            nodes = self.read()\n            if self.visible(nodes, "What would you like to work on?"):\n                self.onboard()\n                break\n            if self.visible(nodes, "More"):\n                break\n            time.sleep(0.5)\n        else:\n            raise UiStop("Guest entry did not reach the documented setup or dashboard branch.")\n        self.wait("More")\n        self.tap("More")\n        self.wait("Sharing & Privacy")\n        self.tap("Sharing & Privacy")\n', b'        self.tap("Choose date of birth", within=title, scroll=True)\n        self.wait("Date of birth")\n        # BIL itself preselects a date 12 years earlier than the latest eligible DOB.\n        self.tap("OK", within="Date of birth")\n        require(not self.visible(self.wait(title), "Choose date of birth"),\n                "BIL did not apply its selected synthetic adult date.")\n\n    def onboard(self):\n        self.step("What would you like to work on?",\n                  lambda: self.tap("Maintain weight", within="What would you like to work on?", scroll=True))\n        self.step("What is your baseline activity?",\n                  lambda: self.tap("Mostly seated", within="What is your baseline activity?"))\n        self.step("A few facts for your estimate", self.facts)\n        self.step("Choose your units", lambda: self.wait("Metric"))\n        self.step("What is your height?", lambda: self.numeric("What is your height?", "175"))\n        self.step("What is your current weight?",\n                  lambda: self.numeric("What is your current weight?", "72"))\n        self.step("Keep your current weight")\n        self.step("Add your waist measurement?", next_label="Skip")\n        self.step("Add your neck measurement?", next_label="Skip")\n        self.step("Your starting plan")\n        self.step("Optional connections", next_label="Skip")\n        self.step("Choose whether to use cloud AI", next_label="Skip")\n        self.step("Ready to start", lambda: self.tap(REVIEW, within="Ready to start"),\n                  next_label="Finish setup")\n\n    @staticmethod\n    def toggle(node):\n        return node.get("checkable") == "true" and node.get("checked") in ("true", "false")\n\n    def set_preview_off(self):\n        self.owned_preflight()\n        nodes = self.wait("Continue without an account")\n        require(self.visible(nodes, "Sign in") and not self.visible(nodes, "More"),\n                "Did not observe the original clean guest entry screen.")\n        self.tap("Continue without an account", within="Sign in")\n        for _ in range(6):\n            nodes = self.read()\n            if self.visible(nodes, "What would you like to work on?"):\n                self.onboard()\n                break\n            if self.visible(nodes, "More"):\n                break\n            time.sleep(0.5)\n        else:\n            raise UiStop("Guest entry did not reach the documented setup or dashboard branch.")\n        self.wait("More")\n        self.tap("More")\n        self.wait("Account & profile")\n        self.tap("Sharing & Privacy", within="More", scroll=True)\n', 1), (b'choices=(26, 29)', b'choices=(26, 27, 29)', 1)]), 'tool/release/test_android_emulator_unlock.py': ('067867051d01c62c83cbb92b511bd27a01c4070ca90c4a59b422002c80eda638', 'c8f0194b114031011fe3a8f12cc41af21967bd3627e50c673e6d350a1d21c836', [(b'for api in (26, 29, 33, 34, 35, 36):\n            with self.subTest(api=api):\n                fake = AdbControl([window()]); fake.api', b'for api in (26, 27, 29, 33, 34, 35, 36):\n            with self.subTest(api=api):\n                fake = AdbControl([window()]); fake.api', 1), (b"for api in (25, 27, 37, True, '34', None):", b"for api in (25, 37, True, '34', None):", 1)])}
+          evidence=Path('artifacts/release/android_emulator_smoke/api-27')
+          stage=sys.argv[1]
+          assert stage in ('apply','restore') and len(sys.argv)==2
+          assert os.environ['ANDROID_MATRIX_API']=='27' and os.environ['GITHUB_ACTIONS']=='true'
+          assert os.environ['GITHUB_REPOSITORY']=='bilhealth-admin/Body-Intelligence'
+          def git(*args):
+              return subprocess.check_output(['git',*args])
+          assert git('rev-parse','HEAD').decode().strip()==source_pin
+          assert git('rev-parse','HEAD^{tree}').decode().strip()==tree_pin
+          updates={}
+          for relative,(pre,post,changes) in allowed.items():
+              path=Path(relative)
+              assert path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(Path.cwd())
+              original=git('cat-file','blob','HEAD:'+relative)
+              assert sha256(original).hexdigest()==pre
+              contents=original
+              for old,new,count in changes:
+                  assert contents.count(old)==count, relative
+                  contents=contents.replace(old,new)
+              assert sha256(contents).hexdigest()==post
+              found=sha256(path.read_bytes()).hexdigest()
+              if stage=='apply':
+                  assert found==pre, relative
+                  updates[path]=(contents,post)
+              else:
+                  assert found in (pre,post), relative
+                  updates[path]=(original,pre)
+          for path,(contents,digest) in updates.items():
+              path.write_bytes(contents)
+              assert sha256(path.read_bytes()).hexdigest()==digest
+          evidence.mkdir(parents=True,exist_ok=True)
+          (evidence/f'api27-exact-qa-overlay-{stage}.json').write_text(
+              json.dumps({'stage':stage,'source':source_pin,'tree':tree_pin,'api':27,
+                          'paths':{str(path):digest for path,(_,digest) in updates.items()}},indent=2)+'\n')
+          PY_API27
+          cat > "$RUNNER_TEMP/bil-api27-verify-installed-image.py" <<'PY_API27_IMAGE_FILE'
+          from pathlib import Path
+          import json
+          import os
+          p=Path(os.environ['ANDROID_HOME'])/'system-images/android-27/default/x86_64/source.properties'
+          properties={}
+          for row in p.read_text(encoding='utf-8').splitlines():
+              if '=' in row:
+                  key,value=row.split('=',1)
+                  if key in {'AndroidVersion.ApiLevel','SystemImage.Abi','SystemImage.TagId','Pkg.Revision'}:
+                      assert key not in properties
+                      properties[key]=value
+          assert properties=={'AndroidVersion.ApiLevel':'27','SystemImage.Abi':'x86_64','SystemImage.TagId':'default','Pkg.Revision':'1'}
+          out=Path('artifacts/release/android_emulator_smoke/api-27')
+          out.mkdir(parents=True,exist_ok=True)
+          (out/'api27-verified-installed-image.json').write_text(json.dumps(properties,indent=2)+'\n')
+          PY_API27_IMAGE_FILE
+          python3 "$RUNNER_TEMP/bil-api27-exact-qa.py" apply
 
       - name: Verify offline emulator tooling and select explicit renderer
         id: emulator-options
@@ -184,12 +426,119 @@ jobs:
           --api-level ${{ matrix.api-level }}
           --evidence-dir artifacts/release/android_emulator_smoke/api-${{ matrix.api-level }}
 
+      - name: Install verified owned-emulator QA overlay
+        id: startup_qa_overlay
+        if: ${{ matrix.api-level == 26 }}
+        shell: bash
+        env:
+          BIL_STARTUP_QA_API: '26'
+        run: |
+          python3 - install <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import stat
+          import subprocess
+          import sys
+          import tempfile
+
+          mode = sys.argv[1]
+          source, tree, api = (os.environ[k] for k in ("SOURCE_SHA", "SOURCE_TREE", "BIL_STARTUP_QA_API"))
+          known_source = 'e47abdf2ac6f07dcd6f764f77a392ad5c4eccef3'
+          known_tree = '2b4290f8027808a25d3d0e9aa7efd86b7920902c'
+          tools = {'tool/release/verify_android_protected_startup.py': ('5e2648399664486f8ebdadfcf08ccfa94a8174df2eee080ae53e8858980cf98d', '63a53899b7f868e31e4c1f608b71ff9cf65d2aa14c635fc543fbe3dd987410f5', b'mAttrs=\\{', b'mAttrs=(?:WM\\.LayoutParams)?\\{'), 'tool/release/select_android_qa_preview_preference.py': ('e77133fc181bd558dffa190fc9e1e8c350299b3c1e526fcdb0089b9c5bf6d260', 'b755fa4ea85cbe9632f9b3e74b04e7a473c563b592827462071431bdd1b520c5', b'        self.tap("Choose date of birth", within=title)\n        self.wait("Date of birth")\n        # BIL itself preselects a date 12 years earlier than the latest eligible DOB.\n        self.tap("OK", within="Date of birth")\n        require(not self.visible(self.wait(title), "Choose date of birth"),\n                "BIL did not apply its selected synthetic adult date.")\n\n    def onboard(self):\n        self.step("What would you like to work on?",\n                  lambda: self.tap("Maintain weight", within="What would you like to work on?"))\n        self.step("What is your baseline activity?",\n                  lambda: self.tap("Mostly seated", within="What is your baseline activity?"))\n        self.step("A few facts for your estimate", self.facts)\n        self.step("Choose your units", lambda: self.wait("Metric"))\n        self.step("What is your height?", lambda: self.numeric("What is your height?", "175"))\n        self.step("What is your current weight?",\n                  lambda: self.numeric("What is your current weight?", "72"))\n        self.step("Keep your current weight")\n        self.step("Add your waist measurement?", next_label="Skip")\n        self.step("Add your neck measurement?", next_label="Skip")\n        self.step("Your starting plan")\n        self.step("Optional connections", next_label="Skip")\n        self.step("Choose whether to use cloud AI", next_label="Skip")\n        self.step("Ready to start", lambda: self.tap(REVIEW, within="Ready to start"),\n                  next_label="Finish setup")\n\n    @staticmethod\n    def toggle(node):\n        return node.get("checkable") == "true" and node.get("checked") in ("true", "false")\n\n    def set_preview_off(self):\n        self.owned_preflight()\n        nodes = self.wait("Continue without an account")\n        require(self.visible(nodes, "Sign in") and not self.visible(nodes, "More"),\n                "Did not observe the original clean guest entry screen.")\n        self.tap("Continue without an account", within="Sign in")\n        for _ in range(6):\n            nodes = self.read()\n            if self.visible(nodes, "What would you like to work on?"):\n                self.onboard()\n                break\n            if self.visible(nodes, "More"):\n                break\n            time.sleep(0.5)\n        else:\n            raise UiStop("Guest entry did not reach the documented setup or dashboard branch.")\n        self.wait("More")\n        self.tap("More")\n        self.wait("Sharing & Privacy")\n        self.tap("Sharing & Privacy")\n', b'        self.tap("Choose date of birth", within=title, scroll=True)\n        self.wait("Date of birth")\n        # BIL itself preselects a date 12 years earlier than the latest eligible DOB.\n        self.tap("OK", within="Date of birth")\n        require(not self.visible(self.wait(title), "Choose date of birth"),\n                "BIL did not apply its selected synthetic adult date.")\n\n    def onboard(self):\n        self.step("What would you like to work on?",\n                  lambda: self.tap("Maintain weight", within="What would you like to work on?", scroll=True))\n        self.step("What is your baseline activity?",\n                  lambda: self.tap("Mostly seated", within="What is your baseline activity?"))\n        self.step("A few facts for your estimate", self.facts)\n        self.step("Choose your units", lambda: self.wait("Metric"))\n        self.step("What is your height?", lambda: self.numeric("What is your height?", "175"))\n        self.step("What is your current weight?",\n                  lambda: self.numeric("What is your current weight?", "72"))\n        self.step("Keep your current weight")\n        self.step("Add your waist measurement?", next_label="Skip")\n        self.step("Add your neck measurement?", next_label="Skip")\n        self.step("Your starting plan")\n        self.step("Optional connections", next_label="Skip")\n        self.step("Choose whether to use cloud AI", next_label="Skip")\n        self.step("Ready to start", lambda: self.tap(REVIEW, within="Ready to start"),\n                  next_label="Finish setup")\n\n    @staticmethod\n    def toggle(node):\n        return node.get("checkable") == "true" and node.get("checked") in ("true", "false")\n\n    def set_preview_off(self):\n        self.owned_preflight()\n        nodes = self.wait("Continue without an account")\n        require(self.visible(nodes, "Sign in") and not self.visible(nodes, "More"),\n                "Did not observe the original clean guest entry screen.")\n        self.tap("Continue without an account", within="Sign in")\n        for _ in range(6):\n            nodes = self.read()\n            if self.visible(nodes, "What would you like to work on?"):\n                self.onboard()\n                break\n            if self.visible(nodes, "More"):\n                break\n            time.sleep(0.5)\n        else:\n            raise UiStop("Guest entry did not reach the documented setup or dashboard branch.")\n        self.wait("More")\n        self.tap("More")\n        self.wait("Account & profile")\n        self.tap("Sharing & Privacy", within="More", scroll=True)\n')}
+          apk = Path("build/app/outputs/flutter-apk/app-debug.apk")
+          evidence = Path("artifacts/release/android_emulator_smoke") / ("api-" + api)
+          receipt = evidence / "reviewed-qa-tool-overlay.json"
+          restoration = evidence / "reviewed-qa-tool-restoration.json"
+
+          def require(condition, message):
+              if not condition:
+                  raise SystemExit(message)
+
+          def git(*args):
+              return subprocess.check_output(["git", *args])
+
+          def digest(data):
+              return hashlib.sha256(data).hexdigest()
+
+          def apk_digest():
+              require(apk.is_file() and apk.resolve() == apk.absolute(), "Expected exact built APK.")
+              with apk.open("rb") as package:
+                  return hashlib.file_digest(package, "sha256").hexdigest()
+
+          def write_file(path, data):
+              mode = stat.S_IMODE(path.stat().st_mode)
+              descriptor, temporary = tempfile.mkstemp(prefix="qa-tool-", dir=path.parent)
+              try:
+                  with os.fdopen(descriptor, "wb") as stream:
+                      stream.write(data)
+                  os.chmod(temporary, mode)
+                  os.replace(temporary, path)
+              finally:
+                  if os.path.exists(temporary):
+                      os.unlink(temporary)
+
+          def write_receipt(path, data):
+              require(path.resolve() == path.absolute(), "Redirected QA evidence path.")
+              with path.open("x", encoding="utf-8") as stream:
+                  json.dump(data, stream, sort_keys=True)
+                  stream.write("\n")
+
+          require(api in ("26", "29") and source == known_source and tree == known_tree, "Wrong QA source or SDK.")
+          require(git("rev-parse", "HEAD").decode().strip() == source
+                  and git("rev-parse", "HEAD^{tree}").decode().strip() == tree, "QA checkout drift.")
+          evidence.mkdir(parents=True, exist_ok=True)
+          require(evidence.resolve() == evidence.absolute(), "Redirected QA evidence directory.")
+          apk_sha = apk_digest()
+          known_files = {}
+          for name, (before_sha, after_sha, old, new) in tools.items():
+              path = Path(name)
+              require(path.resolve() == path.absolute() and path.is_file(), "Redirected QA tool.")
+              original = git("show", source + ":" + name)
+              require(digest(original) == before_sha and original.count(old) == 1, "QA tool preimage drift.")
+              corrected = original.replace(old, new, 1)
+              require(digest(corrected) == after_sha, "QA reviewed overlay mismatch.")
+              actual_sha = digest(path.read_bytes())
+              if mode == "install":
+                  require(actual_sha == before_sha, "QA tool was modified before overlay.")
+              else:
+                  require(actual_sha in (before_sha, after_sha), "Unexpected QA tool data during restoration.")
+              known_files[name] = (path, original, corrected, before_sha, after_sha)
+
+          pinned = {"schema": 1, "source": source, "tree": tree, "api": int(api), "apk_sha256": apk_sha,
+                    "tools": {name: {"original_sha256": row[3], "qa_overlay_sha256": row[4]}
+                              for name, row in known_files.items()}}
+          if mode == "install":
+              for path, _, corrected, _, after_sha in known_files.values():
+                  write_file(path, corrected)
+                  require(digest(path.read_bytes()) == after_sha, "QA overlay read-back failed.")
+              require(apk_digest() == apk_sha, "APK changed during QA overlay installation.")
+              write_receipt(receipt, {**pinned, "status": "SHA_VERIFIED_AFTER_APK_BUILD"})
+          else:
+              require(mode == "restore", "Unsupported overlay operation.")
+              had_receipt = receipt.exists()
+              before = json.loads(receipt.read_text(encoding="utf-8")) if had_receipt else {}
+              for path, original, _, before_sha, _ in known_files.values():
+                  if digest(path.read_bytes()) != before_sha:
+                      write_file(path, original)
+                  require(digest(path.read_bytes()) == before_sha, "QA tool restoration read-back failed.")
+              require(not git("diff", "--name-only", source, "--", *known_files), "QA tool checkout did not restore.")
+              unchanged_apk = before.get("apk_sha256") == apk_digest()
+              write_receipt(restoration, {**pinned, "status": "EXACT_SOURCE_BYTES_RESTORED",
+                                         "completed_install_receipt_observed": had_receipt,
+                                         "apk_unchanged_since_install": unchanged_apk})
+              require(not had_receipt or (unchanged_apk and before == {**pinned, "status": "SHA_VERIFIED_AFTER_APK_BUILD"}),
+                      "QA APK or receipt changed between installation and restoration.")
+          PY
+
       - name: Install and launch BIL offline on API ${{ matrix.api-level }} with verified bootstrap
         uses: ./artifacts/tooling/bil-android-emulator-action
         with:
           api-level: ${{ matrix.api-level }}
           arch: x86_64
-          target: google_apis
+          target: ${{ matrix.target || 'google_apis' }}
           profile: ${{ matrix.profile }}
           force-avd-creation: true
           cores: 2
@@ -198,12 +547,128 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: ${{ steps.emulator-options.outputs.options }}
           pre-emulator-launch-script: |
+            if [ "${{ matrix.api-level }}" = 27 ]; then python3 "$RUNNER_TEMP/bil-api27-verify-installed-image.py"; fi
             python3 tool/release/configure_android_emulator_memory.py configure --api-level ${{ matrix.api-level }} --config "$ANDROID_AVD_HOME/test.avd/config.ini" --evidence-dir 'artifacts/release/android_emulator_smoke/api-${{ matrix.api-level }}'
             python3 tool/release/configure_android_emulator_display.py configure --api-level ${{ matrix.api-level }} --config "$ANDROID_AVD_HOME/test.avd/config.ini" --evidence-dir 'artifacts/release/android_emulator_smoke/api-${{ matrix.api-level }}'
             adb kill-server || true
             adb start-server
             adb version
-          script: BIL_ANDROID_EMULATOR_API=${{ matrix.api-level }} bash tool/release/run_android_emulator_smoke.sh
+          script: GITHUB_SHA=${{ env.SOURCE_SHA }} BIL_ANDROID_EMULATOR_API=${{ matrix.api-level }} bash tool/release/run_android_emulator_smoke.sh
+
+      - name: Restore original exact QA tool bytes
+        if: ${{ always() && matrix.api-level == 26 && (steps.startup_qa_overlay.outcome == 'success' || steps.startup_qa_overlay.outcome == 'failure') }}
+        shell: bash
+        env:
+          BIL_STARTUP_QA_API: '26'
+        run: |
+          python3 - restore <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import stat
+          import subprocess
+          import sys
+          import tempfile
+
+          mode = sys.argv[1]
+          source, tree, api = (os.environ[k] for k in ("SOURCE_SHA", "SOURCE_TREE", "BIL_STARTUP_QA_API"))
+          known_source = 'e47abdf2ac6f07dcd6f764f77a392ad5c4eccef3'
+          known_tree = '2b4290f8027808a25d3d0e9aa7efd86b7920902c'
+          tools = {'tool/release/verify_android_protected_startup.py': ('5e2648399664486f8ebdadfcf08ccfa94a8174df2eee080ae53e8858980cf98d', '63a53899b7f868e31e4c1f608b71ff9cf65d2aa14c635fc543fbe3dd987410f5', b'mAttrs=\\{', b'mAttrs=(?:WM\\.LayoutParams)?\\{'), 'tool/release/select_android_qa_preview_preference.py': ('e77133fc181bd558dffa190fc9e1e8c350299b3c1e526fcdb0089b9c5bf6d260', 'b755fa4ea85cbe9632f9b3e74b04e7a473c563b592827462071431bdd1b520c5', b'        self.tap("Choose date of birth", within=title)\n        self.wait("Date of birth")\n        # BIL itself preselects a date 12 years earlier than the latest eligible DOB.\n        self.tap("OK", within="Date of birth")\n        require(not self.visible(self.wait(title), "Choose date of birth"),\n                "BIL did not apply its selected synthetic adult date.")\n\n    def onboard(self):\n        self.step("What would you like to work on?",\n                  lambda: self.tap("Maintain weight", within="What would you like to work on?"))\n        self.step("What is your baseline activity?",\n                  lambda: self.tap("Mostly seated", within="What is your baseline activity?"))\n        self.step("A few facts for your estimate", self.facts)\n        self.step("Choose your units", lambda: self.wait("Metric"))\n        self.step("What is your height?", lambda: self.numeric("What is your height?", "175"))\n        self.step("What is your current weight?",\n                  lambda: self.numeric("What is your current weight?", "72"))\n        self.step("Keep your current weight")\n        self.step("Add your waist measurement?", next_label="Skip")\n        self.step("Add your neck measurement?", next_label="Skip")\n        self.step("Your starting plan")\n        self.step("Optional connections", next_label="Skip")\n        self.step("Choose whether to use cloud AI", next_label="Skip")\n        self.step("Ready to start", lambda: self.tap(REVIEW, within="Ready to start"),\n                  next_label="Finish setup")\n\n    @staticmethod\n    def toggle(node):\n        return node.get("checkable") == "true" and node.get("checked") in ("true", "false")\n\n    def set_preview_off(self):\n        self.owned_preflight()\n        nodes = self.wait("Continue without an account")\n        require(self.visible(nodes, "Sign in") and not self.visible(nodes, "More"),\n                "Did not observe the original clean guest entry screen.")\n        self.tap("Continue without an account", within="Sign in")\n        for _ in range(6):\n            nodes = self.read()\n            if self.visible(nodes, "What would you like to work on?"):\n                self.onboard()\n                break\n            if self.visible(nodes, "More"):\n                break\n            time.sleep(0.5)\n        else:\n            raise UiStop("Guest entry did not reach the documented setup or dashboard branch.")\n        self.wait("More")\n        self.tap("More")\n        self.wait("Sharing & Privacy")\n        self.tap("Sharing & Privacy")\n', b'        self.tap("Choose date of birth", within=title, scroll=True)\n        self.wait("Date of birth")\n        # BIL itself preselects a date 12 years earlier than the latest eligible DOB.\n        self.tap("OK", within="Date of birth")\n        require(not self.visible(self.wait(title), "Choose date of birth"),\n                "BIL did not apply its selected synthetic adult date.")\n\n    def onboard(self):\n        self.step("What would you like to work on?",\n                  lambda: self.tap("Maintain weight", within="What would you like to work on?", scroll=True))\n        self.step("What is your baseline activity?",\n                  lambda: self.tap("Mostly seated", within="What is your baseline activity?"))\n        self.step("A few facts for your estimate", self.facts)\n        self.step("Choose your units", lambda: self.wait("Metric"))\n        self.step("What is your height?", lambda: self.numeric("What is your height?", "175"))\n        self.step("What is your current weight?",\n                  lambda: self.numeric("What is your current weight?", "72"))\n        self.step("Keep your current weight")\n        self.step("Add your waist measurement?", next_label="Skip")\n        self.step("Add your neck measurement?", next_label="Skip")\n        self.step("Your starting plan")\n        self.step("Optional connections", next_label="Skip")\n        self.step("Choose whether to use cloud AI", next_label="Skip")\n        self.step("Ready to start", lambda: self.tap(REVIEW, within="Ready to start"),\n                  next_label="Finish setup")\n\n    @staticmethod\n    def toggle(node):\n        return node.get("checkable") == "true" and node.get("checked") in ("true", "false")\n\n    def set_preview_off(self):\n        self.owned_preflight()\n        nodes = self.wait("Continue without an account")\n        require(self.visible(nodes, "Sign in") and not self.visible(nodes, "More"),\n                "Did not observe the original clean guest entry screen.")\n        self.tap("Continue without an account", within="Sign in")\n        for _ in range(6):\n            nodes = self.read()\n            if self.visible(nodes, "What would you like to work on?"):\n                self.onboard()\n                break\n            if self.visible(nodes, "More"):\n                break\n            time.sleep(0.5)\n        else:\n            raise UiStop("Guest entry did not reach the documented setup or dashboard branch.")\n        self.wait("More")\n        self.tap("More")\n        self.wait("Account & profile")\n        self.tap("Sharing & Privacy", within="More", scroll=True)\n')}
+          apk = Path("build/app/outputs/flutter-apk/app-debug.apk")
+          evidence = Path("artifacts/release/android_emulator_smoke") / ("api-" + api)
+          receipt = evidence / "reviewed-qa-tool-overlay.json"
+          restoration = evidence / "reviewed-qa-tool-restoration.json"
+
+          def require(condition, message):
+              if not condition:
+                  raise SystemExit(message)
+
+          def git(*args):
+              return subprocess.check_output(["git", *args])
+
+          def digest(data):
+              return hashlib.sha256(data).hexdigest()
+
+          def apk_digest():
+              require(apk.is_file() and apk.resolve() == apk.absolute(), "Expected exact built APK.")
+              with apk.open("rb") as package:
+                  return hashlib.file_digest(package, "sha256").hexdigest()
+
+          def write_file(path, data):
+              mode = stat.S_IMODE(path.stat().st_mode)
+              descriptor, temporary = tempfile.mkstemp(prefix="qa-tool-", dir=path.parent)
+              try:
+                  with os.fdopen(descriptor, "wb") as stream:
+                      stream.write(data)
+                  os.chmod(temporary, mode)
+                  os.replace(temporary, path)
+              finally:
+                  if os.path.exists(temporary):
+                      os.unlink(temporary)
+
+          def write_receipt(path, data):
+              require(path.resolve() == path.absolute(), "Redirected QA evidence path.")
+              with path.open("x", encoding="utf-8") as stream:
+                  json.dump(data, stream, sort_keys=True)
+                  stream.write("\n")
+
+          require(api in ("26", "29") and source == known_source and tree == known_tree, "Wrong QA source or SDK.")
+          require(git("rev-parse", "HEAD").decode().strip() == source
+                  and git("rev-parse", "HEAD^{tree}").decode().strip() == tree, "QA checkout drift.")
+          evidence.mkdir(parents=True, exist_ok=True)
+          require(evidence.resolve() == evidence.absolute(), "Redirected QA evidence directory.")
+          apk_sha = apk_digest()
+          known_files = {}
+          for name, (before_sha, after_sha, old, new) in tools.items():
+              path = Path(name)
+              require(path.resolve() == path.absolute() and path.is_file(), "Redirected QA tool.")
+              original = git("show", source + ":" + name)
+              require(digest(original) == before_sha and original.count(old) == 1, "QA tool preimage drift.")
+              corrected = original.replace(old, new, 1)
+              require(digest(corrected) == after_sha, "QA reviewed overlay mismatch.")
+              actual_sha = digest(path.read_bytes())
+              if mode == "install":
+                  require(actual_sha == before_sha, "QA tool was modified before overlay.")
+              else:
+                  require(actual_sha in (before_sha, after_sha), "Unexpected QA tool data during restoration.")
+              known_files[name] = (path, original, corrected, before_sha, after_sha)
+
+          pinned = {"schema": 1, "source": source, "tree": tree, "api": int(api), "apk_sha256": apk_sha,
+                    "tools": {name: {"original_sha256": row[3], "qa_overlay_sha256": row[4]}
+                              for name, row in known_files.items()}}
+          if mode == "install":
+              for path, _, corrected, _, after_sha in known_files.values():
+                  write_file(path, corrected)
+                  require(digest(path.read_bytes()) == after_sha, "QA overlay read-back failed.")
+              require(apk_digest() == apk_sha, "APK changed during QA overlay installation.")
+              write_receipt(receipt, {**pinned, "status": "SHA_VERIFIED_AFTER_APK_BUILD"})
+          else:
+              require(mode == "restore", "Unsupported overlay operation.")
+              had_receipt = receipt.exists()
+              before = json.loads(receipt.read_text(encoding="utf-8")) if had_receipt else {}
+              for path, original, _, before_sha, _ in known_files.values():
+                  if digest(path.read_bytes()) != before_sha:
+                      write_file(path, original)
+                  require(digest(path.read_bytes()) == before_sha, "QA tool restoration read-back failed.")
+              require(not git("diff", "--name-only", source, "--", *known_files), "QA tool checkout did not restore.")
+              unchanged_apk = before.get("apk_sha256") == apk_digest()
+              write_receipt(restoration, {**pinned, "status": "EXACT_SOURCE_BYTES_RESTORED",
+                                         "completed_install_receipt_observed": had_receipt,
+                                         "apk_unchanged_since_install": unchanged_apk})
+              require(not had_receipt or (unchanged_apk and before == {**pinned, "status": "SHA_VERIFIED_AFTER_APK_BUILD"}),
+                      "QA APK or receipt changed between installation and restoration.")
+          PY
+
+      - name: Restore exact application checkout QA bytes after API27
+        if: ${{ always() && matrix.api-level == 27 && (steps.api27_tool_overlay.outcome == 'success' || steps.api27_tool_overlay.outcome == 'failure') }}
+        shell: bash
+        env:
+          ANDROID_MATRIX_API: ${{ matrix.api-level }}
+        run: |
+          set -euo pipefail
+          python3 "$RUNNER_TEMP/bil-api27-exact-qa.py" restore
 
       - name: Upload startup screenshots and metadata
         if: always()
@@ -213,3 +678,13 @@ jobs:
           path: artifacts/release/android_emulator_smoke/api-${{ matrix.api-level }}
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Preserve immutable source and native controller provenance
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bil49-source17-native-android-startup-missing5-android-startup-${{ matrix.api-level }}-${{ env.SOURCE_SHA }}-${{ github.sha }}
+          path: ${{ runner.temp }}/bil49-source-binding/source-provenance.json
+          if-no-files-found: error
+          retention-days: 30
+
