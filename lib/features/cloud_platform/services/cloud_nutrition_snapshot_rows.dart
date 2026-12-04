@@ -1,10 +1,49 @@
 part of 'cloud_nutrition_snapshot_codec.dart';
 
+const _eventDayKey = 'itemDiaryDayEvidenceV1';
+
+bool _supportsRestoredMealType(String type) =>
+    _sharedNutritionMealTypes.contains(type);
+
+Map<String, DiaryDayEvidence> _snapshotEventDays(
+  CloudNutritionSnapshot snapshot,
+) {
+  if (!snapshot.data.containsKey(_eventDayKey)) return const {};
+  if (snapshot.type != 'meal' ||
+      snapshot.scope != 'nutrition' ||
+      snapshot.deleted) {
+    throw const FormatException('Unexpected meal item day evidence.');
+  }
+  final raw = _objectMap(snapshot.data[_eventDayKey]);
+  final dayKey = _objectMap(snapshot.data['meal'])['dayKey'];
+  final activeItems = <String>{};
+  for (final item in _list(snapshot.data['items'])) {
+    final row = _objectMap(item);
+    if (row['uuid'] case final String uuid when row['deletedAt'] == null) {
+      activeItems.add(uuid);
+    }
+  }
+  final result = <String, DiaryDayEvidence>{};
+  for (final entry in raw.entries) {
+    final evidence = DiaryDayEvidence.decode(_text(entry.value, max: 1024));
+    if (!activeItems.contains(entry.key) || dayKey != evidence.dayKey) {
+      throw const FormatException(
+        'Meal item day evidence does not match its record.',
+      );
+    }
+    result[entry.key] = evidence;
+  }
+  return result;
+}
+
 Map<String, Object?> _wireRow(Map<String, dynamic> source) {
   final result = Map<String, Object?>.of(source)
     ..remove('id')
     ..remove('mealId')
     ..remove('foodId')
+    // Printed label qualifiers have their own local schema. The existing
+    // encrypted nutrition row format has an exact allowlist on older clients.
+    ..remove('printedLabelNutritionJson')
     ..remove('syncStatus');
   for (final key in ['date', 'createdAt', 'updatedAt', 'deletedAt']) {
     final value = result[key];
@@ -17,6 +56,16 @@ Map<String, Object?> _wireRow(Map<String, dynamic> source) {
   }
   return result;
 }
+
+String? _retainLocalPrintedLabel(
+  String? stored,
+  Map<String, dynamic> previous,
+  Map<String, dynamic> incoming,
+) =>
+    stored != null &&
+        jsonEncode(_wireRow(previous)) == jsonEncode(_wireRow(incoming))
+    ? stored
+    : null;
 
 DateTime _date(Object? value) {
   if (value is! String || !value.endsWith('Z')) {
@@ -111,6 +160,59 @@ void _numbers(Iterable<double> values) {
 }
 
 extension _CloudNutritionRows on CloudNutritionSnapshotCodec {
+  String? _retainLocalMealPrintedLabel(MealItem? prior, MealItem incoming) {
+    if (prior == null || prior.foodId != incoming.foodId) return null;
+    final stored = prior.printedLabelNutritionJson;
+    if (stored == null) return null;
+    if (_retainLocalPrintedLabel(stored, prior.toJson(), incoming.toJson()) !=
+        null) {
+      return stored;
+    }
+    // The legacy wire cannot send or clear a printed label. A quantity or
+    // position edit may keep an already-confirmed basis only for the same
+    // active item and immutable food evidence.
+    final label = StoredPrintedLabelNutrition.readMeal(prior);
+    if (prior.deletedAt != null ||
+        incoming.deletedAt != null ||
+        label == null ||
+        !StoredPrintedLabelNutrition.matchesBasis(
+          label,
+          incoming.servingSizeSnapshot,
+          incoming.servingUnitSnapshot,
+        )) {
+      return null;
+    }
+    final before = MealFoodEvidence.read(prior, ownerKey: _ownerKey);
+    final after = MealFoodEvidence.read(incoming, ownerKey: _ownerKey);
+    if (!before.isValid || !after.isValid) return null;
+    final beforePortion = before.portion;
+    final afterPortion = after.portion;
+    if (beforePortion != null &&
+        afterPortion != null &&
+        beforePortion.quantity.evidence.kind !=
+            CoachFoodQuantityKind.estimated &&
+        afterPortion.quantity.evidence.kind !=
+            CoachFoodQuantityKind.estimated &&
+        jsonEncode(beforePortion.food.toJson()) ==
+            jsonEncode(afterPortion.food.toJson())) {
+      return stored;
+    }
+    final beforeUnit = before.unit;
+    final afterUnit = after.unit;
+    return beforeUnit != null &&
+            afterUnit != null &&
+            beforeUnit.identity == afterUnit.identity &&
+            beforeUnit.name == afterUnit.name &&
+            beforeUnit.source == afterUnit.source &&
+            beforeUnit.ownerKey == afterUnit.ownerKey &&
+            beforeUnit.unit == afterUnit.unit &&
+            beforeUnit.basisQuantity == afterUnit.basisQuantity &&
+            jsonEncode(beforeUnit.nutrients.toJson()) ==
+                jsonEncode(afterUnit.nutrients.toJson())
+        ? stored
+        : null;
+  }
+
   void _validateFood(Food food) {
     _text(food.uuid, max: 512);
     _text(food.name, max: 500);
@@ -233,6 +335,15 @@ extension _CloudNutritionRows on CloudNutritionSnapshotCodec {
         .copyWith(
           id: existing == null ? const Value.absent() : Value(existing.id),
           syncStatus: const Value('synced'),
+          printedLabelNutritionJson: Value(
+            existing?.printedLabelNutritionJson == null
+                ? null
+                : _retainLocalPrintedLabel(
+                    existing!.printedLabelNutritionJson,
+                    existing.toJson(),
+                    food.toJson(),
+                  ),
+          ),
         );
     if (existing == null) return database.into(database.foods).insert(value);
     await (database.update(
@@ -318,13 +429,7 @@ extension _CloudNutritionRows on CloudNutritionSnapshotCodec {
         lineageMeal.deletedAt!.toUtc() != _deletionTime(snapshot).toUtc() ||
         lineageMeal.revision < 1 ||
         !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(lineageMeal.dayKey) ||
-        !const {
-          'breakfast',
-          'lunch',
-          'dinner',
-          'snack',
-          'other',
-        }.contains(lineageMeal.type)) {
+        !_supportsRestoredMealType(lineageMeal.type)) {
       throw const FormatException('Invalid deleted photo meal binding.');
     }
     _text(lineageMeal.name, max: 500);
@@ -332,10 +437,21 @@ extension _CloudNutritionRows on CloudNutritionSnapshotCodec {
     return lineageMeal;
   }
 
-  Future<void> _applyMeal(CloudNutritionSnapshot snapshot) async {
+  Future<void> _applyMeal(
+    CloudNutritionSnapshot snapshot, {
+    Set<String>? customSlotIds,
+  }) async {
+    bool supportsType(String type) =>
+        customSlotIds?.contains(type) ?? _supportsRestoredMealType(type);
+
     final existing = await (database.select(
       database.meals,
     )..where((row) => row.uuid.equals(snapshot.id))).getSingleOrNull();
+    if (existing != null && !supportsType(existing.type)) {
+      throw const FormatException(
+        'Cloud meal cannot replace a local-only meal.',
+      );
+    }
     if (snapshot.deleted) {
       Meal? lineageMeal;
       if (snapshot.data.containsKey('visionDayLifecycle')) {
@@ -359,15 +475,37 @@ extension _CloudNutritionRows on CloudNutritionSnapshotCodec {
               );
         }
       }
+      if (customSlotIds != null && existing == null) {
+        final deletedMeal = Meal.fromJson(
+          _localRow(snapshot.data['meal'], _mealRowKeys),
+        );
+        await database
+            .into(database.meals)
+            .insert(
+              deletedMeal.toCompanion(false).copyWith(id: const Value.absent()),
+            );
+      }
       if (existing != null) {
         final deletedAt = Value(_deletionTime(snapshot));
+        final customTombstone = customSlotIds == null
+            ? null
+            : Meal.fromJson(_localRow(snapshot.data['meal'], _mealRowKeys));
+        if (customTombstone != null &&
+            (existing.type != customTombstone.type ||
+                existing.dayKey != customTombstone.dayKey)) {
+          throw const FormatException('Conflicting custom diary tombstone.');
+        }
         await (database.update(
           database.meals,
         )..where((row) => row.id.equals(existing.id))).write(
-          MealsCompanion(
-            deletedAt: deletedAt,
-            syncStatus: const Value('synced'),
-          ),
+          customTombstone == null
+              ? MealsCompanion(
+                  deletedAt: deletedAt,
+                  syncStatus: const Value('synced'),
+                )
+              : customTombstone
+                    .toCompanion(false)
+                    .copyWith(id: Value(existing.id)),
         );
         await (database.update(
           database.mealItems,
@@ -392,13 +530,7 @@ extension _CloudNutritionRows on CloudNutritionSnapshotCodec {
         meal.deletedAt != null ||
         meal.revision < 1 ||
         !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(meal.dayKey) ||
-        !const {
-          'breakfast',
-          'lunch',
-          'dinner',
-          'snack',
-          'other',
-        }.contains(meal.type)) {
+        !supportsType(meal.type)) {
       throw const FormatException('Invalid cloud meal identity or civil day.');
     }
     _text(meal.name, max: 500);
@@ -418,6 +550,8 @@ extension _CloudNutritionRows on CloudNutritionSnapshotCodec {
         database.meals,
       )..where((row) => row.id.equals(mealId))).write(companion);
     }
+    final incomingDays = _snapshotEventDays(snapshot);
+    final dayStore = DiaryDayEvidenceStore(database);
     final seen = <String>{};
     for (final raw in _list(snapshot.data['items'])) {
       final data = _localRow(raw, _itemRowKeys);
@@ -440,11 +574,41 @@ extension _CloudNutritionRows on CloudNutritionSnapshotCodec {
       if (prior != null && prior.mealId != mealId) {
         throw const FormatException('Cloud item belongs to a different meal.');
       }
+      final incomingDay = incomingDays[item.uuid];
+      final previousDay = await dayStore.read(
+        DiaryDayEvidenceKind.food,
+        item.uuid,
+      );
+      if (incomingDay != null) {
+        if (previousDay != null &&
+            previousDay.dayKey == meal.dayKey &&
+            previousDay.encode() != incomingDay.encode()) {
+          throw const FormatException('Conflicting meal item day evidence.');
+        }
+        if (previousDay == null || previousDay.dayKey != meal.dayKey) {
+          await dayStore.insertInCurrentTransaction(
+            kind: DiaryDayEvidenceKind.food,
+            eventUuid: item.uuid,
+            storedDayKey: meal.dayKey,
+            evidence: incomingDay,
+          );
+        }
+      } else if (previousDay != null && previousDay.dayKey != meal.dayKey) {
+        // Older peers remain able to edit historical dates. Their payload
+        // cannot give a receipt for the new day or replace an unchanged one.
+        await dayStore.removeInCurrentTransaction(
+          kind: DiaryDayEvidenceKind.food,
+          eventUuids: [item.uuid],
+        );
+      }
       final itemValue = item
           .toCompanion(false)
           .copyWith(
             id: prior == null ? const Value.absent() : Value(prior.id),
             syncStatus: const Value('synced'),
+            printedLabelNutritionJson: Value(
+              _retainLocalMealPrintedLabel(prior, item),
+            ),
           );
       if (prior == null) {
         await database.into(database.mealItems).insert(itemValue);

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bil_today_app_widget_background">
+
+    <include
+        layout="@layout/bil_today_widget_actions"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+</FrameLayout>

@@ -21,12 +21,13 @@ extension _MealRepositoryValidation on MealRepository {
     }
   }
 
-  Future<void> _requireOpenMealDay(int mealId) async {
+  Future<Meal> _requireOpenMealDay(int mealId) async {
     final meal = await (_database.select(
       _database.meals,
     )..where((row) => row.id.equals(mealId))).getSingleOrNull();
     if (meal == null) throw StateError('Meal $mealId does not exist');
     await _requireOpenDayForMeals(meal.dayKey);
+    return meal;
   }
 
   Future<Food> _activeFood(int id) async {

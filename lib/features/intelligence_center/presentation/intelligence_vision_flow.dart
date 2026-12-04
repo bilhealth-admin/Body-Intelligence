@@ -71,6 +71,13 @@ final intelligenceCoachInstalledCatalogProvider =
       );
     });
 
+typedef _CoachBarcodeIngress = ({
+  String barcode,
+  AppDatabase database,
+  DateTime occurredAt,
+  DateTime? explicitDate,
+});
+
 final class _CoachMediaPageRequest {
   _CoachMediaPageRequest({
     required this.operationId,
@@ -80,6 +87,8 @@ final class _CoachMediaPageRequest {
   final String operationId;
   final _CoachMealOwnerHandle owner;
   final CoachMediaAttempt attempt;
+  DateTime? diaryDay;
+  DateTime? occurredAt;
   ProviderSubscription<CoachActionPermissionMode>? permissionSubscription;
   StreamSubscription<String?>? ownerSubscription;
   final capabilities = <BilRuntimeCapability>[];
@@ -202,7 +211,9 @@ extension _IntelligenceVisionFlow on _IntelligenceCenterPageState {
     });
     final next = queuedMediaBarcode;
     queuedMediaBarcode = null;
-    if (next != null) unawaited(_reviewBarcodeInChat(next));
+    if (next != null) {
+      unawaited(_reviewBarcodeInChat(next.barcode, ingress: next));
+    }
   }
 
   void _showMediaIssue(CoachMediaFoodIssue issue) {
@@ -312,11 +323,23 @@ extension _IntelligenceVisionFlow on _IntelligenceCenterPageState {
     );
   }
 
-  Future<void> _reviewBarcodeInChat(String rawBarcode) async {
+  Future<void> _reviewBarcodeInChat(
+    String rawBarcode, {
+    _CoachBarcodeIngress? ingress,
+  }) async {
     if (!mounted || !conversationReady || sending) return;
+    final capture =
+        ingress ??
+        (
+          barcode: rawBarcode,
+          occurredAt: ref.read(intelligenceConversationClockProvider)().toUtc(),
+          explicitDate: DiaryRouteDay.fromSelection(context, ref)?.date,
+          database: ref.read(databaseProvider),
+        );
+    if (!identical(capture.database, ref.read(databaseProvider))) return;
     if (foodImageFlowOpening) {
       foodMediaRequest?.cancel();
-      queuedMediaBarcode = rawBarcode;
+      queuedMediaBarcode = capture;
       return;
     }
     questionFocus.unfocus();
@@ -327,6 +350,14 @@ extension _IntelligenceVisionFlow on _IntelligenceCenterPageState {
       unawaited(_stopVoiceCapture(resetMode: true));
     }
     try {
+      if (!await _assignMediaDiaryDay(
+        request,
+        enteredAt: capture.occurredAt,
+        explicitDate: capture.explicitDate,
+      )) {
+        return;
+      }
+      request.occurredAt = capture.occurredAt;
       final bridge = _foodMediaBridge(request);
       final ready = await _matchMediaFood(
         request,
@@ -356,6 +387,9 @@ extension _IntelligenceVisionFlow on _IntelligenceCenterPageState {
       return;
     }
     questionFocus.unfocus();
+    final clock = ref.read(intelligenceConversationClockProvider);
+    final enteredAt = clock();
+    final explicitDate = DiaryRouteDay.fromSelection(context, ref)?.date;
     final request = _newCoachMediaRequest();
     MealVisionEstimateVisit? estimateVisit;
     foodMediaRequest = request;
@@ -364,6 +398,14 @@ extension _IntelligenceVisionFlow on _IntelligenceCenterPageState {
       unawaited(_stopVoiceCapture(resetMode: true));
     }
     try {
+      if (!await _assignMediaDiaryDay(
+            request,
+            enteredAt: enteredAt,
+            explicitDate: explicitDate,
+          ) ||
+          !mounted) {
+        return;
+      }
       final copy = MealVisionUiCopy.ofLocale(Localizations.localeOf(context));
       final service = ref.read(intelligenceCoachImageAnalysisProvider)(
         BilLocalePolicy.canonicalTag(Localizations.localeOf(context)),
@@ -422,6 +464,7 @@ extension _IntelligenceVisionFlow on _IntelligenceCenterPageState {
         return;
       }
       final XFile? image;
+      DateTime? occurredAt;
       if (source == ImageSource.gallery) {
         image = await ref
             .read(intelligenceCoachImagePickerProvider)
@@ -433,6 +476,7 @@ extension _IntelligenceVisionFlow on _IntelligenceCenterPageState {
               imageQuality: 88,
               requestFullMetadata: false,
             );
+        if (image != null) occurredAt = clock().toUtc();
       } else {
         if (!await _ensureCoachRuntimePermission(
               BilRuntimeCapability.camera,
@@ -448,13 +492,16 @@ extension _IntelligenceVisionFlow on _IntelligenceCenterPageState {
             builder: (_) => BilCameraCapturePage(
               title: tr('Food photo', 'صورة الطعام'),
               captureLabel: tr('Capture', 'التقاط'),
+              onPhotoSelected: (_) => occurredAt = clock().toUtc(),
             ),
           ),
         );
       }
+      final captureInstant = occurredAt ?? clock().toUtc();
       if (image == null || !await _mediaRequestCurrent(request) || !mounted) {
         return;
       }
+      request.occurredAt = captureInstant;
       _updateState(() => analyzingFoodImage = true);
       final analysis = service.usesGeminiEstimates
           ? await service.analyzeForOwner(
@@ -496,6 +543,7 @@ extension _IntelligenceVisionFlow on _IntelligenceCenterPageState {
         context,
         analysis: analysis,
         imagePath: image.path,
+        photographedAt: captureInstant.toLocal(),
         lifetime: request.visionReviewLifetime,
         onConfirm: (drafts) async {
           if (!await _mediaRequestCurrent(request)) {
@@ -591,90 +639,21 @@ extension _IntelligenceVisionFlow on _IntelligenceCenterPageState {
       _finishFoodMediaRequest(request);
     }
   }
-}
 
-/// The controller lives with the route's widget, including its exit animation.
-/// A popped dialog's Future can finish before its TextField is unmounted.
-class _CoachMediaGramsDialog extends StatefulWidget {
-  const _CoachMediaGramsDialog({
-    required this.request,
-    required this.issue,
-    required this.copy,
-  });
-  final _CoachMediaPageRequest request;
-  final CoachMediaFoodIssue issue;
-  final CoachMediaBridgeCopy copy;
-
-  @override
-  State<_CoachMediaGramsDialog> createState() => _CoachMediaGramsDialogState();
-}
-
-class _CoachMediaGramsDialogState extends State<_CoachMediaGramsDialog> {
-  final controller = TextEditingController();
-  bool invalid = false;
-
-  @override
-  void dispose() {
-    controller.dispose();
-    super.dispose();
-  }
-
-  void confirm() {
-    if (!widget.request.attempt.isCurrent) {
-      Navigator.pop(context);
-      return;
-    }
-    final text = controller.text.trim().replaceAll('٫', '.');
-    final ascii = String.fromCharCodes(
-      text.runes.map(
-        (r) => r >= 0x660 && r <= 0x669
-            ? r - 0x660 + 48
-            : r >= 0x6f0 && r <= 0x6f9
-            ? r - 0x6f0 + 48
-            : r,
-      ),
+  Future<bool> _assignMediaDiaryDay(
+    _CoachMediaPageRequest request, {
+    required DateTime enteredAt,
+    required DateTime? explicitDate,
+  }) async {
+    final day = await resolveDiaryCaptureDay(
+      container: ProviderScope.containerOf(context, listen: false),
+      database: request.owner.database,
+      isCurrent: () => mounted && request.attempt.isCurrent,
+      enteredAt: enteredAt,
+      explicitDate: explicitDate,
     );
-    final grams = double.tryParse(ascii);
-    if (grams == null || !grams.isFinite || grams < .001 || grams > 100000) {
-      setState(() => invalid = true);
-      return;
-    }
-    Navigator.pop(context, grams);
+    if (day == null || !mounted || !request.attempt.isCurrent) return false;
+    request.diaryDay = DateUtils.dateOnly(day.localDisplayDate);
+    return true;
   }
-
-  @override
-  Widget build(BuildContext context) => BilPearlMaterialAlertDialog(
-    scrollable: true,
-    title: Text(widget.copy.quantityTitle),
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(widget.copy.issue(widget.issue)),
-        const SizedBox(height: 12),
-        TextField(
-          key: const Key('bil02-media-grams'),
-          controller: controller,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(
-            labelText: widget.copy.quantityLabel,
-            errorText: invalid
-                ? widget.copy.issue(CoachMediaFoodIssue.missingQuantity)
-                : null,
-          ),
-          onSubmitted: (_) => confirm(),
-        ),
-      ],
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: Text(intelligenceText(context, 'Cancel', 'إلغاء')),
-      ),
-      FilledButton(
-        key: const Key('bil02-media-grams-continue'),
-        onPressed: confirm,
-        child: Text(intelligenceText(context, 'Continue', 'متابعة')),
-      ),
-    ],
-  );
 }

@@ -18,6 +18,7 @@ import 'package:body_intelligence_log/features/nutrition_plans/data/diet_plan_re
 import 'package:body_intelligence_log/features/nutrition_plans/domain/nutrition_pathway_catalog.dart';
 import 'package:body_intelligence_log/features/profile/providers/user_profile_provider.dart';
 import 'package:body_intelligence_log/features/settings/reference_preferences_pages.dart';
+import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -31,7 +32,12 @@ final _reload = StateProvider<int>((_) => 0);
 
 class _Fixture {
   _Fixture() {
-    database = AppDatabase.forTesting(NativeDatabase.memory());
+    database = AppDatabase.forTesting(
+      DatabaseConnection(
+        NativeDatabase.memory(),
+        closeStreamsSynchronously: true,
+      ),
+    );
     preferences = PreferencesRepository(database);
     next = Future.value(paid());
     container = ProviderContainer(

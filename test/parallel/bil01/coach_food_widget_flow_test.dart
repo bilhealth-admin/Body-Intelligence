@@ -8,8 +8,11 @@ import 'package:body_intelligence_log/app/services/settings_store.dart';
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/database/database_provider.dart';
 import 'package:body_intelligence_log/data/database/food_basis_evidence.dart';
+import 'package:body_intelligence_log/data/repositories/diary_day_evidence_store.dart';
 import 'package:body_intelligence_log/data/repositories/food_repository.dart';
 import 'package:body_intelligence_log/data/repositories/preferences_repository.dart';
+import 'package:body_intelligence_log/features/daily_log/presentation/diary_route_day_scope.dart';
+import 'package:body_intelligence_log/features/daily_log/providers/daily_log_provider.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/coach_action_permission.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/coach_context_snapshot.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/food_v2/coach_food_v2.dart';
@@ -50,7 +53,7 @@ void main() {
           potassium: 256,
         );
 
-        await _send(tester, 'اكلت 100غ Rice و 200غ Chicken غداء اليوم');
+        await _send(tester, 'اكلت 100غ Rice و 200غ Chicken غداء');
         await _pumpUntil(
           tester,
           () => find.byType(CoachFoodReviewCard).evaluate().isNotEmpty,
@@ -83,6 +86,15 @@ void main() {
         final items = await h.database.select(h.database.mealItems).get();
         final meals = await h.database.select(h.database.meals).get();
         expect(items, hasLength(2));
+        final evidence = await DiaryDayEvidenceStore(h.database).readForEvents(
+          DiaryDayEvidenceKind.food,
+          items.map((item) => item.uuid),
+        );
+        expect(evidence.keys.toSet(), items.map((item) => item.uuid).toSet());
+        for (final proof in evidence.values) {
+          expect(proof.dayKey, '2026-10-07');
+          expect(proof.eventInstant, DateTime(2026, 10, 7, 13, 15).toUtc());
+        }
         expect(meals, hasLength(1));
         expect(meals.single.type, 'lunch');
         expect(meals.single.dayKey, '2026-10-07');
@@ -137,6 +149,17 @@ void main() {
           find.byKey(CoachFoodCardKeys.receipt(operationId)),
           findsOneWidget,
         );
+        final otherDay = DateTime(2026, 10, 4);
+        h.container.read(selectedLogDateProvider.notifier).state = otherDay;
+        final viewDiary = find.byKey(CoachFoodCardKeys.dailyLog(operationId));
+        await tester.ensureVisible(viewDiary);
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(viewDiary);
+        await tester.pump(const Duration(milliseconds: 200));
+        final (path, push, day) = h.diaryLinks.single;
+        expect((path, push), ('/daily-log?focus=meal', false));
+        expect(day.selectedDateFor(h.database), DateTime(2026, 10, 7));
+        expect(h.container.read(selectedLogDateProvider), otherDay);
         expect(h.gateway.calls, 0);
         expect(tester.takeException(), isNull);
       });
@@ -242,6 +265,9 @@ final class _FoodWidgetHarness {
     container = ProviderContainer(
       overrides: [
         databaseProvider.overrideWithValue(database),
+        intelligenceCenterDiaryNavigationExecutorProvider.overrideWithValue(
+          (_, path, push, day) async => diaryLinks.add((path, push, day)),
+        ),
         appSettingsServiceProvider.overrideWithValue(
           AppSettingsService(store: _FoodSettings()),
         ),
@@ -271,6 +297,7 @@ final class _FoodWidgetHarness {
 
   final AppDatabase database;
   final gateway = _NoFoodGateway();
+  final diaryLinks = <(String, bool, DiaryRouteDay)>[];
   late final ProviderContainer container;
 
   Widget app() => UncontrolledProviderScope(

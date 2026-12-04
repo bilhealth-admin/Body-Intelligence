@@ -2,17 +2,19 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/dart_library_source.dart';
+
 void main() {
   test('R2 diary keeps food detail focused and persists exercise', () {
     final mealEntry = [
       'lib/features/daily_log/daily_log_meal_entry.dart',
       'lib/features/daily_log/daily_log_meal_search.dart',
     ].map((path) => File(path).readAsStringSync()).join('\n');
-    final inputSections = File(
+    final inputSections = readDartLibrarySource(
       'lib/features/daily_log/presentation/daily_log_input_sections.dart',
-    ).readAsStringSync();
+    );
     final page = File(
-      'lib/features/daily_log/daily_log_page.dart',
+      'lib/features/daily_log/daily_log_page_layout.dart',
     ).readAsStringSync();
     final actions = [
       'lib/features/daily_log/daily_log_page_actions.dart',
@@ -26,7 +28,14 @@ void main() {
       mealEntry,
       isNot(contains('selectedFood!.servingSize * multiplier')),
     );
-    expect(mealEntry, contains('quantity.text = amount.toStringAsFixed'));
+    expect(
+      mealEntry,
+      contains('quantity.text = _foodPortionInputText(amount)'),
+    );
+    expect(
+      mealEntry,
+      contains("intl.NumberFormat('0.##########', 'en').format(amount)"),
+    );
     expect(inputSections, contains("Key('daily-log-note-field')"));
     expect(inputSections, contains("Key('daily-log-exercise-section')"));
     expect(actions, contains('exerciseNotesDraftDate'));

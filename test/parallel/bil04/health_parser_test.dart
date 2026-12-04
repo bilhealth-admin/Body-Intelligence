@@ -260,7 +260,12 @@ void main() {
     for (final item in coachActivityCatalog) {
       final action = parse('log exercise ${item.id} 30 minutes');
       expect(action?.payload['workoutId'], item.id);
+      expect(action?.payload.containsKey('date'), isFalse);
     }
+    expect(
+      parse('log exercise walk 20 minutes on 2026-10-05')?.payload['date'],
+      '2026-10-05',
+    );
     rejectAll([
       'log exercise walk and run 30 minutes',
       'log exercise walk 30 minutes and run 20 minutes',

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_today_widget_day">اليوم</string>
+    <string name="bil_today_widget_water">الماء</string>
+    <string name="bil_today_widget_remaining">المتبقي %1$s سعرة</string>
+    <string name="bil_today_widget_carbs">الكربوهيدرات %1$s غ</string>
+    <string name="bil_today_widget_protein">البروتين %1$s غ</string>
+    <string name="bil_today_widget_fat">الدهون %1$s غ</string>
+    <string name="bil_today_widget_water_ml">الماء %1$s مل</string>
+    <string name="bil_today_widget_water_fl_oz">الماء %1$s أونصة سائلة</string>
+    <string name="bil_today_widget_updated">آخر تحديث %1$s</string>
+    <string name="bil_today_widget_details">افتح BIL لعرض بيانات اليوم</string>
+</resources>

@@ -33,6 +33,93 @@ class _UnavailableContextStream extends PreferencesRepository {
 }
 
 void registerCoachRecoveryCases() {
+  testWidgets(
+    'meal comparison reads the logical today and preserves an explicit calendar date',
+    (tester) async {
+      const owner = '11111111-1111-4111-8111-111111111111';
+      final db = await openMessagePresentationDatabase(
+        tester,
+        localOwnerId: owner,
+      );
+      final preferences = PreferencesRepository(db);
+      final gateway = _HeldGateway();
+      try {
+        await tester.runAsync(() async {
+          await LocalDataAccountBoundary(db).bindAuthenticatedOwner(owner);
+          await preferences.set(
+            CoachContextPreferences.storageKey,
+            const CoachContextPreferences(
+              focuses: {CoachContextFocus.nutrition},
+            ).encode(),
+          );
+          for (final (day, calories) in [
+            (DateTime(2026, 9, 8), 111.0),
+            (DateTime(2026, 9, 9), 222.0),
+          ]) {
+            final id = await FoodRepository(db).addFood(
+              name: 'Meal fixture $calories',
+              category: 'custom',
+              calories: calories,
+              protein: 0,
+              carbs: 0,
+              fats: 0,
+              servingSize: 100,
+              servingUnit: 'g',
+            );
+            await MealRepository(db).addReviewedFoodAtomically(
+              date: day,
+              mealType: 'lunch',
+              foodId: id,
+              quantity: 100,
+              quantityInGrams: true,
+            );
+          }
+        });
+        await _mount(
+          tester,
+          database: db,
+          gateway: gateway,
+          preferences: preferences,
+          conversationClock: () => DateTime.utc(2026, 9, 9, 1),
+          diaryPolicy: DiaryDayPolicy.custom(
+            zoneId: 'Etc/UTC',
+            cutoffMinutes: 240,
+            locationForId: (_) => tz.UTC,
+          ),
+          messageOwnerWitness: CoachNativeOwnerWitness(
+            readOwner: () => owner,
+            changes: const Stream.empty(),
+          ),
+        );
+        await _sendRecoveryLocal(
+          tester,
+          'compare lunch today with lunch on 2026-09-09',
+        );
+        final presentation = tester
+            .widget<CoachMessagePresentationView>(
+              find.byType(CoachMessagePresentationView).last,
+            )
+            .presentation;
+        expect(presentation.columns.map((column) => column.dayKey), [
+          '2026-09-08',
+          '2026-09-09',
+        ]);
+        expect(
+          presentation.columns.map(
+            (column) => column.metrics
+                .singleWhere((metric) => metric.id == 'calories')
+                .knownSubtotal,
+          ),
+          [111, 222],
+        );
+        expect(gateway.calls, 0);
+      } finally {
+        await _unmount(tester);
+        await tester.runAsync(db.close);
+      }
+    },
+  );
+
   for (final arabic in [false, true]) {
     testWidgets(
       'terminal refund Check is read-only until a separate explicit Retry tap Arabic=$arabic',

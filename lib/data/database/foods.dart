@@ -60,6 +60,9 @@ class Foods extends Table {
   /// Legacy rows retain null and their original evidence interpretation.
   TextColumn get foodEvidenceJson => text().nullable()();
 
+  /// Confirmed printed-label details on this food's saved nutrition basis.
+  TextColumn get printedLabelNutritionJson => text().nullable()();
+
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();

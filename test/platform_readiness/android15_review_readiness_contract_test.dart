@@ -132,7 +132,7 @@ void main() {
     () {
       final login = _read('lib/features/auth/premium_login_page.dart');
       final store = _read(
-        'lib/features/commerce/presentation/bil_store_plans_page.dart',
+        'lib/features/commerce/presentation/bil_store_plans_render.dart',
       );
       final copy = _read(
         'lib/features/commerce/presentation/bil_store_copy.dart',

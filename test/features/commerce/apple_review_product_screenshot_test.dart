@@ -15,6 +15,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../visual_closure/closure_surface_capture.dart';
 import '../../visual_closure/visual_evidence_font.dart';
 
 const _captureKey = ValueKey('app-store-review-capture');
@@ -85,18 +86,6 @@ const _aiBoost = BilStoreOfferMetadata(
   storeCountryCode: 'USA',
 );
 
-// A catalog response carries one native storefront even when it includes Boost.
-// Existing synthetic price values stay unchanged; this is not live store data.
-const _aiBoostEgypt = BilStoreOfferMetadata(
-  productId: 'bil_ai_boost',
-  kind: BilStoreProductKind.aiBoostConsumable,
-  localizedTitle: 'BIL AI Boost — 2,500 Tokens',
-  localizedPrice: r'$1.99',
-  currencyCode: 'USD',
-  priceMicros: 1990000,
-  storeCountryCode: 'EGY',
-);
-
 final class _ReviewCatalog implements BilStoreCatalogGateway {
   const _ReviewCatalog(this.offers);
 
@@ -160,6 +149,8 @@ Future<void> _loadAppStoreReviewFonts() async {
 void main() {
   setUpAll(_loadAppStoreReviewFonts);
 
+  // Keep the existing synthetic Egyptian subscriptions. A native Boost
+  // price for Egypt is not part of this fixture, so Boost has no offer there.
   const scenarios = <_ReviewScenario>[
     _ReviewScenario(
       productId: 'bil_premium',
@@ -167,7 +158,7 @@ void main() {
       expectedCurrencyCode: 'EGP',
       expectedStoreCountryCode: 'EGY',
       annualProductId: 'bil_premium_annual',
-      offers: [_premiumMonthly, _premiumAnnual, _aiBoostEgypt],
+      offers: [_premiumMonthly, _premiumAnnual],
     ),
     _ReviewScenario(
       productId: 'bil_premium_annual',
@@ -176,7 +167,7 @@ void main() {
       expectedStoreCountryCode: 'EGY',
       annualProductId: 'bil_premium_annual',
       expectedAnnualSavingsLabel: 'Save 36%',
-      offers: [_premiumMonthly, _premiumAnnual, _aiBoostEgypt],
+      offers: [_premiumMonthly, _premiumAnnual],
     ),
     _ReviewScenario(
       productId: 'bil_premium_ai_coach',
@@ -223,6 +214,11 @@ void main() {
         scenario.offers.map((offer) => offer.storeCountryCode).toSet(),
         {scenario.expectedStoreCountryCode},
         reason: 'One synthetic catalog must represent one native storefront.',
+      );
+      expect(
+        scenario.offers.map((offer) => offer.currencyCode).toSet(),
+        {scenario.expectedCurrencyCode},
+        reason: 'Every offer in the simulated storefront uses its currency.',
       );
       final selectedMetadata = scenario.offers.singleWhere(
         (offer) => offer.productId == scenario.productId,
@@ -284,6 +280,7 @@ void main() {
       await settleVisualAssetImages(tester);
       await tester.pumpAndSettle();
 
+      expect(find.text('Plans'), findsOneWidget);
       final selectedCard = find.byKey(
         ValueKey('store-offer-${scenario.productId}'),
       );
@@ -349,6 +346,146 @@ void main() {
         findsOneWidget,
         reason: 'The CTA must match the selected StoreKit product price.',
       );
+      expect(
+        find.byKey(const ValueKey('store-cta-trial-renewal')),
+        findsNothing,
+        reason: 'The review fixture supplies prices without trial eligibility.',
+      );
+
+      final purchaseBar = find.byKey(
+        const ValueKey('store-sticky-purchase-bar'),
+      );
+      final tier = find.byKey(
+        ValueKey('store-tier-${selectedMetadata.kind.name}'),
+      );
+      final tierTitle = find.descendant(
+        of: tier,
+        matching: find.text(switch (selectedMetadata.kind) {
+          BilStoreProductKind.premiumSubscription => 'Premium',
+          BilStoreProductKind.premiumAiCoachSubscription => 'Premium AI Coach',
+          BilStoreProductKind.aiBoostConsumable => 'BIL AI Boost',
+        }),
+      );
+      expect(tierTitle, findsOneWidget);
+      if (scenario.focusBoost) {
+        expect(
+          find.descendant(
+            of: selectedCard,
+            matching: find.text('BIL AI Boost — 2,500 Tokens'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: tier, matching: find.text('One-time purchase')),
+          findsOneWidget,
+        );
+      } else {
+        final billing = find.descendant(
+          of: selectedCard,
+          matching: find.text(
+            selectedMetadata.billingPeriodIso8601 == 'P1Y'
+                ? 'Billed annually'
+                : 'Billed monthly',
+          ),
+        );
+        expect(billing, findsOneWidget);
+
+        // Opening the real benefits list keeps the next tier out of a
+        // subscription's main frame without hiding any app content.
+        final benefitsToggle = find.byKey(
+          ValueKey('store-benefits-toggle-${selectedMetadata.kind.name}'),
+        );
+        await tester.ensureVisible(benefitsToggle);
+        await tester.pumpAndSettle();
+        await tester.tap(benefitsToggle);
+        await tester.pumpAndSettle();
+      }
+
+      final restore = find.ancestor(
+        of: find.text('Restore purchases'),
+        matching: find.byWidgetPredicate((widget) => widget is OutlinedButton),
+      );
+      final position = Scrollable.of(tester.element(restore)).position;
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+
+      expect(restore.hitTestable(), findsOneWidget);
+      expect(tester.widget<OutlinedButton>(restore).onPressed, isNotNull);
+      expect(
+        tester.getBottomLeft(restore).dy,
+        lessThanOrEqualTo(tester.getTopLeft(purchaseBar).dy),
+        reason: 'The entire Restore action must clear the sticky purchase bar.',
+      );
+      expect(
+        find.descendant(
+          of: purchaseCta,
+          matching: find.textContaining(scenario.localizedPrice),
+        ),
+        findsOneWidget,
+      );
+      for (final key in ['store-terms-link', 'store-privacy-link']) {
+        final legal = find.byKey(Key(key));
+        expect(legal.hitTestable(), findsOneWidget);
+        expect(tester.widget<TextButton>(legal).onPressed, isNotNull);
+        expect(
+          tester.getBottomLeft(legal).dy,
+          lessThanOrEqualTo(tester.getTopLeft(purchaseBar).dy),
+        );
+      }
+      if (scenario.focusBoost) {
+        // Optional local evidence of the real lower controls, independent of
+        // the SKU image that is compared below.
+        await captureClosureFrames(
+          tester,
+          find.byKey(_captureKey),
+          'apple-review-ai-boost-restore-and-terms',
+          step: 'lower purchase controls',
+          frames: 1,
+        );
+      }
+
+      // Frame the actual selected tier, offer and fixed purchase action.
+      await tester.ensureVisible(tier);
+      await tester.pumpAndSettle();
+      final barTop = tester.getTopLeft(purchaseBar).dy;
+      expect(
+        tester.getTopLeft(tierTitle).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(find.byType(AppBar)).dy),
+        reason: 'The captured tier title must clear the app bar.',
+      );
+      expect(
+        tester.getBottomLeft(selectedCard).dy,
+        lessThanOrEqualTo(barTop),
+        reason: 'The complete selected offer must clear the fixed CTA.',
+      );
+      expect(purchaseCta.hitTestable(), findsOneWidget);
+      if (scenario.focusBoost) {
+        expect(
+          tester.getTopLeft(restore).dy,
+          greaterThanOrEqualTo(barTop),
+          reason: 'The SKU image must not show a clipped Restore row.',
+        );
+        expect(
+          tester
+              .getBottomLeft(
+                find.descendant(
+                  of: tier,
+                  matching: find.text('One-time purchase'),
+                ),
+              )
+              .dy,
+          lessThanOrEqualTo(barTop),
+        );
+      } else {
+        final boost = find.byKey(
+          const ValueKey('store-tier-aiBoostConsumable'),
+        );
+        expect(
+          tester.getTopLeft(boost).dy,
+          greaterThanOrEqualTo(barTop),
+          reason: 'The next tier must not be partially covered in this image.',
+        );
+      }
       expect(tester.takeException(), isNull);
 
       final boundary = tester.renderObject<RenderRepaintBoundary>(

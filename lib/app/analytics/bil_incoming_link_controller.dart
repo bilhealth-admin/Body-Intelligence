@@ -58,7 +58,7 @@ final class BilIncomingLinkController {
       BilLaunchEvent(
         name: BilLaunchEventName.deepLinkOpened,
         occurredAt: clock().toUtc(),
-        properties: {'route': link.route},
+        properties: {'route': link.analyticsRoute},
       ),
     );
     if (link.attribution.isNotEmpty) {

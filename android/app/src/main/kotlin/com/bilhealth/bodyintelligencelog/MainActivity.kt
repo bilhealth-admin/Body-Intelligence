@@ -26,6 +26,13 @@ class MainActivity : FlutterFragmentActivity() {
     private var healthBridge: BILGlobalHealthBridge? = null
     private var playIntegrityBridge: BILPlayIntegrityBridge? = null
     private var pushChannel: MethodChannel? = null
+    private var todayWidgetChannel: BILTodayWidgetChannel? = null
+    private var wearDiaryChannel: BILWearDiaryPhoneChannel? = null
+    private var appLockChannel: BILAppLockChannel? = null
+    private val appCredentialLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            appLockChannel?.onCredentialResult(result.resultCode)
+        }
     private var pushPermissionResult: MethodChannel.Result? = null
     private val pushPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -36,7 +43,11 @@ class MainActivity : FlutterFragmentActivity() {
                 else pending.error("push_permission_denied", null, null)
             }
         }
-    private val pendingRemotePushDeepLinks = ArrayDeque<String>()
+    private data class RemotePushTap(val deepLink: String?, val outboxId: String?) {
+        fun channelPayload() = mapOf("deepLink" to deepLink, "outboxId" to outboxId)
+    }
+
+    private val pendingRemotePushDeepLinks = ArrayDeque<RemotePushTap>()
     private var remotePushDeliveryInFlight = false
     private val speechPermissionLauncher: ActivityResultLauncher<String> =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -112,9 +123,39 @@ class MainActivity : FlutterFragmentActivity() {
         super.onStop()
     }
 
+    override fun onPostResume() {
+        super.onPostResume()
+        appLockChannel?.onResume()
+    }
+
+    override fun onPause() {
+        appLockChannel?.onPause()
+        super.onPause()
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        todayWidgetChannel = BILTodayWidgetChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        wearDiaryChannel = BILWearDiaryPhoneChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        appLockChannel = BILAppLockChannel(this, flutterEngine.dartExecutor.binaryMessenger) {
+            appCredentialLauncher.launch(it)
+        }
         BILSettingsSymbolsBridge.register(this, flutterEngine.dartExecutor.binaryMessenger)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bil/ads_privacy")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "adMobQaIdentity") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                @Suppress("DEPRECATION")
+                val metadata = packageManager.getApplicationInfo(
+                    packageName, PackageManager.GET_META_DATA,
+                ).metaData
+                result.success(mapOf(
+                    "packageName" to packageName,
+                    "appId" to metadata?.getString("com.google.android.gms.ads.APPLICATION_ID"),
+                ))
+            }
         io.flutter.plugin.common.MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "bil/launch",
@@ -171,7 +212,7 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     "deleteToken" -> pushProvider.deleteToken(result)
                     "takeInitialPayload" -> {
-                        val payloads = pendingRemotePushDeepLinks.toList()
+                        val payloads = pendingRemotePushDeepLinks.map { it.channelPayload() }
                         pendingRemotePushDeepLinks.clear()
                         result.success(payloads)
                     }
@@ -204,9 +245,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val payload = remotePushDeepLink(intent) ?: return
-        intent.removeExtra(REMOTE_PUSH_DEEP_LINK_EXTRA)
-        enqueueRemotePushDeepLink(payload)
+        captureRemotePushIntent(intent)
         deliverNextRemotePushTap()
     }
 
@@ -217,7 +256,7 @@ class MainActivity : FlutterFragmentActivity() {
         remotePushDeliveryInFlight = true
         channel.invokeMethod(
             "notificationTap",
-            payload,
+            payload.channelPayload(),
             object : MethodChannel.Result {
                 override fun success(result: Any?) {
                     remotePushDeliveryInFlight = false
@@ -243,30 +282,46 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun captureRemotePushIntent(intent: Intent?) {
-        remotePushDeepLink(intent)?.let { payload ->
+        remotePushTap(intent)?.let { payload ->
             enqueueRemotePushDeepLink(payload)
             intent?.removeExtra(REMOTE_PUSH_DEEP_LINK_EXTRA)
+            intent?.removeExtra(REMOTE_PUSH_OUTBOX_ID_EXTRA)
         }
     }
 
-    private fun enqueueRemotePushDeepLink(payload: String) {
+    private fun enqueueRemotePushDeepLink(payload: RemotePushTap) {
         if (pendingRemotePushDeepLinks.contains(payload)) return
         if (pendingRemotePushDeepLinks.size >= MAX_PENDING_PUSH_TAPS) return
         pendingRemotePushDeepLinks.addLast(payload)
     }
 
-    private fun remotePushDeepLink(intent: Intent?): String? {
-        val value = intent?.getStringExtra(REMOTE_PUSH_DEEP_LINK_EXTRA)
+    private fun remotePushTap(intent: Intent?): RemotePushTap? {
+        if (intent == null) return null
+        val deepLink = runCatching { intent.getStringExtra(REMOTE_PUSH_DEEP_LINK_EXTRA) }
+            .getOrNull()
             ?.trim()
             ?.takeIf { it.isNotEmpty() && it.length <= MAX_PUSH_PAYLOAD_LENGTH }
-            ?: return null
-        return value.takeIf {
-            runCatching { android.net.Uri.parse(it).scheme.equals("bil", ignoreCase = true) }
-                .getOrDefault(false)
+            ?.takeIf {
+                runCatching { android.net.Uri.parse(it).scheme.equals("bil", ignoreCase = true) }
+                    .getOrDefault(false)
+            }
+        // Preserve the difference between an old push and an invalid new ID.
+        val outboxId = if (intent.hasExtra(REMOTE_PUSH_OUTBOX_ID_EXTRA)) {
+            runCatching { intent.getStringExtra(REMOTE_PUSH_OUTBOX_ID_EXTRA) }
+                .getOrNull()?.takeIf { it.length <= 64 }.orEmpty()
+        } else {
+            null
         }
+        return if (deepLink == null && outboxId == null) null else RemotePushTap(deepLink, outboxId)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        appLockChannel?.dispose()
+        appLockChannel = null
+        wearDiaryChannel?.dispose()
+        wearDiaryChannel = null
+        todayWidgetChannel?.dispose()
+        todayWidgetChannel = null
         communityTranslationBridge?.dispose()
         communityTranslationBridge = null
         speechBridge?.dispose()
@@ -293,6 +348,7 @@ class MainActivity : FlutterFragmentActivity() {
     companion object {
         private const val PUSH_CHANNEL = "bil/push"
         internal const val REMOTE_PUSH_DEEP_LINK_EXTRA = "deep_link"
+        internal const val REMOTE_PUSH_OUTBOX_ID_EXTRA = "outbox_id"
         internal const val MAX_PUSH_PAYLOAD_LENGTH = 512
         private const val MAX_PENDING_PUSH_TAPS = 32
     }

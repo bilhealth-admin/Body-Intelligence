@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Keep platform edge-to-edge and the default contrast for three-button navigation. -->
+    <style name="HealthPermissionRationaleTheme" parent="@style/HealthPermissionRationaleBaseTheme" />
+</resources>

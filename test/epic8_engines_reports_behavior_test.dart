@@ -175,7 +175,10 @@ void main() {
               (ref) => Future.error(StateError('private database detail')),
             ),
           ],
-          child: const MaterialApp(home: WeeklyReportPage()),
+          child: const MaterialApp(
+            localizationsDelegates: [AppLocalizations.delegate],
+            home: WeeklyReportPage(),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -183,6 +186,8 @@ void main() {
       expect(find.textContaining('private database detail'), findsNothing);
       expect(find.byKey(const Key('weekly-report-retry')), findsOneWidget);
       expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 10));
     });
 
     for (final locale in const [Locale('en'), Locale('ar')]) {
@@ -242,6 +247,8 @@ void main() {
                 : 'You logged in 0 out of 7 days.';
             expect(find.text(trackedDaysCopy), findsOneWidget);
             expect(tester.takeException(), isNull);
+            await tester.pumpWidget(const SizedBox.shrink());
+            await tester.pump(const Duration(milliseconds: 10));
           },
         );
       }

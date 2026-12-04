@@ -27,24 +27,38 @@ final startupCloudProfileRestoreProvider = FutureProvider.autoDispose
           Supabase.instance.client.auth.currentUser?.id != ownerId) {
         return false;
       }
+      final database = ref.watch(databaseProvider);
+      if (database.localOwnerId != ownerId) return false;
+      bool ownerIsCurrent() =>
+          ref.mounted &&
+          identical(ref.read(databaseProvider), database) &&
+          Supabase.instance.client.auth.currentUser?.id == ownerId;
+
       final repository = ref.read(userProfileRepositoryProvider);
-      if (await repository.getProfile() != null) return true;
+      final existingProfile = await repository.getProfile();
+      if (!ownerIsCurrent()) return false;
+      if (existingProfile != null) return true;
 
       final binding = await ref.read(localDataAccountBindingProvider.future);
-      if (binding == null || binding.requiresAccountResolution) return false;
+      if (!ownerIsCurrent() ||
+          binding == null ||
+          binding.requiresAccountResolution) {
+        return false;
+      }
 
       final restored = await ref
           .read(startupCloudProfileRestoreServiceProvider)
           .restore(ownerId);
-      if (!restored || await repository.getProfile() == null) {
-        return false;
-      }
+      if (!restored || !ownerIsCurrent()) return false;
+      final restoredProfile = await repository.getProfile();
+      if (restoredProfile == null || !ownerIsCurrent()) return false;
       ref.invalidate(userProfileProvider);
       ref.invalidate(dailyCheckInDueProvider);
       await ref.read(userProfileProvider.future);
+      if (!ownerIsCurrent()) return false;
       await ref.read(dailyCheckInDueProvider.future);
-      return true;
-    });
+      return ownerIsCurrent();
+    }, retry: (_, _) => null);
 
 class StartupPage extends ConsumerStatefulWidget {
   const StartupPage({
@@ -52,6 +66,7 @@ class StartupPage extends ConsumerStatefulWidget {
     this.authClient,
     this.initialAuthSession,
     this.imagePickerResumeResolver,
+    this.onStartupRedirect,
   });
 
   /// Optional authentication seam for deterministic widget tests.
@@ -68,6 +83,9 @@ class StartupPage extends ConsumerStatefulWidget {
   /// owner-bound Android lost-image intent and its entitlement in this page.
   final Future<String?> Function(String ownerScope)? imagePickerResumeResolver;
 
+  /// The resolved startup destination, before navigation changes the stack.
+  final void Function(String location, String? owner)? onStartupRedirect;
+
   @override
   ConsumerState<StartupPage> createState() => _StartupPageState();
 }
@@ -83,6 +101,8 @@ class _StartupPageState extends ConsumerState<StartupPage>
   late final AnimationController controller;
   Timer? minimumDisplayTimer;
   Timer? authResolutionTimer;
+  Timer? localOwnerResolutionTimer;
+  bool localOwnerResolutionTimedOut = false;
   StreamSubscription<AuthState>? authSubscription;
   Session? authSession;
   bool authStateResolved = !AppEnvironment.cloudConfigured;
@@ -136,7 +156,6 @@ class _StartupPageState extends ConsumerState<StartupPage>
           }
           if (resolved) authStateResolved = true;
           readyLocation = null;
-          redirectScheduled = false;
         });
       },
       onError: (Object _, StackTrace _) {
@@ -145,7 +164,6 @@ class _StartupPageState extends ConsumerState<StartupPage>
           authSession = auth.currentSession;
           authStateResolved = true;
           readyLocation = null;
-          redirectScheduled = false;
         });
       },
     );
@@ -174,22 +192,40 @@ class _StartupPageState extends ConsumerState<StartupPage>
   void dispose() {
     minimumDisplayTimer?.cancel();
     authResolutionTimer?.cancel();
+    localOwnerResolutionTimer?.cancel();
     unawaited(authSubscription?.cancel());
     controller.dispose();
     super.dispose();
   }
 
   void _redirectIfReady() {
-    final location = readyLocation;
-    if (!minimumDisplayElapsed || location == null) return;
-    scheduleRedirect(location);
-  }
-
-  void scheduleRedirect(String location) {
-    if (redirectScheduled) return;
+    if (!minimumDisplayElapsed || readyLocation == null || redirectScheduled) {
+      return;
+    }
     redirectScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) context.go(location);
+      if (!mounted) return;
+      redirectScheduled = false;
+      // Auth and provider notifications may retire the previous route before
+      // this callback runs. Only navigate to the still-current choice.
+      final location = readyLocation;
+      if (minimumDisplayElapsed && location != null) {
+        widget.onStartupRedirect?.call(location, authSession?.user.id);
+        context.go(location);
+      }
+    });
+  }
+
+  void _observeLocalOwnerResolution({required bool waiting}) {
+    if (!waiting) {
+      localOwnerResolutionTimer?.cancel();
+      localOwnerResolutionTimer = null;
+      localOwnerResolutionTimedOut = false;
+      return;
+    }
+    if (localOwnerResolutionTimedOut) return;
+    localOwnerResolutionTimer ??= Timer(const Duration(seconds: 6), () {
+      if (mounted) setState(() => localOwnerResolutionTimedOut = true);
     });
   }
 
@@ -281,8 +317,8 @@ class _StartupPageState extends ConsumerState<StartupPage>
   }
 
   void retry({bool reopenLocalDatabase = false}) {
-    redirectScheduled = false;
     readyLocation = null;
+    _observeLocalOwnerResolution(waiting: false);
     controller.value = 1;
     beginMinimumDisplayWindow();
     setState(() => retrying = true);
@@ -292,15 +328,16 @@ class _StartupPageState extends ConsumerState<StartupPage>
       // Recreate the connection to the same owner-scoped file; no file, row
       // or encryption key is deleted, replaced or reset.
       ref.invalidate(databaseProvider);
-    }
-    ref.invalidate(userProfileProvider);
-    ref.invalidate(dailyCheckInDueProvider);
-    ref.invalidate(forceOnboardingProvider);
-    ref.invalidate(accountGatewayReviewedProvider);
-    ref.invalidate(localDataAccountBindingProvider);
-    ref.invalidate(cloudRuntimePreparationProvider);
-    final ownerId = authSession?.user.id;
-    if (ownerId != null) {
+      ref.invalidate(userProfileProvider);
+      ref.invalidate(dailyCheckInDueProvider);
+      ref.invalidate(forceOnboardingProvider);
+      ref.invalidate(accountGatewayReviewedProvider);
+      ref.invalidate(localDataAccountBindingProvider);
+      ref.invalidate(cloudRuntimePreparationProvider);
+    } else if (authSession?.user.id case final ownerId?) {
+      // Local reads already succeeded. Reload only the failed cloud request;
+      // refreshing its local prerequisites here starts then drops a second
+      // restore before the replacement local reads settle.
       ref.invalidate(startupCloudProfileRestoreProvider(ownerId));
     }
     _resetImagePickerRecoveryResolution();
@@ -327,22 +364,44 @@ class _StartupPageState extends ConsumerState<StartupPage>
     // It remains transport-locked until inbound merge is closed.
     ref.watch(cloudRuntimePreparationProvider);
     final signedInOwnerId = authSession?.user.id;
+    final waitingForAuth = AppEnvironment.cloudConfigured && !authStateResolved;
+    final requiresOwnerScope =
+        widget.authClient != null || AppEnvironment.supabaseRuntimeReady;
+    final localOwnerReady =
+        !requiresOwnerScope ||
+        ref.watch(databaseProvider).localOwnerId == signedInOwnerId;
+    final bindingMissing =
+        signedInOwnerId != null &&
+        !localAccountBinding.isLoading &&
+        !localAccountBinding.hasError &&
+        localAccountBinding.value == null;
+    _observeLocalOwnerResolution(
+      waiting: !waitingForAuth && (!localOwnerReady || bindingMissing),
+    );
+    final localState = [
+      profile,
+      checkInDue,
+      forceOnboarding,
+      accountGatewayReviewed,
+      localAccountBinding,
+    ];
+    final localStateReady =
+        localOwnerReady &&
+        !bindingMissing &&
+        localState.every(
+          (state) => state.hasValue && !state.isLoading && !state.hasError,
+        );
     final shouldRestoreCloudProfile =
         signedInOwnerId != null &&
-        profile.hasValue &&
+        localStateReady &&
         profile.value == null &&
-        localAccountBinding.hasValue &&
-        localAccountBinding.value?.requiresAccountResolution != true;
+        localAccountBinding.value?.requiresAccountResolution == false;
     final cloudProfileRestore = shouldRestoreCloudProfile
         ? ref.watch(startupCloudProfileRestoreProvider(signedInOwnerId))
         : const AsyncValue<bool>.data(false);
-    final waitingForAuth = AppEnvironment.cloudConfigured && !authStateResolved;
     final localError =
-        profile.hasError ||
-        checkInDue.hasError ||
-        forceOnboarding.hasError ||
-        accountGatewayReviewed.hasError ||
-        localAccountBinding.hasError;
+        localOwnerResolutionTimedOut ||
+        (localOwnerReady && localState.any((state) => state.hasError));
     final error = localError || cloudProfileRestore.hasError;
     final showError = error && !retrying;
     final failure =
@@ -355,12 +414,9 @@ class _StartupPageState extends ConsumerState<StartupPage>
 
     if (!waitingForAuth &&
         !error &&
-        profile.hasValue &&
-        checkInDue.hasValue &&
-        forceOnboarding.hasValue &&
-        accountGatewayReviewed.hasValue &&
-        localAccountBinding.hasValue &&
-        cloudProfileRestore.hasValue) {
+        localStateReady &&
+        cloudProfileRestore.hasValue &&
+        !cloudProfileRestore.isLoading) {
       final user = profile.value;
       final signedIn = AppEnvironment.cloudConfigured && authSession != null;
       final needsAccountChoice =

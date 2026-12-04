@@ -6,6 +6,7 @@ import 'package:body_intelligence_log/shared/widgets/bil_pearl_feature_welcome.d
 import 'package:crypto/crypto.dart';
 import 'package:body_intelligence_log/shared/widgets/bil_splash_capsule_progress.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -206,14 +207,16 @@ void main() {
 
   for (final language in ['en', 'ar']) {
     testWidgets(
-      '$language feature and Community titles use the established Coach title font at 320px 2x',
+      '$language feature and Community titles use product typography at 320px 2x',
       (tester) async {
         tester.view.physicalSize = const Size(320, 568);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         try {
-          final expectedFamily = language == 'ar' ? 'BILArabic' : 'BILDisplay';
+          final evidenceFamily = language == 'ar'
+              ? 'NotoArabicEvidence'
+              : 'RobotoEvidence';
           final surfaces = <Widget>[
             const CommunityWelcome(),
             for (final kind in BilFeatureEntryKind.values)
@@ -233,19 +236,51 @@ void main() {
               ),
             );
             await tester.pump();
-            final title = tester.widget<Text>(
-              find.byKey(const Key('bil-feature-welcome-title')),
+            final title = find.byKey(const Key('bil-feature-welcome-title'));
+            await tester.ensureVisible(title);
+            await tester.pump();
+            final welcome = tester.widget<BilPearlFeatureWelcome>(
+              find.byType(BilPearlFeatureWelcome),
             );
-            expect(title.style!.fontFamily, expectedFamily);
-            expect(title.style!.fontWeight, FontWeight.w700);
-            expect(title.style!.height, 1.25);
-            expect(title.style!.shadows ?? const [], isEmpty);
+            expect(welcome.displayFontFamily, isNull);
+            final paragraph = tester.renderObject<RenderParagraph>(title);
+            final style = paragraph.text.style!;
+            final headline = Theme.of(
+              tester.element(title),
+            ).textTheme.headlineMedium!;
+            expect(style.fontFamily, evidenceFamily);
+            expect(style.fontFamily, headline.fontFamily);
+            expect(style.fontSize, headline.fontSize);
+            expect(style.fontWeight, FontWeight.w700);
+            expect(style.height, 1.25);
+            expect(style.shadows ?? const [], isEmpty);
             expect(
-              MediaQuery.textScalerOf(
-                tester.element(find.byWidget(title)),
-              ).scale(1),
-              2,
+              paragraph.textScaler.scale(style.fontSize!),
+              2 * style.fontSize!,
             );
+            expect(
+              paragraph.textDirection,
+              language == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+            );
+            expect(paragraph.didExceedMaxLines, isFalse);
+            final bounds = tester.getRect(title);
+            expect(bounds.left, greaterThanOrEqualTo(0));
+            expect(bounds.right, lessThanOrEqualTo(320));
+            final canvas =
+                tester
+                        .widget<DecoratedBox>(
+                          find.byKey(const Key('bil-pearl-feature-canvas')),
+                        )
+                        .decoration
+                    as BoxDecoration;
+            for (final background in canvas.gradient!.colors) {
+              final ink = Color.alphaBlend(style.color!, background);
+              expect(
+                (background.computeLuminance() + .05) /
+                    (ink.computeLuminance() + .05),
+                greaterThanOrEqualTo(4.5),
+              );
+            }
             expect(tester.takeException(), isNull);
             await tester.pumpWidget(const SizedBox.shrink());
           }

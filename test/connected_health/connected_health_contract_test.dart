@@ -1,4 +1,5 @@
 import '../support/bil_waiting_indicators.dart';
+import '../support/dart_library_source.dart';
 import 'dart:io';
 import 'dart:async';
 
@@ -164,6 +165,83 @@ void main() {
     }
   });
 
+  test(
+    'retired iOS foreground callback cannot reopen a timed-out sync',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final gateway = _CancellableHangingSynchronizationGateway();
+      final controller = ConnectedHealthController(
+        gateway,
+        synchronizationTimeout: Duration.zero,
+      );
+      addTearDown(controller.dispose);
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      await controller.synchronize();
+      gateway.onForeground!(_synchronizedSnapshot);
+      gateway.syncRequest.complete(_synchronizedSnapshot);
+      expect(controller.state.value?.isBusy, isFalse);
+      expect(controller.state.value?.failureCode, 'health_sync_timed_out');
+    },
+  );
+
+  test(
+    'passive iOS reads yield to explicit sync and can resume later',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final gateway = _CancellableHangingSynchronizationGateway();
+      final controller = ConnectedHealthController(gateway);
+      addTearDown(controller.dispose);
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      final fullSync = controller.synchronize();
+      await gateway.syncStarted.future;
+      await controller.refreshDailyActivity(force: true);
+      await controller.refresh();
+      expect(gateway.activityCalls, 0);
+      expect(gateway.loadCalls, 0);
+      expect(controller.state.value?.status, ConnectedHealthStatus.syncing);
+
+      gateway.syncRequest.complete(_synchronizedSnapshot);
+      await fullSync;
+      await controller.refreshDailyActivity(force: true);
+      await controller.refresh();
+      expect(gateway.activityCalls, 1);
+      expect(gateway.loadCalls, 1);
+    },
+  );
+
+  testWidgets('superseded passive timeout cannot cancel a newer iOS sync', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    final gateway = _CancellableHangingSynchronizationGateway()
+      ..activityRequest = Completer<ConnectedHealthSnapshot>();
+    final controller = ConnectedHealthController(
+      gateway,
+      synchronizationTimeout: const Duration(seconds: 1),
+    );
+    try {
+      final passive = controller.refreshDailyActivity(force: true);
+      await tester.pump(const Duration(milliseconds: 900));
+      final fullSync = controller.synchronize();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(gateway.syncCalls, 1);
+      expect(gateway.cancelCalls, 1);
+      expect(controller.state.value?.status, ConnectedHealthStatus.syncing);
+
+      gateway.activityRequest!.complete(_synchronizedSnapshot);
+      gateway.syncRequest.complete(_synchronizedSnapshot);
+      await tester.pump();
+      await Future.wait([passive, fullSync]);
+      expect(controller.state.value?.isBusy, isFalse);
+    } finally {
+      controller.dispose();
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
   test('permission action is hidden for an unsupported platform', () {
     expect(
       connectedHealthCanRequestPermissions(ConnectedHealthStatus.unavailable),
@@ -323,7 +401,27 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(gateway.loadCalls, 1);
-      await tester.tap(find.text('Open system settings'));
+      final reviewAccess = find.byKey(
+        const Key('connected-health-review-access'),
+      );
+      await tester.scrollUntilVisible(
+        reviewAccess,
+        120,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView).first,
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(
+        find.descendant(
+          of: reviewAccess,
+          matching: find.text('Open Health Connect settings'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(reviewAccess);
       await tester.pump();
       expect(gateway.openSettingsCalls, 1);
 
@@ -337,6 +435,7 @@ void main() {
       observer.didChangeAppLifecycleState(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
       expect(gateway.loadCalls, 2);
+      expect(gateway.permissionCalls, 0);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 1));
@@ -461,9 +560,9 @@ void main() {
       final page = File(
         'lib/features/connected_health/connected_health_page.dart',
       ).readAsStringSync().replaceAll(RegExp(r'\s+'), ' ');
-      final card = File(
+      final card = readDartLibrarySource(
         'lib/features/connected_health/widgets/connected_health_card.dart',
-      ).readAsStringSync();
+      );
 
       expect(dashboard, isNot(contains('Smart-watch and health sync')));
       expect(
@@ -649,6 +748,7 @@ final class _DelayedRefreshGateway implements ConnectedHealthGateway {
 final class _SettingsGateway implements ConnectedHealthGateway {
   int loadCalls = 0;
   int openSettingsCalls = 0;
+  int permissionCalls = 0;
 
   @override
   Future<ConnectedHealthSnapshot> load() async {
@@ -662,8 +762,10 @@ final class _SettingsGateway implements ConnectedHealthGateway {
   }
 
   @override
-  Future<ConnectedHealthSnapshot> requestPermissions() async =>
-      _permissionDeniedSnapshot;
+  Future<ConnectedHealthSnapshot> requestPermissions() async {
+    permissionCalls += 1;
+    return _permissionDeniedSnapshot;
+  }
 
   @override
   Future<ConnectedHealthSnapshot> requestWeightWritePermission() async =>
@@ -741,15 +843,33 @@ final class _HangingSynchronizationGateway implements ConnectedHealthGateway {
 }
 
 final class _CancellableHangingSynchronizationGateway
-    implements ConnectedHealthGateway, ConnectedHealthCancellableSyncGateway {
+    implements
+        ConnectedHealthGateway,
+        ConnectedHealthCancellableSyncGateway,
+        ConnectedHealthForegroundSyncGateway,
+        ConnectedHealthDailyActivityGateway {
   int syncCalls = 0;
   int cancelCalls = 0;
+  int loadCalls = 0;
+  int activityCalls = 0;
+  final syncStarted = Completer<void>();
+  void Function(ConnectedHealthSnapshot)? onForeground;
+  Completer<ConnectedHealthSnapshot>? activityRequest;
 
   final Completer<ConnectedHealthSnapshot> syncRequest =
       Completer<ConnectedHealthSnapshot>();
 
   @override
-  Future<ConnectedHealthSnapshot> load() async => _synchronizedSnapshot;
+  Future<ConnectedHealthSnapshot> load() async {
+    loadCalls++;
+    return _synchronizedSnapshot;
+  }
+
+  @override
+  Future<ConnectedHealthSnapshot> loadDailyActivity() {
+    activityCalls++;
+    return activityRequest?.future ?? Future.value(_synchronizedSnapshot);
+  }
 
   @override
   Future<void> openSystemSettings() async {}
@@ -769,7 +889,16 @@ final class _CancellableHangingSynchronizationGateway
   @override
   Future<ConnectedHealthSnapshot> synchronize() {
     syncCalls += 1;
+    if (!syncStarted.isCompleted) syncStarted.complete();
     return syncRequest.future;
+  }
+
+  @override
+  Future<ConnectedHealthSnapshot> synchronizeWithForeground(
+    void Function(ConnectedHealthSnapshot snapshot) onForeground,
+  ) {
+    this.onForeground = onForeground;
+    return synchronize();
   }
 
   @override

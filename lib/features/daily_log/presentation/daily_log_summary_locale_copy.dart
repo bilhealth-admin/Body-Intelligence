@@ -2,10 +2,12 @@ part of 'daily_log_summary_widgets.dart';
 
 String _summaryText(BuildContext context, String key) {
   final active = Localizations.localeOf(context);
+  final localeTag = BilLocalePolicy.canonicalTag(active);
   final locale = active.languageCode.toLowerCase();
   final english = _dailySummaryCopy['en']?[key] ?? key;
-  return _dailySummaryCopy[locale]?[key] ??
-      RuntimeCopy.resolve(english, BilLocalePolicy.canonicalTag(active)) ??
+  return _dailySummaryCopy[localeTag]?[key] ??
+      _dailySummaryCopy[locale]?[key] ??
+      RuntimeCopy.resolve(english, localeTag) ??
       english;
 }
 
@@ -17,9 +19,16 @@ const _dailySummaryCopy = <String, Map<String, String>>{
     'next': 'Next day',
     'summary': 'Today’s recorded summary',
     'calories': 'Calories',
+    'macros': 'Macros',
+    'macroEnergyShare': 'Share of macro energy',
+    'macroEaten': 'Grams consumed and goal',
+    'macroLeft': 'Grams remaining',
+    'macroLeftShort': 'g left',
+    'macroSwitch': 'Switch macro view',
     'remaining': 'remaining',
     'over': 'over',
     'noGoal': 'No calorie goal',
+    'noMacroGoal': 'No goal',
     'kcal': 'kcal',
     'carbs': 'Carbs',
     'fat': 'Fat',
@@ -40,9 +49,16 @@ const _dailySummaryCopy = <String, Map<String, String>>{
     'next': 'اليوم التالي',
     'summary': 'ملخص اليوم المسجّل',
     'calories': 'السعرات',
+    'macros': 'المغذيات الكبرى',
+    'macroEnergyShare': 'النسبة من طاقة المغذيات الكبرى',
+    'macroEaten': 'الغرامات المستهلكة والهدف',
+    'macroLeft': 'الغرامات المتبقية',
+    'macroLeftShort': 'جم متبقية',
+    'macroSwitch': 'بدّل عرض المغذيات الكبرى',
     'remaining': 'متبقية',
     'over': 'فوق الهدف',
     'noGoal': 'لا يوجد هدف للسعرات',
+    'noMacroGoal': 'بلا هدف',
     'kcal': 'سعرة',
     'carbs': 'كربوهيدرات',
     'fat': 'دهون',
@@ -61,6 +77,15 @@ const _dailySummaryCopy = <String, Map<String, String>>{
     'previous': 'Jour précédent',
     'next': 'Jour suivant',
     'summary': 'Résumé enregistré du jour',
+    'macros': 'Macros',
+    'macroEnergyShare': 'Part de l’énergie des macronutriments',
+    'macroEaten': 'Grammes consommés et objectif',
+    'macroLeft': 'Grammes restants',
+    'macroLeftShort': 'g restants',
+    'macroSwitch': 'Changer l’affichage des macros',
+    'remaining': 'restants',
+    'over': 'au-dessus',
+    'noMacroGoal': 'Sans objectif',
     'kcal': 'kcal',
     'carbs': 'Glucides',
     'fat': 'Lipides',
@@ -80,6 +105,15 @@ const _dailySummaryCopy = <String, Map<String, String>>{
     'previous': 'Día anterior',
     'next': 'Día siguiente',
     'summary': 'Resumen registrado de hoy',
+    'macros': 'Macros',
+    'macroEnergyShare': 'Proporción de energía de los macronutrientes',
+    'macroEaten': 'Gramos consumidos y objetivo',
+    'macroLeft': 'Gramos restantes',
+    'macroLeftShort': 'g restantes',
+    'macroSwitch': 'Cambiar la vista de macros',
+    'remaining': 'restantes',
+    'over': 'por encima',
+    'noMacroGoal': 'Sin objetivo',
     'kcal': 'kcal',
     'carbs': 'Carbohidratos',
     'fat': 'Grasa',
@@ -99,6 +133,15 @@ const _dailySummaryCopy = <String, Map<String, String>>{
     'previous': 'Önceki gün',
     'next': 'Sonraki gün',
     'summary': 'Bugünün kayıtlı özeti',
+    'macros': 'Makrolar',
+    'macroEnergyShare': 'Makroların enerji payı',
+    'macroEaten': 'Tüketilen gram ve hedef',
+    'macroLeft': 'Kalan gram',
+    'macroLeftShort': 'Kalan g',
+    'macroSwitch': 'Makro görünümünü değiştir',
+    'remaining': 'kaldı',
+    'over': 'hedef üstü',
+    'noMacroGoal': 'Hedef yok',
     'kcal': 'kcal',
     'carbs': 'Karbonhidrat',
     'fat': 'Yağ',
@@ -112,6 +155,25 @@ const _dailySummaryCopy = <String, Map<String, String>>{
     'g': 'g',
     'mg': 'mg',
   },
+  'de': {'noMacroGoal': 'Kein Ziel'},
+  'it': {'noMacroGoal': 'Nessun obiettivo'},
+  'pt': {'noMacroGoal': 'Sem meta'},
+  'ur': {'noMacroGoal': 'کوئی ہدف نہیں'},
+  'fa': {'noMacroGoal': 'بدون هدف'},
+  'hi': {'noMacroGoal': 'कोई लक्ष्य नहीं'},
+  'id': {'noMacroGoal': 'Tanpa target'},
+  'ms': {'noMacroGoal': 'Tiada sasaran'},
+  'ja': {'noMacroGoal': '目標なし'},
+  'ko': {'noMacroGoal': '목표 없음'},
+  'zh-Hans': {'noMacroGoal': '没有目标'},
+  'zh-Hant': {'noMacroGoal': '沒有目標'},
+  'ru': {'noMacroGoal': 'Нет цели'},
+  'bn': {'noMacroGoal': 'লক্ষ্য নেই'},
+  'vi': {'noMacroGoal': 'Không có mục tiêu'},
+  'th': {'noMacroGoal': 'ไม่มีเป้าหมาย'},
+  'pl': {'noMacroGoal': 'Brak celu'},
+  'nl': {'noMacroGoal': 'Geen doel'},
+  'uk': {'noMacroGoal': 'Немає цілі'},
 };
 
 double? knownNutrientTotal(

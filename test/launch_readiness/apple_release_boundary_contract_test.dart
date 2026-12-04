@@ -221,7 +221,10 @@ void main() {
     ).firstMatch(bridge)?.group(1);
 
     expect(writeBoundary, isNotNull);
-    expect(writeBoundary, contains('.bodyMass'));
+    expect(
+      writeBoundary?.trim(),
+      'type == HKObjectType.quantityType(forIdentifier: .bodyMass)',
+    );
     expect(writeBoundary, isNot(contains('.dietaryWater')));
     for (final prohibited in <String>[
       '.stepCount',
@@ -237,10 +240,24 @@ void main() {
         reason: 'Unexpected writable HealthKit type: $prohibited',
       );
     }
+    expect(
+      bridge,
+      contains('let requestedTypes = Set(names.compactMap(sampleType))'),
+    );
+    expect(
+      bridge,
+      contains('let readTypes: Set<HKObjectType> = writeRequested ? []'),
+    );
     expect(bridge, contains('let writeTypes: Set<HKSampleType>'));
     expect(
       bridge,
-      contains('writeRequested ? readTypes.filter(canWrite) : []'),
+      contains('writeRequested ? requestedTypes.filter(canWrite) : []'),
+    );
+    expect(
+      bridge,
+      contains(
+        'store.requestAuthorization(toShare: writeTypes, read: readTypes)',
+      ),
     );
     expect(bridge, contains('canWrite(type)'));
   });

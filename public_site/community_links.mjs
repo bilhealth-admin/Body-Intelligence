@@ -3,6 +3,11 @@
 const hosts = new Set(['www.bilhealth.com', 'bilhealth.com']);
 const memberPattern = /^[a-f0-9]{32}$/i;
 const invitePattern = /^[a-f0-9]{48}$/i;
+const downloadTags = new Set([
+  'utm_id', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term',
+  'utm_source_platform', 'fbclid', 'gclid', 'gbraid', 'wbraid', 'msclkid',
+]);
+const appleListingPath = /^\/(?:[a-z]{2}\/)?app\/(?:[^/]+\/)?id6805349703\/?$/i;
 
 export function communityLandingModel(rawUrl) {
   let url;
@@ -12,7 +17,11 @@ export function communityLandingModel(rawUrl) {
       || url.protocol !== 'https:' || !hosts.has(url.hostname.toLowerCase())
       || url.username || url.password || url.port || url.hash) return null;
   const keys = [...url.searchParams.keys()];
-  if (keys.some((key) => !['member', 'lang'].includes(key))
+  // Campaign and ad-click tags are accepted only on public download links.
+  // The landing neither stores them nor copies them into an app or store link.
+  const publicDownload = url.pathname === '/download' && !url.searchParams.has('member');
+  if (keys.some((key) => key !== 'member' && key !== 'lang'
+        && !(publicDownload && downloadTags.has(key)))
       || keys.length !== new Set(keys).size
       || (url.searchParams.has('lang')
         && !['ar', 'en'].includes(url.searchParams.get('lang')))) return null;
@@ -33,7 +42,7 @@ function safeAppleUrl(value) {
     const url = new URL(value);
     return url.protocol === 'https:' && url.hostname === 'apps.apple.com'
         && !url.username && !url.password && !url.port && !url.search && !url.hash
-        && /\/id[0-9]+(?:\/|$)/.test(url.pathname) ? url.href : null;
+        && appleListingPath.test(url.pathname) ? url.href : null;
   } catch { return null; }
 }
 

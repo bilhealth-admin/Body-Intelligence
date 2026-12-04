@@ -262,7 +262,7 @@ const coachHealthToolsByName = <String, BilToolDescriptor>{
   ),
   'log_exercise': CoachHealthToolDescriptor(
     name: 'log_exercise',
-    requiredArguments: {'date', 'workoutId', 'minutes'},
+    requiredArguments: {'workoutId', 'minutes'},
     allowedArguments: {'date', 'workoutId', 'minutes'},
   ),
   'activate_plan': CoachHealthToolDescriptor(

@@ -100,7 +100,7 @@ class WellnessMediaCache implements WellnessMediaResolver {
     required bool online,
   }) {
     _validateAsset(asset);
-    if (!online) return _peekVerified(asset);
+    if (!online || wellnessLocalMediaOnly) return _peekVerified(asset);
     final identity = _operationIdentity(asset);
     return _inFlight.putIfAbsent(identity, () {
       final operation = _resolve(asset, online: online);

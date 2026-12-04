@@ -26,10 +26,7 @@ void main() {
         'lib/features/dashboard/widgets/dashboard_grid_actions.dart',
       ).readAsStringSync(),
     ].join('\n');
-    final router = [
-      File('lib/app/router/app_router.dart').readAsStringSync(),
-      File('lib/app/router/app_community_routes.dart').readAsStringSync(),
-    ].join('\n');
+    final router = _librarySource('lib/app/router/app_router.dart');
     final diary = _librarySource('lib/features/daily_log/daily_log_page.dart');
     final mealEntry = File(
       'lib/features/daily_log/daily_log_meal_entry.dart',
@@ -38,6 +35,12 @@ void main() {
     expect(dashboard, contains("/daily-log?foodLog=1&from=%2Fdashboard"));
     expect(dashboard, isNot(contains('meal=breakfast')));
     expect(dashboard, isNot(contains('focus=meal')));
+    expect(
+      router,
+      contains("GoRoute(path: '/daily-log', builder: _buildDailyLogRoute)"),
+    );
+    expect(router, contains("state.uri.queryParameters['foodLog'] == '1'"));
+    expect(router, contains('FoodLogPage('));
     expect(
       router,
       contains("focusMealEntry: state.uri.queryParameters['focus'] == 'meal'"),
@@ -92,7 +95,15 @@ void main() {
       expect(diary, contains("'barcode',"));
       expect(diary, contains("'voice',"));
       expect(diary, contains("'photo',"));
-      expect(diary, contains('context.go(cleanLocation)'));
+      expect(
+        diary,
+        matches(
+          RegExp(
+            r'context\.go\(\s*cleanLocation,\s*extra: '
+            r'DiaryRouteDay\.fromSelection\(context, ref\),',
+          ),
+        ),
+      );
     },
   );
 

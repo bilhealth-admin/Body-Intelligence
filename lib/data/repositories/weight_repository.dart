@@ -1,12 +1,64 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart';
 
 import '../database/app_database.dart';
 import '../database/date_keys.dart';
+import 'apple_health_weight_projection.dart';
 
 class WeightRepository {
   final AppDatabase _database;
+  final AppleHealthWeightProjection? _appleHealth;
 
-  WeightRepository(this._database);
+  WeightRepository(this._database, [this._appleHealth]);
+
+  /// This route is for a person explicitly saving a measurement in Weight.
+  /// Onboarding, profile, coach and imported data keep the local repository API.
+  Future<int> recordManualWeight(
+    double weight, {
+    DateTime? date,
+    String measurementContext = 'differentConditions',
+  }) => _writeManualWeight(
+    () => addWeight(weight, date: date, measurementContext: measurementContext),
+  );
+
+  Future<void> editManualWeight({
+    required int id,
+    required double weight,
+    required DateTime date,
+    String? note,
+    String measurementContext = 'differentConditions',
+  }) async {
+    await _writeManualWeight(() async {
+      await updateWeight(
+        id: id,
+        weight: weight,
+        date: date,
+        note: note,
+        measurementContext: measurementContext,
+      );
+      return id;
+    });
+  }
+
+  Future<int> _writeManualWeight(Future<int> Function() save) async {
+    final projection = _appleHealth;
+    if (projection == null) return save();
+    final admit = await projection.canAdmit();
+    if (!projection.isCurrent) throw StateError('weight_owner_changed');
+    if (!admit) return save();
+    final id = await _database.transaction(() async {
+      if (!projection.isCurrent) throw StateError('weight_owner_changed');
+      final id = await save();
+      final row = await _getById(id);
+      if (!projection.isCurrent) throw StateError('weight_owner_changed');
+      if (row != null && row.deletedAt == null) await projection.stageSave(row);
+      if (!projection.isCurrent) throw StateError('weight_owner_changed');
+      return id;
+    });
+    unawaited(projection.flush());
+    return id;
+  }
 
   Future<int> addWeight(
     double weight, {
@@ -101,17 +153,31 @@ class WeightRepository {
   }
 
   Future<void> deleteWeight(int id) async {
-    final revision = await _nextRevision(id);
-    await (_database.update(
-      _database.weightEntries,
-    )..where((row) => row.id.equals(id))).write(
-      WeightEntriesCompanion(
-        deletedAt: Value(DateTime.now()),
-        updatedAt: Value(DateTime.now()),
-        revision: Value(revision),
-        syncStatus: const Value('pendingDelete'),
-      ),
-    );
+    final projection = _appleHealth;
+    final pending = await _database.transaction(() async {
+      if (projection?.isCurrent == false) {
+        throw StateError('weight_owner_changed');
+      }
+      final row = await _getById(id);
+      if (row == null) throw StateError('Weight entry $id does not exist');
+      final now = DateTime.now();
+      await (_database.update(
+        _database.weightEntries,
+      )..where((row) => row.id.equals(id))).write(
+        WeightEntriesCompanion(
+          deletedAt: Value(now),
+          updatedAt: Value(now),
+          revision: Value(row.revision + 1),
+          syncStatus: const Value('pendingDelete'),
+        ),
+      );
+      final staged = await projection?.stageDelete(row) ?? false;
+      if (projection?.isCurrent == false) {
+        throw StateError('weight_owner_changed');
+      }
+      return staged;
+    });
+    if (pending) unawaited(projection!.flush());
   }
 
   Stream<List<WeightEntry>> watchWeights() {
@@ -162,12 +228,14 @@ class WeightRepository {
   }
 
   Future<int> _nextRevision(int id) async {
-    final row = await (_database.select(
-      _database.weightEntries,
-    )..where((entry) => entry.id.equals(id))).getSingleOrNull();
+    final row = await _getById(id);
     if (row == null) throw StateError('Weight entry $id does not exist');
     return row.revision + 1;
   }
+
+  Future<WeightEntry?> _getById(int id) => (_database.select(
+    _database.weightEntries,
+  )..where((row) => row.id.equals(id))).getSingleOrNull();
 
   void _validateWeight(double weight) {
     if (!weight.isFinite || weight < 20 || weight > 500) {

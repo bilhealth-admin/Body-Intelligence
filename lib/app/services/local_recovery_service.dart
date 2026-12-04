@@ -5,6 +5,7 @@ import 'health_storage_directory_native.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../../data/database/app_database.dart';
+import '../../features/cloud_platform/services/local_data_account_boundary.dart';
 import 'local_data_lifecycle_service.dart';
 
 typedef RecoveryDirectoryResolver = Future<Directory> Function();
@@ -26,10 +27,16 @@ class LocalRecoveryService {
 
   static const snapshotFormatVersion = 1;
   static const _fileNamePrefix = 'bil_local_recovery_v1';
+  static const _v24Additions = <String, String>{
+    'daily_logs': 'final_printed_label_net_json',
+    'foods': 'printed_label_nutrition_json',
+    'meal_items': 'printed_label_nutrition_json',
+  };
   static const _tables = <String>[
     'daily_logs',
     'user_profile',
     'weight_entries',
+    'body_measurement_entries',
     'foods',
     'meals',
     'meal_items',
@@ -93,13 +100,16 @@ class LocalRecoveryService {
         'CREATE TABLE bil_recovery_metadata ('
         'format_version INTEGER NOT NULL, '
         'schema_version INTEGER NOT NULL, '
-        'created_at TEXT NOT NULL)',
+        'created_at TEXT NOT NULL, '
+        'owner_scope TEXT NOT NULL)',
       );
-      snapshot.execute('INSERT INTO bil_recovery_metadata VALUES (?, ?, ?)', [
-        snapshotFormatVersion,
-        database.schemaVersion,
-        DateTime.now().toUtc().toIso8601String(),
-      ]);
+      snapshot
+          .execute('INSERT INTO bil_recovery_metadata VALUES (?, ?, ?, ?)', [
+            snapshotFormatVersion,
+            database.schemaVersion,
+            DateTime.now().toUtc().toIso8601String(),
+            database.localStorageScope,
+          ]);
     } finally {
       snapshot.close();
     }
@@ -134,7 +144,7 @@ class LocalRecoveryService {
     _restoring = true;
     try {
       final snapshot = await _snapshotFile();
-      _validate(snapshot);
+      final columnsByTable = _validate(snapshot);
       final escaped = snapshot.path.replaceAll("'", "''");
       await database.customStatement("ATTACH DATABASE '$escaped' AS recovery");
       try {
@@ -143,8 +153,12 @@ class LocalRecoveryService {
             await database.customStatement('DELETE FROM main.$table');
           }
           for (final table in _tables) {
+            final columns = columnsByTable[table]!
+                .map((column) => '"$column"')
+                .join(', ');
             await database.customStatement(
-              'INSERT INTO main.$table SELECT * FROM recovery.$table',
+              'INSERT INTO main.$table ($columns) '
+              'SELECT $columns FROM recovery.$table',
             );
           }
         });
@@ -164,7 +178,7 @@ class LocalRecoveryService {
     }
   }
 
-  void _validate(File file) {
+  Map<String, List<String>> _validate(File file) {
     if (!file.existsSync() || file.lengthSync() == 0) {
       throw const RecoverySnapshotException(
         'No valid local recovery snapshot exists.',
@@ -178,30 +192,92 @@ class LocalRecoveryService {
           'The local recovery snapshot is damaged.',
         );
       }
+      final tables = snapshot
+          .select("SELECT name FROM sqlite_master WHERE type = 'table'")
+          .map((table) => table['name'] as String)
+          .toSet();
+      if (!tables.contains('bil_recovery_metadata') ||
+          !tables.containsAll(_tables)) {
+        throw const RecoverySnapshotException(
+          'The local recovery snapshot is incomplete.',
+        );
+      }
+
       final metadata = snapshot.select(
-        'SELECT format_version, schema_version '
-        'FROM bil_recovery_metadata LIMIT 1',
+        'SELECT * FROM bil_recovery_metadata LIMIT 2',
       );
-      if (metadata.isEmpty ||
-          metadata.first['format_version'] != snapshotFormatVersion ||
-          metadata.first['schema_version'] != database.schemaVersion) {
+      if (metadata.length != 1 ||
+          metadata.single['format_version'] != snapshotFormatVersion) {
         throw const RecoverySnapshotException(
           'The local recovery snapshot is incompatible.',
         );
       }
-      for (final table in _tables) {
-        final found = snapshot.select(
-          "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-          [table],
+      final row = metadata.single;
+      final schema = row['schema_version'];
+      final upgradeFromV23 = schema == 23 && database.schemaVersion == 24;
+      if ((!upgradeFromV23 && schema != database.schemaVersion) ||
+          schema !=
+              snapshot.select('PRAGMA user_version').single['user_version']) {
+        throw const RecoverySnapshotException(
+          'The local recovery snapshot is incompatible.',
         );
-        if (found.isEmpty) {
+      }
+      _validateOwner(snapshot, row);
+
+      final columns = <String, List<String>>{};
+      for (final table in database.allTables) {
+        final name = table.actualTableName;
+        if (!_tables.contains(name)) continue;
+        // Drift's table declarations are the allowlist. The untrusted source
+        // confirms the resulting set but cannot affect the SQL projection.
+        final expected = [
+          for (final column in table.$columns)
+            if (!upgradeFromV23 || column.$name != _v24Additions[name])
+              column.$name,
+        ];
+        final actual = snapshot
+            .select('PRAGMA table_info("$name")')
+            .map((column) => column['name'] as String)
+            .toSet();
+        if (actual.length != expected.length || !actual.containsAll(expected)) {
           throw const RecoverySnapshotException(
-            'The local recovery snapshot is incomplete.',
+            'The local recovery snapshot has unexpected table columns.',
           );
         }
+        columns[name] = expected;
       }
+      if (columns.length != _tables.length ||
+          snapshot.select('PRAGMA foreign_key_check').isNotEmpty) {
+        throw const RecoverySnapshotException(
+          'The local recovery snapshot is damaged.',
+        );
+      }
+      return columns;
     } finally {
       snapshot.close();
+    }
+  }
+
+  void _validateOwner(Database snapshot, Row metadata) {
+    final scope = metadata['owner_scope'];
+    if (metadata.keys.contains('owner_scope') &&
+        scope != database.localStorageScope) {
+      throw const RecoverySnapshotException(
+        'The local recovery snapshot belongs to another account.',
+      );
+    }
+    // Legacy snapshots rely on the protected scope-specific filename. If the
+    // database holds an explicit binding, it must agree with that scope.
+    final ownerRows = snapshot.select(
+      'SELECT value FROM preferences WHERE key = ? LIMIT 2',
+      [LocalDataAccountBoundary.ownerPreferenceKey],
+    );
+    final expected = database.localOwnerId;
+    if (ownerRows.length > 1 ||
+        ownerRows.isNotEmpty && ownerRows.single['value'] != expected) {
+      throw const RecoverySnapshotException(
+        'The local recovery snapshot belongs to another account.',
+      );
     }
   }
 }

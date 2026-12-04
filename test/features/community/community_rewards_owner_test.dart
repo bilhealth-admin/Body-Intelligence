@@ -50,6 +50,10 @@ void main() {
           builder: (_, _) => const Scaffold(body: Text('Profile target')),
         ),
         GoRoute(
+          path: '/plans',
+          builder: (_, _) => const Scaffold(body: Text('Boost target')),
+        ),
+        GoRoute(
           path: '/dashboard',
           builder: (_, _) => const Scaffold(body: Text('Dashboard target')),
         ),
@@ -253,24 +257,23 @@ void main() {
     },
   );
 
-  ownerTest('stale Earn and Go callbacks cannot navigate for a later account', (
+  ownerTest('stale Buy and Go callbacks cannot navigate for a later account', (
     tester,
   ) async {
     fixture.goQuest = true;
     final router = await mount(tester);
     final go = find.widgetWithText(FilledButton, 'Go');
     final staleGo = tester.widget<FilledButton>(go).onPressed!;
-    final create = find.byKey(const Key('community-earn-create-post'));
-    await tester.ensureVisible(create);
-    await tester.pumpAndSettle();
-    final staleCreate = tester.widget<TextButton>(create).onPressed!;
+    final buy = find.byKey(const Key('community-wallet-buy-ai-boost'));
+    final staleBuy = tester.widget<TextButton>(buy).onPressed!;
     await fixture.roundTrip();
     await tester.pump();
     staleGo();
-    staleCreate();
+    staleBuy();
     await tester.pumpAndSettle();
     expect(_changed, findsOneWidget);
     expect(find.text('Composer target'), findsNothing);
+    expect(find.text('Boost target'), findsNothing);
     expect(
       router.routeInformationProvider.value.uri.path,
       '/community/rewards',

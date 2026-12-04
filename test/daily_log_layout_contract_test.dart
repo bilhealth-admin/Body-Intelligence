@@ -2,17 +2,24 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
+import 'package:body_intelligence_log/features/daily_log/domain/diary_meal_slot.dart';
 import 'package:body_intelligence_log/features/daily_log/presentation/daily_log_summary_widgets.dart';
 import 'features/daily_log/daily_log_nutrition_fixtures.dart';
 
+String _diaryPageSource() => [
+  'lib/features/daily_log/daily_log_page.dart',
+  'lib/features/daily_log/daily_log_page_layout.dart',
+].map((path) => File(path).readAsStringSync()).join('\n');
+
+String _diaryFoodDetailSource() => [
+  'lib/features/daily_log/daily_log_meal_entry.dart',
+  'lib/features/daily_log/daily_log_nutrition_fact_controls.dart',
+].map((path) => File(path).readAsStringSync()).join('\n');
+
 void main() {
   test('Daily Log links to a focused body context page after exercise', () {
-    final page = File(
-      'lib/features/daily_log/daily_log_page.dart',
-    ).readAsStringSync();
-    final mealEntry = File(
-      'lib/features/daily_log/daily_log_meal_entry.dart',
-    ).readAsStringSync();
+    final page = _diaryPageSource();
+    final mealEntry = _diaryFoodDetailSource();
     final bodyContextPage = File(
       'lib/features/daily_log/daily_body_context_page.dart',
     ).readAsStringSync();
@@ -48,7 +55,14 @@ void main() {
         ),
       ),
     );
-    expect(todaySections, contains("context.push('/daily-log/body-context')"));
+    expect(
+      todaySections,
+      matches(
+        r"context\.push\(\s*'/daily-log/body-context',\s*"
+        r'extra:\s*DiaryRouteDay\.fromSelection\(context, ref\),\s*\)',
+      ),
+      reason: 'Today opens Body context with its admitted diary date.',
+    );
     expect(page, isNot(contains('DailyBodyContextSection(')));
     expect(bodyContextPage, contains('DailyBodyContextSection('));
     expect(bodyContextPage, contains('saveBodyContext('));
@@ -87,15 +101,19 @@ void main() {
     expect(pubspec, contains('- assets/images/daily_context/'));
   });
 
-  test('meal slots match the reference cards and always cover four meals', () {
+  test('meal cards keep all four legacy slot defaults', () {
     final meals = <String>[
       'lib/features/daily_log/presentation/daily_log_meals_list.dart',
       'lib/features/daily_log/presentation/daily_log_meal_detail_items.dart',
     ].map((path) => File(path).readAsStringSync()).join('\n');
-    for (final type in const ['breakfast', 'lunch', 'dinner', 'snack']) {
-      expect(meals, contains("'$type':"));
-    }
-    expect(meals, contains("Key('daily-meal-card-\${slot.type}')"));
+    expect(legacyDiaryMealSlotIds, const [
+      'breakfast',
+      'lunch',
+      'dinner',
+      'snack',
+    ]);
+    expect(meals, contains('in legacyDiaryMealSlotIds.indexed'));
+    expect(meals, contains("Key('daily-meal-card-\${slot.definition.id}')"));
     expect(meals, contains("Key('daily-meal-log-\$type')"));
     expect(meals, contains("'logFood': 'Plan meal'"));
     expect(meals, contains("'logMore': 'Open meal'"));
@@ -109,15 +127,11 @@ void main() {
   });
 
   test('food search and selected-food detail match reference states', () {
-    final entry = File(
-      'lib/features/daily_log/daily_log_meal_entry.dart',
-    ).readAsStringSync();
+    final entry = _diaryFoodDetailSource();
     final search = File(
       'lib/features/daily_log/daily_log_meal_search.dart',
     ).readAsStringSync();
-    final page = File(
-      'lib/features/daily_log/daily_log_page.dart',
-    ).readAsStringSync();
+    final page = _diaryPageSource();
 
     expect(
       search,
@@ -166,9 +180,7 @@ void main() {
   test(
     'diary rows keep full nutrition detail out but allow compact insights',
     () {
-      final page = File(
-        'lib/features/daily_log/daily_log_page.dart',
-      ).readAsStringSync();
+      final page = _diaryPageSource();
       final meals = <String>[
         'lib/features/daily_log/presentation/daily_log_meals_list.dart',
         'lib/features/daily_log/presentation/daily_log_meal_detail_items.dart',
@@ -176,9 +188,7 @@ void main() {
       final search = File(
         'lib/features/daily_log/daily_log_meal_search.dart',
       ).readAsStringSync();
-      final detail = File(
-        'lib/features/daily_log/daily_log_meal_entry.dart',
-      ).readAsStringSync();
+      final detail = _diaryFoodDetailSource();
 
       final rowStart = meals.indexOf('class _DiaryFoodRow');
       final rowEnd = meals.indexOf('class _DiaryEmptyMeals', rowStart);
@@ -218,9 +228,7 @@ void main() {
   );
 
   test('water editor is isolated behind the dedicated diary route', () {
-    final page = File(
-      'lib/features/daily_log/daily_log_page.dart',
-    ).readAsStringSync();
+    final page = _diaryPageSource();
     final water = File(
       'lib/features/daily_log/daily_water_page.dart',
     ).readAsStringSync();
@@ -238,16 +246,19 @@ void main() {
     expect(router, contains('DailyWaterPage('));
   });
 
-  testWidgets(
-    'localized nutrient labels and unknown values render without a second translation',
-    (tester) async {
-      for (final language in ['en', 'ar']) {
+  testWidgets('localized nutrient labels and values show the unit only once', (
+    tester,
+  ) async {
+    for (final language in ['en', 'ar']) {
+      for (final hasProtein in [false, true]) {
         await pumpDiaryEvidence(
           tester,
           DailyLogSnapshot(
             arabic: language == 'ar',
             meals: [
-              diaryMeal([calorieOnlyDiaryItem()]),
+              diaryMeal([
+                hasProtein ? diaryMacroGoalItem() : calorieOnlyDiaryItem(),
+              ]),
             ],
             water: const [],
             calorieGoal: 2000,
@@ -261,19 +272,25 @@ void main() {
             in language == 'ar'
                 ? ['كربوهيدرات', 'دهون', 'بروتين']
                 : ['Carbs', 'Fat', 'Protein']) {
-          expect(find.text('$label · g'), findsOneWidget);
+          expect(find.text(label), findsOneWidget);
         }
-        expect(diaryText(tester, 'daily-summary-protein-grams'), '— / 100');
+        final unit = language == 'ar' ? '\u2068جم\u2069' : 'g';
         expect(
-          tester
-              .widget<Semantics>(
-                find.byKey(const Key('daily-summary-protein-percent')),
-              )
-              .properties
-              .value,
-          '—',
+          diaryText(tester, 'daily-summary-protein-grams'),
+          hasProtein ? '50 $unit / 100' : '— / 100 $unit',
         );
+        if (!hasProtein) {
+          expect(
+            tester
+                .widget<Semantics>(
+                  find.byKey(const Key('daily-summary-protein-percent')),
+                )
+                .properties
+                .value,
+            '—',
+          );
+        }
       }
-    },
-  );
+    }
+  });
 }

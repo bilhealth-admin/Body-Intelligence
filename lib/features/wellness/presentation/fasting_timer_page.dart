@@ -12,7 +12,6 @@ class _FastingTimerPageState extends ConsumerState<FastingTimerPage>
   Timer? timer;
   FastingSession? session;
   int targetHours = 16;
-  List<FastingHistoryEntry> history = const [];
   bool notifyAtTarget = false;
   BilNotificationPermissionState notificationPermission =
       BilNotificationPermissionState.unknown;
@@ -61,14 +60,12 @@ class _FastingTimerPageState extends ConsumerState<FastingTimerPage>
         prefs.get('wellness_fasting_session_v2'),
         prefs.get('wellness_fasting_started_at'),
         prefs.get('wellness_fasting_target_hours'),
-        prefs.get('wellness_fasting_history_v1'),
         prefs.get('wellness_fasting_notify_target'),
       ]);
       final encodedSession = values[0];
       final legacyStart = values[1];
       final target = values[2];
-      final encodedHistory = values[3];
-      final notify = values[4];
+      final notify = values[3];
       var restored = FastingSession.tryParse(encodedSession);
       if (encodedSession == null && restored == null && legacyStart != null) {
         final parsed = DateTime.tryParse(legacyStart);
@@ -90,7 +87,6 @@ class _FastingTimerPageState extends ConsumerState<FastingTimerPage>
             (savedTarget != null && savedTarget >= 1 && savedTarget <= 48
                 ? savedTarget
                 : 16);
-        history = FastingHistoryCodec.decode(encodedHistory);
         notifyAtTarget = notify == 'true';
         loading = false;
       });
@@ -105,12 +101,13 @@ class _FastingTimerPageState extends ConsumerState<FastingTimerPage>
     }
   }
 
-  Future<void> _refreshNotificationTruth() async {
+  Future<void> _refreshNotificationTruth({bool Function()? isCurrent}) async {
     try {
       final service = ref.read(fastingNotificationServiceProvider);
       final permission = await service.permissionState();
+      if (!mounted || isCurrent?.call() == false) return;
       final pending = await service.pendingNotificationIds();
-      if (!mounted) return;
+      if (!mounted || isCurrent?.call() == false) return;
       setState(() {
         notificationPermission = permission;
         fastingNotificationScheduled = pending.contains(
@@ -118,7 +115,7 @@ class _FastingTimerPageState extends ConsumerState<FastingTimerPage>
         );
       });
     } on Object {
-      if (!mounted) return;
+      if (!mounted || isCurrent?.call() == false) return;
       setState(() {
         notificationPermission = BilNotificationPermissionState.unknown;
         fastingNotificationScheduled = false;
@@ -177,7 +174,10 @@ class _FastingTimerPageState extends ConsumerState<FastingTimerPage>
   Widget build(BuildContext context) {
     final completed = ref.watch(fastingHistorySnapshotProvider);
     ref.listen(fastingHistoryOwnerVisitProvider, (_, next) {
-      _updateState(() => busy = false);
+      _updateState(() {
+        busy = false;
+        session = null;
+      });
       unawaited(_load());
     });
     final active = session != null;

@@ -1,33 +1,43 @@
 import '../../../shared/widgets/bil_page_heading.dart';
-import '../../../shared/widgets/bil_pinned_header_body.dart';
 import '../../../shared/widgets/bil_pearl_feature_welcome.dart';
 import 'package:body_intelligence_log/shared/widgets/bil_crystal_arrow.dart';
 import '../../../shared/widgets/bil_pearl_material.dart';
 import '../../../shared/widgets/bil_navigation_feedback.dart';
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/localization/bil_locale_formatter.dart';
 import '../../../app/localization/bil_locale_policy.dart';
+import '../../../app/localization/runtime_copy_release_actions.dart';
+import '../../../data/repositories/nutrition_goal_schedule_repository.dart';
 import '../../commerce/domain/commerce_plan.dart';
 import '../../commerce/domain/subscription_state.dart';
 import '../../commerce/presentation/premium_collection_item_gate.dart';
 import '../../commerce/presentation/premium_label_badge.dart';
-import '../../commerce/presentation/premium_nutrition_glass.dart';
 import '../../commerce/presentation/premium_route_glass_gate.dart';
 import '../../commerce/providers/commerce_providers.dart';
+import '../../daily_log/providers/daily_log_provider.dart';
+import '../../daily_log/providers/diary_day_policy_provider.dart';
 import '../../profile/providers/user_profile_provider.dart';
 import '../../nutrition/domain/dietary_preferences.dart';
+import '../../nutrition/domain/macro_energy_shares.dart';
+import '../../nutrition/presentation/nutrition_macro_palette.dart';
+import '../../nutrition/presentation/diary_proposal_day.dart';
+import '../../nutrition/presentation/nutrition_entry_fields.dart';
+import '../../nutrition/presentation/recipe_diary_confirmation_page.dart';
 import '../../nutrition/services/food_presentation_localizer.dart';
-import '../../recipe_import/domain/recipe_ingredient_evidence.dart';
+import '../../recipe_import/domain/trusted_recipe.dart';
 import '../../recipe_import/services/catalog_recipe_draft.dart';
 import '../../recipe_import/presentation/trusted_recipe_import_page.dart';
 import '../repositories/recipe_favorites_repository.dart';
 import '../repositories/recipe_release_repository.dart';
 import '../services/recipe_image_delivery_client.dart';
+import '../services/recipe_search_suggestions.dart';
 import '../services/wellness_media_cache.dart';
 import 'recipe_artwork_registry.dart';
 import 'recipe_cuisine.dart';
@@ -38,9 +48,25 @@ import '../../visual_2026/bil_calm_visual_scope.dart';
 
 part 'recipe_library_helpers.dart';
 part 'recipe_library_card.dart';
+part 'recipe_library_fallback_artwork.dart';
 part 'recipe_image_request_cache.dart';
 part 'recipe_library_details.dart';
 part 'recipe_library_detail_visit.dart';
+
+/// A live Add Food visit. Its search text stays out of the route URL.
+final class DiaryRecipeLibraryEntry {
+  const DiaryRecipeLibraryEntry({
+    required this.date,
+    required this.mealType,
+    required this.search,
+    required this.isCurrent,
+  });
+
+  final DateTime date;
+  final String mealType;
+  final String search;
+  final bool Function() isCurrent;
+}
 
 class RecipeLibraryPage extends ConsumerStatefulWidget {
   const RecipeLibraryPage({
@@ -58,6 +84,9 @@ class RecipeLibraryPage extends ConsumerStatefulWidget {
       defaultValue: true,
     ),
     this.initialRecipeId,
+    this.initialDiaryDate,
+    this.initialDiaryMealType,
+    this.diaryEntry,
   });
 
   final List<RecipeCatalogSummary>? initialCatalog;
@@ -67,6 +96,9 @@ class RecipeLibraryPage extends ConsumerStatefulWidget {
   final RecipeDetailImageResolver? detailImageClient;
   final bool remoteImageDeliveryEnabled;
   final String? initialRecipeId;
+  final DateTime? initialDiaryDate;
+  final String? initialDiaryMealType;
+  final DiaryRecipeLibraryEntry? diaryEntry;
 
   @override
   ConsumerState<RecipeLibraryPage> createState() => _RecipeLibraryPageState();
@@ -92,13 +124,19 @@ class _RecipeLibraryPageState extends ConsumerState<RecipeLibraryPage> {
   final Map<String, Future<RecipeCatalogCardFacts>> _cardFacts = {};
   final RecipeImageRequestCache _recipeImages = RecipeImageRequestCache();
   bool _initialRecipeHandled = false;
+  bool _detailOpen = false;
   Animation<double>? _initialRecipeAnimation;
   AnimationStatusListener? _initialRecipeAnimationListener;
 
   @override
   void initState() {
     super.initState();
-    _repository = widget.repository ?? RecipeReleaseRepository();
+    final search = widget.diaryEntry?.search.trim();
+    if (search != null) {
+      _search.text = search.replaceFirst(RegExp(r'[.!?؟،。]+$'), '').trimRight();
+    }
+    _repository =
+        widget.repository ?? ref.read(recipeReleaseRepositoryProvider);
     if (widget.remoteImageDeliveryEnabled) {
       _imageClient = widget.imageClient;
       if (_imageClient == null) {
@@ -147,20 +185,27 @@ class _RecipeLibraryPageState extends ConsumerState<RecipeLibraryPage> {
     }
   }
 
-  Future<void> _toggleFavorite(String id) async {
+  Future<bool?> _toggleFavorite(String id) async {
     if (_favoritesLoading ||
         _favoritesError != null ||
         _favoriteBusy.contains(id)) {
-      return;
+      return null;
     }
+    final preferences = ref.read(preferencesRepositoryProvider);
     setState(() => _favoriteBusy.add(id));
     try {
-      final values = await RecipeFavoritesRepository(
-        ref.read(preferencesRepositoryProvider),
-      ).toggle(id);
-      if (mounted) setState(() => _favorites = values);
+      final values = await RecipeFavoritesRepository(preferences).toggle(id);
+      if (!mounted ||
+          !identical(preferences, ref.read(preferencesRepositoryProvider))) {
+        return null;
+      }
+      setState(() => _favorites = values);
+      return values.contains(id);
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted ||
+          !identical(preferences, ref.read(preferencesRepositoryProvider))) {
+        return null;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -172,6 +217,7 @@ class _RecipeLibraryPageState extends ConsumerState<RecipeLibraryPage> {
           ),
         ),
       );
+      return null;
     } finally {
       if (mounted) setState(() => _favoriteBusy.remove(id));
     }
@@ -264,7 +310,7 @@ class _RecipeLibraryPageState extends ConsumerState<RecipeLibraryPage> {
     final premiumTier = storefrontPlan == CommercePlan.premiumAiCoach
         ? 'BIL PREMIUM AI COACH'
         : 'BIL PREMIUM';
-    void openPremium() => _openRecipePremiumOffer(rights, verifiedRights);
+    void openPremium() => unawaited(_openRecipePremiumOffer(premiumTier));
     final availableCuisines = recipeCuisineOrder
         .where(
           (key) =>
@@ -329,11 +375,26 @@ class _RecipeLibraryPageState extends ConsumerState<RecipeLibraryPage> {
     // pixels only after the user opens a recipe.
     _prefetchVisibleImages(imagePrefetchOrder);
 
+    bool recipeLocked(int displayIndex) =>
+        !premiumUnlocked && displayIndex >= 2;
+
+    double cardHeight(RecipeCatalogSummary recipe, int index, double width) =>
+        _recipeCardExtent(
+          context,
+          width,
+          locked: recipeLocked(index),
+          hasOrigin:
+              _recipeCardTitleParts(recipe, recipe.titleFor(locale)).origin !=
+              null,
+        );
+
     Widget recipeCard(RecipeCatalogSummary recipe, int displayIndex) {
       final resolvedTitle = recipe.resolveTitle(locale);
-      final initialFacts = widget.initialCardFacts[recipe.id];
+      final locked = recipeLocked(displayIndex);
+      final initialFacts = locked ? null : widget.initialCardFacts[recipe.id];
       final facts =
-          initialFacts == null &&
+          !locked &&
+              initialFacts == null &&
               (widget.initialCatalog == null || widget.repository != null)
           ? _cardFacts.putIfAbsent(
               recipe.id,
@@ -343,7 +404,6 @@ class _RecipeLibraryPageState extends ConsumerState<RecipeLibraryPage> {
       final imageResult = _imageResultFor(recipe);
       // The first two cards remain a real, playable sample. Every following
       // recipe stays visible behind verified-plan glass.
-      final locked = !premiumUnlocked && displayIndex >= 2;
       return PremiumCollectionItemGate(
         key: ValueKey('recipe-premium-gate-${recipe.id}'),
         locked: locked,
@@ -371,7 +431,7 @@ class _RecipeLibraryPageState extends ConsumerState<RecipeLibraryPage> {
     return CustomScrollView(
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
           sliver: SliverToBoxAdapter(
             child: _RecipeDiscoveryHeader(
               onUpgrade: openPremium,
@@ -449,31 +509,50 @@ class _RecipeLibraryPageState extends ConsumerState<RecipeLibraryPage> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        height: _recipeCardExtent(
-                          context,
-                          needsValueMasks:
-                              !premiumUnlocked && compatibleSource.length > 2,
-                        ),
-                        child: ListView.separated(
-                          key: ValueKey(
-                            'recipe-cuisine-section-list-${section.key}',
-                          ),
-                          scrollDirection: Axis.horizontal,
-                          itemCount: section.recipes.length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 12),
-                          itemBuilder: (context, index) {
-                            final recipe = section.recipes[index];
-                            return SizedBox(
-                              width: _recipePreviewWidth(context),
-                              child: recipeCard(
+                      const SizedBox(height: 6),
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final width = _recipePreviewWidth(
+                            constraints.maxWidth,
+                          );
+                          double heightFor(RecipeCatalogSummary recipe) =>
+                              cardHeight(
                                 recipe,
                                 homeDisplayIndex[recipe.id]!,
+                                width,
+                              );
+                          return SizedBox(
+                            height: section.recipes
+                                .map(heightFor)
+                                .reduce(math.max),
+                            child: ListView.separated(
+                              key: ValueKey(
+                                'recipe-cuisine-section-list-${section.key}',
                               ),
-                            );
-                          },
-                        ),
+                              scrollDirection: Axis.horizontal,
+                              itemCount: section.recipes.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(width: _recipeCardGap),
+                              itemBuilder: (context, index) {
+                                final recipe = section.recipes[index];
+                                return SizedBox(
+                                  width: width,
+                                  child: Align(
+                                    alignment: AlignmentDirectional.topStart,
+                                    child: SizedBox(
+                                      width: width,
+                                      height: heightFor(recipe),
+                                      child: recipeCard(
+                                        recipe,
+                                        homeDisplayIndex[recipe.id]!,
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          );
+                        },
                       ),
                     ],
                   ),
@@ -486,24 +565,37 @@ class _RecipeLibraryPageState extends ConsumerState<RecipeLibraryPage> {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
             sliver: SliverLayoutBuilder(
               builder: (context, constraints) {
+                final columns = _recipeColumnCount(
+                  context,
+                  constraints.crossAxisExtent,
+                );
+                final width =
+                    (constraints.crossAxisExtent -
+                        _recipeCardGap * (columns - 1)) /
+                    columns;
+                final heights = [
+                  for (var index = 0; index < pagedVisible.length; index++)
+                    cardHeight(pagedVisible[index], index, width),
+                ];
                 return SliverGrid.builder(
                   key: const Key('recipe-results-grid'),
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: _recipeColumnCount(
-                      constraints.crossAxisExtent,
-                    ),
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    mainAxisExtent: _recipeCardExtent(
-                      context,
-                      needsValueMasks:
-                          !premiumUnlocked && compatibleSource.length > 2,
-                    ),
+                    crossAxisCount: columns,
+                    crossAxisSpacing: _recipeCardGap,
+                    mainAxisSpacing: _recipeCardGap,
+                    mainAxisExtent: heights.reduce(math.max),
                   ),
                   itemCount: pagedVisible.length,
                   itemBuilder: (context, index) {
                     final recipe = pagedVisible[index];
-                    return recipeCard(recipe, index);
+                    return Align(
+                      alignment: AlignmentDirectional.topStart,
+                      child: SizedBox(
+                        width: width,
+                        height: heights[index],
+                        child: recipeCard(recipe, index),
+                      ),
+                    );
                   },
                 );
               },
@@ -620,20 +712,45 @@ class _RecipeLibraryPageState extends ConsumerState<RecipeLibraryPage> {
       ref.read(dietaryPreferencesProvider),
     );
     if (dietary == null || !summary.isCompatibleWith(dietary)) return;
-    showBilPearlBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (context) => PremiumRouteGlassGate(
-        key: const ValueKey('recipe-detail-access-gate'),
-        feature: PremiumGateFeature.recipeLibrary,
-        child: _RecipeLibraryDetailVisit(
-          load: () => _repository.loadDetail(summary),
-          image: () => _detailImageResultFor(summary),
+    final entry = widget.diaryEntry;
+    if (_detailOpen || entry?.isCurrent() == false) return;
+    final initialRecipe = widget.initialRecipeId;
+    final useDiaryDestination =
+        initialRecipe == null || summary.id == initialRecipe;
+    final openingOwner = ref.read(verifiedEntitlementOwnerIdProvider);
+    final openingVisit = ref.read(verifiedEntitlementOwnerVisitProvider);
+    _detailOpen = true;
+    try {
+      final detailRoute = MaterialPageRoute<bool>(
+        builder: (_) => PremiumRouteGlassGate(
+          key: const ValueKey('recipe-detail-access-gate'),
+          feature: PremiumGateFeature.recipeLibrary,
+          child: _RecipeLibraryDetailVisit(
+            owner: openingOwner,
+            ownerVisit: openingVisit,
+            load: () => _repository.loadDetail(summary),
+            image: () => _detailImageResultFor(summary),
+            diaryDate:
+                entry?.date ??
+                (useDiaryDestination ? widget.initialDiaryDate : null),
+            diaryMealType:
+                entry?.mealType ??
+                (useDiaryDestination ? widget.initialDiaryMealType : null),
+            diaryEntry: entry,
+            favorite: _favorites.contains(summary.id),
+            onToggleFavorite: () => _toggleFavorite(summary.id),
+          ),
         ),
-      ),
-    );
+      );
+      final confirmed = await Navigator.of(context).push(detailRoute);
+      if (confirmed != true || entry == null) return;
+      await detailRoute.completed;
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        context.pop(true);
+      }
+    } finally {
+      _detailOpen = false;
+    }
   }
 
   void _scheduleInitialRecipe(List<RecipeCatalogSummary> recipes) {

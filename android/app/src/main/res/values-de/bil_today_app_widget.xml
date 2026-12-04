@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_today_widget_day">Heute</string>
+    <string name="bil_today_widget_water">Wasser</string>
+    <string name="bil_today_widget_remaining">Noch %1$s kcal</string>
+    <string name="bil_today_widget_carbs">Kohlenhydrate %1$s g</string>
+    <string name="bil_today_widget_protein">Protein %1$s g</string>
+    <string name="bil_today_widget_fat">Fett %1$s g</string>
+    <string name="bil_today_widget_water_ml">Wasser %1$s ml</string>
+    <string name="bil_today_widget_water_fl_oz">Wasser %1$s fl oz</string>
+    <string name="bil_today_widget_updated">Aktualisiert um %1$s</string>
+    <string name="bil_today_widget_details">Heutige Werte in BIL ansehen</string>
+</resources>

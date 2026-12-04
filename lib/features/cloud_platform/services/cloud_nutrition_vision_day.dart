@@ -71,6 +71,7 @@ extension _CloudVisionDayNutrition on CloudNutritionSnapshotCodec {
       return;
     }
     final decoded = _decodeVisionDayLifecycle(raw, meal);
+    if ((await daysWithLocalOnlyMeals({meal.dayKey})).isNotEmpty) return;
     final state = decoded.state, encoded = decoded.encoded;
     final snapshot = decoded.snapshot;
     final existing = await (database.select(

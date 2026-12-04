@@ -1,4 +1,8 @@
+import '../../../app/localization/runtime_copy_food_actions.dart';
 import '../../../data/database/app_database.dart';
+import '../../../data/database/meal_food_evidence.dart';
+import '../../nutrition/domain/serving_measure.dart';
+import '../../nutrition/presentation/nutrition_entry_fields.dart';
 
 class MealItemEvidencePresenter {
   const MealItemEvidencePresenter._();
@@ -6,8 +10,45 @@ class MealItemEvidencePresenter {
   static String quantityLabel({
     required MealItem item,
     required String languageCode,
-  }) =>
-      '${_formatQuantity(item.quantity)} ${_unitLabel(item.servingUnitSnapshot, languageCode)}';
+  }) {
+    final mass =
+        '${_formatQuantity(item.quantity)} ${_unitLabel(item.servingUnitSnapshot, languageCode)}';
+    final proof = item.foodEvidenceJson;
+    final count =
+        proof != null &&
+            (proof.contains(':portion:') || proof.contains(':cup:'))
+        ? documentedCountLabel(MealFoodEvidence.read(item), languageCode)
+        : null;
+    return count == null ? mass : '$count · $mass';
+  }
+
+  static String? documentedCountLabel(
+    MealFoodEvidence evidence,
+    String languageCode,
+  ) {
+    final conversion = evidence.portion?.quantity.evidence.conversion;
+    if (conversion == null || conversion.inputUnit != 'item') return null;
+    final ref = conversion.source.ref;
+    if (isDocumentedUsdaCupReference(ref)) {
+      final unitKey = conversion.inputAmount > 1
+          ? FoodActionRuntimeCopy.cups
+          : FoodActionRuntimeCopy.cup;
+      final unit =
+          FoodActionRuntimeCopy.resolve(unitKey, languageCode) ?? unitKey;
+      return '${formatNutritionPortionInput(conversion.inputAmount)} $unit (USDA)';
+    }
+    if (isDocumentedMobileServingReference(ref)) {
+      final unit = languageCode == 'en' && conversion.inputAmount != 1
+          ? 'servings'
+          : _copy(languageCode, 'serving');
+      return '${formatNutritionPortionInput(conversion.inputAmount)} $unit';
+    }
+    if (!ref.startsWith('usda:') || !ref.contains(':portion:')) return null;
+    final unit = languageCode == 'en' && conversion.inputAmount != 1
+        ? 'pieces'
+        : _copy(languageCode, 'piece');
+    return '${_formatQuantity(conversion.inputAmount)} $unit';
+  }
 
   static String subtitle({
     required MealItem item,

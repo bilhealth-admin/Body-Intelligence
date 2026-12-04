@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/database/database_scope.dart';
 import 'package:body_intelligence_log/data/database/food_basis_evidence.dart';
@@ -5,6 +7,7 @@ import 'package:body_intelligence_log/data/database/meal_food_evidence.dart';
 import 'package:body_intelligence_log/data/repositories/food_repository.dart';
 import 'package:body_intelligence_log/data/repositories/meal_repository.dart';
 import 'package:body_intelligence_log/data/repositories/preferences_repository.dart';
+import 'package:body_intelligence_log/features/daily_log/domain/diary_day_policy.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/food_v2/coach_food_v2.dart';
 import 'package:body_intelligence_log/features/intelligence_center/food_flow/coach_food_flow.dart';
 import 'package:body_intelligence_log/features/recipe_import/domain/trusted_recipe.dart';
@@ -365,6 +368,160 @@ void main() {
         expect(changed.after.single.meal.type, 'dinner');
       },
     );
+
+    test(
+      'implicit food log retains UTC event independently of cutoff day',
+      () async {
+        final f = _Fixture();
+        addTearDown(f.close);
+        await f.seedModern(
+          'Rice',
+          calories: 130,
+          protein: 2.5,
+          carbs: 28,
+          fat: .3,
+        );
+        final instant = DateTime.utc(2026, 10, 7, 2, 15, 37, 248, 900);
+        final clock = instant.toLocal();
+        final policy = DiaryDayPolicy.custom(
+          zoneId: 'Etc/UTC',
+          cutoffMinutes: 240,
+          locationForId: (_) => tz.UTC,
+        );
+        final defaultDraft =
+            await f.host.prepare(
+                  input: 'Log 100g Rice for lunch',
+                  referenceLocal: clock,
+                  localeTag: 'en',
+                  ownerScope: f.foodScope(),
+                )
+                as CoachFoodActionDraft;
+        final reviewed =
+            await f.host.prepare(
+                  input: 'Log 100g Rice for lunch',
+                  referenceLocal: clock,
+                  localeTag: 'en',
+                  ownerScope: f.foodScope(),
+                  resolveDefaultDiaryDay: () async =>
+                      policy.resolve(occurredAt: clock),
+                )
+                as CoachFoodActionDraft;
+        expect(reviewed.day, DateTime(2026, 10, 6));
+        expect(reviewed.payload['date'], '2026-10-06');
+        expect(reviewed.payload['occurredAt'], instant.toIso8601String());
+        expect(reviewed.operationId, defaultDraft.operationId);
+        expect(await f.activeItems(), isEmpty);
+
+        final first = await f.commitDraft(reviewed);
+        expect(first.eventInstant, instant);
+        expect(first.after.single.meal.dayKey, '2026-10-06');
+        expect(first.after.single.meal.date.hour, clock.hour);
+        expect(first.after.single.meal.date.minute, clock.minute);
+        final replay = await f.commitDraft(reviewed);
+        expect(replay.replayed, isTrue);
+        expect(replay.eventInstant, instant);
+        expect(await f.activeItems(), hasLength(1));
+      },
+    );
+
+    test(
+      'repeat uses prior diary day and keeps Arabic explicit destination',
+      () async {
+        final f = _Fixture();
+        addTearDown(f.close);
+        await f.seedModern(
+          'Rice',
+          calories: 130,
+          protein: 2.5,
+          carbs: 28,
+          fat: .3,
+        );
+        await f.prepareAndCommit(
+          'Log 70g Rice lunch on 2026-10-05',
+          DateTime(2026, 10, 5, 12),
+        );
+        await f.prepareAndCommit(
+          'Log 180g Rice lunch on 2026-10-06',
+          DateTime(2026, 10, 6, 13),
+        );
+        final clock = DateTime.utc(2026, 10, 7, 2, 15);
+        final policy = DiaryDayPolicy.custom(
+          zoneId: 'Etc/UTC',
+          cutoffMinutes: 240,
+          locationForId: (_) => tz.UTC,
+        );
+        var lookups = 0;
+        Future<DiaryDayAssignment> resolve() async {
+          lookups++;
+          return policy.resolve(occurredAt: clock);
+        }
+
+        final implicit =
+            await f.host.prepare(
+                  input: 'مثل امس غداء',
+                  referenceLocal: clock,
+                  localeTag: 'ar',
+                  ownerScope: f.foodScope(),
+                  resolveDefaultDiaryDay: resolve,
+                )
+                as CoachFoodActionDraft;
+        expect(implicit.day, DateTime(2026, 10, 6));
+        expect(implicit.review.items.single.quantity.grams, 70);
+        expect(implicit.payload['occurredAt'], clock.toIso8601String());
+
+        final explicit =
+            await f.host.prepare(
+                  input: 'مثل امس غداء بتاريخ ٢٠٢٦-١٠-٠٧',
+                  referenceLocal: clock,
+                  localeTag: 'ar',
+                  ownerScope: f.foodScope(),
+                  resolveDefaultDiaryDay: resolve,
+                )
+                as CoachFoodActionDraft;
+        expect(explicit.day, DateTime(2026, 10, 7));
+        expect(explicit.review.items.single.quantity.grams, 180);
+        expect(lookups, 1);
+        expect(await f.activeItems(), hasLength(2));
+      },
+    );
+
+    test('retired owner cannot finish a pending food day assignment', () async {
+      final f = _Fixture();
+      addTearDown(f.close);
+      final stamp = CoachFoodOwnerStamp(ownerKey: f.ownerKey, epoch: 0);
+      var current = stamp;
+      final day = Completer<DiaryDayAssignment>();
+      final entered = Completer<void>();
+      final clock = DateTime(2026, 10, 7, 2, 15);
+      final result = f.host.prepare(
+        input: 'Log 100g Rice for lunch',
+        referenceLocal: clock,
+        localeTag: 'en',
+        ownerScope: CoachFoodOwnerScope(
+          captured: stamp,
+          readCurrent: () => current,
+        ),
+        resolveDefaultDiaryDay: () {
+          entered.complete();
+          return day.future;
+        },
+      );
+      final checked = expectLater(
+        result,
+        throwsA(
+          isA<CoachFoodContractError>().having(
+            (error) => error.code,
+            'code',
+            'owner_changed',
+          ),
+        ),
+      );
+      await entered.future;
+      current = CoachFoodOwnerStamp(ownerKey: f.ownerKey, epoch: 2);
+      day.complete(const DiaryDayPolicy.calendar().resolve(occurredAt: clock));
+      await checked;
+      expect(await f.activeItems(), isEmpty);
+    });
 
     test(
       'like yesterday copies frozen historical snapshot, not changed catalog',

@@ -54,11 +54,69 @@ abstract final class AdvertisingDisclosureRuntimeCopy {
         'BIL не надсилає в рекламних запитах записані вами дані про здоров’я, харчування, вагу, місцеперебування чи профіль, а також ваші приватні дані спільноти. Рекламний SDK Google може обробляти технічні дані та дані про взаємодію з рекламою, зокрема приблизне місцеперебування, визначене за вашою IP-адресою. У Premium немає реклами.',
   };
 
-  static String forLocale(String localeTag) {
+  static const _iosTrackingConsent = <String, String>{
+    'en':
+        'On iOS, ads require Apple’s tracking permission and Google’s advertising consent checks. If you decline tracking, ads stay off and you can keep using your plan.',
+    'ar':
+        'على iOS، يتطلب عرض الإعلانات إذن التتبّع من Apple والتحقق من الموافقة الإعلانية لدى Google. إذا رفضت التتبّع، تظل الإعلانات متوقفة ويمكنك مواصلة استخدام خطتك.',
+    'bn':
+        'iOS-এ বিজ্ঞাপন দেখাতে Apple-এর ট্র্যাকিং অনুমতি ও Google-এর বিজ্ঞাপন সম্মতি যাচাই প্রয়োজন। ট্র্যাকিংয়ের অনুমতি না দিলে বিজ্ঞাপন বন্ধ থাকবে এবং আপনি আপনার প্ল্যান ব্যবহার চালিয়ে যেতে পারবেন।',
+    'de':
+        'Unter iOS setzen Anzeigen die Tracking-Erlaubnis von Apple und die Prüfung Ihrer Werbeeinwilligung durch Google voraus. Lehnen Sie Tracking ab, bleiben Anzeigen aus und Sie können Ihren Tarif weiter nutzen.',
+    'es':
+        'En iOS, los anuncios requieren el permiso de rastreo de Apple y la verificación del consentimiento publicitario de Google. Si rechazas el rastreo, los anuncios seguirán desactivados y podrás seguir usando tu plan.',
+    'fa':
+        'در iOS، نمایش تبلیغات به مجوز ردیابی Apple و بررسی رضایت تبلیغاتی Google نیاز دارد. اگر ردیابی را نپذیرید، تبلیغات غیرفعال می‌ماند و می‌توانید طرح خود را همچنان استفاده کنید.',
+    'fr':
+        'Sur iOS, la publicité nécessite l’autorisation de suivi d’Apple et la vérification de votre consentement publicitaire par Google. Si vous refusez le suivi, les publicités restent désactivées et vous pouvez continuer à utiliser votre forfait.',
+    'hi':
+        'iOS पर विज्ञापनों के लिए Apple की ट्रैकिंग अनुमति और Google की विज्ञापन सहमति की जाँच ज़रूरी है। अगर आप ट्रैकिंग की अनुमति नहीं देते, तो विज्ञापन बंद रहेंगे और आप अपना प्लान इस्तेमाल करते रह सकते हैं।',
+    'id':
+        'Di iOS, iklan memerlukan izin pelacakan dari Apple serta pemeriksaan persetujuan iklan oleh Google. Jika Anda menolak pelacakan, iklan tetap nonaktif dan Anda dapat terus menggunakan paket Anda.',
+    'it':
+        'Su iOS, gli annunci richiedono l’autorizzazione al tracciamento di Apple e la verifica del consenso pubblicitario da parte di Google. Se neghi il tracciamento, gli annunci restano disattivati e puoi continuare a usare il tuo piano.',
+    'ja':
+        'iOSで広告を表示するには、Appleのトラッキング許可とGoogleの広告同意の確認が必要です。トラッキングを許可しない場合、広告は表示されず、ご利用中のプランは引き続き使えます。',
+    'ko':
+        'iOS에서 광고를 표시하려면 Apple의 추적 허용과 Google의 광고 동의 확인이 필요합니다. 추적을 허용하지 않으면 광고가 표시되지 않으며 현재 요금제를 계속 이용할 수 있습니다.',
+    'ms':
+        'Pada iOS, iklan memerlukan kebenaran penjejakan Apple dan semakan persetujuan iklan oleh Google. Jika anda menolak penjejakan, iklan kekal dimatikan dan anda boleh terus menggunakan pelan anda.',
+    'nl':
+        'Op iOS vereisen advertenties trackingtoestemming van Apple en controle van je advertentietoestemming door Google. Als je tracking weigert, blijven advertenties uit en kun je je abonnement blijven gebruiken.',
+    'pl':
+        'Na iOS wyświetlanie reklam wymaga zgody na śledzenie w systemie Apple i sprawdzenia zgody reklamowej przez Google. Jeśli odmówisz śledzenia, reklamy pozostaną wyłączone, a Ty nadal możesz korzystać ze swojego planu.',
+    'pt-BR':
+        'No iOS, os anúncios exigem a permissão de rastreamento da Apple e a verificação do consentimento para publicidade pelo Google. Se você recusar o rastreamento, os anúncios continuam desativados e você pode seguir usando seu plano.',
+    'pt-PT':
+        'No iOS, os anúncios exigem a autorização de seguimento da Apple e a verificação do consentimento para publicidade pela Google. Se recusar o seguimento, os anúncios permanecem desativados e pode continuar a utilizar o seu plano.',
+    'ru':
+        'На iOS для показа рекламы требуются разрешение Apple на отслеживание и проверка согласия на рекламу со стороны Google. Если вы запретите отслеживание, реклама останется выключенной, а вы сможете продолжать пользоваться своим тарифом.',
+    'th':
+        'บน iOS การแสดงโฆษณาต้องได้รับอนุญาตให้ติดตามจาก Apple และผ่านการตรวจสอบความยินยอมด้านโฆษณาของ Google หากคุณไม่อนุญาตให้ติดตาม ระบบจะไม่แสดงโฆษณา และคุณยังใช้แผนของคุณต่อได้',
+    'tr':
+        'iOS’ta reklam göstermek için Apple’ın takip izni ve Google’ın reklam onayı kontrolleri gerekir. Takibe izin vermezseniz reklamlar kapalı kalır ve planınızı kullanmaya devam edebilirsiniz.',
+    'uk':
+        'На iOS для показу реклами потрібні дозвіл Apple на відстеження та перевірка рекламної згоди з боку Google. Якщо ви відмовитеся від відстеження, реклама залишиться вимкненою, а ви зможете й надалі користуватися своїм планом.',
+    'ur':
+        'iOS پر اشتہارات کے لیے Apple کی ٹریکنگ کی اجازت اور Google کی اشتہاری رضامندی کی جانچ ضروری ہے۔ اگر آپ ٹریکنگ سے انکار کریں تو اشتہارات بند رہیں گے اور آپ اپنا پلان استعمال کرتے رہ سکتے ہیں۔',
+    'vi':
+        'Trên iOS, quảng cáo cần có quyền theo dõi của Apple và phải qua bước xác minh sự đồng ý cho quảng cáo của Google. Nếu từ chối theo dõi, quảng cáo vẫn tắt và bạn vẫn có thể tiếp tục sử dụng gói của mình.',
+    'zh-Hans':
+        '在 iOS 上，展示广告需要获得 Apple 的跟踪许可，并通过 Google 的广告同意检查。如果您拒绝跟踪，广告将保持关闭，您仍可继续使用当前套餐。',
+    'zh-Hant':
+        '在 iOS 上，顯示廣告需要取得 Apple 的追蹤許可，並通過 Google 的廣告同意檢查。如果您拒絕追蹤，廣告將保持關閉，您仍可繼續使用目前的方案。',
+  };
+
+  static String forLocale(String localeTag) => _forLocale(values, localeTag);
+
+  static String iosTrackingConsentForLocale(String localeTag) =>
+      _forLocale(_iosTrackingConsent, localeTag);
+
+  static String _forLocale(Map<String, String> copy, String localeTag) {
     final normalized = localeTag.replaceAll('_', '-').toLowerCase();
-    for (final entry in values.entries) {
+    for (final entry in copy.entries) {
       if (entry.key.toLowerCase() == normalized) return entry.value;
     }
-    return values[normalized.split('-').first] ?? values['en']!;
+    return copy[normalized.split('-').first] ?? copy['en']!;
   }
 }

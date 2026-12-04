@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../../shared/widgets/bil_compact_activity_indicator.dart';
 import '../../../shared/widgets/bil_navigation_feedback.dart';
 import 'package:flutter/material.dart';
@@ -21,6 +23,8 @@ import 'health_hub_empty_state.dart';
 import 'live_health_watch.dart';
 
 part 'connected_health_dashboard_snapshot.dart';
+part 'connected_health_dashboard_sync.dart';
+part 'connected_health_signal_presentation.dart';
 
 /// Groups existing dashboard summaries beside the unchanged health source.
 class DashboardHealthSidePanel extends InheritedWidget {
@@ -59,22 +63,73 @@ class ConnectedHealthCard extends ConsumerStatefulWidget {
 
 class _ConnectedHealthCardState extends ConsumerState<ConnectedHealthCard> {
   bool _refreshing = false;
+  _DashboardSyncAttempt? _syncAttempt;
+  ConnectedHealthController? _resultHealthController;
+  FitnessDeviceController? _resultFitnessController;
 
   Future<void> _synchronizeSnapshot() async {
     if (_refreshing) return;
-    setState(() => _refreshing = true);
+    setState(() {
+      _refreshing = true;
+      _syncAttempt = null;
+    });
     final health = ref.read(connectedHealthProvider).value;
     final devices = ref.read(fitnessDeviceProvider);
-    final hasBle = devices.status == FitnessDeviceConnectionStatus.connected;
+    final healthController = ref.read(connectedHealthProvider.notifier);
+    final fitnessController = ref.read(fitnessDeviceProvider.notifier);
+    final hasBle = _dashboardBleIsConnected(devices);
+    final readHealth = !hasBle || health?.deviceVerified == true;
     // The refresh control follows the source actually represented on the
     // face. A BLE-only user must not silently get an unrelated HealthKit call.
     try {
       if (hasBle) {
-        await ref.read(fitnessDeviceProvider.notifier).refreshMeasurements();
+        await fitnessController.refreshMeasurements();
       }
-      if (!hasBle || health?.deviceVerified == true) {
-        await ref.read(connectedHealthProvider.notifier).synchronize();
+      if (!mounted ||
+          !identical(
+            healthController,
+            ref.read(connectedHealthProvider.notifier),
+          ) ||
+          !identical(
+            fitnessController,
+            ref.read(fitnessDeviceProvider.notifier),
+          )) {
+        return;
       }
+      if (readHealth) await healthController.synchronize();
+      if (!mounted ||
+          !widget.dashboardCompact ||
+          !identical(
+            healthController,
+            ref.read(connectedHealthProvider.notifier),
+          ) ||
+          !identical(
+            fitnessController,
+            ref.read(fitnessDeviceProvider.notifier),
+          )) {
+        return;
+      }
+      final outcome = _combineDashboardSyncOutcomes([
+        if (hasBle)
+          _dashboardBleReadOutcome(devices, ref.read(fitnessDeviceProvider)),
+        if (readHealth)
+          _dashboardHealthReadOutcome(
+            health,
+            ref.read(connectedHealthProvider).value,
+          ),
+      ]);
+      _syncAttempt = _DashboardSyncAttempt(outcome, DateTime.now());
+      _resultHealthController = healthController;
+      _resultFitnessController = fitnessController;
+    } on Object {
+      if (!mounted) return;
+      if (!widget.dashboardCompact) rethrow;
+      _syncAttempt = _DashboardSyncAttempt(
+        _DashboardSyncOutcome.failed,
+        DateTime.now(),
+      );
+      _resultHealthController = healthController;
+      _resultFitnessController = fitnessController;
     } finally {
       if (mounted) setState(() => _refreshing = false);
     }
@@ -82,6 +137,14 @@ class _ConnectedHealthCardState extends ConsumerState<ConnectedHealthCard> {
 
   String tr(String en, String ar) =>
       connectedHealthTextForLanguage(widget.languageCode, en, ar);
+
+  // Daily activity reads retain generic busy state in the controller. Only
+  // an explicit/full sync should replace the compact card's prior outcome.
+  bool _visibleSyncInProgress(ConnectedHealthSnapshot snapshot) =>
+      _refreshing ||
+      (widget.dashboardCompact
+          ? snapshot.status == ConnectedHealthStatus.syncing
+          : snapshot.isBusy);
 
   @override
   Widget build(BuildContext context) {
@@ -103,16 +166,29 @@ class _ConnectedHealthCardState extends ConsumerState<ConnectedHealthCard> {
             onRetry: () => ref.read(connectedHealthProvider.notifier).refresh(),
           ),
           data: (snapshot) => _ConnectedHealthContent(
-            snapshot: snapshot.copyWith(isBusy: snapshot.isBusy || _refreshing),
+            snapshot: snapshot.copyWith(
+              isBusy: _visibleSyncInProgress(snapshot),
+            ),
             fitnessDevices: fitnessDevices,
             languageCode: Localizations.localeOf(context).toLanguageTag(),
             compact: widget.compact,
             dashboardCompact: widget.dashboardCompact,
+            syncAttempt:
+                _syncAttempt != null &&
+                    identical(
+                      _resultHealthController,
+                      ref.read(connectedHealthProvider.notifier),
+                    ) &&
+                    identical(
+                      _resultFitnessController,
+                      ref.read(fitnessDeviceProvider.notifier),
+                    )
+                ? _syncAttempt
+                : null,
             hiddenSignalKeys: widget.hiddenSignalKeys,
             onManage: () => context.push('/connected-health'),
             onSync:
-                _refreshing ||
-                    snapshot.isBusy ||
+                _visibleSyncInProgress(snapshot) ||
                     snapshot.status == ConnectedHealthStatus.syncing
                 ? null
                 : _synchronizeSnapshot,
@@ -156,6 +232,7 @@ class _ConnectedHealthContent extends StatelessWidget {
     required this.languageCode,
     required this.compact,
     required this.dashboardCompact,
+    required this.syncAttempt,
     required this.hiddenSignalKeys,
     required this.onManage,
     required this.onSync,
@@ -166,6 +243,7 @@ class _ConnectedHealthContent extends StatelessWidget {
   final String languageCode;
   final bool compact;
   final bool dashboardCompact;
+  final _DashboardSyncAttempt? syncAttempt;
   final Set<String> hiddenSignalKeys;
   final VoidCallback onManage;
   final VoidCallback? onSync;
@@ -195,6 +273,7 @@ class _ConnectedHealthContent extends StatelessWidget {
             snapshot: snapshot,
             fitnessDevices: fitnessDevices,
             languageCode: languageCode,
+            syncAttempt: syncAttempt,
             onSync: onSync,
           ),
         ),
@@ -333,129 +412,6 @@ class _ConnectedHealthContent extends StatelessWidget {
     }
     return pages;
   }
-
-  Widget _connectedSignalSlide(
-    BuildContext context,
-    ConnectedHealthSignalView signal, {
-    required bool showPremiumLabel,
-  }) {
-    return HealthSlide(
-      title: connectedHealthDataTypeText(context, signal.key),
-      result: '${_formatValue(signal.value)} ${signal.unit}',
-      explanation: tr(
-        'Measured health signal with ${(signal.confidence * 100).round()}% source confidence.',
-        'إشارة صحية مقاسة بثقة مصدر ${(signal.confidence * 100).round()}٪.',
-      ),
-      footer: _displaySource(signal.source),
-      icon: _signalIcon(signal.key),
-      publicUnit: signal.unit,
-      protectValues: signal.key.startsWith('nutrition')
-          ? (values) => PremiumNutritionGlass(
-              key: Key('connected-health-${signal.key}-premium-glass'),
-              showLabel: showPremiumLabel,
-              compact: true,
-              child: values,
-            )
-          : null,
-    );
-  }
-
-  String _displaySource(String? source) {
-    if (source == null || source.trim().isEmpty) {
-      return tr('Health source', 'مصدر صحي');
-    }
-    final normalized = source.toLowerCase();
-    if (normalized.contains('apple') || normalized.contains('healthkit')) {
-      return ' Health';
-    }
-    if (normalized.contains('health connect')) return 'Health Connect';
-    return source;
-  }
-
-  String _statusLabel(ConnectedHealthStatus status) => switch (status) {
-    ConnectedHealthStatus.unavailable => tr('Not connected', 'غير متصل'),
-    ConnectedHealthStatus.updateRequired => tr('Update required', 'يلزم تحديث'),
-    ConnectedHealthStatus.permissionRequired => tr('Not connected', 'غير متصل'),
-    ConnectedHealthStatus.permissionDenied => tr(
-      'Permission denied',
-      'الإذن مرفوض',
-    ),
-    ConnectedHealthStatus.authorizationRequested => tr(
-      'Access requested',
-      'تم طلب الوصول',
-    ),
-    ConnectedHealthStatus.ready => tr('Ready', 'جاهز'),
-    ConnectedHealthStatus.syncing => tr('Synchronizing', 'تتم المزامنة'),
-    ConnectedHealthStatus.synchronized => tr(
-      'Health source connected',
-      'مصدر الصحة متصل',
-    ),
-    ConnectedHealthStatus.degraded => tr('Needs attention', 'يحتاج مراجعة'),
-  };
-
-  String _statusExplanation(ConnectedHealthStatus status) => switch (status) {
-    ConnectedHealthStatus.unavailable => tr(
-      'Connect a supported iOS or Android health source to begin.',
-      'اربط مصدرًا صحيًا مدعومًا على iOS أو Android للبدء.',
-    ),
-    ConnectedHealthStatus.updateRequired => tr(
-      'Install or update the platform health provider before connecting.',
-      'ثبّت مصدر الصحة الخاص بالمنصة أو حدّثه قبل الاتصال.',
-    ),
-    ConnectedHealthStatus.permissionRequired => tr(
-      'Health permission is required before BIL can read measured signals.',
-      'يلزم منح إذن الصحة قبل أن يتمكن BIL من قراءة الإشارات المقاسة.',
-    ),
-    ConnectedHealthStatus.permissionDenied => tr(
-      'No health data is read. Access can be granted later in system settings.',
-      'لا تتم قراءة أي بيانات صحية. يمكن منح الإذن لاحقًا من إعدادات النظام.',
-    ),
-    ConnectedHealthStatus.authorizationRequested => tr(
-      'Apple does not disclose read permission status. Only records Health provides will appear.',
-      'لا تكشف Apple حالة إذن القراءة. لن تظهر إلا السجلات التي يوفرها تطبيق الصحة.',
-    ),
-    ConnectedHealthStatus.ready => tr(
-      'The permission request completed. Only records the system actually provides will appear.',
-      'اكتمل طلب الإذن. لن تظهر إلا السجلات التي يوفرها النظام فعليًا.',
-    ),
-    ConnectedHealthStatus.syncing => tr(
-      'BIL is reading permitted changes without uploading them.',
-      'يقرأ BIL التغييرات المسموح بها دون رفعها.',
-    ),
-    ConnectedHealthStatus.synchronized => tr(
-      'The latest permitted signals are available to BIL locally.',
-      'أحدث الإشارات المسموح بها متاحة محليًا لـBIL.',
-    ),
-    ConnectedHealthStatus.degraded => tr(
-      'The native health source could not be reached. Existing local data remains intact.',
-      'تعذر الوصول إلى مصدر الصحة الأصلي. تبقى البيانات المحلية الحالية سليمة.',
-    ),
-  };
-
-  IconData _signalIcon(String key) => switch (key) {
-    'steps' => Icons.directions_walk_rounded,
-    'distance' => Icons.route_outlined,
-    'sleep' => Icons.bedtime_outlined,
-    'heartRate' || 'restingHeartRate' => Icons.favorite_outline_rounded,
-    'activeEnergy' => Icons.local_fire_department_outlined,
-    'weight' => Icons.monitor_weight_outlined,
-    'bodyFat' || 'leanMass' => Icons.accessibility_new_rounded,
-    'hrv' => Icons.monitor_heart_outlined,
-    'water' => Icons.water_drop_outlined,
-    'nutrition' ||
-    'nutritionProtein' ||
-    'nutritionCarbohydrates' ||
-    'nutritionFat' ||
-    'nutritionFiber' ||
-    'nutritionSugar' ||
-    'nutritionSodium' ||
-    'nutritionPotassium' => Icons.restaurant_outlined,
-    _ => Icons.monitor_heart_outlined,
-  };
-
-  String _formatValue(double value) => value.abs() >= 100
-      ? value.round().toString()
-      : value.toStringAsFixed(value == value.roundToDouble() ? 0 : 1);
 }
 
 class _DashboardHealthDeviceSection extends StatelessWidget {
@@ -464,12 +420,14 @@ class _DashboardHealthDeviceSection extends StatelessWidget {
     required this.fitnessDevices,
     required this.languageCode,
     required this.onSync,
+    required this.syncAttempt,
   });
 
   final ConnectedHealthSnapshot snapshot;
   final FitnessDeviceSnapshot fitnessDevices;
   final String languageCode;
   final VoidCallback? onSync;
+  final _DashboardSyncAttempt? syncAttempt;
 
   String tr(String en, String ar) =>
       connectedHealthTextForLanguage(languageCode, en, ar);
@@ -477,16 +435,26 @@ class _DashboardHealthDeviceSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final watchSnapshot = dashboardWatchSnapshot(snapshot, fitnessDevices);
-    final hasMeasuredData =
-        liveHealthWatchCanShowMetrics(watchSnapshot) &&
-        <ConnectedHealthSignalView>[
-          ...watchSnapshot.signals,
-          ...watchSnapshot.stepHistory,
-        ].any(liveHealthWatchSignalIsActual);
     final showLastSync =
         liveHealthWatchCanShowMetrics(watchSnapshot) &&
         watchSnapshot.lastSyncAt != null;
-    final hasData = hasMeasuredData || showLastSync;
+    final lastSync = showLastSync ? watchSnapshot.lastSyncAt : null;
+    final showSync =
+        snapshot.isBusy ||
+        syncAttempt != null ||
+        lastSync != null ||
+        _dashboardBleIsConnected(fitnessDevices) ||
+        _dashboardHealthNeedsAccess(snapshot);
+
+    Widget syncReading({bool compact = false}) => _DashboardSyncReading(
+      lastSync: lastSync,
+      attempt: syncAttempt,
+      languageCode: languageCode,
+      onSync: onSync,
+      syncing: snapshot.isBusy,
+      accessNeeded: _dashboardHealthNeedsAccess(snapshot),
+      compact: compact,
+    );
     final sidePanel = DashboardHealthSidePanel.of(context);
     if (sidePanel != null) {
       return LayoutBuilder(
@@ -523,15 +491,9 @@ class _DashboardHealthDeviceSection extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (showLastSync && sideBySide)
-                    _DashboardSyncReading(
-                      syncedAt: watchSnapshot.lastSyncAt!,
-                      languageCode: languageCode,
-                      onSync: onSync,
-                      syncing: snapshot.isBusy,
-                      compact: true,
-                    )
-                  else
+                  if (showSync && sideBySide)
+                    Flexible(child: syncReading(compact: true))
+                  else if (!sideBySide)
                     ConnectedHealthStatusDot(status: watchSnapshot.status),
                 ],
               ),
@@ -565,14 +527,7 @@ class _DashboardHealthDeviceSection extends StatelessWidget {
               ] else ...[
                 const SizedBox(height: 10),
                 watch,
-                if (showLastSync)
-                  _DashboardSyncReading(
-                    syncedAt: watchSnapshot.lastSyncAt!,
-                    languageCode: languageCode,
-                    onSync: onSync,
-                    syncing: snapshot.isBusy,
-                    compact: true,
-                  ),
+                if (showSync) syncReading(compact: true),
                 const SizedBox(height: 12),
                 sidePanel,
               ],
@@ -613,82 +568,11 @@ class _DashboardHealthDeviceSection extends StatelessWidget {
             onSleepTap: () => context.push('/connected-health/sleep'),
           ),
         ),
-        if (hasData) ...[
+        if (showSync) ...[
           const SizedBox(height: 10),
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              if (watchSnapshot.lastSyncAt case final syncedAt?)
-                if (showLastSync)
-                  _DashboardSyncReading(
-                    syncedAt: syncedAt,
-                    languageCode: languageCode,
-                    onSync: onSync,
-                    syncing: snapshot.isBusy,
-                  ),
-            ],
-          ),
+          Center(child: syncReading()),
         ],
       ],
     );
   }
-}
-
-class _DashboardSyncReading extends StatelessWidget {
-  const _DashboardSyncReading({
-    required this.syncedAt,
-    required this.languageCode,
-    required this.onSync,
-    required this.syncing,
-    this.compact = false,
-  });
-
-  final DateTime syncedAt;
-  final String languageCode;
-  final VoidCallback? onSync;
-  final bool syncing;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
-    key: const Key('dashboard-fitness-last-sync'),
-    // Consume taps while busy too: they must not reach the parent card's
-    // navigation gesture. The controller also coalesces repeated requests.
-    onPressed: onSync ?? () {},
-    style: compact
-        ? OutlinedButton.styleFrom(
-            foregroundColor: Theme.of(context).brightness == Brightness.dark
-                ? const Color(0xFF82C4F2)
-                : null,
-            side: BorderSide.none,
-            minimumSize: const Size(0, 40),
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            textStyle: Theme.of(
-              context,
-            ).textTheme.labelSmall?.copyWith(fontSize: 10),
-          )
-        : Theme.of(context).brightness == Brightness.dark
-        ? OutlinedButton.styleFrom(foregroundColor: const Color(0xFF82C4F2))
-        : null,
-    icon: syncing
-        ? const SizedBox.square(
-            dimension: 17,
-            child: BilCompactActivityIndicator(),
-          )
-        : BilNavigationFeedback(
-            child: Icon(Icons.sync_rounded, size: compact ? 14 : 17),
-          ),
-    label: Text(
-      syncing
-          ? connectedHealthTextForLanguage(
-              languageCode,
-              'Synchronizing…',
-              'تتم المزامنة…',
-            )
-          : '${connectedHealthTextForLanguage(languageCode, 'Last sync', 'آخر مزامنة')}  ${TimeOfDay.fromDateTime(syncedAt.toLocal()).format(context)}',
-      textAlign: TextAlign.center,
-    ),
-  );
 }

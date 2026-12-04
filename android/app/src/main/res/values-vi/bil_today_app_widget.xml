@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_today_widget_day">Hôm nay</string>
+    <string name="bil_today_widget_water">Nước</string>
+    <string name="bil_today_widget_remaining">Còn %1$s kcal</string>
+    <string name="bil_today_widget_carbs">Carb %1$s g</string>
+    <string name="bil_today_widget_protein">Đạm %1$s g</string>
+    <string name="bil_today_widget_fat">Chất béo %1$s g</string>
+    <string name="bil_today_widget_water_ml">Nước %1$s mL</string>
+    <string name="bil_today_widget_water_fl_oz">Nước %1$s fl oz</string>
+    <string name="bil_today_widget_updated">Cập nhật lúc %1$s</string>
+    <string name="bil_today_widget_details">Mở BIL để xem số liệu hôm nay</string>
+</resources>

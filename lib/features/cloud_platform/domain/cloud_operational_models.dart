@@ -35,20 +35,6 @@ final class CloudAccount {
   final DateTime? deletedAt;
 }
 
-final class CloudIdempotencyReceipt {
-  CloudIdempotencyReceipt({
-    required this.key,
-    required this.payloadDigest,
-    required DateTime recordedAt,
-  }) : recordedAt = recordedAt.toUtc(),
-       assert(key.isNotEmpty),
-       assert(payloadDigest.isNotEmpty);
-
-  final String key;
-  final String payloadDigest;
-  final DateTime recordedAt;
-}
-
 final class CloudDeadLetter {
   CloudDeadLetter({
     required this.operationId,

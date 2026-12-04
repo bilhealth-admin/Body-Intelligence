@@ -14,6 +14,9 @@ import '../../../data/repositories/nutrition_goal_schedule_repository.dart';
 import '../../../data/repositories/preferences_repository.dart';
 import '../../../data/repositories/plan_repository.dart';
 import '../../../data/repositories/user_profile_repository.dart';
+import '../../commerce/domain/commerce_entitlement.dart';
+import '../../commerce/domain/commerce_plan.dart';
+import '../../commerce/domain/subscription_state.dart';
 import '../../commerce/providers/commerce_providers.dart';
 import '../../onboarding/models/onboarding_draft.dart';
 import '../../nutrition/domain/dietary_preferences.dart';
@@ -52,8 +55,25 @@ final dietaryPreferencesProvider = StreamProvider<DietaryPreferences>((ref) {
 
 final nutritionGoalScheduleRepositoryProvider =
     Provider<NutritionGoalScheduleRepository>((ref) {
+      final preferences = ref.watch(preferencesRepositoryProvider);
       return NutritionGoalScheduleRepository(
-        ref.watch(preferencesRepositoryProvider),
+        preferences,
+        canEditCustomMealTargets: () {
+          if (!ref.mounted ||
+              !identical(
+                preferences,
+                ref.read(preferencesRepositoryProvider),
+              )) {
+            return false;
+          }
+          final access = ref
+              .read(verifiedSubscriptionAccessProvider)
+              .asData
+              ?.value;
+          return access?.authority == EntitlementAuthority.verifiedServer &&
+              access!.plan != CommercePlan.free &&
+              access.grants(CommerceEntitlement.advancedIntelligence);
+        },
       );
     });
 

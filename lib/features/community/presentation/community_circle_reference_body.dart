@@ -345,3 +345,27 @@ class _CommunityCircleReferenceBody extends StatelessWidget {
     },
   );
 }
+
+class _CircleMetric extends StatelessWidget {
+  const _CircleMetric({
+    required this.icon,
+    required this.value,
+    required this.metric,
+  });
+
+  final IconData icon;
+  final int value;
+  final CommunityCircleMetric metric;
+
+  @override
+  Widget build(BuildContext context) => Chip(
+    avatar: BilNavigationFeedback(child: Icon(icon, size: 16)),
+    label: Text(
+      CommunityCircleMetricCopy.label(
+        value,
+        BilLocalePolicy.canonicalTag(Localizations.localeOf(context)),
+        metric,
+      ),
+    ),
+  );
+}

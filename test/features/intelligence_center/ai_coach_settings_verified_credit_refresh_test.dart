@@ -48,6 +48,7 @@ enum _Case {
   contextAndUsageFailure,
   contextStorageFailure,
   rewardRefresh,
+  goldFunding,
 }
 
 class _ContextPreferences extends PreferencesRepository {
@@ -122,6 +123,7 @@ class _HttpBoundary {
   final verification = Completer<bool>();
   final creditedReceipts = <String>{};
   int balance = 0;
+  int? earnedGold;
   bool usageFailure = false;
   int usageReads = 0;
   int verificationReads = 0;
@@ -158,6 +160,13 @@ class _HttpBoundary {
               'weekly_remaining': 0,
               'paid_remaining': balance,
               'total_remaining': balance,
+              if (earnedGold case final earned?) ...{
+                'coach_funding_version': 1,
+                'earned_gold_remaining': earned,
+                'coach_total_remaining': balance + earned,
+                'coach_reserve_minimum': 100,
+                'coach_can_reserve': balance + earned >= 100,
+              },
             },
           };
         case '/rest/v1/rpc/bil_get_remote_ai_consent':
@@ -548,6 +557,39 @@ void main() {
               archiveBefore,
             );
             expect(server.balance, 0);
+            expect(server.verificationReads, 0);
+            expect(native.launches, 0);
+            expect(server.failure, isNull);
+            expect(tester.takeException(), isNull);
+            return;
+          }
+          if (scenario == _Case.goldFunding) {
+            final goldRow = find.byKey(
+              const Key('ai-coach-earned-gold-balance'),
+            );
+            final aiRow = find.byKey(const Key('ai-coach-ai-token-balance'));
+            expect(goldRow, findsNothing);
+            expect(aiRow, findsNothing);
+            final baselineReads = server.usageReads;
+            server.earnedGold = 100;
+            server.balance = 17;
+            container.read(aiCoachUsageRefreshProvider.notifier).state++;
+            await _waitUntil(
+              tester,
+              () =>
+                  server.usageReads > baselineReads &&
+                  server.activeRequests == 0 &&
+                  container.read(aiCoachCreditAccessProvider).asData?.value ==
+                      true &&
+                  container.read(aiBoostVisionAccessProvider).asData?.value ==
+                      false,
+              'Gold usage fund updates Coach while leaving vision on old credits',
+            );
+            await _reach(tester, goldRow);
+            expect(tester.widget<Text>(goldRow).data, '100 Earned BIL Gold');
+            expect(tester.widget<Text>(aiRow).data, '17 BIL AI token balance');
+            expect(find.text('117'), findsOneWidget);
+            expect(find.text('BOOST BALANCE'), findsNothing);
             expect(server.verificationReads, 0);
             expect(native.launches, 0);
             expect(server.failure, isNull);

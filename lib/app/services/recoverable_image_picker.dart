@@ -13,6 +13,9 @@ enum BilImagePickerPurpose {
   mealPhoto,
   coachFoodPhoto,
   barcodeGallery,
+  nutritionLabel,
+  progressPhoto,
+  pantryPhoto,
 }
 
 @immutable
@@ -51,6 +54,9 @@ class BilImagePickerResumePolicy {
     BilImagePickerPurpose.mealPhoto ||
     BilImagePickerPurpose.coachFoodPhoto ||
     BilImagePickerPurpose.communityPost ||
+    BilImagePickerPurpose.nutritionLabel ||
+    BilImagePickerPurpose.progressPhoto ||
+    BilImagePickerPurpose.pantryPhoto ||
     BilImagePickerPurpose.barcodeGallery => null,
   };
 }

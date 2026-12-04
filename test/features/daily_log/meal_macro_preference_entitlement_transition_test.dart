@@ -9,6 +9,7 @@ import 'package:body_intelligence_log/features/commerce/domain/commerce_entitlem
 import 'package:body_intelligence_log/features/commerce/domain/commerce_plan.dart';
 import 'package:body_intelligence_log/features/commerce/domain/free_plan.dart';
 import 'package:body_intelligence_log/features/commerce/domain/subscription_state.dart';
+import 'package:body_intelligence_log/features/commerce/presentation/premium_nutrition_glass.dart';
 import 'package:body_intelligence_log/features/commerce/presentation/premium_value_mask.dart';
 import 'package:body_intelligence_log/features/commerce/providers/commerce_providers.dart';
 import 'package:body_intelligence_log/features/daily_log/daily_log_page.dart';
@@ -170,15 +171,37 @@ void main() {
           final macroTotals = find.byKey(
             const Key('daily-meal-detail-macro-totals'),
           );
+          final groupLabel = find.descendant(
+            of: summary,
+            matching: find.byType(PremiumNutritionGroupLabel),
+          );
           final paidSummarySize = tester.getSize(summary);
           final paidMacroTotalsSize = tester.getSize(macroTotals);
+          final paidGroupLabelHeight = tester.getSize(groupLabel).height;
+          final paidMacroRowHeight = saved == true
+              ? tester.getSize(macroRow).height
+              : 0.0;
+          final dials = [
+            for (final macro in ['carbs', 'fat', 'protein'])
+              find.byKey(Key('daily-meal-macro-$macro')),
+          ];
+          Finder dialMask(Finder dial) => find.descendant(
+            of: dial,
+            matching: find.byType(PremiumValueMask),
+          );
+          final paidDialSizes = [
+            if (saved == true)
+              for (final dial in dials) tester.getSize(dialMask(dial)),
+          ];
 
           for (final state in <AsyncValue<SubscriptionState>>[
             AsyncData(paid),
             const AsyncLoading(),
+            AsyncError(StateError('status unavailable'), StackTrace.empty),
             AsyncData(denied),
             AsyncData(paid),
           ]) {
+            final freeConfirmed = state.asData?.value == denied;
             container.read(phase.notifier).state = state;
             await tester.pump();
             await tester.pump(const Duration(milliseconds: 50));
@@ -193,19 +216,74 @@ void main() {
               reason:
                   'access never inserts an unwanted macro row or resizes macro totals',
             );
-            if (state.value?.plan != CommercePlan.free) {
+            if (saved == true) {
+              for (final (index, dial) in dials.indexed) {
+                final mask = dialMask(dial);
+                final status = tester.widget<PremiumValueMask>(mask);
+                expect(
+                  tester.getSize(mask),
+                  freeConfirmed ? const Size.square(48) : paidDialSizes[index],
+                );
+                expect(status.checking, state.isLoading);
+                expect(status.onRetry != null, state.hasError);
+                expect(status.locked, freeConfirmed);
+                final chart = find.descendant(
+                  of: dial,
+                  matching: find.byType(CircularProgressIndicator),
+                );
+                if (freeConfirmed) {
+                  expect(
+                    find.descendant(
+                      of: dial,
+                      matching: find.byType(BackdropFilter),
+                    ),
+                    findsNothing,
+                  );
+                  expect(chart, findsNothing);
+                  final lock = find.descendant(
+                    of: dial,
+                    matching: find.byKey(const Key('premium-nutrition-glass')),
+                  );
+                  expect(lock.hitTestable(), findsOneWidget);
+                  expect(tester.getSize(lock), const Size.square(48));
+                } else {
+                  expect(chart, findsOneWidget);
+                  if (state.isLoading || state.hasError) {
+                    final hidden = find.ancestor(
+                      of: chart,
+                      matching: find.byWidgetPredicate(
+                        (widget) => widget is Opacity && widget.opacity == 0,
+                      ),
+                    );
+                    expect(hidden, findsOneWidget);
+                  }
+                }
+              }
+            }
+            if (!freeConfirmed) {
               expect(
                 tester.getSize(summary),
                 paidSummarySize,
                 reason:
-                    'paid, checking and renewed layouts preserve exact geometry',
+                    'paid, checking, unavailable and renewed retain geometry',
               );
             } else {
-              // The existing shared Premium group badge has its own height. It is
-              // still present on verified denial; hiding it is not this fix.
+              final groupLabelDelta =
+                  tester.getSize(groupLabel).height - paidGroupLabelHeight;
+              final dialRowDelta = saved == true
+                  ? tester.getSize(macroRow).height - paidMacroRowHeight
+                  : 0.0;
+              if (saved == true) {
+                expect(dialRowDelta, lessThan(0));
+              }
+              expect(tester.getSize(summary).width, paidSummarySize.width);
               expect(
                 tester.getSize(summary).height,
-                greaterThanOrEqualTo(paidSummarySize.height),
+                closeTo(
+                  paidSummarySize.height + groupLabelDelta + dialRowDelta,
+                  .01,
+                ),
+                reason: 'only opted-in dial space and the existing badge vary',
               );
               final masks = tester.widgetList<PremiumValueMask>(
                 find.descendant(

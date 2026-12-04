@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:body_intelligence_log/app/localization/app_localizations.dart';
@@ -164,6 +165,36 @@ void main() {
     expect(find.byType(StepsHistoryPage), findsNothing);
   });
 
+  testWidgets(
+    'RTL waiting for Steps does not show empty or denied data early',
+    (tester) async {
+      final load = Completer<ConnectedHealthSnapshot>();
+      await _pumpHistoryRouter(
+        tester,
+        initialLocation: '/connected-health/steps/history',
+        locale: const Locale('ar'),
+        gateway: _HistoryGateway(
+          const ConnectedHealthSnapshot.unavailable(),
+          loadOverride: () => load.future,
+        ),
+        settle: false,
+      );
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump();
+      expect(find.byType(StepsHistoryPage), findsOneWidget);
+      expect(find.text('جارٍ قراءة سجل الخطوات…'), findsOneWidget);
+      expect(find.text('لا توجد خطوات مسجّلة'), findsNothing);
+      load.complete(
+        const ConnectedHealthSnapshot.unavailable().copyWith(
+          status: ConnectedHealthStatus.permissionDenied,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('يلزم السماح بقراءة الخطوات'), findsOneWidget);
+      expect(find.text('لا توجد خطوات مسجّلة'), findsNothing);
+    },
+  );
+
   testWidgets('step history renders HealthKit daily totals and no fake days', (
     tester,
   ) async {
@@ -231,6 +262,10 @@ Future<void> _pumpHistoryRouter(
   WidgetTester tester, {
   required String initialLocation,
   Locale locale = const Locale('en'),
+  ConnectedHealthGateway gateway = const _HistoryGateway(
+    ConnectedHealthSnapshot.unavailable(),
+  ),
+  bool settle = true,
 }) async {
   final router = GoRouter(
     initialLocation: initialLocation,
@@ -256,11 +291,7 @@ Future<void> _pumpHistoryRouter(
   addTearDown(router.dispose);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [
-        connectedHealthGatewayProvider.overrideWithValue(
-          const _HistoryGateway(ConnectedHealthSnapshot.unavailable()),
-        ),
-      ],
+      overrides: [connectedHealthGatewayProvider.overrideWithValue(gateway)],
       child: MaterialApp.router(
         routerConfig: router,
         locale: locale,
@@ -274,15 +305,17 @@ Future<void> _pumpHistoryRouter(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) await tester.pumpAndSettle();
 }
 
 final class _HistoryGateway implements ConnectedHealthGateway {
-  const _HistoryGateway(this.snapshot);
+  const _HistoryGateway(this.snapshot, {this.loadOverride});
   final ConnectedHealthSnapshot snapshot;
+  final Future<ConnectedHealthSnapshot> Function()? loadOverride;
 
   @override
-  Future<ConnectedHealthSnapshot> load() async => snapshot;
+  Future<ConnectedHealthSnapshot> load() =>
+      loadOverride?.call() ?? Future.value(snapshot);
   @override
   Future<void> openSystemSettings() async {}
   @override

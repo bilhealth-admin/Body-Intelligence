@@ -64,6 +64,10 @@ import 'runtime_copy_smart_plan_visual.dart';
 /// sentence instead of a typed key. Every entry is complete in the five
 /// production languages; missing entries fail debug and release audits.
 abstract final class RuntimeCopy {
+  static const sodium = 'Sodium';
+  static const potassium = 'Potassium';
+  static const magnesium = 'Magnesium';
+
   static const supported = <String>{
     'ar',
     'en',
@@ -84,6 +88,55 @@ abstract final class RuntimeCopy {
     ...RuntimeCopyCuisines.values,
     ...DietRuntimeCopy.values,
     ...CorePagesRuntimeCopy.values,
+    'unverified': {
+      'ar': 'غير موثّق',
+      'en': 'unverified',
+      'fr': 'non vérifié',
+      'es': 'sin verificar',
+      'tr': 'doğrulanmadı',
+    },
+    'Add favorite': {
+      'ar': 'إضافة إلى المفضلة',
+      'en': 'Add favorite',
+      'fr': 'Ajouter aux favoris',
+      'es': 'Añadir a favoritos',
+      'tr': 'Favorilere ekle',
+    },
+    'Unit': {
+      'en': 'Unit',
+      'ar': 'الوحدة',
+      'fr': 'Unité',
+      'es': 'Unidad',
+      'tr': 'Birim',
+    },
+    'Videos & routines': {
+      'en': 'Videos & routines',
+      'ar': 'فيديوهات وروتينات',
+      'fr': 'Vidéos et routines',
+      'es': 'Videos y rutinas',
+      'tr': 'Videolar ve rutinler',
+    },
+    'Restore default meal name': {
+      'en': 'Restore default meal name',
+      'ar': 'استعادة اسم الوجبة الافتراضي',
+      'fr': 'Rétablir le nom par défaut du repas',
+      'es': 'Restaurar el nombre predeterminado de la comida',
+      'tr': 'Varsayılan öğün adını geri yükle',
+    },
+    'Nutrition': {
+      'ar': 'التغذية',
+      'en': 'Nutrition',
+      'fr': 'Nutrition',
+      'es': 'Nutrición',
+      'tr': 'Beslenme',
+    },
+    'Meal': {
+      'en': 'Meal',
+      'ar': 'الوجبة',
+      'es': 'Comida',
+      'fr': 'Repas',
+      'tr': 'Öğün',
+    },
     'Could not save changes.': {
       'ar': 'تعذر حفظ التغييرات.',
       'en': 'Could not save changes.',
@@ -203,6 +256,11 @@ abstract final class RuntimeCopy {
     if (releaseAction != null) return releaseAction;
     final foodAction = FoodActionRuntimeCopy.resolve(english, localeTag);
     if (foodAction != null) return foodAction;
+    final foodCameraPermission = FoodCameraPermissionRuntimeCopy.resolve(
+      english,
+      localeTag,
+    );
+    if (foodCameraPermission != null) return foodCameraPermission;
     final dailyLogAction = DailyLogActionRuntimeCopy.resolve(
       english,
       localeTag,
@@ -305,6 +363,7 @@ abstract final class RuntimeCopy {
         ReleasePolishRuntimeCopy.balanced &&
         ReleaseActionRuntimeCopy.balanced &&
         FoodActionRuntimeCopy.balanced &&
+        FoodCameraPermissionRuntimeCopy.balanced &&
         DailyLogActionRuntimeCopy.balanced &&
         FitnessWatchRuntimeCopy.balanced &&
         PlatformConversationRuntimeCopy.balanced &&

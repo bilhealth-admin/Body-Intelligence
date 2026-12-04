@@ -14,6 +14,7 @@ import '../../profile/providers/user_profile_provider.dart';
 import '../../weight/providers/weight_provider.dart';
 import '../domain/coach_context_preferences.dart';
 import '../domain/coach_context_snapshot.dart';
+import '../services/coach_context_provider.dart' show coachDiaryPolicyProvider;
 import '../services/coach_native_command_repository.dart';
 import '../presentation/intelligence_center_page.dart'
     show coachNativeOwnerWitnessProvider, intelligenceConversationClockProvider;
@@ -32,6 +33,7 @@ final coachHealthBriefProvider =
       final profiles = ref.watch(userProfileRepositoryProvider);
       final schedule = ref.watch(nutritionGoalScheduleRepositoryProvider);
       final witness = ref.watch(coachNativeOwnerWitnessProvider);
+      final diaryPolicyFuture = ref.watch(coachDiaryPolicyProvider.future);
       var cancelled = false;
       void check() {
         if (cancelled ||
@@ -81,16 +83,17 @@ final coachHealthBriefProvider =
       });
       // Use the same civil clock as Coach commands. Production keeps the device
       // clock; frozen local sessions/tests cannot accidentally read tomorrow.
-      final now = ref.watch(intelligenceConversationClockProvider)();
-      final today = healthCivilDay(now);
-      // A still-observed brief must follow the civil day even when no diary
-      // table changes at midnight. Overview must not re-stamp yesterday's
-      // cached totals or dated nutrition schedule as today's data.
-      final midnight = Timer(
-        DateTime(now.year, now.month, now.day + 1).difference(now),
+      final clock = ref.watch(intelligenceConversationClockProvider);
+      final policy = await checkedHealthAwait(() => diaryPolicyFuture, check);
+      final now = clock();
+      final assignment = policy.resolve(occurredAt: now);
+      final civil = assignment.civilDate;
+      final today = DateTime(civil.year, civil.month, civil.day);
+      final boundaryTimer = Timer(
+        assignment.nextBoundaryInstant.difference(now),
         ref.invalidateSelf,
       );
-      ref.onDispose(midnight.cancel);
+      ref.onDispose(boundaryTimer.cancel);
       allowedRaw = await checkedHealthAwait(
         () => preferences.get(CoachContextPreferences.storageKey),
         check,
@@ -108,8 +111,13 @@ final coachHealthBriefProvider =
         if (saved != null) profile['profileSaved'] = true;
       }
       if (allowed.includes(CoachContextFocus.analytics)) {
+        final measurementDay = healthCivilDay(now);
         for (var offset = 0; offset < 7; offset++) {
-          final day = DateTime(today.year, today.month, today.day - offset);
+          final day = DateTime(
+            measurementDay.year,
+            measurementDay.month,
+            measurementDay.day - offset,
+          );
           final weight = await checkedHealthAwait(
             () => weights.getForDay(day),
             check,
@@ -218,6 +226,7 @@ final coachHealthBriefProvider =
       check();
       return CoachContextSnapshot(
         generatedAt: now,
+        diaryDayKey: assignment.dayKey,
         profile: profile,
         weights: weightPoints,
         nutritionDays: nutrition,

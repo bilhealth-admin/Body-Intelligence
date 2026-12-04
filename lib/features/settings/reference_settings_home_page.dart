@@ -1,8 +1,7 @@
 import '../commerce/providers/store_renewal_recheck_provider.dart';
 import '../../shared/widgets/bil_pearl_feature_welcome.dart';
 import '../../shared/widgets/bil_navigation_feedback.dart';
-import '../../shared/widgets/bil_crystal_arrow.dart';
-import '../../app/theme/bil_navigation_press_style.dart';
+import '../../shared/widgets/bil_back_button.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,6 +17,7 @@ import '../commerce/providers/commerce_providers.dart';
 import '../profile/providers/profile_auth_identity_provider.dart';
 import '../cloud_platform/presentation/cloud_auto_sync_coordinator.dart';
 import 'reference_settings_copy.dart';
+import 'settings_typography.dart';
 import '../auth/services/local_account_sign_out.dart';
 
 /// Explicitly local sign-out: never revoke the member's other devices.
@@ -81,13 +81,11 @@ class _ReferenceSettingsHomePageState
           dimension: 44,
           child: Material(
             type: MaterialType.transparency,
-            child: IconButton.filled(
+            child: bilBackButton(
+              context,
               key: const Key('reference-settings-back'),
               tooltip: CupertinoLocalizations.of(context).backButtonLabel,
-              style: BilNavigationPressStyle.crystalButton(context).copyWith(
-                minimumSize: const WidgetStatePropertyAll(Size(44, 44)),
-                padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-              ),
+              touchSize: 44,
               onPressed: () {
                 if (context.canPop()) {
                   context.pop();
@@ -95,7 +93,6 @@ class _ReferenceSettingsHomePageState
                   context.go('/settings');
                 }
               },
-              icon: const BilCrystalArrow(extent: 40, child: BackButtonIcon()),
             ),
           ),
         ),
@@ -105,7 +102,7 @@ class _ReferenceSettingsHomePageState
         border: null,
         middle: Text(
           copy('Settings'),
-          style: const TextStyle(fontWeight: FontWeight.w700),
+          style: BilSettingsTypography.pageTitle(context),
         ),
       ),
       body: SafeArea(
@@ -297,13 +294,7 @@ class _SettingsGroup extends StatelessWidget {
           Expanded(
             child: Text(
               title,
-              style: TextStyle(
-                color: CupertinoColors.label
-                    .resolveFrom(context)
-                    .withValues(alpha: .82),
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
+              style: BilSettingsTypography.sectionHeading(context),
             ),
           ),
         ],
@@ -336,6 +327,7 @@ class _SettingsRow extends StatelessWidget {
         message: label,
         child: Text(
           label,
+          style: BilSettingsTypography.row(context),
           maxLines: 1,
           softWrap: false,
           overflow: TextOverflow.ellipsis,

@@ -1,0 +1,8 @@
+{
+  "schema": "BIL_QA_LAUNCH_SNAPSHOT_V1",
+  "source": "syntheticQa",
+  "participant_code": "qa_dddddddddddddddddddddddddddddddd",
+  "captured_at_utc": "2026-12-01T13:00:00Z",
+  "consent": "withdrawn",
+  "trace": null
+}

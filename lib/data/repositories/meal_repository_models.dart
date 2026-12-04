@@ -5,6 +5,11 @@ class MealDayCopyConflict extends StateError {
   MealDayCopyConflict() : super('Destination day already contains meals.');
 }
 
+final class UnavailableDiaryMealSlot extends ArgumentError {
+  UnavailableDiaryMealSlot(String slotId)
+    : super.value(slotId, 'type', 'Unavailable meal slot');
+}
+
 class MealWithItems {
   final Meal meal;
   final List<MealItem> items;
@@ -19,6 +24,23 @@ class MealWithItems {
     this.foodsById = const {},
     this.ownerKey,
   });
+}
+
+/// Receipt for the items inserted by one confirmed copy from My Meals.
+final class HistoricalMealCopyReceipt {
+  HistoricalMealCopyReceipt._(
+    this._repository,
+    Iterable<DateTime> dates,
+    Iterable<MealItem> items,
+  ) : dates = List.unmodifiable(dates),
+      _items = List.unmodifiable(items);
+
+  static const maximumDates = 30;
+
+  final List<DateTime> dates;
+  final MealRepository _repository;
+  final List<MealItem> _items;
+  Future<void>? _undo;
 }
 
 class UsualMealCandidate {

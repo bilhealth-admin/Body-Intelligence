@@ -54,14 +54,25 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('recipe-cuisine-selector')));
+      final selector = find.byKey(const Key('recipe-cuisine-selector'));
+      await tester.tap(selector);
       await tester.pumpAndSettle();
       await tester.tap(find.text(cuisineLabel).last);
       await tester.pumpAndSettle();
 
-      expect(find.text(cuisineLabel), findsNWidgets(2));
+      expect(
+        find.descendant(of: selector, matching: find.text(cuisineLabel)),
+        findsOneWidget,
+      );
+      final summary = tester.widget<Text>(
+        find.byKey(const Key('recipe-cuisine-heading')),
+      );
+      expect(summary.semanticsLabel, startsWith('$cuisineLabel.'));
       expect(find.text(recipeTitle), findsOneWidget);
-      expect(find.text('Herbed shakshuka'), findsNothing);
+      expect(
+        find.text(_catalog.last.titleFor(locale.languageCode)),
+        findsNothing,
+      );
       expect(tester.takeException(), isNull);
     });
   }

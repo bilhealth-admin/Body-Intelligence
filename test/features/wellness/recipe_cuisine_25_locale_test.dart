@@ -60,13 +60,22 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('recipe-cuisine-selector')));
+      final selector = find.byKey(const Key('recipe-cuisine-selector'));
+      await tester.tap(selector);
       await tester.pumpAndSettle();
       await tester.tap(find.text(cuisineLabel).last);
       await tester.pumpAndSettle();
 
       expect(egyptian.resolveTitle(tag).isFallback, isFalse, reason: tag);
-      expect(find.text(cuisineLabel), findsNWidgets(2), reason: tag);
+      expect(
+        find.descendant(of: selector, matching: find.text(cuisineLabel)),
+        findsOneWidget,
+        reason: tag,
+      );
+      final summary = tester.widget<Text>(
+        find.byKey(const Key('recipe-cuisine-heading')),
+      );
+      expect(summary.semanticsLabel, startsWith('$cuisineLabel.'), reason: tag);
       expect(find.text(recipeTitle), findsOneWidget, reason: tag);
       expect(find.text(global.titleFor(tag)), findsNothing, reason: tag);
       expect(tester.takeException(), isNull, reason: tag);

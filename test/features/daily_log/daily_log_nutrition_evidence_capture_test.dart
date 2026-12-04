@@ -57,8 +57,12 @@ void main() {
         );
         Future<void> pump(Widget child) => pumpDiaryEvidence(
           tester,
-          child,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: child,
+          ),
           language: language,
+          width: 428,
           theme: theme,
           repaintKey: key,
         );
@@ -88,6 +92,102 @@ void main() {
           expect(macro, contains('/ ${entry.value}'));
         }
         await _capture(tester, key, 'diary-calorie-only-$suffix');
+        await pump(
+          DailyLogSnapshot(
+            arabic: language == 'ar',
+            meals: [
+              diaryMeal([diaryMacroGoalItem()]),
+            ],
+            water: const [],
+            calorieGoal: 2000,
+            carbsGoal: 100,
+            fatGoal: 100,
+          ),
+        );
+        expect(
+          tester
+              .widget<Semantics>(
+                find.byKey(const Key('daily-summary-carbs-percent')),
+              )
+              .properties
+              .hint,
+          language == 'ar' ? '40 جم متبقية' : '40 g remaining',
+        );
+        expect(
+          tester
+              .widget<Semantics>(
+                find.byKey(const Key('daily-summary-fat-percent')),
+              )
+              .properties
+              .hint,
+          language == 'ar' ? '10 جم فوق الهدف' : '10 g over',
+        );
+        expect(
+          diaryText(tester, 'daily-summary-protein-status'),
+          language == 'ar' ? 'بلا هدف' : 'No goal',
+        );
+        final calories = tester.getRect(
+          find.byKey(const Key('daily-summary-calories-card')),
+        );
+        final macroCard = find.byKey(const Key('daily-summary-macros-card'));
+        final macros = tester.getRect(macroCard);
+        final toggle = find.byKey(const Key('daily-summary-macro-mode-toggle'));
+        final toggleBounds = tester.getRect(toggle);
+        final toggleSize = toggleBounds.size;
+        final fields = tester.getRect(
+          find.byKey(const Key('daily-log-summary-macros-glass')),
+        );
+        expect(toggleBounds.top, closeTo(fields.top, .1));
+        if (language == 'ar') {
+          expect(toggleBounds.right, lessThanOrEqualTo(fields.left));
+        } else {
+          expect(toggleBounds.left, greaterThanOrEqualTo(fields.right));
+        }
+        expect(
+          find.descendant(of: toggle, matching: find.byType(Text)),
+          findsNothing,
+        );
+        final glyph = find.descendant(
+          of: toggle,
+          matching: find.byIcon(Icons.sync_alt_rounded),
+        );
+        expect(tester.widget<Icon>(glyph).size, 16);
+        expect(calories.left, 16);
+        expect(macros.left, 16);
+        expect(calories.width, 396);
+        expect(macros.top - calories.bottom, 8);
+        expect(toggleSize.width, greaterThanOrEqualTo(48));
+        expect(toggleSize.height, greaterThanOrEqualTo(48));
+        final cardDecoration =
+            tester.widget<Container>(macroCard).decoration! as BoxDecoration;
+        expect(cardDecoration.border, isNull);
+        final background = cardDecoration.color!;
+        expect(
+          background,
+          Theme.of(tester.element(macroCard)).colorScheme.surface,
+        );
+        final overStatus = tester.widget<Text>(
+          find.byKey(const Key('daily-summary-fat-grams')),
+        );
+        final luminances = [
+          background.computeLuminance(),
+          overStatus.style!.color!.computeLuminance(),
+        ]..sort();
+        final contrast = (luminances.last + 0.05) / (luminances.first + 0.05);
+        expect(contrast, greaterThanOrEqualTo(4.5));
+        debugPrint(
+          'Today 428 $suffix: calories=${calories.height}, '
+          'macros=${macros.height}, toggle=$toggleSize, '
+          'warningContrast=${contrast.toStringAsFixed(2)}',
+        );
+        await _capture(tester, key, 'diary-macro-targets-$suffix');
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('daily-summary-carbs-left')),
+          findsOneWidget,
+        );
+        await _capture(tester, key, 'diary-macro-remaining-$suffix');
         await pump(
           Column(
             children: [

@@ -118,18 +118,21 @@ class _Harness {
   int verifies = 0, postVerifyReads = 0;
   List<Map<String, Object?>> rows = [];
   Future<void> Function()? beforeCanonical;
-  PurchaseDetails receipt({PurchaseStatus status = PurchaseStatus.purchased}) =>
-      PurchaseDetails(
-        purchaseID: 'same-exact-synthetic-receipt',
-        productID: _offer.productId,
-        verificationData: PurchaseVerificationData(
-          localVerificationData: 'synthetic',
-          serverVerificationData: 'synthetic-signed-evidence',
-          source: 'app_store',
-        ),
-        transactionDate: '1',
-        status: status,
-      )..pendingCompletePurchase = true;
+  PurchaseDetails receipt({
+    PurchaseStatus status = PurchaseStatus.purchased,
+    String productId = StoreCatalogConfiguration.premiumMonthly,
+    String proof = 'synthetic-signed-evidence',
+  }) => PurchaseDetails(
+    purchaseID: 'same-exact-synthetic-receipt',
+    productID: productId,
+    verificationData: PurchaseVerificationData(
+      localVerificationData: 'synthetic',
+      serverVerificationData: proof,
+      source: 'app_store',
+    ),
+    transactionDate: '1',
+    status: status,
+  )..pendingCompletePurchase = true;
 
   static Future<_Harness> open() async {
     final h = _Harness();
@@ -259,6 +262,134 @@ class _Harness {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'market mismatch after purchase blocks a duplicate without granting or finishing',
+    () async {
+      final h = await _Harness.open();
+      addTearDown(h.close);
+      await h.emit();
+      h.verified(
+        status: 400,
+        body: {
+          'verified': false,
+          'entitlement_active': false,
+          'error': 'market_plan_mismatch',
+        },
+      );
+      await h.settled();
+      expect(h.store.messageCode, 'market_plan_mismatch');
+      expect(h.store.entitlement?.grantsPaidAccess ?? false, isFalse);
+      expect(h.store.verifiedBenefitRevision, 0);
+      expect(h.store.canStartPurchase, isFalse);
+      expect(h.store.canRecoverSubscriptionBlocker, isFalse);
+      expect(h.native.finishes, 0);
+      await h.store.purchasePlan(
+        CommercePlan.premium,
+        term: SubscriptionTerm.oneMonth,
+      );
+      expect(h.native.launches, 1);
+      expect(h.verifies, 1);
+    },
+  );
+
+  test(
+    'cooled market receipt keeps its reason only for the exact current owner visit',
+    () async {
+      final h = await _Harness.open();
+      addTearDown(h.close);
+      await h.emit();
+      h.verified(
+        status: 400,
+        body: {
+          'verified': false,
+          'entitlement_active': false,
+          'error': 'market_plan_mismatch',
+        },
+      );
+      await h.settled();
+      expect(h.store.messageCode, 'market_plan_mismatch');
+
+      Future<void> replay(PurchaseDetails receipt) async {
+        h.native.updates.add([receipt]);
+        await Future<void>.delayed(Duration.zero);
+        await h.settled();
+        expect(h.store.canStartPurchase, isFalse);
+        expect(h.native.finishes, 0);
+      }
+
+      // StoreKit can wrap the same signed transaction in a restored event.
+      await replay(h.receipt(status: PurchaseStatus.restored));
+      expect(h.store.messageCode, 'market_plan_mismatch');
+      expect(h.store.canRecoverSubscriptionBlocker, isFalse);
+      expect(h.verifies, 1);
+
+      // A different signed payload for the same transaction ID shares the
+      // cooldown slot but cannot inherit the precise server rejection.
+      await replay(h.receipt(proof: 'different-synthetic-signed-evidence'));
+      expect(h.store.messageCode, 'reconciliation_verification_failed');
+      expect(h.verifies, 1);
+
+      await h.owner(_other);
+      await Future<void>.delayed(Duration.zero);
+      expect(h.store.messageCode, 'authentication_required');
+      await replay(h.receipt());
+      expect(h.store.messageCode, 'reconciliation_verification_failed');
+      expect(h.verifies, 2);
+
+      await h.owner(_owner);
+      await Future<void>.delayed(Duration.zero);
+      expect(h.store.messageCode, 'authentication_required');
+      await replay(h.receipt());
+      expect(h.store.messageCode, 'reconciliation_verification_failed');
+      expect(h.verifies, 2);
+      expect(h.store.verifiedBenefitRevision, 0);
+      expect(h.native.launches, 1);
+    },
+  );
+
+  for (final hasIndependentPremium in [false, true]) {
+    test(
+      'AI Coach market-mismatched restore keeps canonical access ($hasIndependentPremium)',
+      () async {
+        final h = await _Harness.open();
+        addTearDown(h.close);
+        if (hasIndependentPremium) {
+          h.publishPaid();
+          await h.store.refreshEntitlement();
+          expect(h.store.entitlement?.grantsPaidAccess, isTrue);
+        }
+        h.native.restored = h.receipt(
+          status: PurchaseStatus.restored,
+          productId: StoreCatalogConfiguration.premiumAiCoachAnnual,
+        );
+        final restore = h.store.restore();
+        await h.verifyEntered.future.timeout(const Duration(seconds: 3));
+        h.verified(
+          status: 400,
+          body: {
+            'verified': false,
+            'entitlement_active': false,
+            'error': 'market_plan_mismatch',
+          },
+        );
+        await restore;
+        await h.settled();
+        expect(h.store.messageCode, 'market_plan_mismatch');
+        expect(
+          h.store.entitlement?.grantsPaidAccess ?? false,
+          hasIndependentPremium,
+        );
+        expect(h.store.verifiedInactiveAt, isNull);
+        expect(h.store.verifiedBenefitRevision, 0);
+        expect(h.store.ownershipConflictProductId, isNull);
+        expect(h.store.canStartPurchase, isFalse);
+        expect(h.native.finishes, 0);
+        expect(h.native.launches, 0);
+        expect(h.verifies, 1);
+      },
+    );
+  }
 
   test(
     'verified active response with three empty canonical reads remains neutral and blocked',

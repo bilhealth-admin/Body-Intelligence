@@ -55,6 +55,13 @@ extension _NativeCommandCompensation on CoachNativeCommandRepository {
                     ),
                   ),
         );
+        await _awaitOwner(
+          () => water.retireEvidenceInCurrentTransaction(
+            saved.uuid,
+            requireAdmission: true,
+          ),
+          scope,
+        );
         expected = CoachNativeSnapshot(
           water: saved.copyWith(
             deletedAt: Value(now),

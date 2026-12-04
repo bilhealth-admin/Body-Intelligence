@@ -10,15 +10,23 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 import 'package:share_plus/share_plus.dart';
 
 import '../../app/localization/runtime_copy.dart';
 import '../../app/theme/bil_semantic_icons.dart';
 import '../../data/database/app_database.dart';
 import '../../data/database/date_keys.dart';
+import '../../data/database/meal_food_evidence.dart';
+import '../../data/database/nutrient_evidence.dart';
+import '../../data/repositories/meal_repository.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/units/measurement_units.dart';
 import '../ads/presentation/safe_free_ad_anchor.dart';
 import '../daily_log/providers/daily_log_provider.dart';
+import '../dashboard/providers/dashboard_provider.dart';
+import '../commerce/presentation/premium_route_glass_gate.dart';
+import '../commerce/providers/commerce_providers.dart';
 import '../connected_health/connected_health_model.dart';
 import '../connected_health/providers/connected_health_provider.dart';
 import '../profile/providers/user_profile_provider.dart';
@@ -28,6 +36,8 @@ import '../visual_2026/bil_calm_visual_scope.dart';
 part 'progress_page_components.dart';
 part 'progress_page_copy.dart';
 part 'progress_page_domain.dart';
+part 'progress_page_overview.dart';
+part 'progress_nutrition_week.dart';
 part 'progress_page_series.dart';
 
 final progressDailyLogsProvider = StreamProvider<List<DailyLog>>(
@@ -39,30 +49,62 @@ final progressClockProvider = Provider<DateTime Function()>(
 );
 
 class ProgressPage extends ConsumerStatefulWidget {
-  const ProgressPage({super.key});
+  const ProgressPage({
+    super.key,
+    this.initialOverview = false,
+    this.initialOverviewDate,
+    this.initialMetric,
+  });
+
+  final bool initialOverview;
+  final DateTime? initialOverviewDate;
+  final ProgressMetric? initialMetric;
 
   @override
   ConsumerState<ProgressPage> createState() => _ProgressPageState();
 }
 
 class _ProgressPageState extends ConsumerState<ProgressPage> {
-  ProgressMetric metric = ProgressMetric.steps;
-  ProgressRange range = ProgressRange.month;
+  late ProgressMetric metric = widget.initialMetric ?? ProgressMetric.steps;
+  late ProgressRange range = widget.initialMetric == null
+      ? ProgressRange.month
+      : ProgressRange.week;
 
   @override
   Widget build(BuildContext context) {
     final copy = _ProgressCopy.of(context);
+    final now = ref.watch(progressClockProvider)();
     final logs = ref.watch(progressDailyLogsProvider);
     final connectedHealth = ref.watch(connectedHealthProvider).value;
     final weights = ref.watch(weightHistoryProvider);
-    final measurements = ref.watch(bodyMeasurementHistoryProvider);
     final systemState = ref.watch(measurementSystemProvider);
+    if (widget.initialOverview) {
+      final day = widget.initialOverviewDate;
+      final rangeEnd =
+          day != null && day.isBefore(DateUtils.dateOnly(now.toLocal()))
+          ? DateTime(
+              day.year,
+              day.month,
+              day.day + 1,
+            ).subtract(const Duration(microseconds: 1))
+          : now;
+      return _overview(
+        copy,
+        rangeEnd,
+        logs,
+        connectedHealth,
+        weights,
+        systemState,
+      );
+    }
+    final measurements = ref.watch(bodyMeasurementHistoryProvider);
     final shareData = _shareData(
       logs,
       connectedHealth,
       weights,
       measurements,
       systemState,
+      now,
     );
 
     return BilCalmVisualScope(
@@ -140,8 +182,9 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
                 ),
                 data: (rows) => _series(
                   copy,
-                  _filter(_progressStepPoints(rows, connectedHealth)),
+                  _filter(_progressStepPoints(rows, connectedHealth), now),
                   copy.stepsUnit,
+                  now,
                 ),
               )
             else if (systemState.isLoading)
@@ -157,25 +200,14 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
                       _error(copy, () => ref.invalidate(weightHistoryProvider)),
                   data: (rows) {
                     final points = _filter(
-                      rows
-                          .where(
-                            (row) => row.weight.isFinite && row.weight >= 0,
-                          )
-                          .map(
-                            (row) => _Point(
-                              row.date,
-                              UnitConverter.weightFromKg(
-                                row.weight,
-                                systemState.requireValue,
-                              ),
-                            ),
-                          )
-                          .toList(growable: false),
+                      _progressWeightPoints(rows, systemState.requireValue),
+                      now,
                     );
                     return _series(
                       copy,
                       points,
                       UnitConverter.weightUnit(systemState.requireValue),
+                      now,
                     );
                   },
                 ),
@@ -202,6 +234,7 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
                           )
                           .whereType<_Point>()
                           .toList(growable: false),
+                      now,
                     );
                     return _series(
                       copy,
@@ -209,6 +242,7 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
                       systemState.requireValue == MeasurementSystem.imperial
                           ? 'in'
                           : 'cm',
+                      now,
                     );
                   },
                 ),
@@ -229,28 +263,22 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
     AsyncValue<List<WeightEntry>> weights,
     AsyncValue<List<BodyMeasurementEntry>> measurements,
     AsyncValue<MeasurementSystem> systemState,
+    DateTime now,
   ) {
     List<_Point>? points;
     String? unit;
     if (metric == ProgressMetric.steps && logs.hasValue) {
-      points = _filter(_progressStepPoints(logs.requireValue, connectedHealth));
+      points = _filter(
+        _progressStepPoints(logs.requireValue, connectedHealth),
+        now,
+      );
       unit = _ProgressCopy.of(context).stepsUnit;
     } else if (metric == ProgressMetric.weight &&
         weights.hasValue &&
         systemState.hasValue) {
       points = _filter(
-        weights.requireValue
-            .where((row) => row.weight.isFinite && row.weight >= 0)
-            .map(
-              (row) => _Point(
-                row.date,
-                UnitConverter.weightFromKg(
-                  row.weight,
-                  systemState.requireValue,
-                ),
-              ),
-            )
-            .toList(growable: false),
+        _progressWeightPoints(weights.requireValue, systemState.requireValue),
+        now,
       );
       unit = UnitConverter.weightUnit(systemState.requireValue);
     } else if (metric != ProgressMetric.steps &&
@@ -264,6 +292,7 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
             )
             .whereType<_Point>()
             .toList(growable: false),
+        now,
       );
       unit = systemState.requireValue == MeasurementSystem.imperial
           ? 'in'
@@ -284,7 +313,7 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
     final text = copy.shareText(
       copy.metricLabel(metric),
       copy.rangeLabel(range),
-      data.points.length,
+      _progressRecordedDays(data.points),
       stats.start,
       stats.current,
       stats.change,
@@ -378,15 +407,15 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
     if (!progressValidMeasurementCm(centimeters)) {
       return null;
     }
-    return _Point(row.date, UnitConverter.heightFromCm(centimeters!, system));
+    return _Point(
+      row.date.toLocal(),
+      UnitConverter.heightFromCm(centimeters!, system),
+    );
   }
 
-  List<_Point> _filter(List<_Point> points) {
-    final now = ref.read(progressClockProvider)();
-    return points
-        .where((point) => progressDateInRange(point.date, range, now))
-        .toList();
-  }
+  List<_Point> _filter(List<_Point> points, DateTime now) => points
+      .where((point) => progressDateInRange(point.date, range, now))
+      .toList();
 
   double? _measurementValue(BodyMeasurementEntry? row) => switch (metric) {
     ProgressMetric.neck => row?.neckCm,
@@ -650,36 +679,3 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
         ),
       );
 }
-
-IconData _metricIcon(ProgressMetric metric) => switch (metric) {
-  ProgressMetric.steps => Icons.directions_walk_rounded,
-  ProgressMetric.weight => Icons.monitor_weight_outlined,
-  ProgressMetric.neck => Icons.accessibility_new_rounded,
-  ProgressMetric.waist => Icons.straighten_rounded,
-  ProgressMetric.hips => Icons.accessibility_rounded,
-  ProgressMetric.chest => Icons.favorite_border_rounded,
-  ProgressMetric.arm => Icons.fitness_center_rounded,
-  ProgressMetric.thigh => Icons.directions_run_rounded,
-};
-
-IconData _metricAppleIcon(ProgressMetric metric) => switch (metric) {
-  ProgressMetric.steps => Icons.directions_walk_rounded,
-  ProgressMetric.weight => Icons.monitor_weight_outlined,
-  ProgressMetric.neck => Icons.accessibility_new_rounded,
-  ProgressMetric.waist => Icons.straighten_rounded,
-  ProgressMetric.hips => Icons.accessibility_rounded,
-  ProgressMetric.chest => CupertinoIcons.heart,
-  ProgressMetric.arm => Icons.fitness_center_rounded,
-  ProgressMetric.thigh => Icons.directions_run_rounded,
-};
-
-BilSemanticIconKind _metricKind(ProgressMetric metric) => switch (metric) {
-  ProgressMetric.steps => BilSemanticIconKind.steps,
-  ProgressMetric.weight => BilSemanticIconKind.weight,
-  ProgressMetric.neck ||
-  ProgressMetric.waist ||
-  ProgressMetric.hips ||
-  ProgressMetric.chest ||
-  ProgressMetric.arm ||
-  ProgressMetric.thigh => BilSemanticIconKind.measurements,
-};

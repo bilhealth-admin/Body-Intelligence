@@ -31,6 +31,7 @@ extension _FoodCustomWrites on FoodRepository {
     bool proteinKnown = true,
     bool carbsKnown = true,
     bool fatsKnown = true,
+    ConfirmedPrintedLabelNutrition? printedLabelNutrition,
     bool Function()? isCurrent,
   }) async {
     if (additionalNutrients.keys.any(
@@ -54,6 +55,15 @@ extension _FoodCustomWrites on FoodRepository {
     }
     final effectiveServingSize = servingSize ?? 100;
     final normalizedServingUnit = _validateServingUnit(servingUnit ?? 'g');
+    if (!isCustom && printedLabelNutrition != null) {
+      throw ArgumentError('Printed label review belongs to a custom food.');
+    }
+    final labelJson = StoredPrintedLabelNutrition.encodeFood(
+      printedLabelNutrition,
+      quantity: effectiveServingSize,
+      unit: normalizedServingUnit,
+      revision: 1,
+    );
     _validateNutritionBounds(
       calories: calories,
       protein: protein,
@@ -141,6 +151,7 @@ extension _FoodCustomWrites on FoodRepository {
               verified: Value(verified),
               isCustom: Value(isCustom),
               source: Value(source.trim().isEmpty ? 'local' : source.trim()),
+              printedLabelNutritionJson: Value(labelJson),
             ),
           );
       if (isCustom) {
@@ -198,6 +209,8 @@ extension _FoodCustomWrites on FoodRepository {
     bool proteinKnown = true,
     bool carbsKnown = true,
     bool fatsKnown = true,
+    Value<ConfirmedPrintedLabelNutrition?> printedLabelNutrition =
+        const Value.absent(),
     bool Function()? isCurrent,
   }) async {
     if (additionalNutrients.keys.any(
@@ -257,6 +270,24 @@ extension _FoodCustomWrites on FoodRepository {
         await _ensureBarcodeAvailable(normalizedBarcode, excludingId: id);
       }
       final existing = await _customFood(id);
+      final priorLabel = StoredPrintedLabelNutrition.readFood(existing);
+      final confirmedLabel = printedLabelNutrition.present
+          ? printedLabelNutrition.value
+          : priorLabel != null &&
+                StoredPrintedLabelNutrition.matchesBasis(
+                  priorLabel,
+                  servingSize,
+                  normalizedServingUnit,
+                )
+          ? priorLabel
+          : null;
+      final nextRevision = existing.revision + 1;
+      final labelJson = StoredPrintedLabelNutrition.encodeFood(
+        confirmedLabel,
+        quantity: servingSize,
+        unit: normalizedServingUnit,
+        revision: nextRevision,
+      );
       await (_database.update(
         _database.foods,
       )..where((row) => row.id.equals(id))).write(
@@ -299,7 +330,8 @@ extension _FoodCustomWrites on FoodRepository {
             ),
           ),
           updatedAt: Value(DateTime.now()),
-          revision: Value(existing.revision + 1),
+          revision: Value(nextRevision),
+          printedLabelNutritionJson: Value(labelJson),
           syncStatus: const Value('pending'),
         ),
       );
@@ -328,6 +360,22 @@ extension _FoodCustomWrites on FoodRepository {
               ? additionalNutrients[n]
               : prior.value(n),
       });
+      final clearIntents = PrintedLabelClearIntents(_database);
+      if (printedLabelNutrition.present && confirmedLabel != null) {
+        await clearIntents.cancel(existing.uuid);
+      } else if (printedLabelNutrition.present && priorLabel != null) {
+        await clearIntents.record(existing.uuid, nextRevision);
+      } else if (confirmedLabel == null &&
+          existing.servingSize == servingSize &&
+          existing.servingUnit == normalizedServingUnit) {
+        // Carry an existing explicit clear across a compatible local edit.
+        // A missing or automatically invalidated label creates no intent.
+        await clearIntents.advance(
+          existing.uuid,
+          existing.revision,
+          nextRevision,
+        );
+      }
       if (isCurrent != null && !isCurrent()) {
         throw StateError('Food edit owner changed.');
       }

@@ -54,7 +54,23 @@ void main() {
     ].join('\n');
     expect(router, contains("path: '/history'"));
     expect(router, contains('const ProgressPage()'));
-    expect(router, contains("path: '/weight-history'"));
-    expect(router, contains('const HistoryPage()'));
+    final weightRouteStart = router.indexOf("path: '/weight-history'");
+    expect(weightRouteStart, greaterThanOrEqualTo(0));
+    final nextRouteStart = router.indexOf(
+      "path: '/analytics'",
+      weightRouteStart,
+    );
+    expect(nextRouteStart, greaterThan(weightRouteStart));
+    final weightRoute = router.substring(weightRouteStart, nextRouteStart);
+    expect(weightRoute, contains("state.uri.queryParameters['date']"));
+    expect(
+      weightRoute,
+      contains(
+        RegExp(
+          r'HistoryPage\(\s*initialEntryDate:\s*date != null && '
+          r'dayKeyFor\(date\) == dayKey\s*\?\s*date\s*:\s*null,',
+        ),
+      ),
+    );
   });
 }

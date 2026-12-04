@@ -54,6 +54,7 @@ Future<DateTime?> showBilCrystalDatePicker({
   String? helpText,
   String? cancelText,
   String? confirmText,
+  WidgetBuilder? additionalActionBuilder,
   Locale? locale,
   bool barrierDismissible = true,
   Color? barrierColor,
@@ -110,6 +111,7 @@ Future<DateTime?> showBilCrystalDatePicker({
     helpText: helpText,
     cancelText: cancelText,
     confirmText: confirmText,
+    additionalActionBuilder: additionalActionBuilder,
     initialCalendarMode: initialDatePickerMode,
     errorFormatText: errorFormatText,
     errorInvalidText: errorInvalidText,
@@ -178,6 +180,7 @@ class BilCrystalDatePickerDialog extends StatefulWidget {
     this.selectableDayPredicate,
     this.cancelText,
     this.confirmText,
+    this.additionalActionBuilder,
     this.helpText,
     this.initialCalendarMode = DatePickerMode.day,
     this.errorFormatText,
@@ -251,6 +254,9 @@ class BilCrystalDatePickerDialog extends StatefulWidget {
 
   /// The text that is displayed on the confirm button.
   final String? confirmText;
+
+  /// Optional destination offered alongside the standard date actions.
+  final WidgetBuilder? additionalActionBuilder;
 
   /// The text that is displayed at the top of the header.
   ///

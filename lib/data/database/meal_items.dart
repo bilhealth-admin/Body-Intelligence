@@ -52,6 +52,10 @@ class MealItems extends Table {
   /// a legacy item; it must never be backfilled from today's mutable catalog.
   TextColumn get foodEvidenceJson => text().nullable()();
 
+  /// Label details frozen with the portion. Editing the catalog does not
+  /// revise the printed evidence of an existing meal.
+  TextColumn get printedLabelNutritionJson => text().nullable()();
+
   BoolColumn get foodVerifiedSnapshot =>
       boolean().withDefault(const Constant(false))();
 

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_wear_name">BIL</string>
+    <string name="bil_wear_pair">Pair with BIL</string>
+    <string name="bil_wear_refresh">Refresh today</string>
+    <string name="bil_wear_retry">Retry request</string>
+    <string name="bil_wear_log_amount">Log %1$s mL</string>
+    <string name="bil_wear_today_water">Today’s water: %1$s mL</string>
+    <string name="bil_wear_pair_prompt">Allow pairing in BIL on your phone.</string>
+    <string name="bil_wear_refresh_prompt">Refresh to get today’s water from BIL.</string>
+    <string name="bil_wear_pending">Waiting for your phone to confirm.</string>
+    <string name="bil_wear_stored">Water saved.</string>
+    <string name="bil_wear_rejected">Request rejected by the phone.</string>
+    <string name="bil_wear_reopen_diary">Reopen this diary day in BIL on your phone.</string>
+    <string name="bil_wear_check_clock">Check the date and time on your watch.</string>
+    <string name="bil_wear_waiting_connection">Request kept. Try again near your phone.</string>
+    <string name="bil_wear_paired">Paired with BIL.</string>
+    <string name="bil_wear_phone_unreachable">BIL on your phone is unavailable.</string>
+    <string name="bil_wear_multiple_phones">More than one BIL phone is available.</string>
+    <string name="bil_wear_local_unavailable">Unable to prepare the request.</string>
+    <string name="bil_wear_remaining">%1$s kcal left</string>
+    <string name="bil_wear_carbs">Carbs %1$s g</string>
+    <string name="bil_wear_protein">Protein %1$s g</string>
+    <string name="bil_wear_fat">Fat %1$s g</string>
+    <string name="bil_wear_quick_calories">Calories</string>
+    <string name="bil_wear_calorie_amount">Amount</string>
+    <string name="bil_wear_meal_type">Meal type</string>
+    <string name="bil_wear_breakfast">Breakfast</string>
+    <string name="bil_wear_lunch">Lunch</string>
+    <string name="bil_wear_dinner">Dinner</string>
+    <string name="bil_wear_snack">Snack</string>
+    <string name="bil_wear_confirm">Confirm</string>
+    <string name="bil_wear_cancel">Cancel</string>
+    <string name="bil_wear_save">Save</string>
+    <string name="bil_wear_calories_stored">Saved</string>
+    <string name="bil_wear_calorie_value">%1$s kcal</string>
+    <string name="bil_wear_open_diary">Open diary</string>
+    <string name="bil_wear_familiar_foods">Familiar foods</string>
+    <string name="bil_wear_food_changed">Food changed. Refresh today.</string>
+    <string name="bil_wear_food_portion">%1$s %2$s</string>
+</resources>

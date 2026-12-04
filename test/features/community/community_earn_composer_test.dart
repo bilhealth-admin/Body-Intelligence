@@ -33,6 +33,7 @@ import 'community_entry_flow_test.dart'
 class _EarnRepository extends EntryRepositoryFixture {
   _EarnRepository(super.client);
   String action = 'create_post';
+  int goldBalance = 50;
   int claims = 0;
   final saves = <({String owner, CommunityDraftSaveInput input})>[];
   final publications = <({String owner, String body, String? title})>[];
@@ -44,7 +45,7 @@ class _EarnRepository extends EntryRepositoryFixture {
   String get currentUserId => communitySocialClient.auth.currentUser!.id;
   @override
   Future<CommunityGoldBalance> loadGoldBalance() async =>
-      const CommunityGoldBalance(balance: 50);
+      CommunityGoldBalance(balance: goldBalance);
   @override
   Future<List<CommunityGoldLedgerEntry>> loadGoldHistory({
     DateTime? beforeCreatedAt,
@@ -126,7 +127,7 @@ final _body = find.byKey(const Key('community-post-composer'));
 final _save = find.byKey(const Key('community-post-save-draft'));
 final _publish = find.byKey(const Key('community-post-publish'));
 final _editor = find.byKey(const Key('community-post-editor-page'));
-final _earnCreate = find.byKey(const Key('community-earn-create-post'));
+final _earnCreate = find.byKey(const Key('community-quest-go-fixture_post'));
 
 Future<void> _tap(WidgetTester tester, Finder target) async {
   await tester.ensureVisible(target);
@@ -319,7 +320,7 @@ void main() {
       repo.action = action;
       await mount(tester);
       expect(find.text('50'), findsOneWidget);
-      await _tap(tester, find.text('Go'));
+      await _tap(tester, _earnCreate);
       expect(_editor, findsOneWidget);
       // Imperative push keeps the browser URL unchanged by default. Inspect
       // the mounted route instead, including the reward-intent query.
@@ -413,26 +414,30 @@ void main() {
     expect(find.text('50'), findsOneWidget);
   });
 
-  earnTest('Earn opening is single-flight and back performs no write', (
-    tester,
-  ) async {
-    final value = await mount(tester);
-    await tester.ensureVisible(_earnCreate);
-    await tester.pumpAndSettle();
-    await tester.tap(_earnCreate);
-    await tester.tap(_earnCreate);
-    await tester.pumpAndSettle();
-    expect(_editor, findsOneWidget);
-    await _tap(tester, find.byKey(const Key('community-post-editor-close')));
-    expect(
-      value.router.routeInformationProvider.value.uri.path,
-      '/community/rewards',
-    );
-    expect(repo.writes, isEmpty);
-    expect(repo.saves, isEmpty);
-    expect(repo.publications, isEmpty);
-    expect(repo.claims, 0);
-  });
+  earnTest(
+    'Earn opens once and refreshes server Gold on return without writing',
+    (tester) async {
+      final value = await mount(tester);
+      await tester.ensureVisible(_earnCreate);
+      await tester.pumpAndSettle();
+      await tester.tap(_earnCreate);
+      await tester.tap(_earnCreate);
+      await tester.pumpAndSettle();
+      expect(_editor, findsOneWidget);
+      repo.goldBalance = 55;
+      await _tap(tester, find.byKey(const Key('community-post-editor-close')));
+      expect(
+        value.router.routeInformationProvider.value.uri.path,
+        '/community/rewards',
+      );
+      expect(find.text('55'), findsOneWidget);
+      expect(find.text('50'), findsNothing);
+      expect(repo.writes, isEmpty);
+      expect(repo.saves, isEmpty);
+      expect(repo.publications, isEmpty);
+      expect(repo.claims, 0);
+    },
+  );
 
   earnTest('direct Earn editor cancels a pending old-owner save after A-B-A', (
     tester,

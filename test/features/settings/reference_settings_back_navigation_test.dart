@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:body_intelligence_log/app/localization/app_localizations.dart';
 import 'package:body_intelligence_log/features/commerce/domain/commerce_plan.dart';
 import 'package:body_intelligence_log/features/commerce/domain/subscription_state.dart';
@@ -6,7 +8,8 @@ import 'package:body_intelligence_log/features/profile/providers/profile_auth_id
 import 'package:body_intelligence_log/features/settings/reference_settings_home_page.dart';
 import 'package:body_intelligence_log/shared/widgets/bil_crystal_arrow.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/cupertino.dart' show CupertinoThemeData;
+import 'package:flutter/cupertino.dart'
+    show CupertinoLocalizations, CupertinoThemeData;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -118,9 +121,40 @@ void main() {
               find.descendant(of: back, matching: find.byType(BilCrystalArrow)),
               findsOneWidget,
             );
-            expect(tester.getRect(back).width, greaterThanOrEqualTo(44));
-            expect(tester.getRect(back).height, greaterThanOrEqualTo(44));
-            expect(tester.getSemantics(back).label, isNotEmpty);
+            expect(tester.getSize(back), const Size.square(44));
+            final bubble = find.descendant(
+              of: back,
+              matching: find.byKey(const Key('bil-crystal-arrow-bubble')),
+            );
+            expect(tester.getSize(bubble), const Size.square(40));
+            final circle =
+                tester.widget<DecoratedBox>(bubble).decoration as BoxDecoration;
+            expect(circle.shape, BoxShape.circle);
+            final glyph = find.descendant(
+              of: back,
+              matching: find.byIcon(Icons.chevron_left_rounded),
+            );
+            expect(tester.getSize(glyph), const Size.square(26));
+            expect(tester.widget<Icon>(glyph).icon!.matchTextDirection, isTrue);
+            final ink = tester
+                .widget<RichText>(
+                  find.descendant(of: glyph, matching: find.byType(RichText)),
+                )
+                .text
+                .style!
+                .color!;
+            final expectedInk = brightness == Brightness.dark
+                ? Colors.white
+                : Colors.black;
+            expect(ink.toARGB32(), expectedInk.toARGB32());
+            final backNode = tester.getSemantics(back);
+            expect(backNode.flagsCollection.isButton, isTrue);
+            final backSemantics = backNode.getSemanticsData();
+            expect(
+              backSemantics.tooltip,
+              CupertinoLocalizations.of(tester.element(back)).backButtonLabel,
+            );
+            expect(backSemantics.hasAction(SemanticsAction.tap), isTrue);
             await captureClosureSurface(
               tester,
               find.byType(ReferenceSettingsHomePage),

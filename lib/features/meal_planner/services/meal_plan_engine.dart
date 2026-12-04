@@ -51,6 +51,7 @@ class MealPlanEngine {
   ) {
     final result = <String, double>{};
     for (final meal in plan.meals) {
+      if (meal.releaseFingerprint != null) continue;
       final recipe = recipeById(meal.recipeId);
       if (recipe == null) continue;
       for (final ingredient in recipe.ingredients.entries) {

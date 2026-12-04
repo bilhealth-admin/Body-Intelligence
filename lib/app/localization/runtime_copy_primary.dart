@@ -11,6 +11,13 @@ abstract final class RuntimeCopyPrimary {
           "No se pudo cerrar sesión. Comprueba tu conexión e inténtalo de nuevo.",
       "tr": "Oturum kapatılamadı. Bağlantınızı kontrol edip yeniden deneyin.",
     },
+    "Could not restore your local setup": {
+      "ar": "تعذرت استعادة إعدادك المحلي",
+      "en": "Could not restore your local setup",
+      "fr": "Impossible de restaurer votre configuration locale.",
+      "es": "No se pudo restaurar tu configuración local.",
+      "tr": "Yerel kurulumunuz geri yüklenemedi.",
+    },
     "Subscription check unavailable": {
       "ar": "تعذر التحقق من الاشتراك",
       "en": "Subscription check unavailable",
@@ -148,6 +155,13 @@ abstract final class RuntimeCopyPrimary {
       'fr': 'Ajout rapide',
       'es': 'Añadir rápido',
       'tr': 'Hızlı ekle',
+    },
+    'Copy previous meal': {
+      'ar': 'مراجعة الوجبة السابقة',
+      'en': 'Copy previous meal',
+      'fr': 'Revoir le repas précédent',
+      'es': 'Revisar la comida anterior',
+      'tr': 'Önceki öğünü incele',
     },
     'Quick Add navigation': {
       'ar': 'إضافة',

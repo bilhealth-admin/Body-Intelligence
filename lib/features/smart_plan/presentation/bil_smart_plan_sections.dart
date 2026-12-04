@@ -312,13 +312,7 @@ extension _BilSmartPlanSections on _BilSmartPlanPageState {
                 onPressed: first <= 0
                     ? null
                     : () => _mutate(() => _weekOffset--),
-                icon: BilCrystalArrow(
-                  child: Icon(
-                    Directionality.of(context) == TextDirection.rtl
-                        ? Icons.chevron_right_rounded
-                        : Icons.chevron_left_rounded,
-                  ),
-                ),
+                icon: BilCrystalArrow(child: Icon(Icons.chevron_left_rounded)),
               ),
               Text(
                 _t('Week ', 'الأسبوع ') + (_weekOffset + 1).toString(),
@@ -331,13 +325,7 @@ extension _BilSmartPlanSections on _BilSmartPlanPageState {
                 onPressed: first + 7 >= plan.days.length
                     ? null
                     : () => _mutate(() => _weekOffset++),
-                icon: BilCrystalArrow(
-                  child: Icon(
-                    Directionality.of(context) == TextDirection.rtl
-                        ? Icons.chevron_left_rounded
-                        : Icons.chevron_right_rounded,
-                  ),
-                ),
+                icon: BilCrystalArrow(child: Icon(Icons.chevron_right_rounded)),
               ),
             ],
           ),

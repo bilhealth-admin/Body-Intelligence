@@ -212,11 +212,17 @@ void main() {
     expect(foodClient, contains("'query': normalizedQuery"));
     expect(foodGateway, contains('readBoundedJsonObject(request)'));
     expect(foodGateway, contains('const body = boundedBody.value'));
+    expect(foodGateway, contains('const details = body.mode === "details"'));
     expect(
       foodGateway,
-      contains('const query = text(body.query).replace(/\\s+/g, " ")'),
+      contains(
+        r'const query = details ? "" : text(body.query).replace(/\s+/g, " ")',
+      ),
     );
-    expect(foodGateway, contains('query.length < 2 || query.length > 120'));
+    expect(
+      foodGateway,
+      contains('if (!details && (query.length < 2 || query.length > 120))'),
+    );
     expect(foodGateway, contains('api.nal.usda.gov/fdc/v1/foods/search'));
     expect(foodGateway, isNot(contains('search_history')));
 
@@ -463,7 +469,13 @@ void main() {
       mealConsent,
       contains("mealVisionConsentPurpose = 'meal_vision_ai'"),
     );
-    expect(mealConsent, contains('Nothing is logged until you confirm'));
+    expect(
+      mealConsent,
+      contains(
+        'BIL adds food to your diary only after you confirm the suggestions.',
+      ),
+    );
+    expect(mealConsent, contains('Allow photo uploads'));
     expect(mealServer, contains('meal_vision_ai_consent_required'));
     expect(
       mealServer.indexOf('meal_vision_ai_consent_required'),
@@ -478,7 +490,7 @@ void main() {
     expect(mealConsentMigration, contains('to authenticated;'));
   });
 
-  test('public site has no beacons and iOS source has no ATT prompt', () {
+  test('public site has no beacons and iOS explains its ad tracking request', () {
     final siteApp = File('public_site/app.js').readAsStringSync();
     final siteIndex = File('public_site/index.html').readAsStringSync();
     final infoPlist = File('ios/Runner/Info.plist').readAsStringSync();
@@ -494,47 +506,71 @@ void main() {
     expect(siteIndex, isNot(contains('cloudflareinsights')));
     expect(siteIndex, isNot(contains('beacon.min.js')));
 
-    expect(infoPlist, isNot(contains('NSUserTrackingUsageDescription')));
+    expect(
+      infoPlist,
+      matches(
+        RegExp(
+          r'<key>NSUserTrackingUsageDescription</key>\s*'
+          r'<string>Allow our advertising partner to use a device identifier to '
+          r'measure ads across apps and websites\. '
+          r'BIL does not share health data for advertising\.</string>',
+        ),
+      ),
+    );
     expect(releaseConfig, contains('ca-app-pub-0000000000000000'));
   });
 
-  test('iOS purpose strings match weight-only writes and current photo uses', () {
-    final infoPlist = File('ios/Runner/Info.plist').readAsStringSync();
-    expect(
-      infoPlist,
-      contains(
-        'BIL writes weight records only after you separately approve Health write access.',
-      ),
-    );
-    expect(infoPlist, contains('community post, or food submission'));
-    expect(infoPlist, isNot(contains('writes selected health records')));
+  test(
+    'iOS purpose strings match opt-in weight and water writes and photo use',
+    () {
+      final infoPlist = File('ios/Runner/Info.plist').readAsStringSync();
+      const waterAndWeightPurpose =
+          'BIL saves weight or water records to Apple Health only after you separately allow writing for that type.';
+      expect(
+        RegExp(
+          r'<key>NSHealthUpdateUsageDescription</key>\s*<string>([^<]+)</string>',
+        ).firstMatch(infoPlist)?.group(1),
+        waterAndWeightPurpose,
+      );
+      final english = File(
+        'ios/Runner/en.lproj/InfoPlist.strings',
+      ).readAsStringSync();
+      expect(
+        english,
+        contains(
+          '"NSHealthUpdateUsageDescription" = "$waterAndWeightPurpose";',
+        ),
+      );
+      expect(infoPlist, contains('community post, or food submission'));
+      expect(infoPlist, isNot(contains('writes selected health records')));
 
-    final localizedFiles = Directory('ios/Runner')
-        .listSync()
-        .whereType<Directory>()
-        .where((directory) => directory.path.endsWith('.lproj'))
-        .map((directory) => File('${directory.path}/InfoPlist.strings'))
-        .where((file) => file.existsSync())
-        .toList(growable: false);
-    expect(localizedFiles, hasLength(25));
-    for (final file in localizedFiles) {
-      final strings = file.readAsStringSync();
-      expect(
-        RegExp(
-          r'^"NSHealthUpdateUsageDescription"\s*=',
-          multiLine: true,
-        ).allMatches(strings),
-        hasLength(1),
-        reason: file.path,
-      );
-      expect(
-        RegExp(
-          r'^"NSPhotoLibraryUsageDescription"\s*=',
-          multiLine: true,
-        ).allMatches(strings),
-        hasLength(1),
-        reason: file.path,
-      );
-    }
-  });
+      final localizedFiles = Directory('ios/Runner')
+          .listSync()
+          .whereType<Directory>()
+          .where((directory) => directory.path.endsWith('.lproj'))
+          .map((directory) => File('${directory.path}/InfoPlist.strings'))
+          .where((file) => file.existsSync())
+          .toList(growable: false);
+      expect(localizedFiles, hasLength(25));
+      for (final file in localizedFiles) {
+        final strings = file.readAsStringSync();
+        expect(
+          RegExp(
+            r'^"NSHealthUpdateUsageDescription"\s*=',
+            multiLine: true,
+          ).allMatches(strings),
+          hasLength(1),
+          reason: file.path,
+        );
+        expect(
+          RegExp(
+            r'^"NSPhotoLibraryUsageDescription"\s*=',
+            multiLine: true,
+          ).allMatches(strings),
+          hasLength(1),
+          reason: file.path,
+        );
+      }
+    },
+  );
 }

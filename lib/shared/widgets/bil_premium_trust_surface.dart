@@ -169,6 +169,7 @@ class BilPremiumConsentToggle extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.loading = false,
+    this.compact = false,
   });
 
   final Key? controlKey;
@@ -178,11 +179,33 @@ class BilPremiumConsentToggle extends StatelessWidget {
   final bool value;
   final ValueChanged<bool>? onChanged;
   final bool loading;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    if (compact) {
+      return SwitchListTile.adaptive(
+        key: controlKey,
+        value: value,
+        onChanged: loading ? null : onChanged,
+        secondary: SizedBox.square(
+          dimension: 40,
+          child: Center(
+            child: loading
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: BilFeatureWelcomeStatus(),
+                  )
+                : Icon(icon, color: scheme.onSurfaceVariant, size: 22),
+          ),
+        ),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      );
+    }
+
     final radius = BorderRadius.circular(22);
     return Material(
       color: Colors.transparent,
@@ -201,7 +224,6 @@ class BilPremiumConsentToggle extends StatelessWidget {
             contentPadding: EdgeInsets.zero,
             value: value,
             onChanged: loading ? null : onChanged,
-            activeTrackColor: scheme.primary,
             secondary: Container(
               width: 44,
               height: 44,

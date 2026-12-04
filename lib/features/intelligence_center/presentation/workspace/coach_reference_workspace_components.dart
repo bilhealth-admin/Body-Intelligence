@@ -224,6 +224,7 @@ class _CoachWorkspaceHeading extends StatelessWidget {
     required this.name,
     required this.paidLabel,
     required this.unlocked,
+    required this.usesEarnedGold,
     required this.paidPlan,
     required this.onExit,
     required this.onChat,
@@ -234,6 +235,7 @@ class _CoachWorkspaceHeading extends StatelessWidget {
   final String? name;
   final bool paidLabel;
   final bool unlocked;
+  final bool usesEarnedGold;
   final CommercePlan? paidPlan;
   final VoidCallback? onExit;
   final VoidCallback onChat;
@@ -242,7 +244,6 @@ class _CoachWorkspaceHeading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = this.name;
-    final ar = Directionality.of(context) == TextDirection.rtl;
     final scheme = Theme.of(context).colorScheme;
     final muted = scheme.onSurfaceVariant;
     String t(String en, String arabic) => intelligenceText(context, en, arabic);
@@ -260,18 +261,11 @@ class _CoachWorkspaceHeading extends StatelessWidget {
                 padding: const EdgeInsetsDirectional.only(end: 12),
                 child: SizedBox.square(
                   dimension: 48,
-                  child: IconButton(
+                  child: bilBackButton(
+                    context,
                     key: const Key('coach-workspace-back-to-chat'),
                     tooltip: t('Back', 'رجوع'),
                     onPressed: onExit ?? onChat,
-                    icon: BilNavigationFeedback(
-                      child: Icon(
-                        ar
-                            ? Icons.chevron_right_rounded
-                            : Icons.chevron_left_rounded,
-                        color: muted,
-                      ),
-                    ),
                   ),
                 ),
               ),
@@ -310,6 +304,7 @@ class _CoachWorkspaceHeading extends StatelessWidget {
                             'Verified AI Boost access',
                             'وصول موثق عبر AI Boost',
                           ),
+                          t('BIL Gold access', 'وصول عبر BIL Gold'),
                         ],
                         child: Container(
                           padding: const EdgeInsets.symmetric(
@@ -330,6 +325,8 @@ class _CoachWorkspaceHeading extends StatelessWidget {
                                         ? 'premium_ai_coach'
                                         : 'premium',
                                   )
+                                : usesEarnedGold
+                                ? t('BIL Gold access', 'وصول عبر BIL Gold')
                                 : t(
                                     'Verified AI Boost access',
                                     'وصول موثق عبر AI Boost',

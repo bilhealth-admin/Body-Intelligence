@@ -42,21 +42,12 @@ class FinalVisionNutrition {
     (row) => row.item.foodSourceSnapshot == VisionFoodEvidence.source,
   );
 
-  /// Legacy day arithmetic is retained unless this day includes a Gemini row.
+  /// For mixed days, give each source's explicitly known net value precedence.
   static double? netForRows(List<MealFoodEvidence> rows) {
     if (rows.isEmpty) return null;
     var total = 0.0;
     for (final row in rows) {
-      double? value;
-      if (row.item.foodSourceSnapshot == VisionFoodEvidence.source) {
-        value = row.isValid ? row.directNetCarbohydrates : null;
-      } else {
-        final carbs = row.value(TrackedNutrient.carbohydrates),
-            fiber = row.value(TrackedNutrient.fiber);
-        value = carbs == null || fiber == null
-            ? null
-            : (carbs - fiber).clamp(0, double.infinity).toDouble();
-      }
+      final value = row.netCarbohydrates;
       if (value == null) return null;
       total += value;
       if (!total.isFinite) return null;

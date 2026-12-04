@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:body_intelligence_log/app/localization/app_localizations.dart';
@@ -217,25 +218,77 @@ void main() {
                 ),
                 findsNothing,
               );
-              expect(tile.trailing, isNotNull);
+              final forward = tile.trailing! as Icon;
+              expect(forward.icon, Icons.chevron_right_rounded);
+              expect(forward.icon!.matchTextDirection, isTrue);
+              expect(forward.size, 18);
               expect(
                 find.descendant(
-                  of: find.byWidget(tile.trailing!),
-                  matching: find.byType(Icon),
+                  of: bodyContext,
+                  matching: find.byKey(const Key('bil-crystal-arrow-bubble')),
                 ),
-                findsOneWidget,
+                findsNothing,
               );
-              expect(tile.onTap, isNotNull);
+              final arrow = find.byWidget(forward);
+              final title = find.byWidget(tile.title!);
+              final arrowRect = tester.getRect(arrow);
+              final titleRect = tester.getRect(title);
+              final cardRect = tester.getRect(bodyContext);
+              final direction = Directionality.of(tester.element(arrow));
               expect(
-                tester.getSize(bodyContext).height,
-                greaterThanOrEqualTo(48),
+                direction,
+                locale.languageCode == 'ar'
+                    ? TextDirection.rtl
+                    : TextDirection.ltr,
               );
+              expect(
+                direction == TextDirection.rtl
+                    ? titleRect.left - arrowRect.right
+                    : arrowRect.left - titleRect.right,
+                greaterThanOrEqualTo(12),
+              );
+              expect(
+                direction == TextDirection.rtl
+                    ? arrowRect.left - cardRect.left
+                    : cardRect.right - arrowRect.right,
+                greaterThanOrEqualTo(12),
+              );
+              final glyph = tester.renderObject<RenderParagraph>(
+                find.descendant(of: arrow, matching: find.byType(RichText)),
+              );
+              final cardPaint =
+                  tester
+                          .widget<DecoratedBox>(
+                            find
+                                .descendant(
+                                  of: bodyContext,
+                                  matching: find.byType(DecoratedBox),
+                                )
+                                .first,
+                          )
+                          .decoration
+                      as BoxDecoration;
+              for (final surface in cardPaint.gradient!.colors) {
+                final ink = Color.alphaBlend(
+                  glyph.text.style!.color!,
+                  surface,
+                ).computeLuminance();
+                final background = surface.computeLuminance();
+                expect(
+                  (math.max(ink, background) + .05) /
+                      (math.min(ink, background) + .05),
+                  greaterThanOrEqualTo(3),
+                );
+              }
+              expect(tile.onTap, isNotNull);
+              expect(cardRect.height, greaterThanOrEqualTo(48));
+              expect(cardRect.width, greaterThanOrEqualTo(48));
               expect(tile.subtitle, isNull);
               expect(tester.takeException(), isNull);
               if (capture) {
                 await _capture(tester, 'body-context-${locale.languageCode}');
               }
-              await tester.tap(find.byWidget(tile.title!));
+              await tester.tap(title);
               await tester.pumpAndSettle();
               expect(find.text('body-context-destination'), findsOneWidget);
               expect(tester.takeException(), isNull);

@@ -67,7 +67,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 23;
+  int get schemaVersion => 24;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -232,6 +232,17 @@ class AppDatabase extends _$AppDatabase {
         await _addColumns('daily_logs', <String>[
           'final_vision_nutrient_evidence_json TEXT',
         ]);
+      }
+      if (from < 24) {
+        await _addNullableTextColumn('foods', 'printed_label_nutrition_json');
+        await _addNullableTextColumn(
+          'meal_items',
+          'printed_label_nutrition_json',
+        );
+        await _addNullableTextColumn(
+          'daily_logs',
+          'final_printed_label_net_json',
+        );
       }
     },
   );
@@ -412,6 +423,13 @@ class AppDatabase extends _$AppDatabase {
   Future<void> _addColumns(String table, List<String> definitions) async {
     for (final definition in definitions) {
       await customStatement('ALTER TABLE $table ADD COLUMN $definition');
+    }
+  }
+
+  Future<void> _addNullableTextColumn(String table, String name) async {
+    final columns = await customSelect('PRAGMA table_info($table)').get();
+    if (!columns.any((column) => column.read<String>('name') == name)) {
+      await _addColumns(table, ['$name TEXT']);
     }
   }
 

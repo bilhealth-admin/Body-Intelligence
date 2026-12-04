@@ -226,6 +226,203 @@ void main() {
       );
     },
   );
+
+  test(
+    'reopen verifies durable database bytes while preserving legacy and rejected entries',
+    () async {
+      final temporaryRoot = await _root();
+      final root = Directory(await temporaryRoot.resolveSymbolicLinks());
+      final original = [1, 2, 3];
+      final server = await _server((request) async {
+        request.response.add(original);
+        await request.response.close();
+      });
+      final manager = _manager(root);
+      final installed = await manager.install(_pack(_url(server), original));
+      final expectedHash = sha256.convert(original).toString();
+      expect(installed.databaseSha256, expectedHash);
+      final registry = File('${root.path}/catalog_packs.json');
+      final legacy = File('${root.path}/catalog_packs/legacy/1/catalog.sqlite');
+      await legacy.parent.create(recursive: true);
+      await legacy.writeAsBytes([4, 5, 6]);
+      final damaged = File(
+        '${root.path}/catalog_packs/damaged-receipt/1/catalog.sqlite',
+      );
+      await damaged.parent.create(recursive: true);
+      await damaged.writeAsBytes([7, 8, 9]);
+      final initial =
+          jsonDecode(await registry.readAsString()) as Map<String, dynamic>;
+      (initial['packs'] as List).addAll([
+        {
+          'id': 'legacy',
+          'version': '1',
+          'path': legacy.path,
+          'size_bytes': 3,
+          'installed_at': DateTime.now().toUtc().toIso8601String(),
+        },
+        {
+          'id': 'damaged-receipt',
+          'version': '1',
+          'path': damaged.path,
+          'size_bytes': 3,
+          'database_sha256': 'invalid',
+          'installed_at': DateTime.now().toUtc().toIso8601String(),
+          'recovery_note': 'retain this metadata',
+        },
+      ]);
+      await registry.writeAsString(jsonEncode(initial));
+      final beforeReopen = await registry.readAsString();
+      expect((await _manager(root).installed()).map((pack) => pack.id), [
+        'verified',
+        'legacy',
+      ]);
+      expect(await registry.readAsString(), beforeReopen);
+
+      final catalog = File(installed.path);
+      final modified = await catalog.lastModified();
+      await catalog.writeAsBytes([9, 2, 3]); // Same size, still fails SHA.
+      await catalog.setLastModified(
+        modified,
+      ); // Time is not an integrity receipt.
+      expect((await _manager(root).installed()).map((pack) => pack.id), [
+        'legacy',
+      ]);
+      expect(await catalog.exists(), isTrue);
+      expect(await registry.readAsString(), beforeReopen);
+
+      final neighbor = await _manager(
+        root,
+      ).install(_pack(_url(server), original, id: 'neighbor'));
+      expect((await _manager(root).installed()).map((pack) => pack.id), [
+        'legacy',
+        'neighbor',
+      ]);
+      final retained =
+          (jsonDecode(await registry.readAsString()) as Map)['packs'] as List;
+      expect(
+        retained.any(
+          (entry) =>
+              entry['id'] == 'verified' &&
+              entry['database_sha256'] == expectedHash,
+        ),
+        isTrue,
+      );
+      expect(
+        retained.singleWhere(
+          (entry) => entry['id'] == 'damaged-receipt',
+        )['recovery_note'],
+        'retain this metadata',
+      );
+      expect(
+        retained
+            .singleWhere((entry) => entry['id'] == 'legacy')
+            .containsKey('database_sha256'),
+        isFalse,
+      );
+      await _manager(root).remove(neighbor);
+      expect(await catalog.exists(), isTrue);
+      await catalog.writeAsBytes(original);
+      expect((await _manager(root).installed()).map((pack) => pack.id), [
+        'verified',
+        'legacy',
+      ]);
+      await legacy.writeAsBytes([4]);
+      expect((await _manager(root).installed()).map((pack) => pack.id), [
+        'verified',
+      ]);
+      expect(await legacy.exists(), isTrue);
+    },
+  );
+
+  test(
+    'mutation during registry publication cannot become a successful verified install',
+    () async {
+      final temporaryRoot = await _root();
+      final root = Directory(await temporaryRoot.resolveSymbolicLinks());
+      final bytes = [1, 2, 3];
+      final server = await _server((request) async {
+        request.response.add(bytes);
+        await request.response.close();
+      });
+      final destination = File(
+        '${root.path}/catalog_packs/verified/1/catalog.sqlite',
+      );
+      final realIoZone = Zone.current;
+      var publications = 0;
+      Object? failure;
+      await IOOverrides.runZoned(
+        () async {
+          try {
+            await _manager(root).install(_pack(_url(server), bytes));
+          } on Object catch (error) {
+            failure = error;
+          }
+        },
+        createFile: (path) {
+          final real = realIoZone.run(() => File(path));
+          return path.endsWith('catalog_packs.json.writing')
+              ? _AfterRegistryWrite(real, () async {
+                  publications++;
+                  await destination.writeAsBytes([9, 2, 3]);
+                })
+              : real;
+        },
+        // Keep native Windows type/stat resolution in its original IO zone.
+        // Only the registry write is observed; filesystem identity stays real.
+        fseGetType: (path, followLinks) => realIoZone.run(
+          () => FileSystemEntity.type(path, followLinks: followLinks),
+        ),
+        stat: (path) => realIoZone.run(() => FileStat.stat(path)),
+      );
+      expect(failure, isA<StateError>());
+      expect(publications, 1, reason: '$failure');
+      expect(await _manager(root).installed(), isEmpty);
+      final entries =
+          (jsonDecode(
+                    await File(
+                      '${root.path}/catalog_packs.json',
+                    ).readAsString(),
+                  )
+                  as Map)['packs']
+              as List;
+      expect(
+        entries.single['database_sha256'],
+        sha256.convert(bytes).toString(),
+      );
+      expect(await destination.readAsBytes(), [9, 2, 3]);
+    },
+  );
+}
+
+final class _AfterRegistryWrite implements File {
+  _AfterRegistryWrite(this.file, this.afterWrite);
+  final File file;
+  final Future<void> Function() afterWrite;
+  @override
+  String get path => file.path;
+  @override
+  Future<bool> exists() => file.exists();
+  @override
+  Future<File> rename(String newPath) => file.rename(newPath);
+  @override
+  Future<File> writeAsString(
+    String value, {
+    FileMode mode = FileMode.write,
+    Encoding encoding = utf8,
+    bool flush = false,
+  }) async {
+    final result = await file.writeAsString(
+      value,
+      mode: mode,
+      encoding: encoding,
+      flush: flush,
+    );
+    await afterWrite();
+    return result;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 Future<Directory> _root() async {

@@ -145,11 +145,11 @@ class _DailyCheckInPageState extends ConsumerState<DailyCheckInPage> {
     final outcome = await mutations.run(CheckInMutationKind.save, () async {
       await ref
           .read(weightRepositoryProvider)
-          .addWeight(value, measurementContext: measurementContext);
+          .recordManualWeight(value, measurementContext: measurementContext);
       // The choice is measurement evidence, not decoration. Rebuild the
       // bounded AI context immediately so the next local/remote Coach turn
       // receives both the value and the conditions under which it was taken.
-      ref.invalidate(coachContextSnapshotProvider);
+      if (mounted) ref.invalidate(coachContextSnapshotProvider);
     });
     if (!mounted) return;
     if (outcome == CheckInMutationOutcome.success) {

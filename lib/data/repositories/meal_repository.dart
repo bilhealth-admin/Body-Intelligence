@@ -15,15 +15,26 @@ import '../database/nutrient_evidence.dart';
 import '../database/meal_food_evidence.dart';
 import '../database/recipe_serving_evidence.dart';
 import '../database/food_basis_evidence.dart';
+import '../database/catalog_nutrient_evidence.dart';
+import '../database/stored_printed_label_nutrition.dart';
 import '../database/database_scope.dart';
 import '../../features/intelligence_center/domain/food_v2/coach_food_v2.dart';
+import '../../features/intelligence_center/food_flow/coach_food_personal_bil.dart';
+import '../../features/nutrition/services/food_unit_engine.dart';
 import 'preferences_repository.dart';
+import 'diary_day_evidence_store.dart';
 import 'first_meal_milestone.dart';
+import '../../features/daily_log/domain/diary_day_evidence.dart';
+import '../../features/daily_log/domain/diary_meal_slot.dart';
+import 'diary_meal_slots_repository.dart';
 import '../../features/nutrition/adapters/unified_food_adapter.dart';
 import '../../features/nutrition/domain/daily_nutrition_intelligence.dart';
 import '../../features/nutrition/domain/dietary_preferences.dart';
 import '../../features/nutrition/domain/meal_builder.dart';
 import '../../features/nutrition/domain/meal_template.dart';
+import '../../features/nutrition/domain/serving_measure.dart';
+import '../../features/nutrition/domain/unified_food.dart'
+    show qaSharedFoodIdPrefix;
 import '../../features/nutrition/services/daily_nutrition_intelligence_engine.dart';
 import '../../features/nutrition/services/meal_builder_engine.dart';
 import '../../features/nutrition/services/meal_template_engine.dart';
@@ -38,10 +49,12 @@ part 'meal_repository_coach_journal.dart';
 part 'meal_repository_coach_undo.dart';
 part 'meal_repository_coach_food.dart';
 part 'meal_repository_food_portions.dart';
+part 'meal_repository_reviewed_batch.dart';
 part 'meal_repository_recipe_servings.dart';
 part 'meal_repository_validation.dart';
 part 'meal_repository_vision_journal.dart';
 part 'meal_repository_gemini_vision.dart';
+part 'meal_repository_familiar_portions.dart';
 
 class MealRepository {
   final AppDatabase _database;
@@ -60,39 +73,15 @@ class MealRepository {
     this._dailyNutritionEngine = const DailyNutritionIntelligenceEngine(),
   });
 
-  /// Snapshot the first-food milestone before inserting an item.
-  /// A historical (even soft-deleted) item is not a new user's first meal.
-  /// Must be called within the transaction that will persist that item.
-  Future<bool?> _firstFoodMilestoneBeforeInsert() async {
-    final preferences = PreferencesRepository(_database);
-    if (await preferences.get(firstMealCelebrationPreferenceKey) != null) {
-      return null;
-    }
-    final historicalItem = await (_database.select(
-      _database.mealItems,
-    )..limit(1)).getSingleOrNull();
-    return historicalItem == null;
-  }
-
-  /// Mark only after a real item is persisted; the outer transaction makes
-  /// item + milestone atomic across manual, recipe, and AI Coach writes.
-  Future<void> _firstFoodMilestoneAfterInsert(bool? isFirstFood) async {
-    if (isFirstFood == null) return;
-    await PreferencesRepository(
-      _database,
-    ).set(firstMealCelebrationPreferenceKey, isFirstFood ? 'ready' : 'done');
-  }
-
   Future<int> createMeal({
     required DateTime date,
     required String name,
     required String type,
+    DateTime? occurredAt,
   }) async {
-    if (!const {'breakfast', 'lunch', 'dinner', 'snack'}.contains(type)) {
-      throw ArgumentError.value(type, 'type', 'Unsupported meal type');
-    }
     final key = dayKeyFor(date);
     return _database.transaction(() async {
+      final slot = await _requireWritableMealSlot(type);
       await _requireOpenDayForMeals(key);
       final existing =
           await (_database.select(_database.meals)
@@ -109,13 +98,22 @@ class MealRepository {
           .into(_database.meals)
           .insert(
             MealsCompanion.insert(
-              date: date,
+              date: occurredAt ?? date,
               dayKey: key,
-              name: Value(name),
+              name: Value(slot.displayName ?? name),
               type: Value(type),
             ),
           );
     });
+  }
+
+  Future<DiaryMealSlot> _requireWritableMealSlot(String type) async {
+    final slots = DiaryMealSlotsRepository(PreferencesRepository(_database));
+    final slot = await slots.findWritableSlot(type);
+    if (slot == null) {
+      throw UnavailableDiaryMealSlot(type);
+    }
+    return slot;
   }
 
   Future<void> addMealItem({
@@ -123,10 +121,30 @@ class MealRepository {
     required int foodId,
     required double quantity,
     bool quantityInGrams = false,
+    DocumentedFoodCountSelection? documentedCount,
+    DiaryDayEvidence? dayEvidence,
   }) async {
+    await _insertReviewedFood(
+      mealId: mealId,
+      foodId: foodId,
+      quantity: quantity,
+      quantityInGrams: quantityInGrams,
+      documentedCount: documentedCount,
+      dayEvidence: dayEvidence,
+    );
+  }
+
+  Future<int> _insertReviewedFood({
+    required int mealId,
+    required int foodId,
+    required double quantity,
+    required bool quantityInGrams,
+    DocumentedFoodCountSelection? documentedCount,
+    DiaryDayEvidence? dayEvidence,
+  }) {
     _validateQuantity(quantity);
-    await _database.transaction(() async {
-      await _requireOpenMealDay(mealId);
+    return _database.transaction(() async {
+      final meal = await _requireOpenMealDay(mealId);
       // The milestone flag is committed in the SAME transaction as the
       // first real food item. A failed write or draft cannot celebrate.
       final firstFoodMilestone = await _firstFoodMilestoneBeforeInsert();
@@ -135,6 +153,7 @@ class MealRepository {
         food,
         quantity,
         quantityInGrams: quantityInGrams,
+        documentedCount: documentedCount,
       );
       final siblings =
           await (_database.select(_database.mealItems)..where(
@@ -158,9 +177,56 @@ class MealRepository {
             ),
           );
       await _verifyAddedFoodEvidence(itemId);
+      if (dayEvidence != null) {
+        await _recordMealItemDay(itemId, meal.dayKey, dayEvidence);
+      }
       await _firstFoodMilestoneAfterInsert(firstFoodMilestone);
+      return itemId;
     });
   }
+
+  Future<void> _recordMealItemDay(
+    int itemId,
+    String storedDayKey,
+    DiaryDayEvidence evidence,
+  ) async {
+    final item = await _mealItem(itemId);
+    await DiaryDayEvidenceStore(_database).insertInCurrentTransaction(
+      kind: DiaryDayEvidenceKind.food,
+      eventUuid: item.uuid,
+      storedDayKey: storedDayKey,
+      evidence: evidence,
+    );
+  }
+
+  /// Commits one food and returns the exact item, even in an existing meal.
+  Future<MealItem> addReviewedFoodAtomically({
+    required DateTime date,
+    required String mealType,
+    required int foodId,
+    required double quantity,
+    required bool quantityInGrams,
+    DocumentedFoodCountSelection? documentedCount,
+    DiaryDayEvidence? dayEvidence,
+  }) => _database.transaction(() async {
+    final mealId = await createMeal(
+      date: date,
+      name: mealType,
+      type: mealType,
+      occurredAt: dayEvidence?.eventInstant,
+    );
+    final itemId = await _insertReviewedFood(
+      mealId: mealId,
+      foodId: foodId,
+      quantity: quantity,
+      quantityInGrams: quantityInGrams,
+      documentedCount: documentedCount,
+      dayEvidence: dayEvidence,
+    );
+    return (_database.select(
+      _database.mealItems,
+    )..where((item) => item.id.equals(itemId))).getSingle();
+  });
 
   /// Adds a reviewed set of foods as one diary mutation.
   ///
@@ -173,9 +239,17 @@ class MealRepository {
     required List<({int foodId, double quantity})> items,
     bool quantitiesInGrams = true,
     String? visionRequestId,
+    DocumentedFoodCountSelection? documentedCount,
+    DiaryDayEvidence? dayEvidence,
   }) async {
     if (items.isEmpty) {
       throw ArgumentError.value(items, 'items', 'Must not be empty');
+    }
+    if (documentedCount != null &&
+        (items.length != 1 || !quantitiesInGrams || visionRequestId != null)) {
+      throw ArgumentError(
+        'A documented count is for one reviewed catalog food.',
+      );
     }
     for (final item in items) {
       _validateQuantity(item.quantity);
@@ -196,6 +270,7 @@ class MealRepository {
         date: date,
         name: mealType,
         type: mealType,
+        occurredAt: dayEvidence?.eventInstant,
       );
       for (final item in items) {
         await addMealItem(
@@ -203,6 +278,8 @@ class MealRepository {
           foodId: item.foodId,
           quantity: item.quantity,
           quantityInGrams: quantitiesInGrams,
+          documentedCount: documentedCount,
+          dayEvidence: dayEvidence,
         );
       }
       if (intent != null) await _saveVisionCommitReceipt(intent, mealId);
@@ -233,6 +310,7 @@ class MealRepository {
     double? vitaminC,
     double servings = 1,
     Map<FoodNutrient, double?> additionalNutrients = const {},
+    bool Function()? isCurrent,
   }) => _writeCalculatedRecipeServing(
     date: date,
     mealType: mealType,
@@ -254,6 +332,7 @@ class MealRepository {
     vitaminC: vitaminC,
     servings: servings,
     additionalNutrients: additionalNutrients,
+    isCurrent: isCurrent,
   );
 
   Future<int> addQuickMacroEntry({
@@ -268,6 +347,7 @@ class MealRepository {
     required bool carbohydratesKnown,
     required bool fatKnown,
     DateTime? occurredAt,
+    DiaryDayEvidence? dayEvidence,
   }) async {
     if (!const {'breakfast', 'lunch', 'dinner', 'snack'}.contains(mealType)) {
       throw ArgumentError.value(mealType, 'mealType', 'Unsupported meal type');
@@ -334,8 +414,14 @@ class MealRepository {
         date: timestamp,
         name: mealType,
         type: mealType,
+        occurredAt: dayEvidence?.eventInstant,
       );
-      await addMealItem(mealId: mealId, foodId: foodId, quantity: 1);
+      await addMealItem(
+        mealId: mealId,
+        foodId: foodId,
+        quantity: 1,
+        dayEvidence: dayEvidence,
+      );
       return mealId;
     });
   }
@@ -590,53 +676,6 @@ class MealRepository {
     });
   }
 
-  Future<int> duplicateMealItem(int id) async {
-    return _database.transaction(() async {
-      final source = await _mealItem(id);
-      await _requireOpenMealDay(source.mealId);
-      if (!MealFoodEvidence.read(source, ownerKey: _coachOwnerKey).isValid) {
-        throw const CoachMealConflict(CoachMealConflictReason.invalidEvidence);
-      }
-      final siblings =
-          await (_database.select(_database.mealItems)..where(
-                (item) =>
-                    item.mealId.equals(source.mealId) & item.deletedAt.isNull(),
-              ))
-              .get();
-      final nextPosition =
-          siblings.fold<int>(
-            0,
-            (maximum, item) =>
-                item.position > maximum ? item.position : maximum,
-          ) +
-          1;
-      return _database
-          .into(_database.mealItems)
-          .insert(
-            MealItemsCompanion.insert(
-              mealId: source.mealId,
-              foodId: source.foodId,
-              quantity: Value(source.quantity),
-              position: Value(nextPosition),
-              calories: Value(source.calories),
-              protein: Value(source.protein),
-              carbs: Value(source.carbs),
-              fats: Value(source.fats),
-              fiber: Value(source.fiber),
-              sodium: Value(source.sodium),
-              potassium: Value(source.potassium),
-              calcium: Value(source.calcium),
-              magnesium: Value(source.magnesium),
-              phosphorus: Value(source.phosphorus),
-              sugar: Value(source.sugar),
-              nutrientEvidenceMask: Value(source.nutrientEvidenceMask),
-              foodSourceSnapshot: Value(source.foodSourceSnapshot),
-              foodEvidenceJson: Value(source.foodEvidenceJson),
-              foodVerifiedSnapshot: Value(source.foodVerifiedSnapshot),
-              servingSizeSnapshot: Value(source.servingSizeSnapshot),
-              servingUnitSnapshot: Value(source.servingUnitSnapshot),
-            ),
-          );
-    });
-  }
+  Future<int> duplicateMealItem(int id) =>
+      MealRepositoryCopying(this)._duplicateMealItem(id);
 }

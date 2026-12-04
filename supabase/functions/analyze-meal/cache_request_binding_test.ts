@@ -13,13 +13,30 @@ function registerTests() {
     " as Record<string, unknown>",
     "",
   );
-  const run = new Function(
+  const execute = new Function(
     "reservation",
     "schemaVersion",
     "idempotencyKey",
     "reply",
+    "pantry",
+    "pantryPhotoPurpose",
     branch,
   );
+  const run = (
+    reservation: unknown,
+    schemaVersion: number,
+    idempotencyKey: string,
+    respond: unknown,
+    pantry = false,
+  ) =>
+    execute(
+      reservation,
+      schemaVersion,
+      idempotencyKey,
+      respond,
+      pantry,
+      "pantry_photo_ingredients",
+    );
   const reply = (body: unknown, status = 200) => ({ body, status });
   const oldKey = "synthetic_prior_analysis_001";
   const currentKey = "synthetic_current_analysis_002";
@@ -125,6 +142,21 @@ function registerTests() {
       body: { error: "request_already_processed", state: "reserved" },
       status: 409,
     }, "pending guard weakened");
+  });
+  Deno.test("pantry and ordinary meal caches cannot supply each other's results", () => {
+    for (const pantry of [false, true]) {
+      equal(run({
+        duplicate: true,
+        state: "succeeded",
+        response_body: {
+          ...cached(1),
+          purpose: pantry ? undefined : "pantry_photo_ingredients",
+        },
+      }, 1, currentKey, reply, pantry), {
+        body: { error: "idempotency_payload_mismatch" },
+        status: 409,
+      }, "cache purpose guard weakened");
+    }
   });
 }
 

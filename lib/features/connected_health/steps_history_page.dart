@@ -45,6 +45,27 @@ class _StepsHistoryPageState extends ConsumerState<StepsHistoryPage> {
     )..maximumFractionDigits = 0;
     String t(String english, String arabic) =>
         connectedHealthText(context, english, arabic);
+    final waiting = health.isLoading || snapshot?.isBusy == true;
+    final needsStepsAccess =
+        snapshot?.status == ConnectedHealthStatus.permissionRequired ||
+        snapshot?.status == ConnectedHealthStatus.permissionDenied;
+    final emptyTitle = waiting
+        ? t('Reading step history…', 'جارٍ قراءة سجل الخطوات…')
+        : switch (snapshot?.status) {
+            ConnectedHealthStatus.permissionRequired ||
+            ConnectedHealthStatus.permissionDenied => t(
+              'Steps access is needed',
+              'يلزم السماح بقراءة الخطوات',
+            ),
+            ConnectedHealthStatus.degraded => t(
+              'Could not refresh step history',
+              'تعذّر تحديث سجل الخطوات',
+            ),
+            _ =>
+              health.hasError
+                  ? t('Could not read step history', 'تعذّرت قراءة سجل الخطوات')
+                  : t('No steps logged', 'لا توجد خطوات مسجّلة'),
+          };
 
     return BilCalmVisualScope(
       builder: (context) => Scaffold(
@@ -126,7 +147,7 @@ class _StepsHistoryPageState extends ConsumerState<StepsHistoryPage> {
                 subtitle: snapshot?.platformSource?.trim().isNotEmpty == true
                     ? Text(snapshot!.platformSource!)
                     : null,
-                trailing: health.isLoading || snapshot?.isBusy == true
+                trailing: waiting
                     ? const SizedBox.square(
                         dimension: 22,
                         child: BilFeatureWelcomeStatus(),
@@ -153,18 +174,25 @@ class _StepsHistoryPageState extends ConsumerState<StepsHistoryPage> {
                         const Icon(Icons.directions_walk_outlined, size: 42),
                         const SizedBox(height: 12),
                         Text(
-                          context.strings.text('No steps logged'),
+                          emptyTitle,
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
-                        const SizedBox(height: 8),
-                        Text(
-                          t(
-                            'Pull down or tap sync to read authorized daily records.',
-                            'اسحب للأسفل أو اضغط مزامنة لقراءة السجلات اليومية المصرح بها.',
+                        if (!waiting) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            needsStepsAccess
+                                ? t(
+                                    'Review Steps access in Apps & Devices.',
+                                    'راجع إذن قراءة الخطوات في التطبيقات والأجهزة.',
+                                  )
+                                : t(
+                                    'Pull down or tap sync to read authorized daily records.',
+                                    'اسحب للأسفل أو اضغط مزامنة لقراءة السجلات اليومية المصرح بها.',
+                                  ),
+                            textAlign: TextAlign.center,
                           ),
-                          textAlign: TextAlign.center,
-                        ),
+                        ],
                       ],
                     ),
                   ),

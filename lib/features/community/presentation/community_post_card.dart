@@ -13,6 +13,8 @@ class _CommunityPostCard extends StatefulWidget {
     this.viewCount,
     this.commentPreview,
     this.authorMembershipTier,
+    this.authorProfile,
+    this.onAuthorFollowChanged,
     this.onSavedChanged,
     this.onMutation,
     this.showModerationStatus = false,
@@ -29,6 +31,8 @@ class _CommunityPostCard extends StatefulWidget {
   final int? viewCount;
   final CommunityComment? commentPreview;
   final String? authorMembershipTier;
+  final CommunityProfileOverview? authorProfile;
+  final ValueChanged<CommunityProfileOverview>? onAuthorFollowChanged;
   final ValueChanged<bool>? onSavedChanged;
   final VoidCallback? onMutation;
   final bool showModerationStatus;
@@ -55,6 +59,22 @@ class _CommunityPostCardState extends State<_CommunityPostCard> {
       widget.actionsEnabled &&
       (widget.ownerIsCurrent?.call() ?? true) &&
       widget.post.moderationStatus == CommunityPostModerationStatus.approved;
+
+  VoidCallback _refreshFollowOnProfileReturn() {
+    final scope = _captureCardScope();
+    final key = (viewer: widget.currentUserId, author: widget.post.authorId);
+    bool isCurrent() =>
+        scope.isCurrent &&
+        widget.post.authorId == key.author &&
+        _socialActionsAvailable;
+    return () {
+      if (!isCurrent()) return;
+      final binding = _visiblePostAuthorFollows[scope.repository]?[key];
+      if (binding != null) {
+        unawaited(binding.refreshFromProfile(isCurrent));
+      }
+    };
+  }
 
   @override
   void didUpdateWidget(covariant _CommunityPostCard oldWidget) {
@@ -230,130 +250,75 @@ class _CommunityPostCardState extends State<_CommunityPostCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              BilAccountAvatar(
-                radius: 18,
-                networkUrl: widget.post.authorAvatarUrl,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        _NaturalCommunityText(
-                          widget.post.authorName ??
-                              (widget.post.authorId == widget.currentUserId
-                                  ? communityText(context, 'You', 'أنت')
-                                  : communityText(
-                                      context,
-                                      'BIL member',
-                                      'عضو BIL',
-                                    )),
-                        ),
-                        Text(
-                          MaterialLocalizations.of(
-                            context,
-                          ).formatShortDate(widget.post.createdAt.toLocal()),
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onSurfaceVariant,
-                              ),
-                        ),
-                      ],
-                    ),
-                    if (widget.post.authorHandle != null)
-                      Text(
-                        '@${widget.post.authorHandle}',
-                        textDirection: TextDirection.ltr,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    if (widget.authorMembershipTier case final tier?) ...[
-                      const SizedBox(height: 4),
-                      _CommunityMembershipTierChip(tier: tier, compact: true),
-                    ],
-                    if (widget.post.authorId == widget.currentUserId &&
-                        (widget.showModerationStatus ||
-                            widget.post.moderationStatus !=
-                                CommunityPostModerationStatus.approved)) ...[
-                      const SizedBox(height: 4),
-                      _CommunityPostStatusChip(post: widget.post),
-                      if (widget.post.moderationStatus ==
-                          CommunityPostModerationStatus.rejected)
-                        CommunityPostReviewReason(
-                          repository: widget.repository,
-                          post: widget.post,
-                          ownerIsCurrent: widget.ownerIsCurrent,
-                          ownerChanges: widget.ownerChanges,
-                        ),
-                    ] else if (widget.post.authorId != widget.currentUserId)
-                      _CommunityAuthorRelationshipAction(
-                        ownerIsCurrent: widget.ownerIsCurrent,
-                        post: widget.post,
-                        repository: widget.repository,
-                        enabled: widget.actionsEnabled,
-                      ),
-                  ],
-                ),
-              ),
-              bilPearlPopupMenuButton<String>(
-                key: Key('community-post-actions-${widget.post.id}'),
-                icon: const Icon(Icons.more_horiz_rounded),
-                enabled: widget.actionsEnabled,
-                onSelected: (action) {
-                  if (widget.ownerIsCurrent?.call() ?? true) {
-                    widget.onAction(action);
-                  }
-                },
-                itemBuilder: (_) => [
-                  if (widget.post.authorId == widget.currentUserId)
-                    PopupMenuItem(
-                      value: 'delete',
-                      child: Text(communityText(context, 'Delete', 'حذف')),
-                    )
-                  else ...[
-                    PopupMenuItem(
-                      value: 'report',
-                      child: Text(communityText(context, 'Report', 'إبلاغ')),
-                    ),
-                    PopupMenuItem(
-                      value: 'block',
-                      child: Text(
-                        communityText(context, 'Block member', 'حظر العضو'),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ],
-          ),
-          if (widget.post.locationLabel case final location?) ...[
-            const SizedBox(height: 8),
-            Row(
-              key: Key('community-post-location-${widget.post.id}'),
-              children: [
-                const Icon(Icons.location_on_outlined, size: 17),
-                const SizedBox(width: 5),
-                Expanded(
-                  child: Text(
-                    location,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
+          _CommunityPostAuthorHeader(
+            post: widget.post,
+            currentUserId: widget.currentUserId,
+            enabled: widget.actionsEnabled,
+            ownerIsCurrent: widget.ownerIsCurrent,
+            onAuthorProfileReturned: _refreshFollowOnProfileReturn(),
+            membershipTier: widget.authorMembershipTier,
+            follow:
+                _socialActionsAvailable &&
+                    widget.post.authorId != widget.currentUserId
+                ? _CommunityPostAuthorFollow(
+                    post: widget.post,
+                    repository: widget.repository,
+                    enabled: widget.actionsEnabled,
+                    ownerIsCurrent: widget.ownerIsCurrent,
+                    initialProfile: widget.authorProfile,
+                    onChanged: widget.onMutation,
+                    onProfileChanged: widget.onAuthorFollowChanged,
+                  )
+                : null,
+            menu: bilPearlPopupMenuButton<String>(
+              key: Key('community-post-actions-${widget.post.id}'),
+              icon: const Icon(Icons.more_horiz_rounded),
+              enabled: widget.actionsEnabled,
+              onSelected: (action) {
+                if (widget.ownerIsCurrent?.call() ?? true) {
+                  widget.onAction(action);
+                }
+              },
+              itemBuilder: (_) => [
+                if (widget.post.authorId == widget.currentUserId)
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Text(communityText(context, 'Delete', 'حذف')),
+                  )
+                else ...[
+                  PopupMenuItem(
+                    value: 'report',
+                    child: Text(communityText(context, 'Report', 'إبلاغ')),
                   ),
-                ),
+                  PopupMenuItem(
+                    value: 'block',
+                    child: Text(
+                      communityText(context, 'Block member', 'حظر العضو'),
+                    ),
+                  ),
+                ],
               ],
             ),
+          ),
+          if (widget.post.authorId == widget.currentUserId &&
+              (widget.showModerationStatus ||
+                  widget.post.moderationStatus !=
+                      CommunityPostModerationStatus.approved)) ...[
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: _CommunityPostStatusChip(post: widget.post),
+            ),
+            if (widget.post.moderationStatus ==
+                CommunityPostModerationStatus.rejected)
+              CommunityPostReviewReason(
+                repository: widget.repository,
+                post: widget.post,
+                ownerIsCurrent: widget.ownerIsCurrent,
+                ownerChanges: widget.ownerChanges,
+              ),
           ],
           if (widget.post.hasImage) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             _CommunityFeedImage(post: widget.post),
           ],
           CommunityTranslationContent(

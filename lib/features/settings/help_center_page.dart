@@ -283,9 +283,7 @@ class HelpCenterPage extends StatelessWidget {
               title: Text(row.title),
               trailing: BilNavigationFeedback(
                 child: Icon(
-                  Directionality.of(context) == TextDirection.rtl
-                      ? Icons.chevron_left_rounded
-                      : Icons.chevron_right_rounded,
+                  Icons.chevron_right_rounded,
                   size: 16,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),

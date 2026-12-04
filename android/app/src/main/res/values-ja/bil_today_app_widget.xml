@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_today_widget_day">今日</string>
+    <string name="bil_today_widget_water">水分</string>
+    <string name="bil_today_widget_remaining">残り %1$s kcal</string>
+    <string name="bil_today_widget_carbs">炭水化物 %1$s g</string>
+    <string name="bil_today_widget_protein">たんぱく質 %1$s g</string>
+    <string name="bil_today_widget_fat">脂質 %1$s g</string>
+    <string name="bil_today_widget_water_ml">水分 %1$s mL</string>
+    <string name="bil_today_widget_water_fl_oz">水分 %1$s 液量オンス</string>
+    <string name="bil_today_widget_updated">更新時刻 %1$s</string>
+    <string name="bil_today_widget_details">BILで今日の数値を確認</string>
+</resources>

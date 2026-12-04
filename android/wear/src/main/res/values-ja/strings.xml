@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_wear_name">BIL</string>
+    <string name="bil_wear_pair">BILとペア設定</string>
+    <string name="bil_wear_refresh">今日のデータを更新</string>
+    <string name="bil_wear_retry">再試行</string>
+    <string name="bil_wear_log_amount">%1$s mLを記録</string>
+    <string name="bil_wear_today_water">今日の水分：%1$s mL</string>
+    <string name="bil_wear_pair_prompt">スマートフォンのBILでペア設定を許可してください。</string>
+    <string name="bil_wear_refresh_prompt">今日の水分量を表示するには更新してください。</string>
+    <string name="bil_wear_pending">スマートフォンの確認を待っています。</string>
+    <string name="bil_wear_stored">水分を記録しました。</string>
+    <string name="bil_wear_rejected">スマートフォンがリクエストを拒否しました。</string>
+    <string name="bil_wear_reopen_diary">スマートフォンのBILでこの日を開き直してください。</string>
+    <string name="bil_wear_check_clock">時計の日付と時刻を確認してください。</string>
+    <string name="bil_wear_waiting_connection">リクエストを保存しました。スマートフォンの近くで再試行してください。</string>
+    <string name="bil_wear_paired">BILとペア設定しました。</string>
+    <string name="bil_wear_phone_unreachable">スマートフォンのBILに接続できません。</string>
+    <string name="bil_wear_multiple_phones">BILを利用できるスマートフォンが複数あります。</string>
+    <string name="bil_wear_local_unavailable">リクエストを準備できませんでした。</string>
+    <string name="bil_wear_remaining">残り %1$s kcal</string>
+    <string name="bil_wear_carbs">炭水化物 %1$s g</string>
+    <string name="bil_wear_protein">たんぱく質 %1$s g</string>
+    <string name="bil_wear_fat">脂質 %1$s g</string>
+    <string name="bil_wear_quick_calories">カロリー</string>
+    <string name="bil_wear_calorie_amount">金額</string>
+    <string name="bil_wear_meal_type">食事の種類</string>
+    <string name="bil_wear_breakfast">朝食</string>
+    <string name="bil_wear_lunch">昼食</string>
+    <string name="bil_wear_dinner">夕食</string>
+    <string name="bil_wear_snack">スナック</string>
+    <string name="bil_wear_confirm">確認する</string>
+    <string name="bil_wear_cancel">キャンセル</string>
+    <string name="bil_wear_save">保存</string>
+    <string name="bil_wear_calories_stored">保存されました</string>
+    <string name="bil_wear_calorie_value">%1$s kcal</string>
+    <string name="bil_wear_open_diary">日記を開く</string>
+    <string name="bil_wear_familiar_foods">以前に記録した食品</string>
+    <string name="bil_wear_food_changed">食品の内容が変更されました。今日のデータを更新してください。</string>
+    <string name="bil_wear_food_portion">%1$s %2$s</string>
+</resources>

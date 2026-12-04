@@ -24,7 +24,11 @@ void main() {
         for (final entry in entries) entry['canonical_id'] as String: entry,
       };
 
-      expect(bundledRecipeImageAssets, hasLength(15));
+      expect(bundledRecipeImageAssets, hasLength(17));
+      expect(
+        bundledRecipeImageAssets.keys,
+        containsAll(['chickpea-salad', 'yogurt-oats']),
+      );
       for (final MapEntry(key: id, value: path)
           in bundledRecipeImageAssets.entries) {
         final manifestEntry = byId[id];

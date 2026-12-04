@@ -5,6 +5,8 @@ const _exportDatasetFiles = <String, String>{
   'progress': 'BIL-progress.csv',
   'meal_nutrition': 'BIL-meal-nutrition.csv',
   'exercise_notes': 'BIL-exercise.csv',
+  'meal_summaries': 'BIL-meal-summaries-v1.csv',
+  'workout_records': 'BIL-workouts-v1.csv',
 };
 
 abstract interface class CoachExportDataGateway {
@@ -56,17 +58,27 @@ enum CoachExportShareStatus {
 }
 
 class CoachExportCommandService {
-  const CoachExportCommandService({required this.data, required this.share});
+  const CoachExportCommandService({
+    required this.data,
+    required this.share,
+    this.exportMealSummaries,
+    this.exportWorkouts,
+  });
 
   factory CoachExportCommandService.production(
     LocalDataLifecycleService lifecycle,
   ) => CoachExportCommandService(
     data: LocalDataExportGateway(lifecycle),
     share: const DataExportShareGateway(DataExportService()),
+    exportMealSummaries: lifecycle.exportPortableMealSummariesCsv,
+    exportWorkouts: lifecycle.exportPortableWorkoutsCsv,
   );
 
   final CoachExportDataGateway data;
   final CoachExportShareGateway share;
+  final Future<String> Function({DateTime? from, DateTime? to})?
+  exportMealSummaries;
+  final Future<String> Function({DateTime? from, DateTime? to})? exportWorkouts;
 
   Future<CoachPreparedExport> prepare({
     DateTime? from,
@@ -87,14 +99,27 @@ class CoachExportCommandService {
     if (datasets.isEmpty || !datasets.every(_exportDatasetFiles.containsKey)) {
       throw ArgumentError.value(datasets, 'datasets');
     }
-    final all = await data.exportCsvFiles(
-      from: normalizedFrom,
-      to: normalizedTo,
-    );
+    final all =
+        datasets.any(
+          (dataset) =>
+              dataset != 'meal_summaries' && dataset != 'workout_records',
+        )
+        ? await data.exportCsvFiles(from: normalizedFrom, to: normalizedTo)
+        : const <String, String>{};
     final selected = <String, String>{};
     for (final dataset in datasets) {
       final name = _exportDatasetFiles[dataset]!;
-      final contents = all[name];
+      final contents = switch (dataset) {
+        'meal_summaries' => await exportMealSummaries?.call(
+          from: normalizedFrom,
+          to: normalizedTo,
+        ),
+        'workout_records' => await exportWorkouts?.call(
+          from: normalizedFrom,
+          to: normalizedTo,
+        ),
+        _ => all[name],
+      };
       if (contents == null) {
         throw StateError('Selected export dataset is unavailable: $dataset');
       }

@@ -1,6 +1,7 @@
 import '../../../../shared/widgets/bil_page_heading.dart';
 import '../../../../shared/widgets/bil_pinned_header_body.dart';
 import '../../../../shared/widgets/bil_striped_progress.dart';
+import '../../../../shared/widgets/bil_back_button.dart';
 import '../../../../shared/widgets/bil_navigation_feedback.dart';
 import 'package:flutter/material.dart';
 import '../../../../app/theme/bil_pearl_finish.dart';
@@ -52,8 +53,9 @@ class CoachReferenceWorkspace extends ConsumerWidget {
     String t(String en, String arabic) => intelligenceText(context, en, arabic);
     final paidPlan = ref.watch(coachOverviewPaidLabelProvider);
     // Same server-authoritative quota decision as the existing Coach gate.
-    // Verified paid Boost can grant Coach access without a subscription.
+    // Independent verified credit can fund Coach without a subscription.
     final unlocked = ref.watch(coachOverviewCreditAccessProvider);
+    final usesEarnedGold = ref.watch(coachOverviewEarnedGoldAccessProvider);
     final paidLabel = paidPlan != null;
     final name = snapshot?.minimalIdentity['displayName']?.toString();
     final date =
@@ -98,13 +100,16 @@ class CoachReferenceWorkspace extends ConsumerWidget {
       return (amount / n).clamp(0.0, 1.0);
     }
 
-    final nutrientRows = <(String, String, String, Color, double)>[
+    const nutritionRoute = '/analytics/nutrition';
+    const macrosRoute = '$nutritionRoute?tab=macros';
+    final nutrientRows = <(String, String, String, Color, double, String)>[
       (
         t('Calories', 'السعرات'),
         value(today?.calories, 'caloriesKcal'),
         target('caloriesKcal'),
         BilProgressPalette.color(BilProgressTone.calories, scheme.brightness),
         progress(today?.calories, 'caloriesKcal'),
+        nutritionRoute,
       ),
       (
         t('Protein', 'البروتين'),
@@ -112,6 +117,7 @@ class CoachReferenceWorkspace extends ConsumerWidget {
         '${target('proteinG')} g',
         BilProgressPalette.color(BilProgressTone.protein, scheme.brightness),
         progress(today?.protein, 'proteinG'),
+        macrosRoute,
       ),
       (
         t('Carbs', 'الكربوهيدرات'),
@@ -119,6 +125,7 @@ class CoachReferenceWorkspace extends ConsumerWidget {
         '${target('carbsG')} g',
         BilProgressPalette.color(BilProgressTone.carbs, scheme.brightness),
         progress(today?.carbs, 'carbsG'),
+        macrosRoute,
       ),
       (
         t('Fat', 'الدهون'),
@@ -126,6 +133,7 @@ class CoachReferenceWorkspace extends ConsumerWidget {
         '${target('fatG')} g',
         BilProgressPalette.color(BilProgressTone.fat, scheme.brightness),
         progress(today?.fat, 'fatG'),
+        macrosRoute,
       ),
     ];
     return Scaffold(
@@ -139,6 +147,7 @@ class CoachReferenceWorkspace extends ConsumerWidget {
               name: name,
               paidLabel: paidLabel,
               unlocked: unlocked,
+              usesEarnedGold: usesEarnedGold,
               paidPlan: paidPlan,
               onExit: onExit,
               onChat: onChat,
@@ -171,7 +180,7 @@ class CoachReferenceWorkspace extends ConsumerWidget {
                               accent: row.$4,
                               progress: row.$5,
                               locked: !unlocked,
-                              onTap: () => onRoute('/analytics/nutrition'),
+                              onTap: () => onRoute(row.$6),
                             ),
                           ),
                       ],

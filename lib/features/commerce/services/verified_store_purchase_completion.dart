@@ -41,7 +41,11 @@ extension _VerifiedNativeStoreCompletion on VerifiedStorePurchaseService {
             !active &&
             currentPresentation() &&
             state == VerifiedStoreState.unavailable &&
-            messageCode == 'no_restorable_purchases') {
+            const {
+              'no_restorable_purchases',
+              'restore_expired',
+              'restore_inactive',
+            }.contains(messageCode)) {
           _settledInactiveCatalogRecovery = (
             visit: visit,
             generation: generation,

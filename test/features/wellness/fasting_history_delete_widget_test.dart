@@ -83,6 +83,53 @@ void main() {
     );
   }
 
+  testWidgets('can browse to the oldest of 100 retained sessions', (
+    tester,
+  ) async {
+    final rows = List.generate(100, (index) {
+      final start = DateTime.utc(
+        2026,
+        11,
+        18,
+        23,
+        50,
+      ).subtract(Duration(days: index));
+      final end = start.add(Duration(minutes: index + 1));
+      return {
+        'startedAtUtc': start.toIso8601String(),
+        'endedAtUtc': end.toIso8601String(),
+        'endedDayKey': end.toIso8601String().substring(0, 10),
+        'targetHours': 16,
+      };
+    });
+    final fixture = await _mount(tester, restoredRows: rows);
+    final oldest = find.byKey(const Key('fasting-history-row-99'));
+    await tester.scrollUntilVisible(
+      oldest,
+      450,
+      scrollable: find.byType(Scrollable).last,
+      maxScrolls: 100,
+    );
+    expect(
+      find.descendant(of: oldest, matching: find.text('01:40:00')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: oldest,
+        matching: find.byKey(const Key('fasting-history-delete-99')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      await tester.runAsync(
+        () => fixture.preferences.get(FastingHistoryRepository.historyKey),
+      ),
+      jsonEncode(rows),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'confirmed delete refreshes history and reports without timer notification actions',
     (tester) async {
@@ -130,6 +177,115 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('correcting a completed target leaves the active timer alone', (
+    tester,
+  ) async {
+    final fixture = await _mount(tester, active: true, narrow: true);
+    final observation = fixture.container.listen(
+      weeklyReportProvider,
+      (_, _) {},
+    );
+    addTearDown(observation.close);
+    await tester.runAsync(
+      () => fixture.container.read(weeklyReportProvider.future),
+    );
+
+    await _openHistoryAction(tester, const Key('fasting-history-edit-0'));
+    expect(find.byKey(const Key('fasting-history-edit-start')), findsOneWidget);
+    expect(find.byKey(const Key('fasting-history-edit-end')), findsOneWidget);
+    final confirm = find.byKey(const Key('fasting-history-confirm-edit'));
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+    final target = find.byKey(const Key('fasting-history-edit-target'));
+    await tester.ensureVisible(target);
+    await tester.pumpAndSettle();
+    await tester.tap(target);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('15').hitTestable().last);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+    await tester.tap(confirm);
+    await _until(
+      tester,
+      () =>
+          fixture.container
+              .read(fastingHistorySnapshotProvider)
+              .asData
+              ?.value
+              .records
+              .single
+              .entry
+              .targetHours ==
+          15,
+    );
+    await tester.runAsync(
+      () => fixture.container.read(weeklyReportProvider.future),
+    );
+    expect(fixture.reportReads, 2);
+    expect(
+      await tester.runAsync(
+        () => fixture.preferences.get('wellness_fasting_session_v2'),
+      ),
+      fixture.activeEncoded,
+    );
+    expect(fixture.notifications.requests, 0);
+    expect(fixture.notifications.cancellations, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ending the visible timer preserves a later history correction', (
+    tester,
+  ) async {
+    final fixture = await _mount(tester, active: true);
+    final prior =
+        (jsonDecode(fixture.encoded) as List).single as Map<String, dynamic>;
+    final corrected = {...prior, 'targetHours': 14};
+    await tester.runAsync(
+      () => fixture.preferences.set(
+        FastingHistoryRepository.historyKey,
+        jsonEncode([corrected]),
+      ),
+    );
+    await _until(
+      tester,
+      () =>
+          fixture.container
+              .read(fastingHistorySnapshotProvider)
+              .asData
+              ?.value
+              .records
+              .single
+              .entry
+              .targetHours ==
+          14,
+    );
+
+    final end = find.text('End intermittent fast');
+    await tester.scrollUntilVisible(
+      end,
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.ensureVisible(end);
+    await tester.pumpAndSettle();
+    await tester.tap(end.hitTestable());
+    await _until(tester, () => fixture.notifications.cancellations == 1);
+    final encoded = await tester.runAsync(
+      () => fixture.preferences.get(FastingHistoryRepository.historyKey),
+    );
+    final rows = jsonDecode(encoded!) as List;
+    expect(rows, hasLength(2));
+    expect(rows.first['targetHours'], 16);
+    expect(rows.last, corrected);
+    expect(
+      await tester.runAsync(
+        () => fixture.preferences.get('wellness_fasting_session_v2'),
+      ),
+      isNull,
+    );
+    expect(fixture.notifications.requests, 0);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'owner visit retires during confirmation even when same preferences return',
@@ -200,8 +356,11 @@ Future<void> _until(WidgetTester tester, bool Function() done) async {
   expect(done(), isTrue, reason: 'The real repository boundary must complete.');
 }
 
-Future<void> _openDelete(WidgetTester tester) async {
-  final action = find.byKey(const Key('fasting-history-delete-0'));
+Future<void> _openDelete(WidgetTester tester) =>
+    _openHistoryAction(tester, const Key('fasting-history-delete-0'));
+
+Future<void> _openHistoryAction(WidgetTester tester, Key key) async {
+  final action = find.byKey(key);
   await tester.scrollUntilVisible(
     action,
     250,
@@ -220,6 +379,7 @@ Future<_Fixture> _mount(
   Locale locale = const Locale('en'),
   bool narrow = false,
   bool active = false,
+  List<Map<String, Object>>? restoredRows,
 }) async {
   SharedPreferences.setMockInitialValues({});
   tester.view.physicalSize = Size(narrow ? 320 : 430, narrow ? 720 : 1100);
@@ -229,7 +389,9 @@ Future<_Fixture> _mount(
   await tester.runAsync(
     () => fixture.preferences.mutate(
       set: {
-        FastingHistoryRepository.historyKey: fixture.encoded,
+        FastingHistoryRepository.historyKey: restoredRows == null
+            ? fixture.encoded
+            : jsonEncode(restoredRows),
         FastingHistoryRepository.lastMinutesKey: '44',
         if (active) 'wellness_fasting_session_v2': fixture.activeEncoded,
       },
@@ -297,7 +459,7 @@ Future<_Fixture> _mount(
                 ?.value
                 .records
                 .length ==
-            1,
+            (restoredRows?.length ?? 1),
   );
   return fixture;
 }

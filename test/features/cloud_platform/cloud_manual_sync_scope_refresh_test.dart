@@ -167,6 +167,7 @@ void main() {
         var granted = true;
         var capabilityReads = 0;
         var exchanges = 0;
+        var customDiaryCapabilityReads = 0;
         CloudRestoreConsentRepository? consentRepository;
         final user = {
           'id': _owner,
@@ -187,12 +188,13 @@ void main() {
             localStorage: EmptyLocalStorage(),
           ),
           httpClient: MockClient((request) async {
-            http.Response response(Object? body) => http.Response.bytes(
-              utf8.encode(jsonEncode(body)),
-              200,
-              request: request,
-              headers: {'content-type': 'application/json; charset=utf-8'},
-            );
+            http.Response response(Object? body, {int status = 200}) =>
+                http.Response.bytes(
+                  utf8.encode(jsonEncode(body)),
+                  status,
+                  request: request,
+                  headers: {'content-type': 'application/json; charset=utf-8'},
+                );
             switch (request.url.path) {
               case '/auth/v1/user':
                 return response(user);
@@ -233,6 +235,26 @@ void main() {
                   },
                   'goals': {'granted': false, 'policy_version': '1'},
                 });
+              case '/rest/v1/rpc/bil_sync_nutrition_sidecars_v1':
+                // This fixture models a V2 backend without optional label/day
+                // sidecars. PostgREST advertises that absence with PGRST202.
+                expect(
+                  request.body.isEmpty ? const {} : jsonDecode(request.body),
+                  isEmpty,
+                );
+                return response({
+                  'code': 'PGRST202',
+                  'message': 'Optional nutrition sidecars are unavailable',
+                }, status: 404);
+              case '/rest/v1/rpc/bil_sync_custom_diary_slots_v1':
+                customDiaryCapabilityReads++;
+                expect(granted, isTrue);
+                expect(request.method, 'POST');
+                expect(jsonDecode(request.body), {'p_key_id': null});
+                return response({
+                  'code': 'PGRST202',
+                  'message': 'Optional custom diary slots are unavailable',
+                }, status: 404);
               case '/rest/v1/rpc/bil_sync_records':
                 final body = jsonDecode(request.body) as Map;
                 return response({
@@ -314,6 +336,7 @@ void main() {
         if (mode == 'revoked') {
           expect(result.completed, isFalse);
           expect(exchanges, 0);
+          expect(customDiaryCapabilityReads, 0);
           expect(
             await destination.select(destination.mealItems).get(),
             isEmpty,
@@ -321,6 +344,7 @@ void main() {
           expect(status.state.lastSuccessfulSyncAt, isNull);
         } else {
           expect(result.completed, isTrue, reason: result.reason);
+          expect(customDiaryCapabilityReads, greaterThan(0));
           expect(
             await destination.select(destination.mealItems).get(),
             hasLength(1),

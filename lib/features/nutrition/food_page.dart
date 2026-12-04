@@ -15,7 +15,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/database/app_database.dart';
 import '../../data/database/food_basis_evidence.dart';
-import '../../data/database/nutrient_evidence.dart';
 import '../../app/localization/app_localizations.dart';
 import '../../app/localization/runtime_copy.dart';
 import '../../app/localization/bil_locale_policy.dart';
@@ -25,46 +24,61 @@ import '../../app/theme/bil_semantic_icons.dart';
 import '../foods/providers/food_provider.dart';
 import '../community/presentation/product_review_submission_dialog.dart';
 import '../commerce/presentation/premium_barcode_access.dart';
+import '../daily_log/presentation/food_camera_permission.dart';
 import '../commerce/presentation/premium_nutrition_glass.dart';
 import '../commerce/presentation/premium_label_badge.dart';
 import '../commerce/domain/commerce_plan.dart';
 import '../commerce/domain/subscription_state.dart';
 import '../commerce/providers/commerce_providers.dart';
 import 'services/food_runtime_search_authority.dart';
+import 'services/nutrition_picker_search_models.dart';
 import 'services/food_search_assistance.dart';
 import 'services/food_presentation_localizer.dart';
 import 'domain/unified_food.dart';
+import 'domain/barcode_identity.dart';
+import 'domain/product_identity.dart';
 import '../intelligence_center/domain/food_v2/coach_food_v2.dart';
 import 'presentation/food_barcode_scanner_page.dart';
 import 'presentation/product_identity_copy.dart';
 import 'presentation/barcode_runtime_copy.dart';
 import 'presentation/nutrition_copy.dart';
-import 'presentation/nutrition_entry_fields.dart';
+import 'presentation/custom_food_dialog.dart';
+import 'presentation/confirmed_printed_label_facts.dart';
+import 'presentation/nutrition_label_capture.dart';
+import 'providers/nutrition_label_provider.dart';
 import 'presentation/meal_image_guide_page.dart';
 import '../../shared/widgets/actionable_empty_state.dart';
 import '../../shared/widgets/actionable_error_state.dart';
 import '../../shared/widgets/bil_modal_bottom_sheet.dart';
-import '../../shared/widgets/bil_permission_recovery_dialog.dart';
 import '../../shared/widgets/bil_pearl_alert_dialog.dart';
+
+export 'presentation/custom_food_dialog.dart'
+    show customFoodAuthoredValue, customFoodText;
 
 part 'presentation/food_catalog_overview.dart';
 part 'presentation/food_catalog_tile.dart';
 part 'presentation/food_nutrient_values.dart';
 part 'presentation/food_nutrient_locale_copy.dart';
-part 'presentation/custom_food_dialog.dart';
-part 'presentation/custom_food_locale_copy.dart';
 part 'presentation/food_search_locale_copy.dart';
 part 'presentation/food_page_actions.dart';
+part 'presentation/manual_barcode_lookup_dialog.dart';
 
 enum _CatalogView { all, favorites, recent }
 
-enum _FoodAddMethod { scanBarcode, manualBarcode, mealPhoto, customFood }
+enum _FoodAddMethod {
+  scanBarcode,
+  manualBarcode,
+  mealPhoto,
+  customFood,
+  nutritionLabel,
+}
 
 enum _UnverifiedBarcodeAction {
   dismiss,
   createFood,
   submitReview,
   scanProductLabel,
+  readPrintedLabel,
 }
 
 enum _RuntimeSearchUiState {
@@ -73,6 +87,7 @@ enum _RuntimeSearchUiState {
   catalogAndLocal,
   localOnly,
   localFallback,
+  remoteUnavailable,
 }
 
 class FoodPage extends ConsumerStatefulWidget {
@@ -108,9 +123,8 @@ class _FoodPageState extends ConsumerState<FoodPage> {
   // Hero, keyboard-safe header, and compact taskbar can reparent this field.
   // Keep the editing state and focus owned by this catalog visit.
   final _searchFieldAnchor = GlobalKey(debugLabel: 'food-catalog-search');
-  List<Food>? results;
-  Timer? debounce;
-  StreamSubscription<FoodRuntimeSearchResult>? _progressiveSearch;
+  List<NutritionPickerSearchRow>? results;
+  StreamSubscription<NutritionPreviewSearchResult>? _progressiveSearch;
   int searchGeneration = 0;
   bool runtimeSearchPending = false;
   _CatalogView catalogView = _CatalogView.all;
@@ -125,8 +139,17 @@ class _FoodPageState extends ConsumerState<FoodPage> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    if (!widget.userOwnedOnly) {
+      unawaited(
+        ref.read(activeMobileCatalogResolverProvider).prepareBundledCore(),
+      );
+    }
+  }
+
+  @override
   void dispose() {
-    debounce?.cancel();
     _progressiveSearch?.cancel();
     // Let the current detach frame finish before disposing the controller.
     // A wall-clock delay leaked a pending timer into widget tests and kept the
@@ -153,29 +176,46 @@ class _FoodPageState extends ConsumerState<FoodPage> {
 
     final repository = ref.read(foodRepositoryProvider);
     final authority = ref.read(foodRuntimeSearchAuthorityProvider);
+    final retained = authority.retainPickerMatches(
+      results ?? const <NutritionPickerSearchRow>[],
+      trimmed,
+    );
+    NutritionPreviewSearchResult? lastResult;
     bool current() =>
         mounted &&
         generation == searchGeneration &&
         identical(repository, ref.read(foodRepositoryProvider)) &&
         identical(authority, ref.read(foodRuntimeSearchAuthorityProvider));
-    void accept(FoodRuntimeSearchResult outcome) {
+    void accept(NutritionPreviewSearchResult outcome) {
       if (!current()) return;
       setState(() {
-        results = _foodsInScope(outcome.foods);
+        lastResult = outcome;
+        final incoming = outcome.rows;
+        if (widget.userOwnedOnly) {
+          results = incoming;
+        } else if (incoming.isNotEmpty) {
+          results = mergeRetainedNutritionPreviewRows(
+            incoming,
+            retained,
+            limit: 50,
+          );
+        }
         if (widget.userOwnedOnly) runtimeSearchPending = false;
-        correction = results!.isEmpty
+        correction = (results?.isEmpty ?? true)
             ? _assistance.explicitCorrectionFor(trimmed)
             : null;
-        runtimeSearchState = switch (outcome.source) {
-          FoodRuntimeSearchSource.catalogAndLocal =>
-            _RuntimeSearchUiState.catalogAndLocal,
-          FoodRuntimeSearchSource.localOnly =>
-            trimmed.isEmpty
-                ? _RuntimeSearchUiState.idle
-                : _RuntimeSearchUiState.localOnly,
-          FoodRuntimeSearchSource.localFallback =>
-            _RuntimeSearchUiState.localFallback,
-        };
+        runtimeSearchState = outcome.trustedNetworkUnavailable
+            ? _RuntimeSearchUiState.remoteUnavailable
+            : switch (outcome.source) {
+                FoodRuntimeSearchSource.catalogAndLocal =>
+                  _RuntimeSearchUiState.catalogAndLocal,
+                FoodRuntimeSearchSource.localOnly =>
+                  trimmed.isEmpty
+                      ? _RuntimeSearchUiState.idle
+                      : _RuntimeSearchUiState.localOnly,
+                FoodRuntimeSearchSource.localFallback =>
+                  _RuntimeSearchUiState.localFallback,
+              };
       });
     }
 
@@ -186,8 +226,8 @@ class _FoodPageState extends ConsumerState<FoodPage> {
     if (widget.userOwnedOnly) {
       try {
         accept(
-          FoodRuntimeSearchResult(
-            foods: await repository.searchCustomFoods(value),
+          NutritionPreviewSearchResult(
+            rows: _savedRows(await repository.searchCustomFoods(value)),
             source: FoodRuntimeSearchSource.localOnly,
           ),
         );
@@ -201,7 +241,7 @@ class _FoodPageState extends ConsumerState<FoodPage> {
       }
     } else {
       _progressiveSearch = authority
-          .searchResultsProgressively(value)
+          .searchWithPreviewsProgressively(value, limit: 50)
           .listen(
             accept,
             onError: (Object _) {
@@ -214,34 +254,55 @@ class _FoodPageState extends ConsumerState<FoodPage> {
             },
             onDone: () {
               if (!current()) return;
-              setState(() => runtimeSearchPending = false);
+              setState(() {
+                runtimeSearchPending = false;
+                if (lastResult case final outcome? when !outcome.degraded) {
+                  final resolved = outcome.rows;
+                  results = resolved;
+                  correction = resolved.isEmpty
+                      ? _assistance.explicitCorrectionFor(trimmed)
+                      : null;
+                }
+              });
             },
           );
     }
   }
 
   void _scheduleSearch(String value) {
-    debounce?.cancel();
     final trimmed = value.trim();
-    // Rebuild immediately. Waiting for the debounce left the browse filters
-    // and a false empty state visible underneath an active search.
+    final authority = ref.read(foodRuntimeSearchAuthorityProvider);
     setState(() {
       runtimeSearchPending = trimmed.isNotEmpty;
       runtimeSearchState = trimmed.isEmpty
           ? _RuntimeSearchUiState.idle
           : _RuntimeSearchUiState.searching;
-      results = null;
+      results = trimmed.isEmpty
+          ? null
+          : authority.retainPickerMatches(
+              results ?? const <NutritionPickerSearchRow>[],
+              trimmed,
+            );
       correction = null;
     });
     if (trimmed.isEmpty) {
-      searchGeneration++;
-      final previousSearch = _progressiveSearch;
-      _progressiveSearch = null;
-      if (previousSearch != null) unawaited(previousSearch.cancel());
+      _retireCatalogSearch();
       return;
     }
     unawaited(_runSearch(value));
   }
+
+  void _retireCatalogSearch() {
+    searchGeneration++;
+    final previousSearch = _progressiveSearch;
+    _progressiveSearch = null;
+    if (previousSearch != null) unawaited(previousSearch.cancel());
+  }
+
+  List<NutritionPickerSearchRow> _savedRows(Iterable<Food> foods) =>
+      _foodsInScope(
+        foods,
+      ).map(SavedNutritionPickerRow.new).toList(growable: false);
 
   List<Food> _foodsInScope(Iterable<Food> foods) => widget.userOwnedOnly
       ? foods.where((food) => food.isCustom).toList(growable: false)
@@ -250,8 +311,7 @@ class _FoodPageState extends ConsumerState<FoodPage> {
   @override
   Widget build(BuildContext context) {
     ref.listen(foodRuntimeSearchAuthorityProvider, (previous, next) {
-      searchGeneration++;
-      _progressiveSearch?.cancel();
+      _retireCatalogSearch();
       results = null;
       if (mounted) unawaited(_runSearch(search.text));
     });
@@ -457,22 +517,37 @@ class _FoodPageState extends ConsumerState<FoodPage> {
               ),
             ),
             Expanded(
-              child: allFoods.when(
-                loading: () => const Center(child: BilFeatureWelcomeStatus()),
-                error: (_, _) => ActionableErrorState(
-                  title: t('Could not load foods'),
-                  onRetry: () => ref.invalidate(foodsProvider),
-                ),
-                data: (foods) {
+              child: Builder(
+                builder: (context) {
+                  List<Food> available(AsyncValue<List<Food>> value) =>
+                      value.isLoading
+                      ? const <Food>[]
+                      : value.asData?.value ?? const <Food>[];
+                  final seen = <int>{};
+                  final landing =
+                      _foodsInScope([
+                            ...available(favorites).take(5),
+                            ...available(recent).take(5),
+                            ...available(allFoods),
+                          ])
+                          .where(
+                            (food) =>
+                                food.deletedAt == null && seen.add(food.id),
+                          )
+                          .toList(growable: false);
                   final selectedAsync = switch (catalogView) {
                     _CatalogView.all => allFoods,
                     _CatalogView.favorites => favorites,
                     _CatalogView.recent => recent,
                   };
-                  if (search.text.trim().isEmpty && selectedAsync.isLoading) {
+                  if (search.text.trim().isEmpty &&
+                      (catalogView != _CatalogView.all || landing.isEmpty) &&
+                      selectedAsync.isLoading) {
                     return const Center(child: BilFeatureWelcomeStatus());
                   }
-                  if (search.text.trim().isEmpty && selectedAsync.hasError) {
+                  if (search.text.trim().isEmpty &&
+                      (catalogView != _CatalogView.all || landing.isEmpty) &&
+                      selectedAsync.hasError) {
                     return ActionableErrorState(
                       title: nutritionText(
                         context,
@@ -487,9 +562,9 @@ class _FoodPageState extends ConsumerState<FoodPage> {
                     );
                   }
                   final selectedRows = _foodsInScope(switch (catalogView) {
-                    _CatalogView.all => foods,
-                    _CatalogView.favorites => favorites.value ?? const <Food>[],
-                    _CatalogView.recent => recent.value ?? const <Food>[],
+                    _CatalogView.all => landing,
+                    _CatalogView.favorites => available(favorites),
+                    _CatalogView.recent => available(recent),
                   });
                   final activeQuery = search.text.trim();
                   final resultLocale =
@@ -500,7 +575,7 @@ class _FoodPageState extends ConsumerState<FoodPage> {
                         ).toLanguageTag(),
                       );
                   final visible = activeQuery.isNotEmpty
-                      ? _foodsInScope(results ?? const <Food>[])
+                      ? (results ?? const <NutritionPickerSearchRow>[])
                             .where(
                               (food) =>
                                   FoodPresentationLocalizer.hasSafeSearchDisplayName(
@@ -508,11 +583,11 @@ class _FoodPageState extends ConsumerState<FoodPage> {
                                     arabicName: food.arabicName,
                                     localeTag: resultLocale,
                                     isCustom: food.isCustom,
-                                    source: food.source,
+                                    source: food.sourceLabel,
                                   ),
                             )
                             .toList(growable: false)
-                      : selectedRows;
+                      : _savedRows(selectedRows);
                   if (activeQuery.isNotEmpty &&
                       runtimeSearchPending &&
                       visible.isEmpty) {
@@ -522,9 +597,11 @@ class _FoodPageState extends ConsumerState<FoodPage> {
                     );
                   }
                   if (visible.isEmpty) {
+                    final isBrowsing = activeQuery.isEmpty;
                     final favoritesEmpty =
-                        catalogView == _CatalogView.favorites;
-                    final recentEmpty = catalogView == _CatalogView.recent;
+                        isBrowsing && catalogView == _CatalogView.favorites;
+                    final recentEmpty =
+                        isBrowsing && catalogView == _CatalogView.recent;
                     return Padding(
                       padding: EdgeInsets.only(
                         bottom: widget.embedded ? 0 : 96,
@@ -573,11 +650,24 @@ class _FoodPageState extends ConsumerState<FoodPage> {
                       ),
                     );
                   }
+                  final generation = searchGeneration;
+                  final authority = ref.read(
+                    foodRuntimeSearchAuthorityProvider,
+                  );
+                  bool current() =>
+                      mounted &&
+                      generation == searchGeneration &&
+                      identical(
+                        authority,
+                        ref.read(foodRuntimeSearchAuthorityProvider),
+                      );
                   return ListView.builder(
                     padding: const EdgeInsets.only(bottom: 96),
                     itemCount: visible.length,
                     itemBuilder: (_, index) => _FoodTile(
-                      food: visible[index],
+                      key: ValueKey(visible[index].id),
+                      row: visible[index],
+                      isCurrent: current,
                       displayLocaleTag: activeQuery.isEmpty
                           ? null
                           : resultLocale,
@@ -591,74 +681,5 @@ class _FoodPageState extends ConsumerState<FoodPage> {
         ),
       ),
     );
-  }
-}
-
-class _ManualBarcodeDialog extends StatefulWidget {
-  const _ManualBarcodeDialog({
-    required this.t,
-    required this.onCancel,
-    required this.onSubmit,
-  });
-
-  final String Function(String) t;
-  final VoidCallback onCancel;
-  final ValueChanged<String> onSubmit;
-
-  @override
-  State<_ManualBarcodeDialog> createState() => _ManualBarcodeDialogState();
-}
-
-class _ManualBarcodeDialogState extends State<_ManualBarcodeDialog> {
-  String _value = '';
-  String? _validationMessage;
-  bool _submitting = false;
-
-  @override
-  Widget build(BuildContext context) => BilPearlMaterialAlertDialog(
-    scrollable: true,
-    title: Text(widget.t('Manual barcode lookup')),
-    content: TextField(
-      autofocus: true,
-      keyboardType: TextInputType.number,
-      maxLength: 14,
-      decoration: InputDecoration(
-        labelText: widget.t('Barcode digits'),
-        errorText: _validationMessage,
-        helperText: widget.t(
-          'Enter an 8, 12, 13, or 14 digit GTIN. You can also use the camera scanner from the quick actions above.',
-        ),
-      ),
-      onChanged: (value) {
-        _value = value;
-        if (_validationMessage != null) {
-          setState(() => _validationMessage = null);
-        }
-      },
-      onSubmitted: (_) => _submit(),
-    ),
-    actions: [
-      TextButton(onPressed: widget.onCancel, child: Text(widget.t('Cancel'))),
-      FilledButton(
-        onPressed: _submitting ? null : _submit,
-        child: Text(widget.t('Search')),
-      ),
-    ],
-  );
-
-  Future<void> _submit() async {
-    final value = _value.trim();
-    if (value.isEmpty) {
-      setState(() => _validationMessage = widget.t('Enter a barcode first'));
-      return;
-    }
-    setState(() => _submitting = true);
-    FocusManager.instance.primaryFocus?.unfocus();
-    // Keep the dialog alive while Android detaches the numeric IME from
-    // TextField's internal controller. Closing both in the same frame races
-    // Flutter's transition listeners and can trigger `_dependents.isEmpty`.
-    await Future<void>.delayed(const Duration(milliseconds: 350));
-    if (!mounted) return;
-    widget.onSubmit(value);
   }
 }

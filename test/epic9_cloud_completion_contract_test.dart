@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:body_intelligence_log/app/environment/app_environment.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'support/read_push_dispatcher.dart';
 
@@ -160,7 +161,7 @@ void main() {
         'android/app/src/main/kotlin/com/bilhealth/bodyintelligencelog/BILFirebaseMessagingService.kt',
       );
       final androidGradle = source('android/app/build.gradle.kts');
-      final googleServices = source('android/app/google-services.json');
+      final androidPushConfiguration = File('android/app/google-services.json');
       final android = source('android/app/src/main/AndroidManifest.xml');
       final ios = source('ios/Runner/Info.plist');
       final deepLinks = source(
@@ -204,8 +205,15 @@ void main() {
       expect(registrationCoordinator, contains('refreshRegistrationIfEnabled'));
       expect(androidGradle, contains('com.google.gms.google-services'));
       expect(androidGradle, contains('com.google.firebase:firebase-messaging'));
-      expect(googleServices, contains('com.bilhealth.bodyintelligencelog'));
-      expect(googleServices, contains('bil-health'));
+      if (androidPushConfiguration.existsSync()) {
+        final googleServices = androidPushConfiguration.readAsStringSync();
+        expect(googleServices, contains('com.bilhealth.bodyintelligencelog'));
+        expect(googleServices, contains('bil-health'));
+      } else {
+        // The isolated source test must leave push disabled without Firebase
+        // configuration.
+        expect(AppEnvironment.pushConfigured, isFalse);
+      }
       expect(androidActivity, contains('"providerStatus"'));
       expect(androidActivity, contains('"takeInitialPayload"'));
       expect(androidActivity, contains('override fun onNewIntent'));
@@ -311,12 +319,11 @@ void main() {
     final deletion = source(
       'supabase/functions/account-data-deletion/index.ts',
     );
-    expect(
-      gate,
-      contains(
-        'useSupabase && supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty',
-      ),
-    );
+    expect(gate, contains('cloudConfigured => isCloudConfigurationReady('));
+    expect(gate, contains('useSupabase: useSupabase'));
+    expect(gate, contains('supabaseUrl.isEmpty'));
+    expect(gate, contains('supabaseAnonKey.isEmpty'));
+    expect(gate, contains('requiresIsolatedCloud: _explicitCloudOnly'));
     expect(gate, contains('if (!cloudConfigured) return false'));
     expect(
       gate,

@@ -3,6 +3,7 @@ import 'package:body_intelligence_log/features/cloud_platform/domain/cloud_sync_
 import 'package:body_intelligence_log/features/cloud_platform/services/app_database_cloud_inbox_applier.dart';
 import 'package:body_intelligence_log/features/cloud_platform/services/app_database_cloud_outbox_producer.dart';
 import 'package:body_intelligence_log/features/cloud_platform/services/cloud_manual_sync_service.dart';
+import 'package:body_intelligence_log/features/cloud_platform/services/cloud_restore_v2_engine.dart';
 import 'package:body_intelligence_log/features/cloud_platform/services/local_data_account_boundary.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -81,6 +82,48 @@ void main() {
       },
     );
   }
+
+  test('local-only diary days do not mask a conflict or a hard failure', () {
+    final now = DateTime.utc(2026, 10, 12);
+    CloudManualSyncResult result({int conflicts = 0, String? failure}) =>
+        CloudManualSyncResult.fromReports(
+          ownerId: 'synthetic-owner',
+          produce: const CloudOutboxProductionReport(
+            enqueued: 0,
+            skippedByPolicy: 0,
+            remainingDirty: 0,
+          ),
+          sync: CloudSyncReport(
+            startedAt: now,
+            completedAt: now,
+            pushed: 0,
+            pulled: 0,
+            conflicts: 0,
+            pending: 0,
+            availability: CloudPlatformAvailability.ready,
+            diagnostics: const [],
+            failureCode: failure,
+          ),
+          apply: const CloudInboxApplyReport(
+            applied: 0,
+            acknowledged: 0,
+            localWins: 0,
+            unsupported: 0,
+            conflicts: 0,
+          ),
+          restore: CloudRestoreV2Report(
+            reason: CloudRestoreV2Report.closedDayServerUnsupported,
+            conflicts: conflicts,
+          ),
+        );
+
+    final localOnly = result();
+    expect(localOnly.disposition, CloudManualSyncDisposition.partial);
+    expect(localOnly.reason, CloudRestoreV2Report.closedDayServerUnsupported);
+    expect(localOnly.completedAt, isNull);
+    expect(result(conflicts: 1).reason, 'conflict_review_required');
+    expect(result(failure: 'transport_failure').reason, 'transport_failure');
+  });
 
   test('local conflict cannot overwrite the successful-sync timestamp', () {
     final now = DateTime.utc(2026, 10, 12);

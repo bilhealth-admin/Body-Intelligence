@@ -10,6 +10,35 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
+    'Share Studio credits two selected diary days from the same event date',
+    () async {
+      final database = AppDatabase.forTesting(NativeDatabase.memory());
+      final container = ProviderContainer(
+        overrides: [databaseProvider.overrideWithValue(database)],
+      );
+      try {
+        final now = DateTime.now();
+        final repository = WaterRepository(database);
+        for (final offset in [0, 1]) {
+          await repository.add(
+            occurredAt: now,
+            diaryDate: DateTime(now.year, now.month, now.day - offset),
+            amountMl: 2000,
+          );
+        }
+        final summary = await container
+            .read(shareStudioDataProvider.future)
+            .timeout(const Duration(seconds: 5));
+        expect(summary.metrics.hydrationDays, 2);
+      } finally {
+        container.dispose();
+        await Future<void>.delayed(Duration.zero);
+        await database.close().timeout(const Duration(seconds: 5));
+      }
+    },
+  );
+
+  test(
     'Share Studio excludes an actual soft-deleted 2000mL water entry',
     () async {
       final database = AppDatabase.forTesting(NativeDatabase.memory());

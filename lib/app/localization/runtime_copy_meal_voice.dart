@@ -26,6 +26,8 @@ enum MealVoiceCopyKey {
   localeUnavailable,
   recognizerUnavailable,
   unknown,
+  onDeviceUnavailable,
+  audioUnavailable,
 }
 
 /// Complete, feature-owned runtime copy for meal voice entry.
@@ -59,6 +61,8 @@ abstract final class MealVoiceRuntimeCopy {
       'This device has no recognizer for the selected app language.',
       'This device has no available speech recognition service.',
       'Speech recognition stopped unexpectedly.',
+      'On-device speech recognition is unavailable for this language. You can type the meal instead.',
+      'Could not start audio capture. Try again or type the meal.',
     ],
     'ar': <String>[
       'قل اسم الطعام',
@@ -82,6 +86,8 @@ abstract final class MealVoiceRuntimeCopy {
       'لا يحتوي الجهاز على متعرّف للغة التطبيق المختارة.',
       'لا تتوفر خدمة تعرف صوتي على هذا الجهاز.',
       'توقف التعرف على الكلام بشكل غير متوقع.',
+      'التعرّف على الكلام داخل الجهاز غير متاح لهذه اللغة. يمكنك كتابة الوجبة.',
+      'تعذّر بدء تسجيل الصوت. أعد المحاولة أو اكتب الوجبة.',
     ],
     'fr': <String>[
       'Dites le nom de l’aliment',
@@ -105,6 +111,8 @@ abstract final class MealVoiceRuntimeCopy {
       'Aucun module vocal pour la langue choisie sur cet appareil.',
       'Aucun service de reconnaissance vocale disponible.',
       'La reconnaissance vocale s’est arrêtée inopinément.',
+      'La reconnaissance vocale sur l’appareil est indisponible dans cette langue. Vous pouvez saisir le repas au clavier.',
+      'Impossible de démarrer l’enregistrement audio. Réessayez ou saisissez le repas au clavier.',
     ],
     'es': <String>[
       'Di el nombre del alimento',
@@ -128,6 +136,8 @@ abstract final class MealVoiceRuntimeCopy {
       'El dispositivo no tiene reconocimiento para el idioma elegido.',
       'No hay servicio de reconocimiento de voz disponible.',
       'El reconocimiento de voz se detuvo inesperadamente.',
+      'El reconocimiento de voz en el dispositivo no está disponible para este idioma. Puedes escribir la comida.',
+      'No se pudo iniciar la captura de audio. Vuelve a intentarlo o escribe la comida.',
     ],
     'tr': <String>[
       'Yiyeceğin adını söyleyin',
@@ -151,6 +161,8 @@ abstract final class MealVoiceRuntimeCopy {
       'Bu cihazda seçilen dil için tanıyıcı yok.',
       'Bu cihazda konuşma tanıma hizmeti yok.',
       'Konuşma tanıma beklenmedik şekilde durdu.',
+      'Bu dilde cihazda konuşma tanıma kullanılamıyor. Öğünü yazarak girebilirsiniz.',
+      'Ses kaydı başlatılamadı. Tekrar deneyin veya öğünü yazın.',
     ],
     'de': <String>[
       'Sag den Namen des Lebensmittels',
@@ -174,6 +186,8 @@ abstract final class MealVoiceRuntimeCopy {
       'Dieses Gerät hat keine Erkennung für die gewählte App-Sprache.',
       'Auf diesem Gerät ist keine Spracherkennung verfügbar.',
       'Die Spracherkennung wurde unerwartet beendet.',
+      'Die Spracherkennung auf dem Gerät ist für diese Sprache nicht verfügbar. Du kannst die Mahlzeit eingeben.',
+      'Die Audioaufnahme konnte nicht gestartet werden. Versuche es erneut oder gib die Mahlzeit ein.',
     ],
     'it': <String>[
       'Pronuncia il nome dell’alimento',
@@ -197,6 +211,8 @@ abstract final class MealVoiceRuntimeCopy {
       'Il dispositivo non dispone del riconoscimento per la lingua scelta.',
       'Il dispositivo non dispone di un servizio di riconoscimento vocale.',
       'Il riconoscimento vocale si è interrotto inaspettatamente.',
+      'Il riconoscimento vocale sul dispositivo non è disponibile per questa lingua. Puoi digitare il pasto.',
+      'Impossibile avviare la registrazione audio. Riprova o digita il pasto.',
     ],
     'pt-BR': <String>[
       'Diga o nome do alimento',
@@ -220,6 +236,8 @@ abstract final class MealVoiceRuntimeCopy {
       'Este dispositivo não tem reconhecimento para o idioma escolhido no app.',
       'Este dispositivo não tem serviço de reconhecimento de fala disponível.',
       'O reconhecimento de fala parou inesperadamente.',
+      'O reconhecimento de fala no dispositivo não está disponível para este idioma. Você pode digitar a refeição.',
+      'Não foi possível iniciar a gravação de áudio. Tente novamente ou digite a refeição.',
     ],
     'pt-PT': <String>[
       'Diga o nome do alimento',
@@ -243,6 +261,8 @@ abstract final class MealVoiceRuntimeCopy {
       'Este dispositivo não tem reconhecimento para o idioma escolhido na aplicação.',
       'Este dispositivo não tem um serviço de reconhecimento de voz disponível.',
       'O reconhecimento de voz parou inesperadamente.',
+      'O reconhecimento de voz no dispositivo não está disponível neste idioma. Pode escrever a refeição.',
+      'Não foi possível iniciar a gravação de áudio. Tente novamente ou escreva a refeição.',
     ],
     'ur': <String>[
       'کھانے کا نام بولیں',
@@ -266,6 +286,8 @@ abstract final class MealVoiceRuntimeCopy {
       'اس آلے میں منتخب ایپ زبان کے لیے شناخت کار موجود نہیں۔',
       'اس آلے میں آواز کی شناخت کی کوئی خدمت دستیاب نہیں۔',
       'آواز کی شناخت غیر متوقع طور پر رک گئی۔',
+      'اس زبان کے لیے آلے پر گفتار کی شناخت دستیاب نہیں۔ آپ کھانے کی تفصیل لکھ سکتے ہیں۔',
+      'آواز ریکارڈ کرنا شروع نہیں ہو سکا۔ دوبارہ کوشش کریں یا کھانے کی تفصیل لکھیں۔',
     ],
     'fa': <String>[
       'نام غذا را بگویید',
@@ -289,6 +311,8 @@ abstract final class MealVoiceRuntimeCopy {
       'این دستگاه برای زبان انتخابی برنامه تشخیص‌دهنده ندارد.',
       'در این دستگاه سرویس تشخیص گفتار در دسترس نیست.',
       'تشخیص گفتار به‌طور غیرمنتظره متوقف شد.',
+      'تشخیص گفتار روی دستگاه برای این زبان در دسترس نیست. می‌توانید وعده را تایپ کنید.',
+      'ضبط صدا آغاز نشد. دوباره تلاش کنید یا وعده را تایپ کنید.',
     ],
     'hi': <String>[
       'खाने का नाम बोलें',
@@ -312,6 +336,8 @@ abstract final class MealVoiceRuntimeCopy {
       'इस डिवाइस में चुनी गई ऐप भाषा का पहचानकर्ता नहीं है।',
       'इस डिवाइस में वाक् पहचान सेवा उपलब्ध नहीं है।',
       'वाक् पहचान अनपेक्षित रूप से रुक गई।',
+      'इस भाषा के लिए डिवाइस पर वाक् पहचान उपलब्ध नहीं है। आप भोजन लिख सकते हैं।',
+      'ऑडियो रिकॉर्डिंग शुरू नहीं हो सकी। फिर कोशिश करें या भोजन लिखें।',
     ],
     'id': <String>[
       'Ucapkan nama makanan',
@@ -335,6 +361,8 @@ abstract final class MealVoiceRuntimeCopy {
       'Perangkat ini tidak memiliki pengenal untuk bahasa aplikasi yang dipilih.',
       'Perangkat ini tidak memiliki layanan pengenalan ucapan yang tersedia.',
       'Pengenalan ucapan berhenti tiba-tiba.',
+      'Pengenalan suara pada perangkat tidak tersedia untuk bahasa ini. Anda dapat mengetik makanan.',
+      'Perekaman audio tidak dapat dimulai. Coba lagi atau ketik makanan.',
     ],
     'ms': <String>[
       'Sebut nama makanan',
@@ -358,6 +386,8 @@ abstract final class MealVoiceRuntimeCopy {
       'Peranti ini tiada pengecam untuk bahasa aplikasi yang dipilih.',
       'Peranti ini tiada perkhidmatan pengecaman pertuturan yang tersedia.',
       'Pengecaman pertuturan terhenti tanpa dijangka.',
+      'Pengecaman pertuturan pada peranti tidak tersedia untuk bahasa ini. Anda boleh menaip makanan.',
+      'Rakaman audio tidak dapat dimulakan. Cuba lagi atau taip makanan.',
     ],
     'ja': <String>[
       '食べ物の名前を話してください',
@@ -381,6 +411,8 @@ abstract final class MealVoiceRuntimeCopy {
       'この端末には選択したアプリ言語の認識機能がありません。',
       'この端末で利用できる音声認識サービスがありません。',
       '音声認識が予期せず停止しました。',
+      'この言語ではデバイス上の音声認識を利用できません。食事は文字で入力できます。',
+      '録音を開始できませんでした。もう一度試すか、食事を文字で入力してください。',
     ],
     'ko': <String>[
       '음식 이름을 말하세요',
@@ -404,6 +436,8 @@ abstract final class MealVoiceRuntimeCopy {
       '이 기기에는 선택한 앱 언어용 인식기가 없습니다.',
       '이 기기에서 사용할 수 있는 음성 인식 서비스가 없습니다.',
       '음성 인식이 예기치 않게 중단되었습니다.',
+      '이 언어는 기기 내 음성 인식을 사용할 수 없습니다. 식사를 직접 입력할 수 있습니다.',
+      '음성 녹음을 시작할 수 없습니다. 다시 시도하거나 식사를 직접 입력하세요.',
     ],
     'zh-Hans': <String>[
       '说出食物名称',
@@ -427,6 +461,8 @@ abstract final class MealVoiceRuntimeCopy {
       '此设备没有所选应用语言的识别器。',
       '此设备没有可用的语音识别服务。',
       '语音识别意外停止。',
+      '此语言不支持设备端语音识别。你可以手动输入餐食。',
+      '无法开始录音。请重试或手动输入餐食。',
     ],
     'zh-Hant': <String>[
       '說出食物名稱',
@@ -450,6 +486,8 @@ abstract final class MealVoiceRuntimeCopy {
       '此裝置沒有所選應用程式語言的辨識器。',
       '此裝置沒有可用的語音辨識服務。',
       '語音辨識意外停止。',
+      '此語言不支援裝置端語音辨識。你可以手動輸入餐點。',
+      '無法開始錄音。請重試或手動輸入餐點。',
     ],
     'ru': <String>[
       'Произнесите название продукта',
@@ -473,6 +511,8 @@ abstract final class MealVoiceRuntimeCopy {
       'На устройстве нет распознавания для выбранного языка приложения.',
       'На устройстве нет доступной службы распознавания речи.',
       'Распознавание речи неожиданно остановилось.',
+      'Распознавание речи на устройстве недоступно для этого языка. Приём пищи можно ввести текстом.',
+      'Не удалось начать запись звука. Повторите попытку или введите приём пищи текстом.',
     ],
     'bn': <String>[
       'খাবারের নাম বলুন',
@@ -496,6 +536,8 @@ abstract final class MealVoiceRuntimeCopy {
       'এই ডিভাইসে নির্বাচিত অ্যাপ ভাষার শনাক্তকারী নেই।',
       'এই ডিভাইসে কোনো কথন শনাক্তকরণ পরিষেবা পাওয়া যাচ্ছে না।',
       'কথন শনাক্তকরণ অপ্রত্যাশিতভাবে থেমে গেছে।',
+      'এই ভাষার জন্য ডিভাইসে কথার স্বীকৃতি পাওয়া যাচ্ছে না। আপনি খাবারের বিবরণ টাইপ করতে পারেন।',
+      'অডিও রেকর্ডিং শুরু করা যায়নি। আবার চেষ্টা করুন বা খাবারের বিবরণ টাইপ করুন।',
     ],
     'vi': <String>[
       'Nói tên thực phẩm',
@@ -519,6 +561,8 @@ abstract final class MealVoiceRuntimeCopy {
       'Thiết bị này không có bộ nhận dạng cho ngôn ngữ ứng dụng đã chọn.',
       'Thiết bị này không có dịch vụ nhận dạng giọng nói khả dụng.',
       'Nhận dạng giọng nói dừng đột ngột.',
+      'Tính năng nhận dạng giọng nói trên thiết bị không khả dụng cho ngôn ngữ này. Bạn có thể nhập bữa ăn bằng bàn phím.',
+      'Không thể bắt đầu ghi âm. Hãy thử lại hoặc nhập bữa ăn bằng bàn phím.',
     ],
     'th': <String>[
       'พูดชื่ออาหาร',
@@ -542,6 +586,8 @@ abstract final class MealVoiceRuntimeCopy {
       'อุปกรณ์นี้ไม่มีตัวรู้จำสำหรับภาษาของแอปที่เลือก',
       'อุปกรณ์นี้ไม่มีบริการรู้จำเสียงที่พร้อมใช้งาน',
       'การรู้จำเสียงหยุดลงโดยไม่คาดคิด',
+      'การรู้จำเสียงบนอุปกรณ์ไม่พร้อมใช้งานสำหรับภาษานี้ คุณสามารถพิมพ์รายการอาหารแทนได้',
+      'เริ่มบันทึกเสียงไม่ได้ โปรดลองอีกครั้งหรือพิมพ์รายการอาหาร',
     ],
     'pl': <String>[
       'Powiedz nazwę produktu',
@@ -565,6 +611,8 @@ abstract final class MealVoiceRuntimeCopy {
       'To urządzenie nie ma modułu dla wybranego języka aplikacji.',
       'Na tym urządzeniu nie ma dostępnej usługi rozpoznawania mowy.',
       'Rozpoznawanie mowy nieoczekiwanie się zatrzymało.',
+      'Rozpoznawanie mowy na urządzeniu jest niedostępne w tym języku. Możesz wpisać posiłek ręcznie.',
+      'Nie udało się rozpocząć nagrywania. Spróbuj ponownie lub wpisz posiłek ręcznie.',
     ],
     'nl': <String>[
       'Zeg de naam van het voedingsmiddel',
@@ -588,6 +636,8 @@ abstract final class MealVoiceRuntimeCopy {
       'Dit apparaat heeft geen herkenning voor de gekozen app-taal.',
       'Dit apparaat heeft geen beschikbare spraakherkenningsdienst.',
       'Spraakherkenning is onverwacht gestopt.',
+      'Spraakherkenning op het apparaat is niet beschikbaar voor deze taal. Je kunt de maaltijd typen.',
+      'De audio-opname kon niet starten. Probeer het opnieuw of typ de maaltijd.',
     ],
     'uk': <String>[
       'Назвіть продукт',
@@ -611,6 +661,8 @@ abstract final class MealVoiceRuntimeCopy {
       'На пристрої немає розпізнавання для вибраної мови застосунку.',
       'На пристрої немає доступної служби розпізнавання мовлення.',
       'Розпізнавання мовлення несподівано зупинилося.',
+      'Розпізнавання мовлення на пристрої недоступне для цієї мови. Можна ввести їжу текстом.',
+      'Не вдалося почати запис звуку. Спробуйте ще раз або введіть їжу текстом.',
     ],
   };
 

@@ -109,6 +109,7 @@ class BilNotificationNavigation {
   static Future<void> initializeNativeRemoteTapBridge({
     TargetPlatform? platform,
     MethodChannel? channel,
+    void Function(String outboxId)? verifyCommunityTap,
   }) async {
     final targetPlatform = platform ?? defaultTargetPlatform;
     if (!supportsPlatform(targetPlatform) || _remoteTapBridgeInitialized) {
@@ -119,8 +120,7 @@ class BilNotificationNavigation {
     _remoteTapChannel = effectiveChannel;
     effectiveChannel.setMethodCallHandler((call) async {
       if (call.method != 'notificationTap') return null;
-      final arguments = call.arguments;
-      handlePayload(arguments is String ? arguments : null);
+      _handleNativeTap(call.arguments, verifyCommunityTap);
       // Native keeps its pending copy until Dart explicitly acknowledges that
       // the bridge is installed. This closes the iOS cold-start race where the
       // Flutter channel can exist before this handler is ready.
@@ -131,7 +131,7 @@ class BilNotificationNavigation {
         'takeInitialPayload',
       );
       for (final payload in _payloadsFromNative(initialPayload)) {
-        handlePayload(payload);
+        _handleNativeTap(payload, verifyCommunityTap);
       }
     } on MissingPluginException {
       // Older installed native shells have no remote-tap bridge. Local
@@ -154,6 +154,10 @@ class BilNotificationNavigation {
   static void handlePayload(String? payload) {
     final route = routeForPayload(payload);
     if (route == null) return;
+    _openRoute(route);
+  }
+
+  static void _openRoute(String route) {
     final navigate = _navigate;
     if (navigate == null ||
         _drainingPendingRoutes ||
@@ -168,14 +172,46 @@ class BilNotificationNavigation {
     navigate(route);
   }
 
-  static Iterable<String> _payloadsFromNative(Object? value) sync* {
-    if (value is String) {
+  static void _handleNativeTap(
+    Object? envelope,
+    void Function(String outboxId)? verifyCommunityTap,
+  ) {
+    final hint = switch (envelope) {
+      String hint => hint,
+      {'deepLink': String hint} => hint,
+      _ => null,
+    };
+    final rawId = envelope is Map<Object?, Object?>
+        ? envelope['outboxId']
+        : null;
+    final route = routeForPayload(hint);
+    final communityHint =
+        route != null &&
+        (route == '/community' || route.startsWith('/community/')) &&
+        !route.startsWith('/community/invite/');
+    if (!communityHint && route != null) {
+      _openRoute(route);
+      return;
+    }
+    if (rawId != null) {
+      if (rawId is String && CommunityDeepLink.isContentId(rawId)) {
+        verifyCommunityTap?.call(rawId.toLowerCase());
+      }
+    } else if (communityHint) {
+      // Old alerts still open the account's inbox, never a caller-supplied
+      // thread, post, or person on a potentially reassigned device.
+      _openRoute('/community/notifications');
+    }
+  }
+
+  static Iterable<Object?> _payloadsFromNative(Object? value) sync* {
+    if (value is String || value is Map<Object?, Object?>) {
       yield value;
       return;
     }
     if (value is List) {
       for (final item in value) {
-        if (item is String) yield item;
+        if (item is String || item is Map<Object?, Object?>) yield item;
       }
     }
   }

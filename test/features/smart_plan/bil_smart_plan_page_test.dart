@@ -12,6 +12,8 @@ import 'package:body_intelligence_log/app/localization/bil_locale_policy.dart';
 import 'package:body_intelligence_log/app/localization/runtime_copy.dart';
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/database/database_provider.dart';
+import 'package:body_intelligence_log/data/database/database_scope.dart';
+import 'package:body_intelligence_log/data/database/meal_food_evidence.dart';
 import 'package:body_intelligence_log/data/repositories/preferences_repository.dart';
 import 'package:body_intelligence_log/features/commerce/domain/commerce_plan.dart';
 import 'package:body_intelligence_log/features/commerce/domain/subscription_state.dart';
@@ -23,6 +25,9 @@ import 'package:body_intelligence_log/features/smart_plan/services/bil_smart_pla
 import 'package:body_intelligence_log/features/smart_plan/presentation/bil_smart_plan_sources.dart';
 import 'package:body_intelligence_log/features/commerce/domain/paid_plan_catalog.dart';
 import 'package:body_intelligence_log/features/wellness/presentation/recipe_library_page.dart';
+import 'package:body_intelligence_log/features/intelligence_center/domain/food_v2/coach_food_v2.dart';
+import 'package:body_intelligence_log/features/recipe_import/providers/trusted_recipe_providers.dart';
+import 'package:body_intelligence_log/features/nutrition/presentation/recipe_diary_confirmation_page.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -50,7 +55,9 @@ void main() {
   });
   final now = DateTime(2026, 10, 22, 12);
   late AppDatabase db;
+  Future<void>? databaseClosing;
   setUp(() async {
+    databaseClosing = null;
     db = AppDatabase.forTesting(
       NativeDatabase.memory(),
       localOwnerId: 'owner-123',
@@ -81,7 +88,8 @@ void main() {
       expectedRevision: 0,
     );
   });
-  tearDown(() => db.close());
+  Future<void> closeDatabase() => databaseClosing ??= db.close();
+  tearDown(closeDatabase);
   Future<void> pump(
     WidgetTester tester,
     String locale,
@@ -750,7 +758,7 @@ void main() {
 
   for (final language in ['en', 'ar']) {
     testWidgets(
-      'plan and meal books $language open real references and exact recipe without logging food',
+      'plan and meal books $language open exact sources and log only an explicitly confirmed portion',
       (tester) async {
         Future<void> routeFrames() async {
           for (var frame = 0; frame < 12; frame++) {
@@ -758,63 +766,109 @@ void main() {
           }
         }
 
-        debugPrint('Plan book journey: entering real active-plan storage');
-        final repo = (await tester.runAsync(activePlan))!;
-        debugPrint('Plan book journey: real active-plan storage ready');
-        final original = (await tester.runAsync(
-          () => repo.readFor('owner-123'),
-        ))!;
-        // The older generic fixture intentionally includes planner estimates
-        // without recipe provenance. This journey requires a real source-backed
-        // recipe, selected through the same released catalog used at creation.
-        debugPrint('Plan book journey: entering verified recipe catalog');
-        final verifiedRecipes = (await tester.runAsync(
-          () => const BilSmartPlanCatalog().sourcedRecipes(
-            dietary: const DietaryPreferences(),
-          ),
-        ))!;
-        debugPrint('Plan book journey: verified recipe catalog ready');
-        final sourceMeal = original.days.first.meals.first;
-        final recipe = verifiedRecipes.firstWhere(
-          (entry) => entry.slot == sourceMeal.slot,
-        );
-        final before = original.replaceMeal(
-          date: now,
-          slot: sourceMeal.slot,
-          recipeId: recipe.id,
-          now: now,
-        );
-        await tester.runAsync(
-          () => repo.save(before, expectedRevision: original.revision),
-        );
-        final meal = before.days.first.meals.first;
-        final detail = await tester.runAsync(
-          () => const BilSmartPlanCatalog().recipeDetail(
-            meal.recipeId,
-            const DietaryPreferences(),
-          ),
-        );
-        expect(detail, isNotNull);
-        final originalIngredients = detail!.record['ingredients'] as List;
-        final recordId = originalIngredients.first['recordId'];
-        final router = GoRouter(
-          routes: [
-            GoRoute(path: '/', builder: (_, _) => const BilSmartPlanPage()),
-            GoRoute(
-              path: '/wellness/recipes',
-              builder: (_, state) => RecipeLibraryPage(
-                initialRecipeId: state.uri.queryParameters['recipe'],
-                remoteImageDeliveryEnabled: false,
+        Future<void> waitForJourneySurface(
+          Finder target,
+          String phase, {
+          Finder? dismissed,
+        }) async {
+          bool ready() =>
+              target.evaluate().isNotEmpty &&
+              (dismissed?.evaluate().isEmpty ?? true);
+
+          final deadline = DateTime.now().add(const Duration(seconds: 15));
+          while (!ready() && DateTime.now().isBefore(deadline)) {
+            await tester.pump(const Duration(milliseconds: 20));
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 10)),
+            );
+          }
+          expect(target, findsOneWidget, reason: 'Plan book journey: $phase');
+          if (dismissed != null) {
+            expect(
+              dismissed,
+              findsNothing,
+              reason: 'Plan book journey: $phase',
+            );
+          }
+          await routeFrames();
+          debugPrint('Plan book journey: $phase ready');
+        }
+
+        Future<T?> journeyIo<T>(String phase, Future<T> Function() operation) =>
+            tester.runAsync(
+              () => operation().timeout(
+                const Duration(seconds: 30),
+                onTimeout: () =>
+                    throw StateError('Plan book journey: $phase timed out'),
               ),
+            );
+
+        ProviderContainer? journeyContainer;
+        try {
+          debugPrint('Plan book journey: entering real active-plan storage');
+          final repo = (await journeyIo('active-plan storage', activePlan))!;
+          debugPrint('Plan book journey: real active-plan storage ready');
+          final original = (await journeyIo(
+            'read active plan',
+            () => repo.readFor('owner-123'),
+          ))!;
+          // The older generic fixture intentionally includes planner estimates
+          // without recipe provenance. This journey requires a real source-backed
+          // recipe, selected through the same released catalog used at creation.
+          debugPrint('Plan book journey: entering verified recipe catalog');
+          final verifiedRecipes = (await journeyIo(
+            'verified recipe catalog',
+            () => const BilSmartPlanCatalog().sourcedRecipes(
+              dietary: const DietaryPreferences(),
             ),
-          ],
-        );
-        addTearDown(router.dispose);
-        tester.view.physicalSize = const Size(390, 844);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        await tester.pumpWidget(
-          ProviderScope(
+          ))!;
+          debugPrint('Plan book journey: verified recipe catalog ready');
+          final sourceMeal = original.days.first.meals.first;
+          final recipe = verifiedRecipes.firstWhere(
+            (entry) => entry.slot == sourceMeal.slot,
+          );
+          final before = original.replaceMeal(
+            date: now,
+            slot: sourceMeal.slot,
+            recipeId: recipe.id,
+            now: now,
+          );
+          await journeyIo(
+            'save source-backed plan fixture',
+            () => repo.save(before, expectedRevision: original.revision),
+          );
+          final meal = before.days.first.meals.first;
+          final detail = await journeyIo(
+            'read planned recipe details',
+            () => const BilSmartPlanCatalog().recipeDetail(
+              meal.recipeId,
+              const DietaryPreferences(),
+            ),
+          );
+          expect(detail, isNotNull);
+          final originalIngredients = detail!.record['ingredients'] as List;
+          final recordId = originalIngredients.first['recordId'];
+          final router = GoRouter(
+            routes: [
+              GoRoute(path: '/', builder: (_, _) => const BilSmartPlanPage()),
+              GoRoute(
+                path: '/wellness/recipes',
+                builder: (_, state) => RecipeLibraryPage(
+                  initialRecipeId: state.uri.queryParameters['recipe'],
+                  initialDiaryDate: DateTime.tryParse(
+                    state.uri.queryParameters['date'] ?? '',
+                  ),
+                  initialDiaryMealType: state.uri.queryParameters['meal'],
+                  remoteImageDeliveryEnabled: false,
+                ),
+              ),
+            ],
+          );
+          addTearDown(router.dispose);
+          tester.view.physicalSize = const Size(390, 844);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          final container = ProviderContainer(
             overrides: [
               databaseProvider.overrideWithValue(db),
               verifiedEntitlementOwnerIdProvider.overrideWithValue('owner-123'),
@@ -840,103 +894,224 @@ void main() {
                 (_) async => CommercePlan.premium,
               ),
             ],
-            child: MaterialApp.router(
-              routerConfig: router,
-              locale: Locale(language),
-              supportedLocales: AppLocalizations.supportedLocales,
-              localizationsDelegates: const [
-                AppLocalizations.delegate,
-                ...GlobalMaterialLocalizations.delegates,
-              ],
-              theme: visualEvidenceTheme(
-                BilFlagshipTheme.light(isArabic: language == 'ar'),
-                fontFamily: language == 'ar'
-                    ? 'NotoArabicEvidence'
-                    : 'RobotoEvidence',
+          );
+          journeyContainer = container;
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: MaterialApp.router(
+                routerConfig: router,
+                locale: Locale(language),
+                supportedLocales: AppLocalizations.supportedLocales,
+                localizationsDelegates: const [
+                  AppLocalizations.delegate,
+                  ...GlobalMaterialLocalizations.delegates,
+                ],
+                theme: visualEvidenceTheme(
+                  BilFlagshipTheme.light(isArabic: language == 'ar'),
+                  fontFamily: language == 'ar'
+                      ? 'NotoArabicEvidence'
+                      : 'RobotoEvidence',
+                ),
               ),
             ),
-          ),
-        );
-        await waitForSurface(
-          tester,
-          find.byKey(const ValueKey('bil-smart-plan-tabs')),
-        );
-        await tester.tap(find.byKey(const ValueKey('bil-smart-plan-sources')));
-        await tester.pumpAndSettle();
-        expect(find.byType(BilSmartPlanSourcesPanel), findsOneWidget);
-        await tester.tap(
-          find.byTooltip(
-            MaterialLocalizations.of(
-              tester.element(find.byType(BilSmartPlanSourcesPanel)),
-            ).closeButtonTooltip,
-          ),
-        );
-        await tester.pumpAndSettle();
-        final mealRow = find.byKey(
-          ValueKey('bil-smart-plan-meal-${meal.slot.name}'),
-        );
-        await tester.scrollUntilVisible(
-          mealRow,
-          250,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tester.ensureVisible(mealRow);
-        await tester.pumpAndSettle();
-        expect(mealRow.hitTestable(), findsOneWidget);
-        await tester.tap(mealRow);
-        final book = find.byKey(const ValueKey('bil-smart-plan-meal-sources'));
-        await waitForSurface(tester, book);
-        expect(
-          find.text(
-            language == 'ar'
-                ? 'وجبة مخططة فقط. لا يُسجّل الطعام كمأكول من هنا.'
-                : 'Planned meal only. Nothing here records food as eaten.',
-          ),
-          findsOneWidget,
-        );
-        await tester.tap(book);
-        final sources = find.byKey(const Key('recipe-source-disclosure'));
-        // The actual recipe page may still be loading native asset I/O when
-        // its route first mounts. Wait for the real disclosure, not global
-        // ticker settlement, which cannot advance host asset futures.
-        await tester.runAsync(() async {
-          final deadline = DateTime.now().add(const Duration(seconds: 15));
-          while (sources.evaluate().isEmpty &&
-              DateTime.now().isBefore(deadline)) {
-            await tester.pump(const Duration(milliseconds: 20));
-            await Future<void>.delayed(const Duration(milliseconds: 10));
+          );
+          await waitForJourneySurface(
+            find.byKey(const ValueKey('bil-smart-plan-tabs')),
+            'smart plan',
+          );
+          final planSources = find.byType(BilSmartPlanSourcesPanel);
+          await tester.tap(
+            find.byKey(const ValueKey('bil-smart-plan-sources')),
+          );
+          await waitForJourneySurface(planSources, 'plan sources');
+          await tester.tap(
+            find.byTooltip(
+              MaterialLocalizations.of(
+                tester.element(find.byType(BilSmartPlanSourcesPanel)),
+              ).closeButtonTooltip,
+            ),
+          );
+          await routeFrames();
+          expect(planSources, findsNothing);
+          final mealRow = find.byKey(
+            ValueKey('bil-smart-plan-meal-${meal.slot.name}'),
+          );
+          await tester.scrollUntilVisible(
+            mealRow,
+            250,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.ensureVisible(mealRow);
+          await routeFrames();
+          expect(mealRow.hitTestable(), findsOneWidget);
+          await tester.tap(mealRow);
+          final book = find.byKey(
+            const ValueKey('bil-smart-plan-meal-sources'),
+          );
+          await waitForJourneySurface(book, 'planned meal');
+          expect(
+            find.text(
+              language == 'ar'
+                  ? 'وجبة مخططة فقط. لا يُسجّل الطعام كمأكول من هنا.'
+                  : 'Planned meal only. Nothing here records food as eaten.',
+            ),
+            findsOneWidget,
+          );
+          await tester.tap(book);
+          final sources = find.byKey(const Key('recipe-source-disclosure'));
+          await waitForJourneySurface(sources, 'recipe source disclosure');
+          // The detail is above the library route in the Navigator. The
+          // pushed match owns the recipe URI while the configuration retains
+          // the base URI.
+          final pushedRecipe = router.routerDelegate.currentConfiguration.last;
+          expect(pushedRecipe, isA<ImperativeRouteMatch>());
+          final recipeLocation =
+              (pushedRecipe as ImperativeRouteMatch).matches.uri;
+          expect(recipeLocation.path, '/wellness/recipes');
+          expect(
+            recipeLocation.queryParameters,
+            containsPair('recipe', meal.recipeId),
+          );
+          await tester.ensureVisible(sources);
+          await routeFrames();
+          await tester.tap(sources);
+          await routeFrames();
+          expect(find.textContaining('$recordId ·'), findsOneWidget);
+          expect(
+            (await journeyIo(
+              'read persisted plan',
+              () => repo.readFor('owner-123'),
+            ))!.encode(),
+            before.encode(),
+          );
+          expect(
+            await journeyIo(
+              'read meals before confirm',
+              () => db.select(db.meals).get(),
+            ),
+            isEmpty,
+          );
+          expect(
+            await journeyIo(
+              'read daily logs before confirm',
+              () => db.select(db.dailyLogs).get(),
+            ),
+            isEmpty,
+          );
+          final detailPage = find.byKey(const Key('recipe-detail-page'));
+          expect(detailPage, findsOneWidget);
+          final originalDetailRoute = ModalRoute.of(tester.element(detailPage));
+          expect(originalDetailRoute, isNotNull);
+          final portion = find.byKey(
+            const Key('recipe-review-and-log-portion'),
+          );
+          await tester.scrollUntilVisible(
+            portion,
+            -180,
+            scrollable: find
+                .descendant(
+                  of: find.byKey(const ValueKey('recipe-detail-access-gate')),
+                  matching: find.byType(Scrollable),
+                )
+                .last,
+          );
+          await routeFrames();
+          final recipeScope = ProviderScope.containerOf(
+            tester.element(portion),
+          );
+          final personalRecipes = recipeScope.read(
+            trustedRecipeRepositoryProvider,
+          );
+          await tester.tap(portion);
+          final review = find.byType(RecipeDiaryConfirmationPage);
+          await waitForJourneySurface(review, 'portion review');
+          expect(find.byKey(const Key('recipe-use-grams')), findsNothing);
+          final servings = find.byKey(const Key('recipe-portion-servings'));
+          await tester.ensureVisible(servings);
+          await tester.enterText(servings, language == 'ar' ? '٠٫٥' : '0.5');
+          await tester.testTextInput.receiveAction(TextInputAction.done);
+          await routeFrames();
+          expect(
+            await journeyIo(
+              'read meal items before confirm',
+              () => db.select(db.mealItems).get(),
+            ),
+            isEmpty,
+          );
+          final confirm = find.byKey(const Key('confirm-recipe-diary-serving'));
+          await tester.scrollUntilVisible(
+            confirm,
+            160,
+            scrollable: find
+                .descendant(of: review, matching: find.byType(Scrollable))
+                .last,
+          );
+          final hitConfirm = confirm.hitTestable();
+          expect(hitConfirm, findsOneWidget);
+          expect(tester.widget<FilledButton>(hitConfirm).onPressed, isNotNull);
+          debugPrint('Plan book journey: confirming diary portion');
+          await tester.tap(hitConfirm);
+          await waitForJourneySurface(
+            detailPage,
+            'diary confirmation',
+            dismissed: review,
+          );
+          expect(
+            ModalRoute.of(tester.element(detailPage)),
+            same(originalDetailRoute),
+          );
+          final savedMeal = (await journeyIo(
+            'read saved meal',
+            () => db.select(db.meals).getSingle(),
+          ))!;
+          final savedItem = (await journeyIo(
+            'read saved recipe portion',
+            () => db.select(db.mealItems).getSingle(),
+          ))!;
+          expect(savedMeal.dayKey, before.days.first.date);
+          expect(savedMeal.type, meal.slot.name);
+          expect(savedItem.mealId, savedMeal.id);
+          expect(savedItem.quantity, .5);
+          expect(savedItem.servingUnitSnapshot, 'serving');
+          final nutrition = detail.record['nutrition'] as Map;
+          final perServing = nutrition['perServing'] as Map;
+          expect(
+            MealFoodEvidence.read(
+              savedItem,
+              ownerKey: LocalDatabaseScope.keyForOwner(db.localOwnerId),
+            ).fullValue(FoodNutrient.calories),
+            closeTo((perServing['kcal'] as num) * .5, .001),
+          );
+          expect(
+            await journeyIo('read saved recipes', personalRecipes.load),
+            isEmpty,
+          );
+          expect(
+            (await journeyIo(
+              'read persisted plan',
+              () => repo.readFor('owner-123'),
+            ))!.encode(),
+            before.encode(),
+          );
+          expect(detailPage, findsOneWidget);
+          expect(review, findsNothing);
+          Navigator.of(tester.element(detailPage)).pop();
+          await routeFrames();
+          router.pop();
+          await routeFrames();
+          expect(find.byType(BilSmartPlanPage), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        } finally {
+          try {
+            await tester.pumpWidget(const SizedBox.shrink());
+          } finally {
+            journeyContainer?.dispose();
+            // Finish deferred Drift query removal before closing native I/O.
+            await tester.pump(const Duration(milliseconds: 1));
+            await journeyIo('close fixture database', closeDatabase);
           }
-        });
-        expect(sources, findsOneWidget);
-        await routeFrames();
-        expect(
-          tester
-              .widget<RecipeLibraryPage>(find.byType(RecipeLibraryPage))
-              .initialRecipeId,
-          meal.recipeId,
-        );
-        await tester.ensureVisible(sources);
-        await routeFrames();
-        await tester.tap(sources);
-        await routeFrames();
-        expect(find.textContaining('$recordId ·'), findsOneWidget);
-        expect(
-          (await tester.runAsync(() => repo.readFor('owner-123')))!.encode(),
-          before.encode(),
-        );
-        expect(await tester.runAsync(() => db.select(db.meals).get()), isEmpty);
-        expect(
-          await tester.runAsync(() => db.select(db.dailyLogs).get()),
-          isEmpty,
-        );
-        Navigator.of(tester.element(sources)).pop();
-        await routeFrames();
-        router.pop();
-        await routeFrames();
-        expect(find.byType(BilSmartPlanPage), findsOneWidget);
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
-        await routeFrames();
+        }
       },
     );
   }
@@ -1038,18 +1213,37 @@ void main() {
         const ValueKey('bil-smart-plan-meal-replacement'),
       );
       await waitForSurface(tester, replacement);
-      final field = tester.widget<DropdownButton<String>>(
-        find.descendant(
-          of: replacement,
-          matching: find.byType(DropdownButton<String>),
+      await tester.ensureVisible(replacement);
+      final options = find.byWidgetPredicate(
+        (widget) =>
+            widget is ListTile &&
+            widget.key is ValueKey<String> &&
+            (widget.key! as ValueKey<String>).value.startsWith(
+              'bil-smart-plan-recipe-option-',
+            ),
+      );
+      final option = tester.widget<ListTile>(options.first);
+      final selected = (option.key! as ValueKey<String>).value.substring(
+        'bil-smart-plan-recipe-option-'.length,
+      );
+      final selectedRecipe = await tester.runAsync(
+        () => const BilSmartPlanCatalog().recipeDetail(
+          selected,
+          const DietaryPreferences(),
         ),
       );
-      final selected = field.items!.first.value!;
-      await tester.ensureVisible(replacement);
-      await tester.tap(replacement);
+      expect(
+        selectedRecipe!.summary.totalMinutes,
+        lessThanOrEqualTo(const MealPlanPreferences().maxMinutes),
+      );
+      final title = (option.title! as Text).data!;
+      await tester.enterText(replacement, title);
       await tester.pumpAndSettle();
-      final option = field.items!.first.child;
-      await tester.tap(find.text((option as Text).data!).last);
+      final match = find.byKey(
+        ValueKey('bil-smart-plan-recipe-option-$selected'),
+      );
+      await tester.ensureVisible(match);
+      await tester.tap(match);
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Preview replacement'));
       await tester.tap(find.text('Preview replacement'));

@@ -40,26 +40,47 @@ extension _NotificationSettingsActions on _NotificationSettingsPageState {
     }
   }
 
-  Future<void> _loadPushPreferences() async {
-    if (!mounted || _pushLoading || _pushService == null) return;
+  Future<bool> _loadPushPreferences({bool forSensitivePreview = false}) async {
+    if (!mounted || _pushLoading || _pushService == null) return false;
     _updateState(() => _pushLoading = true);
     try {
       final preferences = await _pushService!.loadPreferences();
       if (mounted) {
+        final previewVerified =
+            preferences.providerReady &&
+            preferences.sensitivePreviewAllowed != null;
         _updateState(() {
           _pushPreferences = preferences;
           _pushLoadError = false;
+          _sensitivePreviewNeedsVerification = !previewVerified;
         });
+        return forSensitivePreview
+            ? previewVerified
+            : preferences.providerReady;
       }
     } on Object {
-      if (mounted) _updateState(() => _pushLoadError = true);
+      if (mounted) {
+        _updateState(() {
+          if (forSensitivePreview) {
+            _sensitivePreviewNeedsVerification = true;
+          } else {
+            _pushLoadError = true;
+          }
+        });
+      }
     } finally {
       if (mounted) _updateState(() => _pushLoading = false);
     }
+    return false;
   }
 
   Future<void> _setPushEnabled(bool enabled) async {
-    if (_pushService == null || _pushSaving) return;
+    if (_pushService == null ||
+        _pushSaving ||
+        _pushLoading ||
+        _savingCategory != null) {
+      return;
+    }
     _updateState(() => _pushSaving = true);
     try {
       await _pushService!.setEnabled(
@@ -79,31 +100,62 @@ extension _NotificationSettingsActions on _NotificationSettingsPageState {
   }
 
   Future<void> _setSensitivePreview(bool allowed) async {
-    if (_pushService == null || _pushSaving) return;
+    if (!_communityDeliveryActive ||
+        _pushSaving ||
+        _savingCategory != null ||
+        _sensitivePreviewNeedsVerification) {
+      return;
+    }
     _updateState(() => _pushSaving = true);
+    var writeFailed = false;
     try {
       await _pushService!.setSensitivePreviewAllowed(allowed);
-      await _loadPushPreferences();
     } on Object {
-      if (mounted) _showPushError();
-    } finally {
-      if (mounted) _updateState(() => _pushSaving = false);
+      writeFailed = true;
+    }
+    final verified = await _refreshSensitivePreview();
+    if (!mounted) return;
+    _updateState(() => _pushSaving = false);
+    if (verified &&
+        (writeFailed || _pushPreferences?.sensitivePreviewAllowed != allowed)) {
+      _showPushError();
     }
   }
 
-  void _showPushError() => ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(
-        _ui(
-          'Community notifications could not be updated safely. Try again.',
-          'تعذر تحديث إشعارات المجتمع بأمان. حاول مجددًا.',
-          'Impossible de mettre à jour les notifications de la communauté.',
-          'No se pudieron actualizar las notificaciones de la comunidad.',
-          'Topluluk bildirimleri güvenle güncellenemedi.',
+  Future<bool> _refreshSensitivePreview() async {
+    final verified = await _loadPushPreferences(forSensitivePreview: true);
+    if (mounted && !verified) {
+      _showPushError(onRetry: _refreshSensitivePreview);
+    }
+    return verified;
+  }
+
+  void _showPushError({VoidCallback? onRetry}) =>
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          action: onRetry == null
+              ? null
+              : SnackBarAction(
+                  label: _ui(
+                    'Retry',
+                    'إعادة المحاولة',
+                    'Réessayer',
+                    'Reintentar',
+                    'Yeniden dene',
+                  ),
+                  onPressed: onRetry,
+                ),
+          content: Text(
+            _ui(
+              'Community notifications could not be updated safely. Try again.',
+              'تعذر تحديث إشعارات المجتمع بأمان. حاول مجددًا.',
+              'Impossible de mettre à jour les notifications de la communauté.',
+              'No se pudieron actualizar las notificaciones de la comunidad.',
+              'Topluluk bildirimleri güvenle güncellenemedi.',
+            ),
+          ),
         ),
-      ),
-    ),
-  );
+      );
 
   Future<void> _load() async {
     if (mounted) _updateState(() => _loadError = null);
@@ -168,7 +220,9 @@ extension _NotificationSettingsActions on _NotificationSettingsPageState {
     final previous = _deliveryPreferences!;
     final categorySnapshot = _pushPreferences?.deliveryCategories;
     if (category != null &&
-        (!_communityDeliveryActive || !(categorySnapshot?.verified ?? false))) {
+        (_pushSaving ||
+            !_communityDeliveryActive ||
+            !(categorySnapshot?.verified ?? false))) {
       return;
     }
     final reminders = _reminders!;

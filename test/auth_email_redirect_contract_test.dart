@@ -21,7 +21,7 @@ void main() {
     );
     expect(service, contains('client.auth.signInWithOtp'));
     expect(service, contains('emailRedirectTo: emailRedirectUri'));
-    expect(service, contains('shouldCreateUser: true'));
+    expect(service, contains('shouldCreateUser: shouldCreateUser'));
     expect(service, contains('type: OtpType.email'));
     expect(
       service,
@@ -37,7 +37,11 @@ void main() {
       'lib/features/auth/premium_login_page.dart',
     ).readAsStringSync();
 
-    expect(login, contains("context.push('/verify-email', extra: normalized)"));
+    expect(login, contains("'/verify-email'"));
+    expect(
+      login,
+      contains('BilEmailChallenge(normalized, BilEmailChallengeKind.otp)'),
+    );
     expect(verify, contains('verifyEmailOtp('));
     expect(verify, contains("context.go('/startup')"));
   });

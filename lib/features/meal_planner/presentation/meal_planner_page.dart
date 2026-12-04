@@ -7,29 +7,66 @@ import 'package:body_intelligence_log/shared/widgets/bil_crystal_arrow.dart';
 import 'package:body_intelligence_log/shared/widgets/bil_crystal_expansion_indicator.dart';
 import '../../../shared/widgets/bil_pearl_material.dart';
 import '../../../shared/widgets/bil_navigation_feedback.dart';
+import '../../../shared/widgets/calendar/bil_crystal_date_picker.dart';
 import 'dart:convert';
 import 'dart:async';
+import 'dart:math' show max, min;
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../app/environment/app_environment.dart';
+import '../../../data/database/database_scope.dart';
 import '../../../data/repositories/preferences_repository.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart' show ImageSource;
+import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../profile/providers/user_profile_provider.dart';
+import '../../intelligence_center/presentation/coach_today_recipe_copy.dart';
 import '../domain/meal_plan.dart';
 import '../services/meal_plan_engine.dart';
+import '../services/planner_grocery_export.dart';
+import '../services/planner_grocery_partner_provider.dart';
+import '../services/planner_pantry_photo_reader.dart';
+import '../services/released_meal_plan.dart';
+import '../../wellness/repositories/recipe_release_repository.dart';
+import '../../wellness/domain/recipe_content_localizer.dart';
 import '../../nutrition/domain/dietary_preferences.dart';
+import '../../nutrition/presentation/nutrition_entry_fields.dart';
+import '../../nutrition/presentation/meal_vision_ui_copy.dart';
+import '../../nutrition/services/food_presentation_localizer.dart';
 
 part 'meal_planner_copy.dart';
 part 'meal_planner_persistence.dart';
+part 'meal_planner_grocery_prep.dart';
+part 'meal_planner_grocery_partner.dart';
+part 'meal_planner_home_inventory.dart';
+part 'meal_planner_home_inventory_dialogs.dart';
+part 'meal_planner_pantry.dart';
+part 'meal_planner_pantry_dialog.dart';
+part 'meal_planner_pantry_copy.dart';
+part 'meal_planner_pantry_photo_copy.dart';
+part 'meal_planner_schedule.dart';
+part 'meal_planner_preferences.dart';
+part 'meal_planner_draft_reference.dart';
 
 class MealPlannerPage extends ConsumerStatefulWidget {
-  const MealPlannerPage({super.key});
+  const MealPlannerPage({
+    super.key,
+    this.proposalRecipeId,
+    this.proposalDayKey,
+    this.draftReference,
+  });
+
+  final String? proposalRecipeId;
+  final String? proposalDayKey;
+  final MealPlannerDraftReference? draftReference;
 
   @override
   ConsumerState<MealPlannerPage> createState() => _MealPlannerPageState();
@@ -40,23 +77,44 @@ class _MealPlannerPageState extends ConsumerState<MealPlannerPage> {
   static const _preferencesKey = 'mealPlanner.preferences.v1';
   static const _planKey = 'mealPlanner.week.v1';
   static const _groceryChecksKey = 'mealPlanner.groceryChecks.v1';
+  static const _pantryKey = 'mealPlanner.pantry.v1';
+  static const _recipeGroceriesKey = 'mealPlanner.recipeGroceries.v1';
   final _engine = const MealPlanEngine();
+  late final _release = ref.read(releasedMealPlanCatalogProvider);
+  Map<String, RecipeCatalogDetail> _releasedDetails = {};
   MealPlanPreferences _preferences = const MealPlanPreferences();
   // Snapshot used to generate the saved week. Form edits are draft-only.
   MealPlanPreferences _planPreferences = const MealPlanPreferences();
   DietaryPreferences _dietaryPreferences = const DietaryPreferences();
   WeeklyMealPlan? _plan;
+  MealPlanSchedule? _draftSchedule;
   var _loading = true;
   var _saving = false;
   var _loadInFlight = false;
   var _grocerySaveInFlight = false;
+  var _groceryPartnerInFlight = false;
   var _reviewLogNavigating = false;
   var _loadEpoch = 0;
   PreferencesRepository? _boundRepository;
   Map<String, String?>? _readSnapshot;
   String? _loadError;
   String? _saveError;
-  final _checkedGrocery = <String>{};
+  Set<String> _checkedGrocery = {};
+  Set<String> _pantryGrocery = {};
+  PlannerHomeInventory? _homeInventory;
+  Map<String, List<PlannerGroceryItem>> _recipeGroceries = {};
+
+  bool get _canEditGroceries =>
+      !_saving &&
+      !_grocerySaveInFlight &&
+      !_loadInFlight &&
+      _loadError == null &&
+      _saveError != 'planChanged' &&
+      _readSnapshot != null;
+
+  bool get _canEditPlan => _canEditGroceries;
+
+  bool get _canEditSavedWeek => _plan != null && _canEditPlan;
 
   void _updateMealPlannerState(VoidCallback update) {
     if (!mounted) return;
@@ -203,11 +261,24 @@ class _MealPlannerPageState extends ConsumerState<MealPlannerPage> {
 
   Widget _week(_PlannerCopy copy) {
     final plan = _plan;
+    final proposalId = widget.proposalRecipeId;
+    final proposedDay = _proposalDay;
     return _pinnedPlannerList(
       copy,
       title: 'hero',
-      description: 'heroBody',
+      description: _draftSchedule == null ? 'heroBody' : null,
       children: [
+        if (widget.draftReference case final reference?)
+          _MealPlannerDraftReferenceCard(reference: reference),
+        if (proposalId != null && proposalId.isNotEmpty && proposedDay != null)
+          _reviewProposedRecipe(copy, plan, proposalId, proposedDay),
+        OutlinedButton.icon(
+          key: const Key('open-planner-pantry'),
+          onPressed: _canEditGroceries ? () => _showPantry(copy) : null,
+          icon: const Icon(Icons.kitchen_outlined),
+          label: Text(copy.pantryText('pantryOpen')),
+        ),
+        const SizedBox(height: 8),
         BilPearlMaterialCard(
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -260,7 +331,19 @@ class _MealPlannerPageState extends ConsumerState<MealPlannerPage> {
               ? null
               : _generate,
           icon: const Icon(Icons.auto_awesome_outlined),
-          label: Text(_saving ? copy.text('saving') : copy.text('generate')),
+          label: Text(
+            _saving
+                ? copy.text('saving')
+                : _draftSchedule == null
+                ? copy.text('generate')
+                : copy.text('generateForDates'),
+          ),
+        ),
+        OutlinedButton.icon(
+          key: const Key('select-meal-plan-dates'),
+          onPressed: _canEditPlan ? _selectPlanSchedule : null,
+          icon: const Icon(Icons.date_range_outlined),
+          label: Text(_planScheduleLabel(context)),
         ),
         if (plan == null) ...[
           const SizedBox(height: 36),
@@ -283,27 +366,42 @@ class _MealPlannerPageState extends ConsumerState<MealPlannerPage> {
         ] else ...[
           const SizedBox(height: 20),
           ...plan.meals.map((meal) {
-            final recipe = recipeById(meal.recipeId);
+            final date = plan.dateFor(meal);
+            final dayLabel = MaterialLocalizations.of(
+              context,
+            ).formatMediumDate(date);
+            final released = _releasedDetails[meal.recipeId];
+            if (released != null) {
+              return _plannedRecipeCard(
+                copy,
+                meal,
+                date: date,
+                title: released.summary.titleFor(copy.language),
+                subtitle:
+                    '$dayLabel • ${released.summary.totalMinutes} ${copy.text('minutes')}',
+                onTap: () => _openReleasedRecipe(released, date),
+              );
+            }
+            final recipe = meal.releaseFingerprint == null
+                ? recipeById(meal.recipeId)
+                : null;
             if (recipe == null) {
               return BilPearlMaterialCard(
                 child: ListTile(
                   title: Text(copy.text('missingRecipe')),
-                  subtitle: Text(copy.day(meal.day)),
+                  subtitle: Text(dayLabel),
+                  trailing: _replaceMealButton(copy, meal),
                 ),
               );
             }
-            return BilPearlMaterialCard(
-              child: ListTile(
-                leading: CircleAvatar(child: Text('${meal.day + 1}')),
-                title: Text(PlannerRecipeDisplay.title(recipe, copy.language)),
-                subtitle: Text(
-                  '${copy.day(meal.day)} • ${recipe.minutes} ${copy.text('minutes')} • ${PlannerRecipeDisplay.slot(recipe.meal, copy.language)}',
-                ),
-                trailing: const BilNavigationFeedback(
-                  child: Icon(Icons.chevron_right),
-                ),
-                onTap: () => _showRecipe(copy, recipe),
-              ),
+            return _plannedRecipeCard(
+              copy,
+              meal,
+              date: date,
+              title: PlannerRecipeDisplay.title(recipe, copy.language),
+              subtitle:
+                  '$dayLabel • ${recipe.minutes} ${copy.text('minutes')} • ${PlannerRecipeDisplay.slot(recipe.meal, copy.language)}',
+              onTap: () => _showRecipe(copy, recipe),
             );
           }),
         ],
@@ -311,243 +409,141 @@ class _MealPlannerPageState extends ConsumerState<MealPlannerPage> {
     );
   }
 
-  Widget _grocery(_PlannerCopy copy) {
-    final plan = _plan;
-    if (plan == null) return Center(child: Text(copy.text('generateFirst')));
-    final items = _engine.groceryList(plan, _planPreferences).entries.toList()
-      ..sort((a, b) => a.key.compareTo(b.key));
-    return _pinnedPlannerList(
-      copy,
-      title: 'groceryTitle',
-      description: 'groceryBody',
-      children: [
-        OutlinedButton.icon(
-          key: const Key('share-meal-plan-grocery-list'),
-          // Do not export optimistic or stale checks before the owner-guarded
-          // grocery transaction has committed or recovery has completed.
-          onPressed:
-              _saving ||
-                  _grocerySaveInFlight ||
-                  _loadInFlight ||
-                  _loadError != null ||
-                  _readSnapshot == null
-              ? null
-              : () => _shareGrocery(copy, items),
-          icon: const Icon(Icons.ios_share_outlined),
-          label: Text(copy.text('shareGrocery')),
-        ),
-        const SizedBox(height: 8),
-        ...items.map(
-          (item) => CheckboxListTile(
-            value: _checkedGrocery.contains(item.key),
-            onChanged:
-                _saving ||
-                    _grocerySaveInFlight ||
-                    _loadInFlight ||
-                    _loadError != null
-                ? null
-                : (checked) => _toggleGrocery(item.key, checked == true),
-            controlAffinity: ListTileControlAffinity.leading,
-            title: Text(item.key),
-            subtitle: Text(_amount(item.value)),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _shareGrocery(
+  Widget _plannedRecipeCard(
     _PlannerCopy copy,
-    List<MapEntry<String, double>> items,
-  ) async {
-    final lines = <String>[
-      copy.text('groceryTitle'),
-      '',
-      ...items.map(
-        (item) =>
-            '${_checkedGrocery.contains(item.key) ? '✓' : '☐'} ${item.key}: ${_amount(item.value)}',
-      ),
-      '',
-      copy.text('shareNotice'),
-    ];
-    try {
-      await SharePlus.instance.share(ShareParams(text: lines.join('\n')));
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(copy.text('shareFailed'))));
-    }
-  }
-
-  Widget _prep(_PlannerCopy copy) {
-    final plan = _plan;
-    if (plan == null) return Center(child: Text(copy.text('generateFirst')));
-    return _pinnedPlannerList(
-      copy,
-      title: 'prepTitle',
-      description: 'prepBody',
-      children: [
-        ...plan.meals.map((meal) {
-          final recipe = recipeById(meal.recipeId);
-          final details = recipe == null
-              ? null
-              : plannerRecipeDetails[recipe.id];
-          if (recipe == null || details == null) {
-            return BilPearlMaterialCard(
-              child: ListTile(
-                title: Text(copy.text('missingRecipe')),
-                subtitle: Text(copy.day(meal.day)),
-              ),
-            );
-          }
-          return BilPearlMaterialCard(
-            child: ExpansionTile(
-              title: Text(
-                '${copy.day(meal.day)} — ${PlannerRecipeDisplay.title(recipe, copy.language)}',
-              ),
-              subtitle: Text(
-                '${copy.text('prep')}: ${details.prepMinutes} ${copy.text('minutes')} • '
-                '${copy.text('cook')}: ${recipe.minutes} ${copy.text('minutes')}',
-              ),
-              childrenPadding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
-              expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-
-              trailing: const BilCrystalExpansionIndicator(),
-              children: details.steps.indexed
-                  .map(
-                    (step) => Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text('${step.$1 + 1}. ${step.$2}'),
-                    ),
-                  )
-                  .toList(growable: false),
+    PlannedMeal meal, {
+    required DateTime date,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) => LayoutBuilder(
+    builder: (context, constraints) {
+      final moveActionsBelow =
+          constraints.maxWidth < 360 &&
+          MediaQuery.textScalerOf(context).scale(16) > 20;
+      final day = CircleAvatar(
+        child: Text(MaterialLocalizations.of(context).formatDecimal(date.day)),
+      );
+      return BilPearlMaterialCard(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              key: ValueKey('planned-recipe-${meal.day}'),
+              leading: moveActionsBelow ? null : day,
+              title: Text(title),
+              subtitle: Text(subtitle),
+              trailing: moveActionsBelow
+                  ? const BilNavigationFeedback(
+                      child: Icon(Icons.chevron_right),
+                    )
+                  : _weekActions(copy, meal),
+              onTap: onTap,
             ),
-          );
-        }),
-      ],
+            if (moveActionsBelow)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    day,
+                    const Spacer(),
+                    _replaceMealButton(copy, meal),
+                  ],
+                ),
+              ),
+            _leftoverAction(copy, meal, title),
+          ],
+        ),
+      );
+    },
+  );
+
+  Widget _weekActions(_PlannerCopy copy, PlannedMeal meal) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      _replaceMealButton(copy, meal),
+      const BilNavigationFeedback(child: Icon(Icons.chevron_right)),
+    ],
+  );
+
+  DateTime? get _proposalDay {
+    final key = widget.proposalDayKey;
+    if (key == null || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(key)) {
+      return null;
+    }
+    final date = DateTime.tryParse(key);
+    return date != null && date.toIso8601String().startsWith('${key}T')
+        ? date
+        : null;
+  }
+
+  Widget _reviewProposedRecipe(
+    _PlannerCopy copy,
+    WeeklyMealPlan? plan,
+    String proposedId,
+    DateTime date,
+  ) {
+    final offset = plan?.offsetFor(date);
+    final meal = plan?.meals.where((item) => item.day == offset).firstOrNull;
+    if (meal?.recipeId == proposedId) {
+      return Text(copy.text('proposalAlreadyPlanned'));
+    }
+    return OutlinedButton.icon(
+      key: const Key('review-proposed-plan-recipe'),
+      onPressed: _canEditPlan
+          ? () => _reviewPlanRecipe(
+              copy,
+              meal: meal,
+              proposedRecipeId: proposedId,
+              proposalDay: date,
+            )
+          : null,
+      icon: const Icon(Icons.event_available_outlined),
+      label: Text(copy.text('reviewProposedRecipe')),
     );
   }
 
-  Widget _preferencesView(_PlannerCopy copy) {
-    return _pinnedPlannerList(
-      copy,
-      title: 'preferencesTitle',
-      children: [
-        DropdownButtonFormField<MealPlanDiet>(
-          key: ValueKey<MealPlanDiet>(_preferences.diet),
-          initialValue: _preferences.diet,
-          decoration: InputDecoration(labelText: copy.text('diet')),
-          items: MealPlanDiet.values
-              .map(
-                (value) => DropdownMenuItem(
-                  value: value,
-                  child: Text(copy.diet(value)),
-                ),
-              )
-              .toList(),
-          onChanged:
-              _saving ||
-                  _grocerySaveInFlight ||
-                  _loadInFlight ||
-                  _loadError != null
-              ? null
-              : (value) => setState(
-                  () => _preferences = MealPlanPreferences(
-                    diet: value!,
-                    budget: _preferences.budget,
-                    maxMinutes: _preferences.maxMinutes,
-                    servings: _preferences.servings,
-                  ),
-                ),
+  Widget _replaceMealButton(_PlannerCopy copy, PlannedMeal meal) => IconButton(
+    key: ValueKey('replace-planned-recipe-${meal.day}'),
+    tooltip: copy.text('replaceRecipe'),
+    onPressed: _canEditSavedWeek
+        ? () => _reviewPlanRecipe(copy, meal: meal)
+        : null,
+    icon: const Icon(Icons.swap_horiz_rounded),
+  );
 
-          icon: const BilCrystalArrow(
-            extent: 36,
-            child: Icon(Icons.keyboard_arrow_down_rounded),
-          ),
-        ),
-        const SizedBox(height: 16),
-        DropdownButtonFormField<MealPlanBudget>(
-          key: ValueKey<MealPlanBudget>(_preferences.budget),
-          initialValue: _preferences.budget,
-          decoration: InputDecoration(labelText: copy.text('budget')),
-          items: MealPlanBudget.values
-              .map(
-                (value) => DropdownMenuItem(
-                  value: value,
-                  child: Text(copy.budget(value)),
-                ),
-              )
-              .toList(),
-          onChanged:
-              _saving ||
-                  _grocerySaveInFlight ||
-                  _loadInFlight ||
-                  _loadError != null
-              ? null
-              : (value) => setState(
-                  () => _preferences = MealPlanPreferences(
-                    diet: _preferences.diet,
-                    budget: value!,
-                    maxMinutes: _preferences.maxMinutes,
-                    servings: _preferences.servings,
-                  ),
-                ),
+  String _groceryAmount(PlannerGroceryItem item, _PlannerCopy copy) {
+    final unit = item.measurement;
+    final amount = _amount(item.amount);
+    return unit == null
+        ? amount
+        : '$amount ${FoodPresentationLocalizer.servingUnit(unit.name, copy.language)}';
+  }
 
-          icon: const BilCrystalArrow(
-            extent: 36,
-            child: Icon(Icons.keyboard_arrow_down_rounded),
-          ),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          '${copy.text('maxTime')}: ${_preferences.maxMinutes} ${copy.text('minutes')}',
-        ),
-        Slider(
-          value: _preferences.maxMinutes.toDouble(),
-          min: 10,
-          max: 60,
-          divisions: 10,
-          onChanged:
-              _saving ||
-                  _grocerySaveInFlight ||
-                  _loadInFlight ||
-                  _loadError != null
-              ? null
-              : (value) => setState(
-                  () => _preferences = MealPlanPreferences(
-                    diet: _preferences.diet,
-                    budget: _preferences.budget,
-                    maxMinutes: value.round(),
-                    servings: _preferences.servings,
-                  ),
-                ),
-        ),
-        Text('${copy.text('servings')}: ${_preferences.servings}'),
-        Slider(
-          value: _preferences.servings.toDouble(),
-          min: 1,
-          max: 8,
-          divisions: 7,
-          onChanged:
-              _saving ||
-                  _grocerySaveInFlight ||
-                  _loadInFlight ||
-                  _loadError != null
-              ? null
-              : (value) => setState(
-                  () => _preferences = MealPlanPreferences(
-                    diet: _preferences.diet,
-                    budget: _preferences.budget,
-                    maxMinutes: _preferences.maxMinutes,
-                    servings: value.round(),
-                  ),
-                ),
-        ),
-        const SizedBox(height: 12),
-        Text(copy.text('safety'), style: Theme.of(context).textTheme.bodySmall),
-      ],
-    );
+  Future<void> _openReleasedRecipe(
+    RecipeCatalogDetail detail,
+    DateTime date,
+  ) async {
+    final repository = _boundRepository;
+    if (_reviewLogNavigating ||
+        repository == null ||
+        !_isActiveRepository(repository)) {
+      return;
+    }
+    _reviewLogNavigating = true;
+    try {
+      await context.push(
+        Uri(
+          path: '/wellness/recipes',
+          queryParameters: {
+            'recipe': detail.summary.id,
+            'date': date.toIso8601String().split('T').first,
+          },
+        ).toString(),
+      );
+    } finally {
+      _reviewLogNavigating = false;
+    }
   }
 
   Future<void> _showRecipe(_PlannerCopy copy, PlannerRecipe recipe) async {

@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 import '../database/app_database.dart';
 import '../../engine/daily_targets.dart';
+import 'goal_history_repository.dart';
 
 class PlanRepository {
   PlanRepository(this.database);
@@ -37,36 +38,46 @@ class PlanRepository {
       fiber: fiber,
       water: water,
     );
-    final existing = await getForProfile(profileUuid);
-    await database
-        .into(database.planSettings)
-        .insertOnConflictUpdate(
-          PlanSettingsCompanion(
-            id: existing == null ? const Value.absent() : Value(existing.id),
-            uuid: existing == null
-                ? const Value.absent()
-                : Value(existing.uuid),
-            profileUuid: Value(profileUuid),
-            recommendedCalories: Value(recommended.calories),
-            recommendedProtein: Value(recommended.protein),
-            recommendedCarbs: Value(recommended.carbs),
-            recommendedFats: Value(recommended.fats),
-            recommendedFiber: Value(recommended.fiber),
-            recommendedWater: Value(recommended.water),
-            overrideCalories: Value(calories),
-            overrideProtein: Value(protein),
-            overrideCarbs: Value(carbs),
-            overrideFats: Value(fats),
-            overrideFiber: Value(fiber),
-            overrideWater: Value(water),
-            createdAt: existing == null
-                ? const Value.absent()
-                : Value(existing.createdAt),
-            updatedAt: Value(DateTime.now()),
-            revision: Value((existing?.revision ?? 0) + 1),
-            syncStatus: const Value('pending'),
-          ),
+    await database.transaction(() async {
+      final existing = await getForProfile(profileUuid);
+      await database
+          .into(database.planSettings)
+          .insertOnConflictUpdate(
+            PlanSettingsCompanion(
+              id: existing == null ? const Value.absent() : Value(existing.id),
+              uuid: existing == null
+                  ? const Value.absent()
+                  : Value(existing.uuid),
+              profileUuid: Value(profileUuid),
+              recommendedCalories: Value(recommended.calories),
+              recommendedProtein: Value(recommended.protein),
+              recommendedCarbs: Value(recommended.carbs),
+              recommendedFats: Value(recommended.fats),
+              recommendedFiber: Value(recommended.fiber),
+              recommendedWater: Value(recommended.water),
+              overrideCalories: Value(calories),
+              overrideProtein: Value(protein),
+              overrideCarbs: Value(carbs),
+              overrideFats: Value(fats),
+              overrideFiber: Value(fiber),
+              overrideWater: Value(water),
+              createdAt: existing == null
+                  ? const Value.absent()
+                  : Value(existing.createdAt),
+              updatedAt: Value(DateTime.now()),
+              revision: Value((existing?.revision ?? 0) + 1),
+              syncStatus: const Value('pending'),
+            ),
+          );
+      if (database.localOwnerId != null) {
+        final saved = await getForProfile(profileUuid);
+        await GoalHistoryRepository(database).record(
+          GoalChangeKind.plan,
+          GoalHistoryRepository.plan(existing),
+          GoalHistoryRepository.plan(saved),
         );
+      }
+    });
   }
 
   Future<void> reset({

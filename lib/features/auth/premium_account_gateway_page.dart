@@ -10,10 +10,12 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../app/environment/app_environment.dart';
+import '../../app/localization/app_localizations.dart';
 import '../../data/database/database_provider.dart';
 import '../../shared/widgets/bil_wordmark.dart';
 import '../../shared/widgets/bil_pinned_header_body.dart';
 import '../../shared/widgets/bil_page_heading.dart';
+import '../onboarding/domain/adult_eligibility.dart';
 import '../profile/providers/user_profile_provider.dart';
 import 'account_gateway_page.dart'
     show localRecoveryServiceProvider, validRecoverySnapshotProvider;
@@ -80,8 +82,11 @@ class _AccountGatewayPageState extends ConsumerState<AccountGatewayPage> {
         .read(preferencesRepositoryProvider)
         .set('accountGatewayReviewed', 'true');
     final existingProfile = ref.read(userProfileProvider).value;
+    final isEligible =
+        existingProfile != null &&
+        BilAdultEligibility.isEligibleAge(existingProfile.age);
     if (mounted) {
-      context.go(existingProfile == null ? '/onboarding' : '/dashboard');
+      context.go(isEligible ? '/dashboard' : '/onboarding');
     }
   }
 
@@ -111,13 +116,57 @@ class _AccountGatewayPageState extends ConsumerState<AccountGatewayPage> {
       ),
     );
     if (confirmed != true || !mounted) return;
+    final recovery = ref.read(localRecoveryServiceProvider);
+    final database = recovery.database;
+    bool sameGuestDatabase() =>
+        mounted &&
+        !_hasAuthenticatedSession &&
+        database.localOwnerId == null &&
+        identical(ref.read(databaseProvider), database);
+    if (!sameGuestDatabase()) return;
+
     setState(() => restoring = true);
+    var restored = false;
+    String? destination;
     try {
-      await ref.read(localRecoveryServiceProvider).restore();
-      ref.invalidate(databaseProvider);
-      if (mounted) context.go('/dashboard');
+      await recovery.restore();
+      restored = true;
+      if (!sameGuestDatabase()) return;
+
+      // The snapshot is restored using raw SQLite statements. Read the real
+      // restored profile instead of a StreamProvider's previous value.
+      final preferences = ref.read(preferencesRepositoryProvider);
+      final (profile, forceOnboarding) = await (
+        ref.read(userProfileRepositoryProvider).getProfile(),
+        preferences.get('forceOnboarding'),
+      ).wait;
+      if (!sameGuestDatabase()) return;
+
+      await preferences.set('accountGatewayReviewed', 'true');
+      if (!sameGuestDatabase()) return;
+      final eligible =
+          profile != null &&
+          profile.deletedAt == null &&
+          BilAdultEligibility.isEligibleAge(profile.age);
+      destination = eligible && forceOnboarding != 'true'
+          ? '/dashboard'
+          : '/onboarding';
+    } on Object {
+      if (!mounted || !sameGuestDatabase()) return;
+      final copy = AppLocalizations(Localizations.localeOf(context));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(copy.text('Could not restore your local setup')),
+        ),
+      );
     } finally {
-      if (mounted) setState(() => restoring = false);
+      if (mounted) {
+        if (restored && sameGuestDatabase()) ref.invalidate(databaseProvider);
+        setState(() => restoring = false);
+      }
+    }
+    if (mounted && !_hasAuthenticatedSession && destination != null) {
+      context.go(destination);
     }
   }
 
@@ -187,34 +236,35 @@ class _AccountGatewayPageState extends ConsumerState<AccountGatewayPage> {
                                 setState(() => storyIndex = value),
                           ),
                           SizedBox(height: compact ? 18 : 24),
-                          SizedBox(
-                            height: compact ? 54 : 58,
-                            child: FilledButton(
-                              key: const Key('gateway-account-action'),
-                              onPressed: restoring
-                                  ? null
-                                  : () => context.go('/login'),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: const Color(0xFF0877F9),
-                                foregroundColor: Colors.white,
-                                disabledBackgroundColor: const Color(
-                                  0xFFD0D5DD,
-                                ),
-                                disabledForegroundColor: Colors.white,
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                textStyle: TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: -.15,
-                                  fontFamily: accountActionFontFamily,
-                                ),
+                          FilledButton(
+                            key: const Key('gateway-account-action'),
+                            onPressed: restoring
+                                ? null
+                                : () => context.go('/login'),
+                            style: FilledButton.styleFrom(
+                              minimumSize: Size(0, compact ? 54 : 58),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 14,
                               ),
-                              child: Text(
-                                authEntryText(context, AuthEntryCopyKey.signIn),
+                              backgroundColor: const Color(0xFF0877F9),
+                              foregroundColor: Colors.white,
+                              disabledBackgroundColor: const Color(0xFFD0D5DD),
+                              disabledForegroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
                               ),
+                              textStyle: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -.15,
+                                fontFamily: accountActionFontFamily,
+                              ),
+                            ),
+                            child: Text(
+                              authEntryText(context, AuthEntryCopyKey.signIn),
+                              textAlign: TextAlign.center,
                             ),
                           ),
                           SizedBox(height: compact ? 3 : 5),
@@ -459,9 +509,9 @@ class _GatewayStoryPager extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: scheme.onSurface,
-                      fontSize: 21.5,
+                      fontSize: 20,
                       height: 1.16,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       letterSpacing: -.45,
                     ),
                   ),
@@ -475,7 +525,7 @@ class _GatewayStoryPager extends StatelessWidget {
                         color: scheme.onSurfaceVariant,
                         fontSize: 13.5,
                         height: 1.35,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w400,
                       ),
                     ),
                   ),

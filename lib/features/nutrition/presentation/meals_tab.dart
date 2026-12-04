@@ -12,7 +12,13 @@ final myMealHistoryProvider = StreamProvider.autoDispose<List<MealWithItems>>(
 );
 
 class _MealsTab extends ConsumerWidget {
-  const _MealsTab();
+  const _MealsTab({required this.usesSelectedDiaryDay});
+
+  final bool usesSelectedDiaryDay;
+
+  DateTime? _explicitDay(WidgetRef ref) =>
+      usesSelectedDiaryDay ? ref.read(selectedLogDateProvider) : null;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final history = ref.watch(myMealHistoryProvider);
@@ -28,13 +34,7 @@ class _MealsTab extends ConsumerWidget {
               child: _ActionCard(
                 kind: BilSemanticIconKind.meal,
                 label: _c(context, 'Create meal'),
-                onTap: () => Navigator.of(context).push<bool>(
-                  MaterialPageRoute(
-                    builder: (_) => MealBuilderPage(
-                      initialDate: ref.read(selectedLogDateProvider),
-                    ),
-                  ),
-                ),
+                onTap: () => _create(context, ref),
               ),
             ),
             const SizedBox(width: 12),
@@ -51,8 +51,8 @@ class _MealsTab extends ConsumerWidget {
         const SizedBox(height: 18),
         Text(
           t(
-            'Your recorded meals appear here, including meals recorded only once. Choose a meal, review its foods, and choose the copy date and meal type.',
-            'تظهر هنا وجباتك المسجّلة، حتى التي سُجّلت مرة واحدة. اختر الوجبة، راجع أطعمتها ثم حدّد تاريخ النسخ ونوع الوجبة.',
+            'Choose a recorded meal, review its foods, and select the dates and meal type before copying.',
+            'اختر وجبة مسجّلة، وراجع أطعمتها، ثم حدّد التواريخ ونوع الوجبة قبل النسخ.',
           ),
         ),
         const SizedBox(height: 14),
@@ -86,11 +86,11 @@ class _MealsTab extends ConsumerWidget {
                 '${MaterialLocalizations.of(context).formatMediumDate(meal.meal.date)} · '
                 '${nutritionMealType(context, meal.meal.type)} · ${meal.items.length} ${t('items', 'أطعمة')}',
               ),
-              onTap: () => _copy(context, ref, meal),
+              onTap: () => _copy(context, meal, _explicitDay(ref)),
               trailing: IconButton(
                 tooltip: _c(context, 'Copy previous meal'),
                 icon: const Icon(Icons.content_copy_outlined),
-                onPressed: () => _copy(context, ref, meal),
+                onPressed: () => _copy(context, meal, _explicitDay(ref)),
               ),
             ),
           ),
@@ -100,8 +100,21 @@ class _MealsTab extends ConsumerWidget {
     );
   }
 
+  Future<void> _create(BuildContext context, WidgetRef ref) async {
+    final date = _explicitDay(ref) ?? await captureDiaryProposalDay(context);
+    if (date == null ||
+        !context.mounted ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => MealBuilderPage(initialDate: date)),
+    );
+  }
+
   Future<void> _choose(BuildContext context, WidgetRef ref) async {
     final repository = ref.read(mealRepositoryProvider);
+    final explicitDay = _explicitDay(ref);
     final selected = await showBilModalBottomSheet<MealWithItems>(
       context: context,
       isScrollControlled: true,
@@ -145,21 +158,24 @@ class _MealsTab extends ConsumerWidget {
     if (context.mounted &&
         selected != null &&
         identical(repository, ref.read(mealRepositoryProvider))) {
-      await _copy(context, ref, selected);
+      await _copy(context, selected, explicitDay);
     }
   }
 
   Future<void> _copy(
     BuildContext context,
-    WidgetRef ref,
     MealWithItems source,
+    DateTime? explicitDay,
   ) async {
+    final date = explicitDay ?? await captureDiaryProposalDay(context);
+    if (date == null ||
+        !context.mounted ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
     await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => MealCopyPage(
-          source: source,
-          initialDate: ref.read(selectedLogDateProvider),
-        ),
+        builder: (_) => MealCopyPage(source: source, initialDate: date),
       ),
     );
   }

@@ -4,13 +4,32 @@ import 'package:flutter/foundation.dart';
 import '../../../data/database/app_database.dart';
 import '../../../data/database/database_provider.dart';
 import '../../../data/database/date_keys.dart';
+import '../../../data/repositories/apple_health_weight_projection.dart';
 import '../../../data/repositories/weight_repository.dart';
 import '../../../data/repositories/body_measurement_repository.dart';
+import '../../connected_health/providers/connected_health_provider.dart';
 import '../../profile/providers/user_profile_provider.dart';
 
 final weightRepositoryProvider = Provider<WeightRepository>((ref) {
   final database = ref.watch(databaseProvider);
-  return WeightRepository(database);
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) {
+    return WeightRepository(database);
+  }
+  final health = ownedAppleWeightBridgeFor(
+    ref.watch(connectedHealthGatewayProvider),
+    database.localOwnerId,
+  );
+  return WeightRepository(
+    database,
+    health == null
+        ? null
+        : AppleHealthWeightProjection(
+            database,
+            health,
+            () =>
+                ref.mounted && identical(database, ref.read(databaseProvider)),
+          ),
+  );
 });
 
 final latestWeightProvider = StreamProvider<WeightEntry?>((ref) {

@@ -2,6 +2,7 @@ import '../../../shared/widgets/bil_pearl_feature_welcome.dart';
 import 'package:body_intelligence_log/shared/widgets/bil_crystal_arrow.dart';
 import '../../../shared/widgets/bil_pearl_material.dart';
 import '../../../shared/widgets/bil_navigation_feedback.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,15 +10,21 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../app/environment/app_environment.dart';
+import '../../../app/localization/bil_locale_policy.dart';
+import '../../../app/localization/conditional_meal_reminder_copy.dart';
 import '../../../app/localization/runtime_copy.dart';
 import '../../../app/theme/bil_semantic_icons.dart';
 import '../../../app/theme/bil_flat_icon.dart';
 import '../domain/community_push_preferences.dart';
 import '../domain/daily_reminder.dart';
 import '../domain/notification_delivery_preferences.dart';
+import '../services/bil_notification_navigation.dart';
 import '../services/bil_notification_service.dart';
+import '../services/community_push_quiet_hours_service.dart';
 import '../services/community_push_service.dart';
 import '../services/daily_reminder_store.dart';
+import 'community_push_quiet_hours_settings.dart';
+import 'conditional_meal_reminder_settings.dart';
 import 'notification_settings_copy.dart';
 import '../../visual_2026/bil_calm_visual_scope.dart';
 
@@ -33,12 +40,14 @@ class NotificationSettingsPage extends ConsumerStatefulWidget {
     this.deliveryStore,
     this.notificationService,
     this.communityPushService,
+    this.communityPushQuietHoursService,
   });
 
   final DailyReminderStore? reminderStore;
   final NotificationDeliveryPreferencesStore? deliveryStore;
   final BilNotificationService? notificationService;
   final CommunityPushService? communityPushService;
+  final CommunityPushQuietHoursService? communityPushQuietHoursService;
 
   @override
   ConsumerState<NotificationSettingsPage> createState() =>
@@ -50,6 +59,7 @@ class _NotificationSettingsPageState
   late final DailyReminderStore _store;
   late final NotificationDeliveryPreferencesStore _deliveryStore;
   late final BilNotificationService _service;
+  late final CommunityPushQuietHoursService? _quietHoursService;
   List<DailyReminder>? _reminders;
   NotificationDeliveryPreferences? _deliveryPreferences;
   CommunityPushService? _pushService;
@@ -63,6 +73,7 @@ class _NotificationSettingsPageState
   bool _pushSaving = false;
   bool _pushLoadError = false;
   bool _pushLoading = false;
+  bool _sensitivePreviewNeedsVerification = false;
   NotificationCategory? _savingCategory;
 
   void _updateState(VoidCallback update) => setState(update);
@@ -151,14 +162,16 @@ class _NotificationSettingsPageState
     );
   }
 
-  String _ui(String en, String ar, String fr, String es, String tr) =>
-      switch (_languageCode) {
-        'ar' => ar,
-        'fr' => fr,
-        'es' => es,
-        'tr' => tr,
-        _ => RuntimeCopy.resolve(en, _languageCode) ?? en,
-      };
+  String _ui(String en, String ar, String fr, String es, String tr) {
+    final locale = Localizations.localeOf(context);
+    return switch (locale.languageCode) {
+      'ar' => ar,
+      'fr' => fr,
+      'es' => es,
+      'tr' => tr,
+      _ => RuntimeCopy.resolve(en, locale.toLanguageTag()) ?? en,
+    };
+  }
 
   @override
   void initState() {
@@ -170,6 +183,13 @@ class _NotificationSettingsPageState
         widget.notificationService ??
         BilNotificationService(FlutterLocalNotificationsPlugin());
     _load();
+    _quietHoursService =
+        widget.communityPushQuietHoursService ??
+        (widget.communityPushService == null &&
+                CommunityPushService.isAvailable &&
+                AppEnvironment.supabaseRuntimeReady
+            ? CommunityPushQuietHoursService(Supabase.instance.client)
+            : null);
     if (widget.communityPushService != null) {
       _pushService = widget.communityPushService;
       _loadPushPreferences();
@@ -351,6 +371,34 @@ class _NotificationSettingsPageState
                     ..._communityDeliveryControls(delivery),
                     const SizedBox(height: 18),
                     ..._dailyDeliveryControls(delivery),
+                    if (!kIsWeb &&
+                        BilNotificationNavigation.supportsPlatform(
+                          defaultTargetPlatform,
+                        ))
+                      BilPearlMaterialCard(
+                        child: ExpansionTile(
+                          key: const Key('open-conditional-meal-reminders'),
+                          title: Text(
+                            ConditionalMealReminderText.title.resolve(
+                              BilLocalePolicy.canonicalTag(
+                                Localizations.localeOf(context),
+                              ),
+                            ),
+                          ),
+                          subtitle: Text(
+                            ConditionalMealReminderText.onlyWhenMissing.resolve(
+                              BilLocalePolicy.canonicalTag(
+                                Localizations.localeOf(context),
+                              ),
+                            ),
+                          ),
+                          children: [
+                            ConditionalMealReminderSettings(
+                              notifications: _service,
+                            ),
+                          ],
+                        ),
+                      ),
                     ...reminders.expand(
                       (reminder) => [
                         Padding(

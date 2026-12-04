@@ -28,6 +28,7 @@ void main() {
   late FutureOr<Object?> Function(MethodCall) latest;
   late FutureOr<Object?> Function(MethodCall) availability;
   late FutureOr<Object?> Function(MethodCall) history;
+  late Map<String, bool> readGrants;
   late bool activityEnabled;
 
   Map<String, Object?> row(
@@ -93,13 +94,14 @@ void main() {
       'nextAnchor': 'completed-history',
       'hasMore': false,
     };
+    readGrants = <String, bool>{};
     Future<Object?> handle(MethodCall call) async {
       calls.add(call);
       switch (call.method) {
         case 'availability':
           return await availability(call);
         case 'permissions':
-          return <String, bool>{};
+          return readGrants;
         case 'readLatestSignals':
           final response = await latest(call);
           if (response is! List) return response;
@@ -757,6 +759,7 @@ void main() {
     'Android foreground refresh never calls the iOS latest-signal method',
     () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      readGrants = {'steps': true};
       await host.close();
       await host.initialize(
         database: sqlite3.openInMemory(),

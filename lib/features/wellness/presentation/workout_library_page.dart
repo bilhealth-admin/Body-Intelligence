@@ -29,10 +29,14 @@ bool _validCustomExerciseName(String value) =>
     value.length <= 100 &&
     !value.contains(RegExp(r'[\x00-\x1F\x7F]'));
 
+/// The active diary visit that opened a workout destination.
+typedef DiaryWorkoutEntry = ({DateTime date, bool Function() isCurrent});
+
 class WorkoutLibraryPage extends ConsumerStatefulWidget {
   const WorkoutLibraryPage({
     super.key,
     this.initialCategory,
+    this.diaryEntry,
     this.customExercisesWriter,
     this.sortOrderWriter,
   });
@@ -40,6 +44,7 @@ class WorkoutLibraryPage extends ConsumerStatefulWidget {
   /// Optional category selected by the exercise chooser. Unknown values are
   /// ignored so a malformed deep link never hides the complete library.
   final String? initialCategory;
+  final DiaryWorkoutEntry? diaryEntry;
 
   /// Testable persistence seam. Production uses SharedPreferences when null.
   final Future<bool> Function(List<Map<String, String>> value)?
@@ -52,6 +57,10 @@ class WorkoutLibraryPage extends ConsumerStatefulWidget {
 
 class _WorkoutLibraryPageState extends ConsumerState<WorkoutLibraryPage>
     with _WellnessCopy {
+  late final DiaryWorkoutEntry? _diaryEntry;
+  late final AppDatabase _diaryDatabase;
+  late final int _diaryOwnerVisit;
+  bool _resolvingWorkoutDay = false;
   String query = '';
   String? category;
   _Workout? selected;
@@ -67,6 +76,11 @@ class _WorkoutLibraryPageState extends ConsumerState<WorkoutLibraryPage>
   bool sortDescending = false;
 
   void _updateState(VoidCallback update) => setState(update);
+  bool get _workoutVisitCurrent =>
+      mounted &&
+      identical(ref.read(databaseProvider), _diaryDatabase) &&
+      ref.read(verifiedEntitlementOwnerVisitProvider) == _diaryOwnerVisit &&
+      (_diaryEntry?.isCurrent() ?? true);
   final Set<String> multiSelection = {};
 
   static const _customExercisesKey = 'wellness.custom_exercises.v1';
@@ -222,6 +236,9 @@ class _WorkoutLibraryPageState extends ConsumerState<WorkoutLibraryPage>
   @override
   void initState() {
     super.initState();
+    _diaryEntry = widget.diaryEntry;
+    _diaryDatabase = ref.read(databaseProvider);
+    _diaryOwnerVisit = ref.read(verifiedEntitlementOwnerVisitProvider);
     category = _normalizedCategory(widget.initialCategory);
     unawaited(_loadCustomExercises());
     unawaited(_loadSortOrder());

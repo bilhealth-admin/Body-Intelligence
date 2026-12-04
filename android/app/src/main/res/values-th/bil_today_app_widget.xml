@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_today_widget_day">วันนี้</string>
+    <string name="bil_today_widget_water">น้ำ</string>
+    <string name="bil_today_widget_remaining">เหลือ %1$s กิโลแคลอรี</string>
+    <string name="bil_today_widget_carbs">คาร์โบไฮเดรต %1$s กรัม</string>
+    <string name="bil_today_widget_protein">โปรตีน %1$s กรัม</string>
+    <string name="bil_today_widget_fat">ไขมัน %1$s กรัม</string>
+    <string name="bil_today_widget_water_ml">น้ำ %1$s มล.</string>
+    <string name="bil_today_widget_water_fl_oz">น้ำ %1$s ออนซ์ของเหลว</string>
+    <string name="bil_today_widget_updated">อัปเดตเมื่อ %1$s</string>
+    <string name="bil_today_widget_details">เปิด BIL เพื่อดูข้อมูลวันนี้</string>
+</resources>

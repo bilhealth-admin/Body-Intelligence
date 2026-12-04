@@ -32,13 +32,17 @@ void main() {
     'NSHealthUpdateUsageDescription',
     'NSBluetoothAlwaysUsageDescription',
     'NSCameraUsageDescription',
+    'NSFaceIDUsageDescription',
     'NSPhotoLibraryUsageDescription',
     'NSMicrophoneUsageDescription',
     'NSSpeechRecognitionUsageDescription',
+    'NSUserTrackingUsageDescription',
   };
   const permissionKeysRequiringLocaleCopy = <String>{
     'NSHealthShareUsageDescription',
     'NSBluetoothAlwaysUsageDescription',
+    'NSFaceIDUsageDescription',
+    'NSUserTrackingUsageDescription',
   };
 
   test('iOS permission copy is complete and bundled in all 25 locales', () {
@@ -108,7 +112,7 @@ void main() {
       expect(
         RegExp(r'^"NS', multiLine: true).allMatches(copy),
         hasLength(iosKeys.length),
-        reason: '$locale must have the closed eight-key permission surface',
+        reason: '$locale must match the closed iOS permission key set',
       );
       if (extendedLocales.contains(locale)) {
         expect(copy, isNot(english), reason: '$locale must not use English');

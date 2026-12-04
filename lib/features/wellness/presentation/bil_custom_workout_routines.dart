@@ -114,6 +114,13 @@ class _MyWorkoutRoutinesView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        FilledButton.icon(
+          key: const ValueKey('build-custom-routine'),
+          onPressed: onCreate,
+          icon: const Icon(Icons.add_rounded),
+          label: Text(_copy(context, 'Build routine', 'بناء روتين')),
+        ),
+        const SizedBox(height: 14),
         if (routines.isNotEmpty)
           for (final routine in routines) ...[
             _CustomRoutineCard(
@@ -149,47 +156,6 @@ class _MyWorkoutRoutinesView extends StatelessWidget {
             const SizedBox(height: 18),
           ],
         ],
-        Container(
-          margin: const EdgeInsets.only(top: 4),
-          padding: const EdgeInsets.all(22),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(24),
-          ),
-          child: Column(
-            children: [
-              Text(
-                _copy(
-                  context,
-                  'Track reps, sets, and weights',
-                  'تتبّع التكرارات والمجموعات والأوزان',
-                ),
-                textAlign: TextAlign.center,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                _copy(
-                  context,
-                  'Create a library of multi-exercise routines based on your training plan.',
-                  'أنشئ مكتبة روتينات متعددة التمارين تناسب خطتك التدريبية.',
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  key: const ValueKey('build-custom-routine'),
-                  onPressed: onCreate,
-                  child: Text(_copy(context, 'Build routine', 'بناء روتين')),
-                ),
-              ),
-            ],
-          ),
-        ),
       ],
     );
   }
@@ -210,6 +176,26 @@ class _CustomRoutineCard extends StatelessWidget {
   final VoidCallback? onDelete;
   final Future<void> Function(List<WellnessContentItem>) onComplete;
 
+  static int? _estimatedMinutes(List<WellnessContentItem> movements) {
+    if (movements.isEmpty) return null;
+    var seconds = 0;
+    for (final movement in movements) {
+      if (movement.durationMinutes case final minutes?) {
+        seconds += minutes * 60;
+        continue;
+      }
+      // Release seconds are verified against the MP4 itself. Preview length
+      // describes watching the movement, not completing it.
+      if (movement.releaseKey != null ||
+          movement.videoMedia?.mediaRole == WellnessMediaRole.preview ||
+          movement.durationSeconds == null) {
+        return null;
+      }
+      seconds += movement.durationSeconds!;
+    }
+    return (seconds / 60).ceil();
+  }
+
   @override
   Widget build(BuildContext context) {
     final byId = {for (final item in trustedItems) item.id: item};
@@ -222,12 +208,9 @@ class _CustomRoutineCard extends StatelessWidget {
         .whereType<WellnessContentItem>()
         .toList(growable: false);
     final languageCode = Localizations.localeOf(context).languageCode;
-    final minutes = items.fold<int>(
-      0,
-      (sum, item) =>
-          sum +
-          (item.durationMinutes ?? ((item.durationSeconds ?? 0) / 60).ceil()),
-    );
+    final minutes = mapping.isComplete
+        ? _estimatedMinutes(acceptedItems)
+        : null;
     return BilPearlMaterialCard(
       margin: EdgeInsets.zero,
       child: Padding(
@@ -284,7 +267,9 @@ class _CustomRoutineCard extends StatelessWidget {
                 ),
                 Expanded(
                   child: _RoutineMetric(
-                    value: minutes == 0 ? '—' : '$minutes',
+                    value: minutes == null
+                        ? '—'
+                        : _workoutMinutes(context, minutes),
                     label: _copy(context, 'Est. duration', 'المدة المقدّرة'),
                   ),
                 ),

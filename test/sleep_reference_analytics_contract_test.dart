@@ -13,7 +13,15 @@ void main() {
       expect(source, contains("? 'N/A'"));
       expect(source, contains("context.push('/connected-health')"));
       expect(source, contains('Review meals alongside sleep'));
-      expect(source, contains("context.go('/daily-log')"));
+      expect(
+        source,
+        matches(
+          RegExp(
+            r"context\.go\(\s*'/daily-log',\s*extra: DiaryRouteDay\("
+            r'\s*date: foodDay,\s*database: ref\.read\(databaseProvider\),',
+          ),
+        ),
+      );
     },
   );
 }

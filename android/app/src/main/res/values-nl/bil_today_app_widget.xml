@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_today_widget_day">Vandaag</string>
+    <string name="bil_today_widget_water">Water</string>
+    <string name="bil_today_widget_remaining">Nog %1$s kcal</string>
+    <string name="bil_today_widget_carbs">Koolhydraten %1$s g</string>
+    <string name="bil_today_widget_protein">Eiwit %1$s g</string>
+    <string name="bil_today_widget_fat">Vet %1$s g</string>
+    <string name="bil_today_widget_water_ml">Water %1$s ml</string>
+    <string name="bil_today_widget_water_fl_oz">Water %1$s fl oz</string>
+    <string name="bil_today_widget_updated">Bijgewerkt om %1$s</string>
+    <string name="bil_today_widget_details">Open BIL voor de waarden van vandaag</string>
+</resources>

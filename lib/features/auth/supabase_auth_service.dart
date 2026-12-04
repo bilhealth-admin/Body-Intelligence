@@ -296,11 +296,12 @@ class SupabaseAuthService {
     return response;
   }
 
-  Future<void> sendEmailOtp(String email) => client.auth.signInWithOtp(
-    email: email,
-    emailRedirectTo: emailRedirectUri,
-    shouldCreateUser: true,
-  );
+  Future<void> sendEmailOtp(String email, {required bool shouldCreateUser}) =>
+      client.auth.signInWithOtp(
+        email: email,
+        emailRedirectTo: emailRedirectUri,
+        shouldCreateUser: shouldCreateUser,
+      );
 
   Future<void> verifyEmailOtp({
     required String email,

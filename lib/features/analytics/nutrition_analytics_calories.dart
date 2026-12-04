@@ -187,6 +187,8 @@ class _NutrientsTab extends ConsumerWidget {
             goal: row.$3,
             unit: row.$4,
           ),
+        if (totals.labelCarbohydrates case final labels?)
+          _RecordedLabelCarbohydrates(values: labels),
         for (final extra in const [
           (FoodNutrient.iron, 'Iron', 'goal.ironMg'),
           (FoodNutrient.vitaminC, 'Vitamin C', 'goal.vitaminCMg'),
@@ -245,6 +247,66 @@ class _NutrientsTab extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _RecordedLabelCarbohydrates extends StatelessWidget {
+  const _RecordedLabelCarbohydrates({required this.values});
+
+  final RecordedLabelCarbohydrates values;
+
+  @override
+  Widget build(BuildContext context) {
+    final localization = AppLocalizations.of(context);
+    final copy = PrintedCarbohydrateReviewCopy.of(context);
+    final carbohydrates = _t(context, 'Carbohydrates');
+    final fiber = _t(context, 'Fiber');
+    if (!values.netIsClosedDayTotal &&
+        [
+          values.net,
+          values.withoutFiber,
+          values.polyols,
+        ].every((metric) => metric.value == null)) {
+      return const SizedBox.shrink();
+    }
+    String amount(double? value) {
+      if (value == null) return _t(context, 'Unknown');
+      if (value > 0 && value < .01) {
+        return '<${localization.number(.01, decimalDigits: 2)} g';
+      }
+      return '${localization.number(value, decimalDigits: value == value.roundToDouble() ? 0 : 2)} g';
+    }
+
+    Widget row(String label, EvidencedNutrientValue value) => ListTile(
+      title: Text(label),
+      subtitle: value.value != null && !value.complete
+          ? Text(_t(context, 'Known total'))
+          : null,
+      trailing: Text(amount(value.value)),
+    );
+
+    return BilPearlMaterialCard(
+      key: const Key('nutrition-recorded-label-carbohydrates'),
+      margin: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          row(localization.text('Net carbs'), values.net),
+          if (values.withoutFiber.value != null)
+            row('$carbohydrates · ${copy.excludesFiber}', values.withoutFiber),
+          if (values.polyols.value != null) row(copy.polyols, values.polyols),
+          if (values.withoutFiber.value != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              child: Text(
+                '${copy.includesFiber}  →  ${localization.isolate('$carbohydrates − $fiber')}\n'
+                '${copy.excludesFiber}  →  ${localization.isolate(carbohydrates)}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'apple_meal_photo_legal_copy.dart';
+
 const targets = <String, String>{
   'ar': 'ar',
   'fr': 'fr',
@@ -37,8 +39,10 @@ const sources = <String>[
   "Don't Allow",
   'Google Gemini AI consent',
   'When enabled, your question and selected weight/body, nutrition, activity, sleep, habit, and recent conversation context can be sent to Google Gemini, a third-party AI service operated by Google, only to answer your request. Turn this off at any time; local BIL features remain available.',
-  'Send this meal photo to Google Gemini?',
-  'If you agree, BIL sends the photo you select, your app language, and necessary technical request metadata to Google Gemini, a third-party AI service operated by Google. It is used to suggest foods and portions for your review. Nothing is logged until you confirm the results.\n\nYou can decline and continue with manual food entry. You can withdraw consent later in Privacy settings.',
+  'Allow meal photo uploads to Google Gemini?',
+  'Allow photo uploads',
+  'If you agree, BIL sends the photo you select, your app language, and necessary technical request metadata to Google Gemini, a third-party AI service operated by Google. It is used to suggest foods and portions for your review. BIL adds food to your diary only after you confirm the suggestions.\n\nYou can decline and continue with manual food entry. You can withdraw consent later in Privacy settings.',
+  appleMealPhotoLegalSource,
   'Could not save photo-analysis consent. The photo was not sent.',
   'Google Gemini meal-photo consent',
   'Only when enabled, a selected photo, app language, and technical request metadata may be sent to Google’s third-party AI service to suggest food. Turn it off to stop new uploads.',
@@ -47,6 +51,11 @@ const sources = <String>[
 // Keep the refusal object explicit: refusing data transfer leaves local features available.
 // These authored corrections must survive future machine-translation regeneration.
 const authoredArabicTranslations = <String, String>{
+  'Allow meal photo uploads to Google Gemini?':
+      'هل تسمح بإرسال صور الوجبات إلى Google Gemini؟',
+  'Allow photo uploads': 'السماح بإرسال الصور',
+  'If you agree, BIL sends the photo you select, your app language, and necessary technical request metadata to Google Gemini, a third-party AI service operated by Google. It is used to suggest foods and portions for your review. BIL adds food to your diary only after you confirm the suggestions.\n\nYou can decline and continue with manual food entry. You can withdraw consent later in Privacy settings.':
+      'عندما تطلب تحليل صورة وجبة، يرسل BIL الصورة التي تختارها ولغة التطبيق والبيانات التقنية اللازمة للطلب إلى Google Gemini، وهي خدمة ذكاء اصطناعي تديرها Google. تقترح الخدمة أطعمة وحصصًا لتراجعها. لا يضيف BIL الطعام إلى يومياتك إلا بعد تأكيد الاقتراحات.\n\nيمكنك رفض الإرسال وإدخال الطعام يدويًا. ويمكنك سحب الموافقة لاحقًا من إعدادات الخصوصية.',
   'If you agree, BIL sends your question and only the context you selected—such as weight, goals and measurements; meals, nutrition, water and preferences; activity and training; sleep and habits; plus up to 12 recent conversation turns—to Google Gemini, a third-party AI service operated by Google, to generate your requested answer. Raw microphone audio is not sent to BIL or Google Gemini. You can decline and keep using BIL’s local features, and withdraw consent later in AI Coach settings.':
       'إذا وافقت، يرسل BIL سؤالك والسياق الذي تختاره فقط، مثل الوزن والأهداف والقياسات؛ والوجبات والتغذية والماء والتفضيلات؛ والنشاط والتدريب؛ والنوم والعادات؛ إضافة إلى ما يصل إلى آخر 12 دورًا من المحادثة، إلى Google Gemini، وهي خدمة ذكاء اصطناعي تابعة لجهة خارجية تديرها Google، لإنشاء الإجابة التي تطلبها. لا يرسل BIL صوت الميكروفون الخام إلى خادمه أو إلى Google Gemini. يمكنك رفض إرسال البيانات ومواصلة استخدام ميزات BIL المحلية، وسحب هذه الموافقة لاحقًا من إعدادات AI Coach.',
   'AI Coach is optional. With consent, selected personal context is sent to Google Gemini, a third-party AI service operated by Google, only to answer your request. You may decline and keep local features.':
@@ -62,6 +71,10 @@ const protected = <String, String>{
 };
 
 Future<void> main() async {
+  if (appleMealPhotoLegalTranslations.length != targets.length ||
+      !targets.keys.every(appleMealPhotoLegalTranslations.containsKey)) {
+    throw StateError('Meal-photo legal copy must cover every target locale.');
+  }
   final translated = <String, List<String>>{};
   final entries = targets.entries.toList(growable: false);
   for (var start = 0; start < entries.length; start += 4) {
@@ -70,7 +83,8 @@ Future<void> main() async {
           .skip(start)
           .take(4)
           .map(
-            (entry) async => MapEntry(entry.key, await _translate(entry.value)),
+            (entry) async =>
+                MapEntry(entry.key, await _translate(entry.key, entry.value)),
           ),
     );
     translated.addEntries(results);
@@ -84,7 +98,7 @@ Future<void> main() async {
       '// dart run tool/localization/generate_apple_ai_privacy_copy.dart',
     )
     ..writeln(
-      '// Machine-translated except authored Arabic consent corrections; other translations are not native-reviewed.',
+      '// Includes locally adapted meal-photo legal copy. Other translations are not native-reviewed.',
     )
     ..writeln('abstract final class AppleAiPrivacyRuntimeCopy {')
     ..writeln('  static const supported = <String>{');
@@ -103,31 +117,34 @@ Future<void> main() async {
   }
   out
     ..writeln('  };')
-    ..writeln('  static String? resolve(String source, String localeTag) {')
-    ..writeln("    final normalized = localeTag.replaceAll('_', '-');")
-    ..writeln('    final exact = values[source]?[normalized];')
-    ..writeln('    if (exact != null) return exact;')
-    ..writeln("    final language = normalized.split('-').first.toLowerCase();")
-    ..writeln(
-      '    for (final entry in values[source]?.entries ?? const <MapEntry<String, String>>[]) {',
-    )
-    ..writeln(
-      "      if (entry.key.split('-').first.toLowerCase() == language) {",
-    )
-    ..writeln('        return entry.value;')
-    ..writeln('      }')
-    ..writeln('    }')
-    ..writeln('    return null;')
-    ..writeln('  }')
-    ..writeln('}');
+    ..writeln('''  static String? resolve(String source, String localeTag) {
+    final translations = values[source];
+    if (translations == null) return null;
+    final normalized = localeTag.replaceAll('_', '-').toLowerCase();
+    for (final entry in translations.entries) {
+      if (entry.key.toLowerCase() == normalized) return entry.value;
+    }
+    final language = normalized.split('-').first;
+    for (final entry in translations.entries) {
+      if (entry.key.split('-').first.toLowerCase() == language) {
+        return entry.value;
+      }
+    }
+    return null;
+  }
+}''');
   await File(
     'lib/app/localization/runtime_copy_apple_ai_privacy.dart',
   ).writeAsString(out.toString());
 }
 
-Future<List<String>> _translate(String target) async {
+Future<List<String>> _translate(String locale, String target) async {
   final chunks = <String>[];
   for (final source in sources) {
+    if (source == appleMealPhotoLegalSource) {
+      chunks.add(appleMealPhotoLegalTranslations[locale]!);
+      continue;
+    }
     final authored = target == 'ar' ? authoredArabicTranslations[source] : null;
     if (authored != null) {
       chunks.add(authored);

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_today_widget_day">امروز</string>
+    <string name="bil_today_widget_water">آب</string>
+    <string name="bil_today_widget_remaining">%1$s کیلوکالری باقی‌مانده</string>
+    <string name="bil_today_widget_carbs">کربوهیدرات %1$s گرم</string>
+    <string name="bil_today_widget_protein">پروتئین %1$s گرم</string>
+    <string name="bil_today_widget_fat">چربی %1$s گرم</string>
+    <string name="bil_today_widget_water_ml">آب %1$s میلی‌لیتر</string>
+    <string name="bil_today_widget_water_fl_oz">آب %1$s اونس مایع</string>
+    <string name="bil_today_widget_updated">آخرین به‌روزرسانی %1$s</string>
+    <string name="bil_today_widget_details">برای دیدن مقادیر امروز BIL را باز کنید</string>
+</resources>

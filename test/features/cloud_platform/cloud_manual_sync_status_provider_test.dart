@@ -4,6 +4,7 @@ import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/repositories/preferences_repository.dart';
 import 'package:body_intelligence_log/features/cloud_platform/providers/cloud_manual_sync_status_provider.dart';
 import 'package:body_intelligence_log/features/cloud_platform/services/cloud_manual_sync_service.dart';
+import 'package:body_intelligence_log/features/cloud_platform/services/cloud_restore_v2_engine.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -81,6 +82,43 @@ void main() {
     expect(
       await preferences.get(cloudLastSuccessfulSyncPreferenceKeyFor(ownerId)),
       completedAt.toIso8601String(),
+    );
+  });
+
+  test('unsupported diary days retain the last successful timestamp', () async {
+    final previous = DateTime.utc(2026, 8, 21, 10, 45);
+    var supported = true;
+    final controller = CloudManualSyncStatusController(
+      preferences: preferences,
+      runSync: () async => supported
+          ? CloudManualSyncResult(
+              disposition: CloudManualSyncDisposition.completed,
+              completedAt: previous,
+              ownerId: ownerId,
+            )
+          : const CloudManualSyncResult(
+              disposition: CloudManualSyncDisposition.partial,
+              ownerId: ownerId,
+              reason: CloudRestoreV2Report.closedDayServerUnsupported,
+            ),
+      cloudAvailable: true,
+      ownerId: ownerId,
+    );
+    addTearDown(controller.dispose);
+    await controller.runOnce();
+    supported = false;
+
+    final partial = await controller.runOnce();
+
+    expect(partial.completedAt, isNull);
+    expect(controller.state.lastSuccessfulSyncAt, previous);
+    expect(
+      controller.state.reason,
+      CloudRestoreV2Report.closedDayServerUnsupported,
+    );
+    expect(
+      await preferences.get(cloudLastSuccessfulSyncPreferenceKeyFor(ownerId)),
+      previous.toIso8601String(),
     );
   });
 

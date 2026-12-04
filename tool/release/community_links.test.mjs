@@ -25,6 +25,29 @@ test('shared member and referral URLs preserve only their safe BIL route', () =>
     { kind: 'download', appUrl: 'bil://community' });
 });
 
+test('public campaign downloads offer store links without storing or forwarding tracking tags', () => {
+  for (const language of ['en', 'ar']) {
+    const document = documentFixture();
+    const url = new URL('https://www.bilhealth.com/download');
+    url.search = new URLSearchParams({ lang: language, utm_source: 'instagram',
+      utm_medium: 'social', utm_campaign: 'مرحبا', fbclid: 'fixture-id' });
+    const model = renderCommunityLanding(document, url.href, language, {
+      appleStoreUrl: 'https://apps.apple.com/jo/app/body-intelligence-log/id6805349703',
+    });
+    assert.deepEqual(model, { kind: 'download', appUrl: 'bil://community' });
+    const rendered = flatten(document.app);
+    assert.deepEqual(rendered.filter(({ tagName }) => tagName === 'a').map(({ href }) => href), [
+      'bil://community',
+      'https://play.google.com/store/apps/details?id=com.bilhealth.bodyintelligencelog',
+      'https://apps.apple.com/jo/app/body-intelligence-log/id6805349703',
+      '/support',
+    ]);
+    assert.ok(rendered.filter(({ tagName }) => tagName === 'a')
+      .every(({ rel }) => rel === 'noopener noreferrer'));
+    assert.equal(rendered.some(({ tagName }) => ['img', 'iframe', 'script'].includes(tagName)), false);
+  }
+});
+
 test('landing rejects credentials, foreign hosts, duplicates, extra fields and malformed codes', () => {
   for (const url of [
     `https://www.bilhealth.com.evil.invalid/download?member=${member}`,
@@ -37,6 +60,12 @@ test('landing rejects credentials, foreign hosts, duplicates, extra fields and m
     'https://www.bilhealth.com/download?member=wrong',
     'https://www.bilhealth.com/invite/not-a-token',
     `https://www.bilhealth.com/invite/${invite}?redirect=https://evil.invalid`,
+    `https://www.bilhealth.com/invite/${invite}?utm_campaign=unexpected`,
+    `https://www.bilhealth.com/download?member=${member}&utm_source=unexpected`,
+    'https://www.bilhealth.com/download?utm_source=one&utm_source=two',
+    'https://www.bilhealth.com/download?utm_source=instagram&next=https://other.example',
+    'https://www.bilhealth.com/download?utm_source=instagram&lang=invalid',
+
   ]) assert.equal(communityLandingModel(url), null, url);
 });
 
@@ -69,7 +98,10 @@ test('invalid landing exposes support without any BIL or store destination', () 
 
 test('Apple installation link needs an explicit genuine store ID and approved host', () => {
   for (const [value, expected] of [
-    ['https://apps.apple.com/us/app/bil/id1234567890', true],
+    ['https://apps.apple.com/us/app/bil/id6805349703', true],
+    ['https://apps.apple.com/us/app/another/id1234567890', false],
+    ['https://apps.apple.com/not-a-store-listing/id6805349703', false],
+    ['https://apps.apple.com/app/id6805349703', true],
     ['https://apps.apple.com.evil.invalid/us/app/bil/id1234567890', false],
     ['https://apps.apple.com/us/app/bil', false],
     ['https://user@apps.apple.com/us/app/bil/id1234567890', false],

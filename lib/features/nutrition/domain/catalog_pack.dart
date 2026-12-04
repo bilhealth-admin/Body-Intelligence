@@ -99,6 +99,7 @@ class InstalledCatalogPack {
     required this.path,
     required this.sizeBytes,
     required this.installedAt,
+    this.databaseSha256,
   });
 
   final String id;
@@ -106,4 +107,7 @@ class InstalledCatalogPack {
   final String path;
   final int sizeBytes;
   final DateTime installedAt;
+
+  /// Absent only for an install made before durable digest receipts existed.
+  final String? databaseSha256;
 }

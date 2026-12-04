@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_wear_name">BIL</string>
+    <string name="bil_wear_pair">Sparuj z BIL</string>
+    <string name="bil_wear_refresh">Odśwież dzisiejsze dane</string>
+    <string name="bil_wear_retry">Spróbuj ponownie</string>
+    <string name="bil_wear_log_amount">Zapisz %1$s ml</string>
+    <string name="bil_wear_today_water">Woda dzisiaj: %1$s ml</string>
+    <string name="bil_wear_pair_prompt">Zezwól na parowanie w BIL na telefonie.</string>
+    <string name="bil_wear_refresh_prompt">Odśwież, aby zobaczyć dzisiejszą ilość wody w BIL.</string>
+    <string name="bil_wear_pending">Oczekiwanie na potwierdzenie z telefonu.</string>
+    <string name="bil_wear_stored">Zapisano wodę.</string>
+    <string name="bil_wear_rejected">Telefon odrzucił żądanie.</string>
+    <string name="bil_wear_reopen_diary">Otwórz ponownie ten dzień w BIL na telefonie.</string>
+    <string name="bil_wear_check_clock">Sprawdź datę i godzinę na zegarku.</string>
+    <string name="bil_wear_waiting_connection">Żądanie zachowano. Spróbuj ponownie w pobliżu telefonu.</string>
+    <string name="bil_wear_paired">Sparowano z BIL.</string>
+    <string name="bil_wear_phone_unreachable">BIL na telefonie jest niedostępny.</string>
+    <string name="bil_wear_multiple_phones">Dostępnych jest kilka telefonów z BIL.</string>
+    <string name="bil_wear_local_unavailable">Nie można przygotować żądania.</string>
+    <string name="bil_wear_remaining">Pozostało %1$s kcal</string>
+    <string name="bil_wear_carbs">Węglowodany %1$s g</string>
+    <string name="bil_wear_protein">Białko %1$s g</string>
+    <string name="bil_wear_fat">Tłuszcz %1$s g</string>
+    <string name="bil_wear_quick_calories">Kalorie</string>
+    <string name="bil_wear_calorie_amount">Kwota</string>
+    <string name="bil_wear_meal_type">Rodzaj posiłku</string>
+    <string name="bil_wear_breakfast">Śniadanie</string>
+    <string name="bil_wear_lunch">Obiad</string>
+    <string name="bil_wear_dinner">Kolacja</string>
+    <string name="bil_wear_snack">Przekąska</string>
+    <string name="bil_wear_confirm">Potwierdź</string>
+    <string name="bil_wear_cancel">Anuluj</string>
+    <string name="bil_wear_save">Zapisz</string>
+    <string name="bil_wear_calories_stored">Zapisano</string>
+    <string name="bil_wear_calorie_value">%1$s kcal</string>
+    <string name="bil_wear_open_diary">Otwórz dziennik</string>
+    <string name="bil_wear_familiar_foods">Wcześniej zapisane produkty</string>
+    <string name="bil_wear_food_changed">Produkt się zmienił. Odśwież dzisiejsze dane.</string>
+    <string name="bil_wear_food_portion">%1$s %2$s</string>
+</resources>

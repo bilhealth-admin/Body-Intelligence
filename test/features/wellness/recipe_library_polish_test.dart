@@ -14,6 +14,7 @@ import 'package:body_intelligence_log/features/wellness/services/recipe_image_de
 import 'package:body_intelligence_log/features/wellness/services/wellness_media_cache.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,25 +25,37 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late RecipeReleaseRepository repository;
-  late RecipeCatalogSummary shakshuka;
+  late RecipeCatalogSummary fava;
+  late RecipeCatalogSummary koshari;
   late RecipeCatalogSummary remoteRecipe;
+  late List<RecipeCatalogSummary> grainPlateVariants;
 
   setUpAll(() async {
     await loadVisualEvidenceFont();
     repository = RecipeReleaseRepository();
     final index = await repository.loadIndex();
-    shakshuka = index.singleWhere((recipe) => recipe.id == 'shakshuka');
+    fava = index.singleWhere((recipe) => recipe.id == 'ful-medames-tahini');
+    koshari = index.singleWhere((recipe) => recipe.id == 'egyptian-koshari');
     remoteRecipe = index.singleWhere(
       (recipe) => recipe.id == 'aji-gallina-ligero',
     );
+    grainPlateVariants = [
+      for (final id in [
+        'bil-ar-egypt-chicken-barley-broccoli-231',
+        'bil-ar-egypt-chicken-bulgur-spinach-111',
+      ])
+        index.singleWhere((recipe) => recipe.id == id),
+    ];
   });
 
   testWidgets('promotes a verified remote resolver file into the card', (
     tester,
   ) async {
-    final imageResolver = _ReadyImageResolver(
-      File('assets/images/professional/recipes/aji-gallina-ligero.png'),
-    );
+    final imageResolver = _ReadyImageResolver({
+      remoteRecipe.id: File(
+        'assets/images/professional/recipes/aji-gallina-ligero.png',
+      ),
+    });
     final database = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(database.close);
     _setPhoneSize(tester, const Size(390, 844));
@@ -81,61 +94,223 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('uses exact local art and verified nutrition on a real card', (
-    tester,
-  ) async {
-    final facts = (await tester.runAsync(
-      () => repository.loadCardFacts(shakshuka.id),
-    ))!;
-    final database = AppDatabase.forTesting(NativeDatabase.memory());
-    addTearDown(database.close);
-    _setPhoneSize(tester, const Size(390, 844));
-
-    await tester.pumpWidget(
-      _app(
-        database,
-        RecipeLibraryPage(
-          initialCatalog: [shakshuka],
-          initialCardFacts: {shakshuka.id: facts},
-          repository: repository,
-        ),
-      ),
+  for (final (locale, scale) in [
+    (const Locale('en'), 1.0),
+    (const Locale('ar'), 1.7),
+  ]) {
+    testWidgets(
+      'shows both real recipe photos and readable calories at ${locale.languageCode} $scale',
+      (tester) async {
+        final facts = (await tester.runAsync(
+          () async => {
+            fava.id: await repository.loadCardFacts(fava.id),
+            koshari.id: await repository.loadCardFacts(koshari.id),
+          },
+        ))!;
+        final database = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(database.close);
+        _setPhoneSize(tester, const Size(390, 844));
+        await tester.pumpWidget(
+          _app(
+            database,
+            RecipeLibraryPage(
+              initialCatalog: [fava, koshari],
+              initialCardFacts: facts,
+              repository: repository,
+              imageClient: _ReadyImageResolver({
+                for (final recipe in [koshari, fava])
+                  recipe.id: File(
+                    'assets/images/professional/recipes/${recipe.id}.png',
+                  ),
+              }),
+              remoteImageDeliveryEnabled: true,
+            ),
+            locale: locale,
+            textScaler: TextScaler.linear(scale),
+          ),
+        );
+        final visibleCards = [
+          for (final recipe in [koshari, fava])
+            find.byKey(ValueKey('recipe-premium-gate-${recipe.id}')),
+        ];
+        for (var frame = 0; frame < 60; frame++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          if (visibleCards.every((card) => card.evaluate().length == 1)) break;
+        }
+        for (final card in visibleCards) {
+          expect(card, findsOneWidget);
+        }
+        final visibleImages = [
+          for (final recipe in [koshari, fava])
+            find.byKey(ValueKey('recipe-remote-image-${recipe.id}')),
+        ];
+        for (var frame = 0; frame < 60; frame++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          if (visibleImages.every((image) => image.evaluate().length == 1)) {
+            break;
+          }
+        }
+        for (final image in visibleImages) {
+          final painted = find.descendant(
+            of: image,
+            matching: find.byWidgetPredicate(
+              (widget) => widget is RawImage && widget.image != null,
+            ),
+          );
+          for (
+            var frame = 0;
+            frame < 200 && painted.evaluate().isEmpty;
+            frame++
+          ) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 10)),
+            );
+            await tester.pump(const Duration(milliseconds: 10));
+          }
+          expect(
+            painted,
+            findsOneWidget,
+            reason: 'Decode and paint both verified image files',
+          );
+        }
+        final first = tester.getRect(visibleCards[0]);
+        final second = tester.getRect(visibleCards[1]);
+        expect(first.top, second.top);
+        expect(first.width, closeTo(173, .1));
+        expect(second.width, closeTo(173, .1));
+        expect(first.left, greaterThanOrEqualTo(16));
+        expect(second.left, greaterThanOrEqualTo(16));
+        expect(first.right, lessThanOrEqualTo(374));
+        expect(second.right, lessThanOrEqualTo(374));
+        final arabic = locale.languageCode == 'ar';
+        expect(
+          arabic ? first.left > second.right : first.right < second.left,
+          isTrue,
+        );
+        for (final (i, recipe) in [koshari, fava].indexed) {
+          final card = visibleCards[i];
+          final image = visibleImages[i];
+          expect(image, findsOneWidget);
+          final title = find.descendant(
+            of: card,
+            matching: find.text(recipe.titleFor(locale.languageCode)),
+          );
+          final titleStyle = tester.widget<Text>(title).style;
+          final titleRole = Theme.of(
+            tester.element(title),
+          ).textTheme.titleSmall;
+          expect(titleStyle?.fontFamily, titleRole?.fontFamily);
+          expect(titleStyle?.fontSize, titleRole?.fontSize);
+          expect(
+            tester.getBottomLeft(image).dy,
+            lessThan(tester.getTopLeft(title).dy),
+          );
+          final calories = find.descendant(
+            of: card,
+            matching: find.byKey(const Key('recipe-card-calories-per-serving')),
+          );
+          expect(tester.widget<Text>(calories).data, contains('·'));
+          expect(
+            tester.getTopLeft(calories).dy - tester.getBottomLeft(title).dy,
+            inInclusiveRange(0, 6),
+          );
+          expect(
+            tester.getBottomLeft(calories).dy,
+            lessThan(tester.getBottomLeft(card).dy),
+          );
+          final save = find.byKey(ValueKey('recipe-save-${recipe.id}'));
+          expect(tester.getSize(save).width, greaterThanOrEqualTo(48));
+          expect(tester.getSize(save).height, greaterThanOrEqualTo(48));
+          expect(save.hitTestable(), findsOneWidget);
+        }
+        expect(find.byKey(const Key('recipe-cuisine-heading')), findsNothing);
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byType(Scaffold),
+          matchesGoldenFile(
+            arabic
+                ? 'goldens/recipe_library_polish_phone_ar_170.png'
+                : 'goldens/recipe_library_polish_phone.png',
+          ),
+        );
+      },
     );
-    // Static asset decoding can keep global image bookkeeping active longer
-    // than the UI work itself on Windows. Wait for the card's actual ready
-    // state with a bounded number of frames.
-    for (var frame = 0; frame < 30; frame++) {
-      await tester.pump(const Duration(milliseconds: 100));
-      if (find
-          .text('${facts.kcalPerServing.round()} kcal')
-          .evaluate()
-          .isNotEmpty) {
-        break;
-      }
-    }
+  }
 
-    final exactImage = find.byKey(const ValueKey('recipe-image-shakshuka'));
-    final proteinDigits =
-        facts.proteinGramsPerServing ==
-            facts.proteinGramsPerServing.roundToDouble()
-        ? 0
-        : 1;
-
-    expect(exactImage, findsOneWidget);
-    expect(find.text('${facts.kcalPerServing.round()} kcal'), findsOneWidget);
-    expect(
-      find.text(
-        '${facts.proteinGramsPerServing.toStringAsFixed(proteinDigits)} g',
-      ),
-      findsOneWidget,
+  for (final (locale, width, scale, query, grainNames) in [
+    (
+      const Locale('en'),
+      390.0,
+      1.0,
+      'Chicken grain plate',
+      ['barley', 'bulgur'],
+    ),
+    (const Locale('ar'), 320.0, 2.0, 'دجاج طبق حبوب', ['شعير', 'برغل']),
+  ]) {
+    testWidgets(
+      'recipe variants remain distinguishable in ${locale.languageCode}',
+      (tester) async {
+        final database = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(database.close);
+        _setPhoneSize(tester, Size(width, 1000));
+        await tester.pumpWidget(
+          _app(
+            database,
+            RecipeLibraryPage(
+              initialCatalog: grainPlateVariants,
+              remoteImageDeliveryEnabled: false,
+            ),
+            locale: locale,
+            textScaler: TextScaler.linear(scale),
+            verifiedFree: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('recipe-search-field')),
+          query,
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('recipe-results-grid')), findsOneWidget);
+        for (final (index, recipe) in grainPlateVariants.indexed) {
+          final full = recipe.titleFor(locale.languageCode);
+          final [origin, dish] = full.split(' — ');
+          final dishTitle = find.text(dish);
+          final gate = find.byKey(ValueKey('recipe-premium-gate-${recipe.id}'));
+          final originText = find.descendant(
+            of: gate,
+            matching: find.text(origin),
+          );
+          await tester.ensureVisible(dishTitle);
+          expect(originText, findsOneWidget);
+          expect(dishTitle.hitTestable(), findsOneWidget);
+          expect(find.byTooltip(full), findsOneWidget);
+          final grain = grainNames[index];
+          final grainStart = dish.indexOf(grain);
+          expect(grainStart, greaterThanOrEqualTo(0));
+          final titleParagraph = tester.renderObject<RenderParagraph>(
+            dishTitle,
+          );
+          expect(
+            titleParagraph.getBoxesForSelection(
+              TextSelection(
+                baseOffset: grainStart,
+                extentOffset: grainStart + grain.length,
+              ),
+            ),
+            isNotEmpty,
+            reason:
+                'The differentiating ingredient must survive the two-line limit.',
+          );
+          expect(
+            tester.getRect(dishTitle).bottom,
+            lessThan(tester.getRect(originText).top),
+          );
+        }
+        expect(tester.takeException(), isNull);
+      },
     );
-    expect(tester.takeException(), isNull);
-    await settleVisualAssetImages(tester);
-    await expectLater(
-      find.byType(Scaffold),
-      matchesGoldenFile('goldens/recipe_library_polish_phone.png'),
-    );
-  });
+  }
 
   testWidgets(
     'locked long recipe name stays outside upgrade bounds at 320 2x',
@@ -237,8 +412,12 @@ Widget _app(
   AppDatabase database,
   Widget home, {
   TextScaler textScaler = TextScaler.noScaling,
+  Locale locale = const Locale('en'),
   bool verifiedFree = false,
 }) {
+  final fontFamily = locale.languageCode == 'ar'
+      ? 'NotoArabicEvidence'
+      : 'RobotoEvidence';
   return ProviderScope(
     overrides: [
       databaseProvider.overrideWithValue(database),
@@ -268,7 +447,7 @@ Widget _app(
         ),
     ],
     child: MaterialApp(
-      locale: const Locale('en'),
+      locale: locale,
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: const [
         AppLocalizations.delegate,
@@ -276,10 +455,13 @@ Widget _app(
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      theme: visualEvidenceTheme(BilFlagshipTheme.light(isArabic: false)),
+      theme: visualEvidenceTheme(
+        BilFlagshipTheme.light(isArabic: locale.languageCode == 'ar'),
+        fontFamily: fontFamily,
+      ),
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(textScaler: textScaler),
-        child: visualEvidenceTextSurface(child),
+        child: visualEvidenceTextSurface(child, fontFamily: fontFamily),
       ),
       home: home,
     ),
@@ -313,9 +495,9 @@ RecipeCatalogSummary _recipe(int index) {
 }
 
 class _ReadyImageResolver implements RecipeImageResolver {
-  _ReadyImageResolver(this.file);
+  _ReadyImageResolver(this.files);
 
-  final File file;
+  final Map<String, File> files;
   final List<String> canonicalIds = [];
 
   @override
@@ -324,6 +506,6 @@ class _ReadyImageResolver implements RecipeImageResolver {
     required bool online,
   }) async {
     canonicalIds.add(canonicalId);
-    return WellnessMediaCacheResult.ready(file, fromCache: true);
+    return WellnessMediaCacheResult.ready(files[canonicalId]!, fromCache: true);
   }
 }

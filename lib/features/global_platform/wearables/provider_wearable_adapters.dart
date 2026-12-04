@@ -327,14 +327,19 @@ final class NativeWearableCredentialBroker implements WearableCredentialBroker {
   const NativeWearableCredentialBroker();
 
   @override
-  Future<WearableAuthSession?> session(String providerId) async =>
-      WearableAuthSession(
-        providerId: providerId,
-        accessTokenRef: 'native-platform-session',
-        refreshTokenRef: 'native-platform-session',
-        expiresAt: DateTime.utc(9999, 12, 31),
-        revoked: false,
-      );
+  Future<WearableAuthSession?> session(String providerId) async {
+    if (providerId != WearableVendor.appleWatch.name &&
+        providerId != WearableVendor.wearOs.name) {
+      return null;
+    }
+    return WearableAuthSession(
+      providerId: providerId,
+      accessTokenRef: 'native-platform-session',
+      refreshTokenRef: 'native-platform-session',
+      expiresAt: DateTime.utc(9999, 12, 31),
+      revoked: false,
+    );
+  }
 
   @override
   Future<WearableAuthSession> refresh(WearableAuthSession session) async =>

@@ -29,13 +29,27 @@ final class CloudRestoreV2Journal {
         scope TEXT NOT NULL, record_type TEXT NOT NULL, record_id TEXT NOT NULL,
         server_revision INTEGER NOT NULL DEFAULT 0,
         baseline TEXT, pending TEXT, pending_snapshot TEXT, conflict TEXT,
-        recovery TEXT,
+        recovery TEXT, printed_label_baseline TEXT, pending_printed_label TEXT,
         PRIMARY KEY(owner_id, record_key))''');
     await database.customStatement('''
       CREATE TABLE IF NOT EXISTS bil_local_restore_cursor_v2 (
         owner_id TEXT NOT NULL, scope TEXT NOT NULL, cursor INTEGER NOT NULL,
         PRIMARY KEY(owner_id, scope))''');
     await database.transaction(() async {
+      final fields = await database
+          .customSelect('PRAGMA table_info(bil_local_restore_v2)')
+          .get();
+      final names = fields.map((field) => field.read<String>('name')).toSet();
+      if (!names.contains('printed_label_baseline')) {
+        await database.customStatement(
+          'ALTER TABLE bil_local_restore_v2 ADD COLUMN printed_label_baseline TEXT',
+        );
+      }
+      if (!names.contains('pending_printed_label')) {
+        await database.customStatement(
+          'ALTER TABLE bil_local_restore_v2 ADD COLUMN pending_printed_label TEXT',
+        );
+      }
       final markerKey = 'cloud.restore.dataset.v2.$ownerId';
       final marker = await (database.select(
         database.preferences,
@@ -124,12 +138,15 @@ final class CloudRestoreV2Journal {
     '''
     INSERT INTO bil_local_restore_v2
     (owner_id,record_key,scope,record_type,record_id,server_revision,
-     baseline,pending,pending_snapshot,conflict,recovery)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?)
+     baseline,pending,pending_snapshot,conflict,recovery,
+     printed_label_baseline,pending_printed_label)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(owner_id,record_key) DO UPDATE SET
       server_revision=excluded.server_revision,baseline=excluded.baseline,
       pending=excluded.pending,pending_snapshot=excluded.pending_snapshot,
-      conflict=excluded.conflict,recovery=excluded.recovery''',
+      conflict=excluded.conflict,recovery=excluded.recovery,
+      printed_label_baseline=excluded.printed_label_baseline,
+      pending_printed_label=excluded.pending_printed_label''',
     [
       ownerId,
       row.key,
@@ -142,6 +159,8 @@ final class CloudRestoreV2Journal {
       _encode(row.pendingSnapshot),
       _encode(row.conflict),
       _encode(row.recovery),
+      row.printedLabelBaseline,
+      _encode(row.pendingPrintedLabel),
     ],
   );
 
@@ -178,10 +197,18 @@ final class RestoreJournalEntry {
   String get key => '$scope:$type:$id';
   int revision = 0;
   String? baseline;
+  String? printedLabelBaseline;
   Map<String, Object?>? pending;
   Map<String, Object?>? pendingSnapshot;
+  Map<String, Object?>? pendingPrintedLabel;
   Map<String, Object?>? conflict;
   Map<String, Object?>? recovery;
+
+  void clearPending() {
+    pending = null;
+    pendingSnapshot = null;
+    pendingPrintedLabel = null;
+  }
 
   factory RestoreJournalEntry.fromMap(Map<String, Object?> row) {
     Map<String, Object?>? decode(String field) => row[field] == null
@@ -194,8 +221,10 @@ final class RestoreJournalEntry {
       )
       ..revision = row['server_revision']! as int
       ..baseline = row['baseline'] as String?
+      ..printedLabelBaseline = row['printed_label_baseline'] as String?
       ..pending = decode('pending')
       ..pendingSnapshot = decode('pending_snapshot')
+      ..pendingPrintedLabel = decode('pending_printed_label')
       ..conflict = decode('conflict')
       ..recovery = decode('recovery');
   }

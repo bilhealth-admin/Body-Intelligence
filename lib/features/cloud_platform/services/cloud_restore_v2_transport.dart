@@ -10,3 +10,15 @@ abstract interface class CloudRestoreV2Transport {
     required int limit,
   });
 }
+
+/// An optional capability on the same owner-fenced nutrition transport.
+abstract interface class CloudNutritionSidecarTransport {
+  Future<Set<String>> nutritionSidecarKinds();
+
+  Future<Map<String, Object?>> exchangeNutritionSidecars({
+    required String deviceId,
+    required int cursor,
+    required List<Map<String, Object?>> operations,
+    required int limit,
+  });
+}

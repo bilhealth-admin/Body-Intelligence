@@ -203,10 +203,12 @@ class DashboardIntelligenceInput {
     required this.allContexts,
     required this.memories,
     required this.skippedWeightToday,
+    this.diaryDate,
     this.planOverrides,
   });
 
   final DateTime now;
+  final DateTime? diaryDate;
   final DashboardProfileInput profile;
   final List<DashboardWeightInput> weights;
   final List<DashboardMealInput> todayMeals;
@@ -338,7 +340,8 @@ class DashboardIntelligenceComposer {
         .map((row) => row.dayKey ?? dayKeyFor(row.at))
         .toSet();
     final observedDays = {...mealDays, ...waterDays, ...weightDays};
-    final loggingStreak = consecutiveLoggingDays(observedDays, input.now);
+    final diaryDate = input.diaryDate ?? input.now;
+    final loggingStreak = consecutiveLoggingDays(observedDays, diaryDate);
     final comparableWeightDays = input.weights
         .where((row) => row.measurementContext != 'differentConditions')
         .length;
@@ -452,6 +455,9 @@ class DashboardIntelligenceComposer {
         ? chronologicalWeights.sublist(chronologicalWeights.length - 30)
         : chronologicalWeights;
     final weekCutoff = dayKeyFor(input.now.subtract(const Duration(days: 6)));
+    final diaryWeekCutoff = dayKeyFor(
+      DateTime(diaryDate.year, diaryDate.month, diaryDate.day - 6),
+    );
     final weeklyReview = WeeklyReviewEngine.evaluate(
       weightDays: chronologicalWeights
           .where((row) => dayKeyFor(row.at).compareTo(weekCutoff) >= 0)
@@ -459,12 +465,12 @@ class DashboardIntelligenceComposer {
           .toSet()
           .length,
       nutritionDays: allMeals
-          .where((row) => row.dayKey.compareTo(weekCutoff) >= 0)
+          .where((row) => row.dayKey.compareTo(diaryWeekCutoff) >= 0)
           .map((row) => row.dayKey)
           .toSet()
           .length,
       waterDays: input.allWater
-          .where((row) => row.dayKey.compareTo(weekCutoff) >= 0)
+          .where((row) => row.dayKey.compareTo(diaryWeekCutoff) >= 0)
           .map((row) => row.dayKey)
           .toSet()
           .length,
@@ -477,7 +483,10 @@ class DashboardIntelligenceComposer {
     );
     final itemsByDay = <DateTime, List<DashboardMealItemInput>>{};
     for (final meal in allMeals) {
-      final day = DateTime(meal.at.year, meal.at.month, meal.at.day);
+      final persisted = DateTime.tryParse(meal.dayKey);
+      final day = persisted != null && dayKeyFor(persisted) == meal.dayKey
+          ? persisted
+          : DateTime(meal.at.year, meal.at.month, meal.at.day);
       (itemsByDay[day] ??= []).addAll(meal.items);
     }
     final calorieByDay = <DateTime, double?>{

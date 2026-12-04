@@ -1,6 +1,31 @@
 part of 'community_profile_auth_session_test.dart';
 
+const _postFollowDuplicate = '77777777-7777-4777-8777-777777777777';
+
 typedef _ProfileSelection = ({_ProfileRepository repository, String target});
+
+Finder _postAuthorHeader(String id) => find.byKey(
+  ValueKey('community-post-author-header-$id'),
+  skipOffstage: false,
+);
+
+Finder _postFollowButton(String id) => find.descendant(
+  of: _postAuthorHeader(id),
+  matching: find.byKey(
+    ValueKey('community-post-follow-$id'),
+    skipOffstage: false,
+  ),
+);
+
+Finder _profileCardScroll() => find
+    .descendant(
+      of: find.byType(CustomScrollView),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is Scrollable && widget.axisDirection == AxisDirection.down,
+      ),
+    )
+    .first;
 
 Future<ValueNotifier<_ProfileSelection>> _mountCardProfile(
   WidgetTester tester,
@@ -94,22 +119,22 @@ void _cardOwnerTests(
         },
       );
     }
-    for (final action in ['friend', 'poll']) {
+    for (final action in ['follow', 'poll']) {
       _profileTest(
         'nested $action has no old transport after $replacement replacement',
         (tester) async {
           final auth = authFixture();
           final repository = repositoryFixture();
           repository.includePoll = action == 'poll';
-          repository.useSdkFriend = action == 'friend';
+          repository.useSdkFollow = action == 'follow';
           final selection = await _mountCardProfile(
             tester,
             repository,
             target: _member,
           );
           final pending = Completer<void>();
-          if (action == 'friend') {
-            repository.pendingFriend = pending;
+          if (action == 'follow') {
+            repository.pendingFollow = pending;
           } else {
             repository.pendingVote = pending;
           }
@@ -117,15 +142,15 @@ void _cardOwnerTests(
             tester,
             find.byKey(
               Key(
-                action == 'friend'
-                    ? 'community-post-add-friend-$_postId'
+                action == 'follow'
+                    ? 'community-post-follow-$_postId'
                     : 'community-poll-option-$_option',
               ),
               skipOffstage: false,
             ),
           );
           expect(
-            repository.count(action == 'friend' ? 'friend' : 'vote-start'),
+            repository.count(action == 'follow' ? 'follow' : 'vote-start'),
             1,
           );
           selection.value = (
@@ -135,14 +160,104 @@ void _cardOwnerTests(
             target: replacement == 'target' ? _ownerA : _member,
           );
           await tester.pump();
+          final profileReadsAfterReplacement = repository.count('profile');
           pending.complete();
           await tester.pumpAndSettle();
+          if (action == 'follow') {
+            expect(repository.count('profile'), profileReadsAfterReplacement);
+          }
           expect(auth.dataRequests, isEmpty);
           expect(tester.takeException(), isNull);
         },
       );
     }
   }
+
+  _profileTest(
+    'post follow shares authoritative readback across author cards',
+    (tester) async {
+      final auth = authFixture();
+      final repository = repositoryFixture()
+        ..includeRepeatedAuthor = true
+        ..trackPostFollowReadback = true;
+      await _mountCardProfile(tester, repository, target: _member);
+      await tester.scrollUntilVisible(
+        _postAuthorHeader(_postFollowDuplicate),
+        180,
+        scrollable: _profileCardScroll(),
+      );
+      final first = _postFollowButton(_postId);
+      final second = _postFollowButton(_postFollowDuplicate);
+      expect(_postAuthorHeader(_postId), findsOneWidget);
+      expect(_postAuthorHeader(_postFollowDuplicate), findsOneWidget);
+      expect(first, findsOneWidget);
+      expect(second, findsOneWidget);
+      expect(repository.count('profile'), 1);
+      final pending = Completer<void>();
+      repository.pendingFollow = pending;
+      await _tap(tester, first);
+      expect(repository.count('follow'), 1);
+      expect(tester.widget<TextButton>(first).onPressed, isNull);
+      expect(tester.widget<TextButton>(second).onPressed, isNull);
+      pending.complete();
+      await tester.pumpAndSettle();
+      expect(repository.count('profile'), 2);
+      expect(
+        find.descendant(of: first, matching: find.text('Following')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: second, matching: find.text('Following')),
+        findsOneWidget,
+      );
+      await _tap(tester, second);
+      await tester.pumpAndSettle();
+      expect(repository.count('unfollow'), 1);
+      expect(repository.count('profile'), 3);
+      expect(
+        find.descendant(of: first, matching: find.text('Follow')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: second, matching: find.text('Follow')),
+        findsOneWidget,
+      );
+      expect(repository.requests, 0);
+      expect(auth.dataRequests, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  _profileTest('post follow stays hidden when the author disables follows', (
+    tester,
+  ) async {
+    final repository = repositoryFixture()..allowFollows = false;
+    await _mountCardProfile(tester, repository, target: _member);
+    final header = _postAuthorHeader(_postId);
+    final author = find.descendant(
+      of: header,
+      matching: find.byKey(
+        const ValueKey('community-post-author-name-$_postId'),
+      ),
+    );
+    await tester.scrollUntilVisible(
+      author,
+      180,
+      scrollable: _profileCardScroll(),
+    );
+    await tester.pumpAndSettle();
+    expect(header, findsOneWidget);
+    expect(author.hitTestable(), findsOneWidget);
+    expect(
+      find.descendant(of: author, matching: find.text('Post author')),
+      findsOneWidget,
+    );
+    final body = find.byKey(const ValueKey('community-post-body-$_postId'));
+    expect(body, findsOneWidget);
+    expect(tester.widget<Text>(body).data, 'Public post');
+    expect(_postFollowButton(_postId), findsNothing);
+    expect(repository.follows, 0);
+  });
 
   _profileTest('valid profile reaction and save use actual SDK readback', (
     tester,

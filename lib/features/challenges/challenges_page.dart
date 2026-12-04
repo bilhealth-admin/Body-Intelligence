@@ -97,7 +97,7 @@ final challengeProgressProvider =
                   .whereType<double>()
                   .fold(0, (sum, value) => sum + value),
               waterMl: water
-                  .where((entry) => key(entry.occurredAt) == key(day))
+                  .where((entry) => entry.dayKey == key(day))
                   .fold(0, (sum, entry) => sum + entry.amountMl),
             ),
           );

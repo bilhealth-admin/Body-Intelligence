@@ -1,4 +1,4 @@
-/// Reviewed, benefit-led consent copy for BIL's selective encrypted backup.
+/// Reviewed copy for BIL's selective encrypted backup and its sync status.
 ///
 /// Progress covers only profile, weight, and water. Nutrition and goals have
 /// separate backup choices. Every shipped locale is explicit so this
@@ -22,6 +22,8 @@ abstract final class CloudSyncConsentCopy {
   static const primaryAction = 'Back up & sync my progress';
   static const localAction = 'Keep my progress on this device';
   static const manageCategoriesAction = 'Manage backup categories';
+  static const localDiaryDayChanges =
+      'Day closures and reopenings stay on this device.';
 
   static const sources = <String>[
     settingsTitle,
@@ -36,6 +38,7 @@ abstract final class CloudSyncConsentCopy {
     primaryAction,
     localAction,
     manageCategoriesAction,
+    localDiaryDayChanges,
   ];
 
   static const supported = <String>{
@@ -80,6 +83,7 @@ abstract final class CloudSyncConsentCopy {
       'نسخ تقدمي احتياطيًا ومزامنته',
       'الاحتفاظ بتقدمي على هذا الجهاز',
       'إدارة فئات النسخ الاحتياطي',
+      'تبقى تغييرات إغلاق أيام اليومية وإعادة فتحها على هذا الجهاز.',
     ],
     'en': sources,
     'fr': <String>[
@@ -95,6 +99,7 @@ abstract final class CloudSyncConsentCopy {
       'Sauvegarder et synchroniser ma progression',
       'Garder ma progression sur cet appareil',
       'Gérer les catégories de sauvegarde',
+      'La fermeture et la réouverture des jours du journal restent sur cet appareil.',
     ],
     'es': <String>[
       'Copia de seguridad del progreso',
@@ -109,6 +114,7 @@ abstract final class CloudSyncConsentCopy {
       'Hacer copia y sincronizar mi progreso',
       'Mantener mi progreso en este dispositivo',
       'Gestionar categorías de copia de seguridad',
+      'El cierre y la reapertura de días del diario se guardan en este dispositivo.',
     ],
     'tr': <String>[
       'İlerleme yedeklemesi',
@@ -123,6 +129,7 @@ abstract final class CloudSyncConsentCopy {
       'İlerlememi yedekle ve eşitle',
       'İlerlememi bu cihazda tut',
       'Yedekleme kategorilerini yönet',
+      'Günlük günlerini kapatma ve yeniden açma işlemleri bu cihazda kalır.',
     ],
     'de': <String>[
       'Fortschrittssicherung',
@@ -137,6 +144,7 @@ abstract final class CloudSyncConsentCopy {
       'Meinen Fortschritt sichern und synchronisieren',
       'Meinen Fortschritt auf diesem Gerät behalten',
       'Sicherungskategorien verwalten',
+      'Das Schließen und Wiederöffnen von Tagebuchtagen bleibt auf diesem Gerät.',
     ],
     'it': <String>[
       'Backup dei progressi',
@@ -151,6 +159,7 @@ abstract final class CloudSyncConsentCopy {
       'Esegui backup e sincronizza i miei progressi',
       'Mantieni i miei progressi su questo dispositivo',
       'Gestisci le categorie di backup',
+      'La chiusura e la riapertura dei giorni del diario restano su questo dispositivo.',
     ],
     'pt-BR': <String>[
       'Backup do progresso',
@@ -165,6 +174,7 @@ abstract final class CloudSyncConsentCopy {
       'Fazer backup e sincronizar meu progresso',
       'Manter meu progresso neste dispositivo',
       'Gerenciar categorias de backup',
+      'O fechamento e a reabertura dos dias do diário ficam neste dispositivo.',
     ],
     'pt-PT': <String>[
       'Cópia de segurança do progresso',
@@ -179,6 +189,7 @@ abstract final class CloudSyncConsentCopy {
       'Criar cópia e sincronizar o meu progresso',
       'Manter o meu progresso neste dispositivo',
       'Gerir categorias de cópia de segurança',
+      'O fecho e a reabertura dos dias do diário ficam neste dispositivo.',
     ],
     'ur': <String>[
       'پیش رفت کا بیک اپ',
@@ -193,6 +204,7 @@ abstract final class CloudSyncConsentCopy {
       'میری پیش رفت کا بیک اپ اور مطابقت پذیری کریں',
       'میری پیش رفت اس ڈیوائس پر رکھیں',
       'بیک اپ کی اقسام کا انتظام کریں',
+      'ڈائری کے دن بند یا دوبارہ کھولنے کی تبدیلیاں اسی ڈیوائس پر رہتی ہیں۔',
     ],
     'fa': <String>[
       'پشتیبان‌گیری پیشرفت',
@@ -207,6 +219,7 @@ abstract final class CloudSyncConsentCopy {
       'پشتیبان‌گیری و همگام‌سازی پیشرفت من',
       'نگه‌داشتن پیشرفت من در این دستگاه',
       'مدیریت دسته‌های پشتیبان‌گیری',
+      'تغییرات مربوط به بستن یا باز کردن دوبارهٔ روزهای دفترچه در همین دستگاه می‌ماند.',
     ],
     'hi': <String>[
       'प्रगति का बैकअप',
@@ -221,6 +234,7 @@ abstract final class CloudSyncConsentCopy {
       'मेरी प्रगति का बैकअप और सिंक करें',
       'मेरी प्रगति इस डिवाइस पर रखें',
       'बैकअप श्रेणियाँ प्रबंधित करें',
+      'डायरी के दिन बंद करने और फिर खोलने के बदलाव इसी डिवाइस पर रहते हैं।',
     ],
     'id': <String>[
       'Cadangan progres',
@@ -235,6 +249,7 @@ abstract final class CloudSyncConsentCopy {
       'Cadangkan & sinkronkan progres saya',
       'Simpan progres saya di perangkat ini',
       'Kelola kategori cadangan',
+      'Perubahan saat menutup atau membuka kembali hari di buku harian tetap di perangkat ini.',
     ],
     'ms': <String>[
       'Sandaran kemajuan',
@@ -249,6 +264,7 @@ abstract final class CloudSyncConsentCopy {
       'Sandarkan & segerakkan kemajuan saya',
       'Simpan kemajuan saya pada peranti ini',
       'Urus kategori sandaran',
+      'Perubahan menutup atau membuka semula hari diari kekal pada peranti ini.',
     ],
     'ja': <String>[
       '進捗のバックアップ',
@@ -263,6 +279,7 @@ abstract final class CloudSyncConsentCopy {
       '進捗をバックアップして同期',
       '進捗をこの端末にのみ保存',
       'バックアップのカテゴリを管理',
+      '日記の日を締め切る、または再開する変更は、この端末に保存されます。',
     ],
     'ko': <String>[
       '진행 상황 백업',
@@ -277,6 +294,7 @@ abstract final class CloudSyncConsentCopy {
       '내 진행 상황 백업 및 동기화',
       '내 진행 상황을 이 기기에만 보관',
       '백업 범주 관리',
+      '일지 날짜를 마감하거나 다시 여는 변경 사항은 이 기기에 남습니다.',
     ],
     'zh-Hans': <String>[
       '进度备份',
@@ -291,6 +309,7 @@ abstract final class CloudSyncConsentCopy {
       '备份并同步我的进度',
       '仅在此设备上保留我的进度',
       '管理备份类别',
+      '日记日期的关闭和重新打开操作保留在此设备上。',
     ],
     'zh-Hant': <String>[
       '進度備份',
@@ -305,6 +324,7 @@ abstract final class CloudSyncConsentCopy {
       '備份並同步我的進度',
       '只在此裝置上保留我的進度',
       '管理備份類別',
+      '日記日期的關閉和重新開啟操作保留在此裝置上。',
     ],
     'ru': <String>[
       'Резервная копия прогресса',
@@ -319,6 +339,7 @@ abstract final class CloudSyncConsentCopy {
       'Сохранить и синхронизировать мой прогресс',
       'Оставить мой прогресс на этом устройстве',
       'Управление категориями резервного копирования',
+      'Закрытие и повторное открытие дней дневника сохраняются на этом устройстве.',
     ],
     'bn': <String>[
       'অগ্রগতির ব্যাকআপ',
@@ -333,6 +354,7 @@ abstract final class CloudSyncConsentCopy {
       'আমার অগ্রগতি ব্যাকআপ ও সিঙ্ক করুন',
       'আমার অগ্রগতি এই ডিভাইসে রাখুন',
       'ব্যাকআপের বিভাগ পরিচালনা করুন',
+      'ডায়েরির দিন বন্ধ বা আবার খোলার পরিবর্তন এই ডিভাইসেই থাকে।',
     ],
     'vi': <String>[
       'Sao lưu tiến trình',
@@ -347,6 +369,7 @@ abstract final class CloudSyncConsentCopy {
       'Sao lưu & đồng bộ tiến trình của tôi',
       'Giữ tiến trình của tôi trên thiết bị này',
       'Quản lý danh mục sao lưu',
+      'Thay đổi khi đóng hoặc mở lại ngày trong nhật ký chỉ lưu trên thiết bị này.',
     ],
     'th': <String>[
       'สำรองความคืบหน้า',
@@ -361,6 +384,7 @@ abstract final class CloudSyncConsentCopy {
       'สำรองและซิงค์ความคืบหน้าของฉัน',
       'เก็บความคืบหน้าของฉันไว้ในอุปกรณ์นี้',
       'จัดการหมวดหมู่การสำรองข้อมูล',
+      'การปิดหรือเปิดวันในไดอารี่อีกครั้งจะบันทึกไว้ในอุปกรณ์นี้',
     ],
     'pl': <String>[
       'Kopia zapasowa postępu',
@@ -375,6 +399,7 @@ abstract final class CloudSyncConsentCopy {
       'Utwórz kopię i synchronizuj mój postęp',
       'Zachowaj mój postęp na tym urządzeniu',
       'Zarządzaj kategoriami kopii zapasowej',
+      'Zmiany dotyczące zamykania i ponownego otwierania dni dziennika pozostają na tym urządzeniu.',
     ],
     'nl': <String>[
       'Voortgangsback-up',
@@ -389,6 +414,7 @@ abstract final class CloudSyncConsentCopy {
       'Mijn voortgang back-uppen en synchroniseren',
       'Mijn voortgang op dit apparaat houden',
       'Back-upcategorieën beheren',
+      'Het sluiten en heropenen van dagen in het dagboek blijft op dit apparaat.',
     ],
     'uk': <String>[
       'Резервна копія прогресу',
@@ -403,6 +429,7 @@ abstract final class CloudSyncConsentCopy {
       'Створити копію й синхронізувати мій прогрес',
       'Залишити мій прогрес на цьому пристрої',
       'Керування категоріями резервного копіювання',
+      'Закриття та повторне відкриття днів щоденника зберігаються на цьому пристрої.',
     ],
   };
 

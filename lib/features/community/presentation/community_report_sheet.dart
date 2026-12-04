@@ -40,6 +40,22 @@ Future<bool> submitCommunityReportWithReceipt({
   }
 }
 
+/// The current comment and circle contracts acknowledge a report already on
+/// file without identifying whether this attempt stored a new note.
+void showCommunityReportOnFile(BuildContext context) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(
+        communityText(
+          context,
+          CommunityReportReceiptCopy.onFile,
+          'بلاغك مسجّل.',
+        ),
+      ),
+    ),
+  );
+}
+
 enum CommunityReportTarget { post, comment, reply, profile, message, circle }
 
 @immutable
@@ -58,6 +74,10 @@ Future<CommunityReportDraft?> showCommunityReportSheet(
   bool allowNote = true,
 }) async {
   final note = TextEditingController();
+  final retainsOriginalNote =
+      target == CommunityReportTarget.comment ||
+      target == CommunityReportTarget.reply ||
+      target == CommunityReportTarget.circle;
   String? category;
   var confirmed = false;
   try {
@@ -249,11 +269,18 @@ Future<CommunityReportDraft?> showCommunityReportSheet(
                         const SizedBox(height: 8),
                       ],
                       Text(
-                        communityText(
-                          context,
-                          'The reported content and your reason will be reviewed by moderators. Reporting does not block this member.',
-                          'سيراجع المشرفون المحتوى المبلّغ عنه وسبب البلاغ. إرسال البلاغ لا يحظر العضو.',
-                        ),
+                        retainsOriginalNote
+                            ? communityText(
+                                context,
+                                CommunityReportReceiptCopy.retainedNote,
+                                'يمكن للمشرفين مراجعة البلاغ وملاحظته الأصلية. تبقى تلك الملاحظة عند تكرار البلاغ.',
+                              )
+                            : communityText(
+                                context,
+                                'The reported content and your reason will be reviewed by moderators. Reporting does not block this member.',
+                                'سيراجع المشرفون المحتوى المبلّغ عنه وسبب البلاغ. إرسال البلاغ لا يحظر العضو.',
+                              ),
+                        key: const Key('community-report-note-disclosure'),
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                       const SizedBox(height: 16),

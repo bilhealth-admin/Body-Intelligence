@@ -4,7 +4,11 @@
 Connect answers must be reconciled with the archived production binary, Xcode
 Privacy Report, enabled build configuration, and every embedded SDK.
 
-## Current local-first release candidate
+This draft records an earlier local-first configuration. For the ordinary
+candidate with accounts, cloud sync, AI, store billing, Community and enabled
+advertising, use the [production privacy inventory](../APP_STORE_PRIVACY_DATA_INVENTORY.md).
+
+## Historical local-first configuration
 
 - Tracking: No.
 - Tracking domains: None declared.

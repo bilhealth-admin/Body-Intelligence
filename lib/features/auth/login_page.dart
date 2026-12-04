@@ -1,5 +1,6 @@
 import '../../shared/widgets/bil_pearl_feature_welcome.dart';
 import '../../shared/widgets/bil_pearl_material.dart';
+import '../../shared/widgets/bil_back_button.dart';
 import '../../shared/widgets/bil_navigation_feedback.dart';
 import '../../shared/widgets/bil_pinned_header_body.dart';
 import '../../shared/widgets/bil_page_heading.dart';
@@ -113,19 +114,14 @@ class _StoreReviewerLoginPageState extends State<StoreReviewerLoginPage> {
                                     'reviewer-login-header-actions',
                                   ),
                                   children: [
-                                    IconButton(
+                                    bilBackButton(
+                                      context,
                                       key: const Key('reviewer-login-back'),
                                       tooltip: authEntryText(
                                         context,
                                         AuthEntryCopyKey.back,
                                       ),
                                       onPressed: () => context.go('/login'),
-                                      icon: const BilNavigationFeedback(
-                                        child: Icon(
-                                          Icons.arrow_back_rounded,
-                                          color: Colors.white,
-                                        ),
-                                      ),
                                     ),
                                     const SizedBox(width: 8),
                                     const Expanded(

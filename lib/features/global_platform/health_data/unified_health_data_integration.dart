@@ -2,6 +2,8 @@ import 'dart:async';
 
 import '../core/global_platform_core.dart';
 
+part 'unified_health_record_commit.dart';
+
 abstract interface class NativeHealthCapabilityBridge {
   Future<Map<String, Object?>> availability();
   Future<void> enableBackgroundDelivery(Set<String> types);
@@ -265,6 +267,31 @@ abstract interface class NativeHealthCancellableReadBridge {
   Future<void> cancelReadChanges();
 }
 
+/// Apple Health's scoped write path for BIL-entered body mass records.
+abstract interface class NativeOwnedWeightBridge {
+  Future<bool> ownedWeightWriteAuthorized();
+  Future<bool> writeOwnedWeight({
+    required String recordId,
+    required int version,
+    required double kilograms,
+    required DateTime observedAt,
+  });
+  Future<bool> deleteOwnedWeight(String recordId);
+}
+
+/// Native write-only permission and known-source operations for dietary water.
+abstract interface class NativeOwnedWaterBridge {
+  Future<bool> requestOwnedWaterWrite();
+  Future<bool> ownedWaterWriteAuthorized();
+  Future<bool> writeOwnedWater({
+    required String recordId,
+    required int version,
+    required int amountMl,
+    required DateTime observedAt,
+  });
+  Future<bool> deleteOwnedWater(String recordId);
+}
+
 abstract interface class NativeHealthBridge {
   String get id;
   Future<Map<String, bool>> permissions();
@@ -515,36 +542,14 @@ final class UnifiedHealthDataRuntime {
             );
             continue;
           }
-          final identity = '${bridge.id}:${record.id}:${record.type.name}';
-          final fingerprint =
-              '${record.value}:${record.unit}:${record.observedAt.toIso8601String()}:${record.deleted}';
-          final seen = await store.get('health_seen', identity);
-          if (seen?['fingerprint'] == fingerprint) continue;
-          final normalized = normalizeRecord(record);
-          if (normalized != null) {
-            if (canContinue != null) await _requireContinuation(canContinue);
-            await store.put('health_seen', identity, <String, Object?>{
-              'identity': identity,
-              'fingerprint': fingerprint,
-              'updatedAt': asOf.toUtc().toIso8601String(),
-            });
-            if (canContinue != null) await _requireContinuation(canContinue);
-            await store.put(
-              'health_signals',
-              normalized.identity,
-              normalized.toMap(),
-            );
-            collected.add(normalized);
-          } else {
-            await audit.record(
-              GlobalAuditEvent(
-                action: 'health.record.rejected',
-                subjectId: identity,
-                at: asOf,
-                metadata: <String, Object?>{'reason': 'invalid_value_or_unit'},
-              ),
-            );
-          }
+          final normalized = await _persistImportedRecord(
+            record,
+            bridgeId: bridge.id,
+            verifyDuplicateSignal: appleHealthReadStateIsIndeterminate,
+            asOf: asOf,
+            canContinue: canContinue,
+          );
+          if (normalized != null) collected.add(normalized);
         }
         nextAnchor = page.nextAnchor;
         if (canContinue != null) await _requireContinuation(canContinue);

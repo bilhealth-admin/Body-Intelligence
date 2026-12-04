@@ -1,6 +1,11 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart';
 
 import '../database/app_database.dart';
+import 'goal_history_repository.dart';
+
+final _combinedGoalHistoryZone = Object();
 
 class PreferencesRepository {
   PreferencesRepository(this._database);
@@ -17,6 +22,14 @@ class PreferencesRepository {
   }
 
   Future<void> set(String key, String value) {
+    if (_tracksGoal(key)) return mutate(set: {key: value});
+    return _set(key, value);
+  }
+
+  bool _tracksGoal(String key) =>
+      localOwnerId != null && GoalHistoryRepository.tracksPreference(key);
+
+  Future<void> _set(String key, String value) {
     return _database
         .into(_database.preferences)
         .insertOnConflictUpdate(
@@ -29,9 +42,11 @@ class PreferencesRepository {
   }
 
   Future<void> remove(String key) async {
-    await (_database.delete(
-      _database.preferences,
-    )..where((item) => item.key.equals(key))).go();
+    if (_tracksGoal(key)) {
+      await mutate(remove: [key]);
+    } else {
+      await _removeMany({key});
+    }
   }
 
   /// Atomically derives and persists one preference from its latest value.
@@ -66,7 +81,12 @@ class PreferencesRepository {
   /// Writes a preference snapshot when the caller already owns the database
   /// transaction. Calling [setMany] from inside another transaction can wait
   /// on itself, so cross-repository atomic workflows use this explicit form.
-  Future<void> setManyInCurrentTransaction(Map<String, String> values) async {
+  Future<void> setManyInCurrentTransaction(Map<String, String> values) =>
+      identical(Zone.current[_combinedGoalHistoryZone], this)
+      ? _setMany(values)
+      : _writeMutation(values, {});
+
+  Future<void> _setMany(Map<String, String> values) async {
     if (values.isEmpty) return;
     final updatedAt = DateTime.now();
     for (final entry in values.entries) {
@@ -92,8 +112,12 @@ class PreferencesRepository {
   /// Removes a preference snapshot when the caller already owns the database
   /// transaction. This is the deletion counterpart of
   /// [setManyInCurrentTransaction].
-  Future<void> removeManyInCurrentTransaction(Iterable<String> keys) async {
-    final values = keys.toSet();
+  Future<void> removeManyInCurrentTransaction(Iterable<String> keys) =>
+      identical(Zone.current[_combinedGoalHistoryZone], this)
+      ? _removeMany(keys.toSet())
+      : _writeMutation({}, keys.toSet());
+
+  Future<void> _removeMany(Set<String> values) async {
     if (values.isEmpty) return;
     await (_database.delete(
       _database.preferences,
@@ -111,26 +135,36 @@ class PreferencesRepository {
   }) async {
     final removals = remove.toSet()..removeAll(set.keys);
     if (set.isEmpty && removals.isEmpty) return;
-    await _database.transaction(() async {
-      final updatedAt = DateTime.now();
-      for (final entry in set.entries) {
-        if (entry.key.trim().isEmpty) throw ArgumentError.value(entry.key);
-        await _database
-            .into(_database.preferences)
-            .insertOnConflictUpdate(
-              PreferencesCompanion.insert(
-                key: entry.key,
-                value: entry.value,
-                updatedAt: Value(updatedAt),
-              ),
-            );
-      }
-      if (removals.isNotEmpty) {
-        await (_database.delete(
-          _database.preferences,
-        )..where((item) => item.key.isIn(removals))).go();
-      }
-    });
+    await _database.transaction(() => _writeMutation(set, removals));
+  }
+
+  Future<void> _writeMutation(
+    Map<String, String> set,
+    Set<String> remove, {
+    void Function()? checkOwner,
+  }) async {
+    final keys = {...set.keys, ...remove};
+    final history = keys.any(_tracksGoal)
+        ? GoalHistoryRepository(_database)
+        : null;
+    final before = await history?.preferencePreimage(keys);
+    if (checkOwner == null) {
+      await _setMany(set);
+      await _removeMany(remove);
+    } else {
+      // Preserve the guarded public write hooks while recording the combined
+      // set/remove as a single change.
+      await runZoned(() async {
+        checkOwner();
+        await setManyInCurrentTransaction(set);
+        checkOwner();
+        await removeManyInCurrentTransaction(remove);
+        checkOwner();
+      }, zoneValues: {_combinedGoalHistoryZone: this});
+    }
+    if (history != null && before != null) {
+      await history.recordPreferences(before, set, remove);
+    }
   }
 
   Stream<Map<String, String>> watchSnapshot(Iterable<String> keys) {
@@ -167,9 +201,11 @@ class PreferencesRepository {
       checkOwner();
       if (current != entry.value) return false;
     }
-    await setManyInCurrentTransaction(set);
-    checkOwner();
-    await removeManyInCurrentTransaction(remove.toSet()..removeAll(set.keys));
+    await _writeMutation(
+      set,
+      remove.toSet()..removeAll(set.keys),
+      checkOwner: checkOwner,
+    );
     checkOwner();
     return true;
   });

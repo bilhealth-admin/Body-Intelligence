@@ -10,7 +10,10 @@ extension _IntelligenceActionConfirmation on _IntelligenceCenterPageState {
     return false;
   }
 
-  Future<bool> _confirmAction(IntelligenceAction action) async {
+  Future<bool> _confirmAction(
+    IntelligenceAction action, {
+    String? diaryDayKey,
+  }) async {
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => BilPearlMaterialAlertDialog(
@@ -26,7 +29,13 @@ extension _IntelligenceActionConfirmation on _IntelligenceCenterPageState {
           ),
         ),
         title: Text(tr('Confirm action', 'تأكيد الإجراء')),
-        content: Text(_coachActionConfirmationText(action)),
+        content: Text(
+          [
+            _coachActionConfirmationText(action),
+            if (diaryDayKey != null)
+              _coachDateLabel(DateTime.parse(diaryDayKey)),
+          ].join('\n'),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),

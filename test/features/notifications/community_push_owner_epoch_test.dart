@@ -15,6 +15,47 @@ import '../community/support/community_rewards_rpc_fixture.dart';
 // Real Supabase auth/RPC and the production transport fence, with no network,
 // provider, credentials or real-user notification tokens.
 void main() {
+  test(
+    'preview preference requires a single explicit Boolean readback',
+    () async {
+      final fixture = await _PushFixture.open();
+      for (final reply in [
+        <Map<String, Object?>>[],
+        [
+          {'enabled': true},
+        ],
+        [
+          {'enabled': true, 'sensitive_preview_allowed': null},
+        ],
+        [
+          {'enabled': true, 'sensitive_preview_allowed': 'true'},
+        ],
+        [
+          {'enabled': true, 'sensitive_preview_allowed': true},
+          {'enabled': true, 'sensitive_preview_allowed': false},
+        ],
+      ]) {
+        fixture.previewRows = reply;
+        final preferences = await fixture.service.loadPreferences();
+        expect(preferences.providerReady, isTrue);
+        expect(preferences.sensitivePreviewAllowed, isNull);
+        expect(preferences.deliveryCategories?.verified, isTrue);
+      }
+
+      for (final allowed in [false, true]) {
+        fixture.previewRows = [
+          {'enabled': true, 'sensitive_preview_allowed': allowed},
+        ];
+        final preferences = await fixture.service.loadPreferences();
+        expect(preferences.sensitivePreviewAllowed, allowed);
+      }
+      expect(
+        fixture.requests.every((call) => call.method.startsWith('bil_get_')),
+        isTrue,
+      );
+    },
+  );
+
   test('unavailable push refresh does not read policy or provider', () async {
     final fixture = await _PushFixture.open();
     fixture.available = false;
@@ -289,6 +330,7 @@ class _PushFixture {
   String? pauseAt;
   bool failure = false;
   bool available = true;
+  List<Map<String, Object?>> previewRows = const [];
 
   static Future<_PushFixture> open({bool signedIn = true}) async {
     final fixture = _PushFixture();
@@ -344,7 +386,11 @@ class _PushFixture {
     ));
     await pause('rpc');
     return http.Response(
-      jsonEncode(failure ? {'message': 'Synthetic failed write'} : _receipt()),
+      jsonEncode(switch (request.url.pathSegments.last) {
+        _ when failure => {'message': 'Synthetic failed write'},
+        'bil_get_push_preferences' => previewRows,
+        _ => _receipt(),
+      }),
       failure ? 503 : 200,
       headers: {'content-type': 'application/json'},
       request: request,

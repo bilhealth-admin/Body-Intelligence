@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_wear_name">BIL</string>
+    <string name="bil_wear_pair">BIL과 페어링</string>
+    <string name="bil_wear_refresh">오늘 데이터 새로고침</string>
+    <string name="bil_wear_retry">다시 시도</string>
+    <string name="bil_wear_log_amount">%1$s mL 기록</string>
+    <string name="bil_wear_today_water">오늘 마신 물: %1$s mL</string>
+    <string name="bil_wear_pair_prompt">휴대전화의 BIL에서 페어링을 허용하세요.</string>
+    <string name="bil_wear_refresh_prompt">오늘 마신 물을 보려면 새로고침하세요.</string>
+    <string name="bil_wear_pending">휴대전화의 확인을 기다리는 중입니다.</string>
+    <string name="bil_wear_stored">물이 기록되었습니다.</string>
+    <string name="bil_wear_rejected">휴대전화에서 요청을 거부했습니다.</string>
+    <string name="bil_wear_reopen_diary">휴대전화의 BIL에서 이 날짜를 다시 여세요.</string>
+    <string name="bil_wear_check_clock">시계의 날짜와 시간을 확인하세요.</string>
+    <string name="bil_wear_waiting_connection">요청을 보관했습니다. 휴대전화 가까이에서 다시 시도하세요.</string>
+    <string name="bil_wear_paired">BIL과 페어링되었습니다.</string>
+    <string name="bil_wear_phone_unreachable">휴대전화의 BIL에 연결할 수 없습니다.</string>
+    <string name="bil_wear_multiple_phones">BIL을 사용할 수 있는 휴대전화가 여러 대 있습니다.</string>
+    <string name="bil_wear_local_unavailable">요청을 준비하지 못했습니다.</string>
+    <string name="bil_wear_remaining">남은 열량 %1$s kcal</string>
+    <string name="bil_wear_carbs">탄수화물 %1$s g</string>
+    <string name="bil_wear_protein">단백질 %1$s g</string>
+    <string name="bil_wear_fat">지방 %1$s g</string>
+    <string name="bil_wear_quick_calories">칼로리</string>
+    <string name="bil_wear_calorie_amount">금액</string>
+    <string name="bil_wear_meal_type">식사 종류</string>
+    <string name="bil_wear_breakfast">아침 식사</string>
+    <string name="bil_wear_lunch">점심</string>
+    <string name="bil_wear_dinner">저녁 식사</string>
+    <string name="bil_wear_snack">스낵</string>
+    <string name="bil_wear_confirm">확인</string>
+    <string name="bil_wear_cancel">취소</string>
+    <string name="bil_wear_save">저장</string>
+    <string name="bil_wear_calories_stored">저장됨</string>
+    <string name="bil_wear_calorie_value">%1$s 칼로리</string>
+    <string name="bil_wear_open_diary">일기장 열기</string>
+    <string name="bil_wear_familiar_foods">이전에 기록한 음식</string>
+    <string name="bil_wear_food_changed">음식 정보가 바뀌었습니다. 오늘 데이터를 새로고침하세요.</string>
+    <string name="bil_wear_food_portion">%1$s %2$s</string>
+</resources>

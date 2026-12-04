@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/database/database_provider.dart';
 import '../../../data/database/date_keys.dart';
+import '../../daily_log/domain/diary_day_policy.dart';
 import '../../profile/providers/user_profile_provider.dart';
 import '../app_commands/coach_health_adapter.dart';
 import '../app_commands/coach_health_brief_provider.dart';
@@ -12,6 +13,7 @@ import '../domain/coach_context_preferences.dart';
 import '../domain/coach_context_snapshot.dart';
 import '../presentation/intelligence_center_page.dart'
     show coachNativeOwnerWitnessProvider, intelligenceConversationClockProvider;
+import 'coach_context_provider.dart' show coachDiaryPolicyProvider;
 import 'coach_native_command_repository.dart';
 
 class CoachOverviewContext {
@@ -26,12 +28,16 @@ class CoachOverviewContext {
   final Object? readBoundary;
 }
 
-/// A token changes only for ownership or consent, not ordinary diary updates.
+/// A token changes for ownership, consent or a diary-day boundary.
 /// It makes retained AsyncValue data safe to use across same-visit reloads.
 class _OverviewReadBoundary {
-  _OverviewReadBoundary(this.scope, this.ownerMatches);
+  _OverviewReadBoundary(this.scope, this.ownerMatches, this.policy);
   final String? scope;
   final bool ownerMatches;
+  final DiaryDayPolicy policy;
+
+  String dayKeyAt(DateTime instant) =>
+      policy.resolve(occurredAt: instant).dayKey;
 }
 
 final _overviewReadBoundaryProvider =
@@ -39,19 +45,19 @@ final _overviewReadBoundaryProvider =
       final database = ref.watch(databaseProvider);
       final preferences = ref.watch(preferencesRepositoryProvider);
       final witness = ref.watch(coachNativeOwnerWitnessProvider);
-      final now = ref.watch(intelligenceConversationClockProvider)();
-      final midnight = Timer(
-        DateTime(now.year, now.month, now.day + 1).difference(now),
-        ref.invalidateSelf,
-      );
+      final clock = ref.watch(intelligenceConversationClockProvider);
+      final policyFuture = ref.watch(coachDiaryPolicyProvider.future);
       final changes = StreamController<_OverviewReadBoundary>();
+      DiaryDayPolicy? resolvedPolicy;
+      Timer? boundaryTimer;
       var owner = witness?.readOwner() ?? database.localOwnerId;
       var ownerFailed = false;
       var scopeFailed = false;
       var scopeReady = false;
       String? scope;
       void emit() {
-        if (!scopeReady || changes.isClosed) return;
+        final policy = resolvedPolicy;
+        if (!scopeReady || policy == null || changes.isClosed) return;
         changes.add(
           _OverviewReadBoundary(
             scope,
@@ -59,6 +65,7 @@ final _overviewReadBoundaryProvider =
                 !scopeFailed &&
                 owner == database.localOwnerId &&
                 preferences.localOwnerId == database.localOwnerId,
+            policy,
           ),
         );
       }
@@ -91,8 +98,24 @@ final _overviewReadBoundaryProvider =
           emit();
         },
       );
+      unawaited(() async {
+        try {
+          final policy = await policyFuture;
+          if (!ref.mounted || changes.isClosed) return;
+          final now = clock();
+          final resolved = policy.resolve(occurredAt: now);
+          resolvedPolicy = policy;
+          boundaryTimer = Timer(
+            resolved.nextBoundaryInstant.difference(now),
+            ref.invalidateSelf,
+          );
+          emit();
+        } on Object catch (error, stack) {
+          if (ref.mounted && !changes.isClosed) changes.addError(error, stack);
+        }
+      }());
       ref.onDispose(() {
-        midnight.cancel();
+        boundaryTimer?.cancel();
         unawaited(scopes.cancel());
         unawaited(owners?.cancel());
         unawaited(changes.close());
@@ -110,13 +133,10 @@ final coachOverviewPresentationContextProvider =
       final current = boundary.asData?.value;
       final value = source.value;
       final now = ref.watch(intelligenceConversationClockProvider)();
-      final generated = value?.snapshot.generatedAt;
       return current != null &&
               current.ownerMatches &&
               value != null &&
-              generated?.year == now.year &&
-              generated?.month == now.month &&
-              generated?.day == now.day &&
+              value.snapshot.diaryDayKey == current.dayKeyAt(now) &&
               identical(value.readBoundary, current)
           ? value
           : null;
@@ -138,14 +158,14 @@ final coachOverviewContextProvider =
       // It starts in parallel with the consent boundary. Observe an early
       // failure immediately; the later bounded await still receives the error.
       briefFuture.ignore();
-      final now = ref.watch(intelligenceConversationClockProvider)();
-      final day = DateTime(now.year, now.month, now.day);
+      final clock = ref.watch(intelligenceConversationClockProvider);
       var cancelled = false;
       var completed = false;
       var boundaryChanged = false;
       Timer? retryForBoundary;
       var permissionsRead = false;
       String? allowedRaw;
+      String? requestedDayKey;
       void check() {
         if (cancelled ||
             !ref.mounted ||
@@ -160,6 +180,11 @@ final coachOverviewContextProvider =
           throw const CoachNativeConflict(
             CoachNativeConflictReason.ownerChanged,
           );
+        }
+        if (requestedDayKey case final dayKey?) {
+          if (boundary?.dayKeyAt(clock()) != dayKey) {
+            throw StateError('Coach overview is waiting for the current day');
+          }
         }
       }
 
@@ -207,6 +232,9 @@ final coachOverviewContextProvider =
           check,
         );
         check();
+        final now = clock();
+        final todayKey = boundary!.dayKeyAt(now);
+        requestedDayKey = todayKey;
         final initial = await checkedHealthAwait(
           () => Future.wait<Object?>([
             briefFuture.timeout(const Duration(seconds: 6)),
@@ -217,15 +245,13 @@ final coachOverviewContextProvider =
           check,
         );
         allowedRaw = initial[1] as String?;
-        if (allowedRaw != boundary!.scope) {
+        if (allowedRaw != boundary.scope) {
           throw StateError('Coach overview scope changed');
         }
         permissionsRead = true;
         final allowed = CoachContextPreferences.decode(allowedRaw);
         final brief = initial[0] as CoachContextSnapshot;
-        if (brief.generatedAt.year != now.year ||
-            brief.generatedAt.month != now.month ||
-            brief.generatedAt.day != now.day) {
+        if ((brief.diaryDayKey ?? dayKeyFor(brief.generatedAt)) != todayKey) {
           throw StateError('Coach overview is waiting for the current day');
         }
         final name = await checkedHealthAwait(
@@ -245,7 +271,7 @@ final coachOverviewContextProvider =
                   'WHERE m.day_key = ? AND m.deleted_at IS NULL '
                   'AND EXISTS (SELECT 1 FROM meal_items i '
                   'WHERE i.meal_id = m.id AND i.deleted_at IS NULL)',
-                  variables: [Variable<String>(dayKeyFor(day))],
+                  variables: [Variable<String>(todayKey)],
                   readsFrom: {database.meals, database.mealItems},
                 )
                 .getSingle()
@@ -261,7 +287,7 @@ final coachOverviewContextProvider =
                 (database.select(database.waterEntries)
                       ..where(
                         (entry) =>
-                            entry.dayKey.equals(dayKeyFor(day)) &
+                            entry.dayKey.equals(todayKey) &
                             entry.deletedAt.isNull(),
                       )
                       ..orderBy([
@@ -294,6 +320,7 @@ final coachOverviewContextProvider =
           recordedMealCount: meals,
           snapshot: CoachContextSnapshot(
             generatedAt: now,
+            diaryDayKey: todayKey,
             profile: {
               if (name != null && name.trim().isNotEmpty)
                 'displayName': name.trim(),

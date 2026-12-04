@@ -15,6 +15,8 @@ import 'package:body_intelligence_log/data/database/database_scope.dart';
 import 'package:body_intelligence_log/data/database/meal_food_evidence.dart';
 import 'package:body_intelligence_log/data/repositories/meal_repository.dart';
 import 'package:body_intelligence_log/features/daily_log/providers/daily_log_provider.dart';
+import 'package:body_intelligence_log/features/daily_log/providers/diary_day_policy_provider.dart';
+import 'package:body_intelligence_log/features/daily_log/domain/diary_day_policy.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/coach_action_permission.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/coach_context_snapshot.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/food_v2/coach_food_v2.dart';
@@ -40,6 +42,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 import '../../features/intelligence_center/coach_review_actions_regression_test.dart'
     as base;
@@ -49,6 +52,7 @@ const _barcode = '4006381333931';
 const _owner = 'bil02-synthetic-page-owner';
 final _ownerKey = LocalDatabaseScope.keyForOwner(_owner);
 final _day = DateTime(2026, 10, 7);
+final _event = DateTime.utc(2026, 10, 8, 1, 30);
 
 final class _PageFixture {
   _PageFixture(this.database);
@@ -180,10 +184,17 @@ Future<void> _mount(
           ),
         ),
         coachActionPermissionModeProvider.overrideWith((ref) => permission),
-        selectedLogDateProvider.overrideWith((ref) => _day),
-        intelligenceConversationClockProvider.overrideWithValue(
-          () => DateTime(2026, 10, 7, 12),
+        selectedLogDateProvider.overrideWith((ref) => DateTime(2026, 10, 6)),
+        diaryDayPolicyProvider.overrideWithValue(
+          AsyncData(
+            DiaryDayPolicy.custom(
+              zoneId: 'Etc/UTC',
+              cutoffMinutes: 240,
+              locationForId: (_) => tz.UTC,
+            ),
+          ),
         ),
+        intelligenceConversationClockProvider.overrideWithValue(() => _event),
         intelligenceCenterModelGatewayProvider.overrideWithValue(
           fixture.gateway,
         ),
@@ -614,6 +625,7 @@ void main() {
             isTrue,
           );
           expect(readback.after.single.meal.dayKey, '2026-10-07');
+          expect(readback.eventInstant, _event);
           expect(readback.after.single.meal.type, 'snack');
         });
         expect(fixture.gateway.questions, isEmpty);

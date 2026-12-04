@@ -70,7 +70,7 @@ final shareStudioDataProvider = FutureProvider<_ShareStudioData>((ref) async {
             .expand((meal) => meal.items)
             .fold(0, (sum, item) => sum + item.protein),
         waterMl: water
-            .where((entry) => key(entry.occurredAt) == key(day))
+            .where((entry) => entry.dayKey == key(day))
             .fold(0, (sum, entry) => sum + entry.amountMl),
       ),
     );

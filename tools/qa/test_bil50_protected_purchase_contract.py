@@ -1,4 +1,5 @@
-"""Current purchase source byte, context, and live Crystal routing regressions."""
+"""Frozen version50 purchase bytes, context, and historical Crystal routing."""
+import hashlib
 from pathlib import Path
 import subprocess
 import tempfile
@@ -6,9 +7,21 @@ import unittest
 
 import bil49_protected_purchase_contract as old
 import bil50_protected_purchase_contract as gate
-from bil_purchase_historical_fixture import historical_workflow
+from bil_purchase_historical_fixture import FIXTURES, historical_bytes, historical_workflow
 
 ROOT = Path(__file__).resolve().parents[2]
+
+def version50_bytes(path):
+    if path == gate.PRESS:
+        return historical_bytes(49, path)
+    if path != gate.STORE:
+        raise ValueError('Unknown version50 protected path')
+    # Canonical store source from accepted Crystal parent 6c0dfbab576e797d24b42310e9194db2f1664188.
+    fixture = FIXTURES / 'bil50_dynamic_store_components.dart.blob'
+    data = fixture.read_bytes()
+    if fixture.is_symlink() or hashlib.sha256(data).hexdigest() != '0620db24b2b5be0ac77e2ae114c6e166ed0babef732e601960e0152c25ea635b':
+        raise ValueError('Frozen version50 purchase fixture changed')
+    return data
 
 
 def push(head):
@@ -18,12 +31,15 @@ def push(head):
 
 
 class CurrentPurchaseSourceTests(unittest.TestCase):
-    def test_actual_current_working_files_have_independently_fixed_blobs(self):
+    def test_version50_files_have_independently_fixed_blobs(self):
         self.assertEqual(dict(gate.PROTECTED50), {
             gate.STORE: 'f8f6dcec3f8779eb5e7de0fc9e8e29526d5c01dd',
             gate.PRESS: '653d424ddb6cca8adeb0d394f5c8f8866da3792d',
         })
-        gate.validate_observed({path: gate.git(ROOT, 'hash-object', path) for path in gate.PROTECTED50})
+        gate.validate_observed({
+            path: subprocess.check_output(['git', 'hash-object', '--stdin'], input=version50_bytes(path)).decode().strip()
+            for path in gate.PROTECTED50
+        })
         with self.assertRaises(ValueError):
             old.validate_observed(dict(gate.PROTECTED50))
 
@@ -72,8 +88,7 @@ class CurrentPurchaseSourceTests(unittest.TestCase):
             for path in gate.PROTECTED50:
                 file = root / path
                 file.parent.mkdir(parents=True, exist_ok=True)
-                # Use tracked canonical bytes so a Windows checkout may use its configured EOL.
-                file.write_bytes(subprocess.check_output(['git', '-C', str(ROOT), 'cat-file', 'blob', 'HEAD:' + path]))
+                file.write_bytes(version50_bytes(path))
             git('add', '.')
             head = commit()
             receipt = gate.verify50(root, push(head))

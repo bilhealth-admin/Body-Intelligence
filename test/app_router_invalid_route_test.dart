@@ -23,6 +23,7 @@ void main() {
   test('daily return route accepts only bounded internal destinations', () {
     final source = [
       File('lib/app/router/app_router.dart').readAsStringSync(),
+      File('lib/app/router/app_diary_route.dart').readAsStringSync(),
       File('lib/app/router/app_community_routes.dart').readAsStringSync(),
     ].join('\n');
     for (final path in ResponsiveAppShell.paths) {

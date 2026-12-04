@@ -10,8 +10,13 @@ extension AiBoostAndroidCheckoutRecovery on AiBoostPurchaseService {
         errorCode == 'purchase_status_unknown';
   }
 
-  String? get presentationErrorCode =>
-      hasAndroidCheckoutFailure ? 'purchase_failed' : errorCode;
+  String? get presentationErrorCode {
+    if (!hasAndroidCheckoutFailure) return errorCode;
+    // The recovery gate still needs to settle this SKU-less callback.
+    return _androidCheckoutAttempt!.cancelled
+        ? 'purchase_cancelled'
+        : 'purchase_failed';
+  }
 
   bool _observeUnscopedAndroidCheckout(PurchaseDetails purchase) {
     final response = unscopedAndroidCheckoutResponse(purchase);

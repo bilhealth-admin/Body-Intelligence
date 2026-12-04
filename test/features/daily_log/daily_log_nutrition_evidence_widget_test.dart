@@ -1,4 +1,6 @@
 import 'package:body_intelligence_log/data/repositories/meal_repository.dart';
+import 'package:body_intelligence_log/features/commerce/domain/commerce_plan.dart';
+import 'package:body_intelligence_log/features/commerce/domain/subscription_state.dart';
 import 'package:body_intelligence_log/features/daily_log/presentation/daily_log_meals_list.dart';
 import 'package:body_intelligence_log/features/daily_log/presentation/daily_log_summary_widgets.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/food_v2/coach_food_v2.dart';
@@ -54,7 +56,9 @@ void main() {
           }.entries) {
             expect(
               diaryText(tester, 'daily-summary-${macro.key}-grams'),
-              '— / ${macro.value}',
+              language == 'ar'
+                  ? '— / ${macro.value} \u2068جم\u2069'
+                  : '— / ${macro.value} g',
             );
             expect(
               tester
@@ -95,11 +99,232 @@ void main() {
         startsWith('—'),
       );
       expect(diaryText(tester, 'daily-summary-calories-status'), 'Unavailable');
-      expect(diaryText(tester, 'daily-summary-protein-grams'), '— / 100');
+      expect(diaryText(tester, 'daily-summary-protein-grams'), '— / 100 g');
+      expect(diaryText(tester, 'daily-summary-protein-status'), 'Unavailable');
+      expect(_macroBar('protein'), findsNothing);
       expect(
         diaryText(tester, 'daily-summary-calories-value'),
         isNot(contains('123')),
       );
+    },
+  );
+
+  testWidgets('Today shows remaining, over, and no target from known grams', (
+    tester,
+  ) async {
+    final snapshot = _macroGoalExample();
+    await pumpDiaryEvidence(tester, snapshot);
+
+    expect(diaryText(tester, 'daily-summary-carbs-grams'), '60 g / 100');
+    expect(_macroHint(tester, 'carbs'), '40 g remaining');
+    expect(
+      tester.widget<LinearProgressIndicator>(_macroBar('carbs')).value,
+      .6,
+    );
+    expect(diaryText(tester, 'daily-summary-fat-grams'), '110 g / 100');
+    expect(_macroHint(tester, 'fat'), '10 g over');
+    expect(tester.widget<LinearProgressIndicator>(_macroBar('fat')).value, 1);
+    expect(
+      tester
+          .widget<Semantics>(find.byKey(const Key('daily-summary-fat-percent')))
+          .properties
+          .value,
+      '110%',
+    );
+    expect(diaryText(tester, 'daily-summary-protein-grams'), '50 g');
+    expect(diaryText(tester, 'daily-summary-protein-status'), 'No goal');
+    expect(_macroBar('protein'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('daily-summary-carbs-grams')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Goal − Consumed'), findsOneWidget);
+    expect(find.textContaining('Consumed 60 g'), findsOneWidget);
+    expect(find.textContaining('Goal 100 g'), findsOneWidget);
+  });
+
+  testWidgets('Today switches macro energy, eaten grams, and grams left', (
+    tester,
+  ) async {
+    await pumpDiaryEvidence(tester, _macroGoalExample());
+
+    await _rotateMacroMode(tester);
+    expect(
+      find.byKey(const Key('daily-summary-macro-mode-left')),
+      findsOneWidget,
+    );
+    await _rotateMacroMode(tester);
+    expect(
+      find.byKey(const Key('daily-summary-macro-mode-percent')),
+      findsOneWidget,
+    );
+    for (final expected in {
+      'carbs': '17%',
+      'fat': '69%',
+      'protein': '14%',
+    }.entries) {
+      expect(
+        diaryText(tester, 'daily-summary-${expected.key}-energy-share'),
+        expected.value,
+      );
+      expect(_macroBar(expected.key), findsNothing);
+    }
+    expect(find.byKey(const Key('daily-summary-carbs-grams')), findsNothing);
+    final segments = tester
+        .widgetList<Expanded>(
+          find.descendant(
+            of: _macroEnergyTrack,
+            matching: find.byType(Expanded),
+          ),
+        )
+        .toList();
+    expect(segments.map((segment) => segment.flex), [1678, 6923, 1399]);
+    expect(segments.map((segment) => (segment.child as ColoredBox).color), [
+      const Color(0xFF0A8F88),
+      const Color(0xFF6F1096),
+      const Color(0xFFC56A00),
+    ]);
+
+    await _rotateMacroMode(tester);
+    expect(
+      find.byKey(const Key('daily-summary-macro-mode-grams')),
+      findsOneWidget,
+    );
+    expect(diaryText(tester, 'daily-summary-carbs-grams'), '60 g / 100');
+    expect(_macroEnergyTrack, findsNothing);
+    expect(
+      tester.widget<LinearProgressIndicator>(_macroBar('carbs')).value,
+      .6,
+    );
+    expect(
+      find.byKey(const Key('daily-summary-carbs-energy-share')),
+      findsNothing,
+    );
+
+    await _selectMacroMode(tester, 'left');
+    expect(diaryText(tester, 'daily-summary-carbs-left'), '40 g');
+    expect(diaryText(tester, 'daily-summary-carbs-status'), 'remaining');
+    expect(
+      tester.widget<LinearProgressIndicator>(_macroBar('carbs')).value,
+      .6,
+    );
+    expect(diaryText(tester, 'daily-summary-fat-left'), '10 g');
+    expect(diaryText(tester, 'daily-summary-fat-status'), 'over');
+    expect(tester.widget<LinearProgressIndicator>(_macroBar('fat')).value, 1);
+    expect(diaryText(tester, 'daily-summary-protein-left'), '—');
+    expect(diaryText(tester, 'daily-summary-protein-status'), 'No goal');
+    expect(_macroBar('protein'), findsNothing);
+  });
+
+  testWidgets('empty diary has a neutral energy track and three zero values', (
+    tester,
+  ) async {
+    await pumpDiaryEvidence(tester, _snapshot([]));
+    await _selectMacroMode(tester, 'percent');
+    for (final macro in ['carbs', 'fat', 'protein']) {
+      expect(diaryText(tester, 'daily-summary-$macro-energy-share'), '0%');
+    }
+    expect(_macroEnergyTrack, findsOneWidget);
+    expect(
+      find.descendant(of: _macroEnergyTrack, matching: find.byType(Expanded)),
+      findsNothing,
+    );
+  });
+
+  testWidgets('RTL at 200% leaves partial macro energy shares unavailable', (
+    tester,
+  ) async {
+    final meal = diaryMeal([
+      modernDiaryItem(
+        basisGrams: 240,
+        values: const {FoodNutrient.carbohydrates: 60, FoodNutrient.fat: 110},
+      ),
+    ]);
+    await pumpDiaryEvidence(
+      tester,
+      _snapshot([meal]),
+      language: 'ar',
+      scale: 2,
+      width: 320,
+    );
+    await _selectMacroMode(tester, 'percent');
+
+    for (final macro in ['carbs', 'fat', 'protein']) {
+      expect(diaryText(tester, 'daily-summary-$macro-energy-share'), '—');
+    }
+    expect(_macroEnergyTrack, findsNothing);
+    await _selectMacroMode(tester, 'left');
+    expect(diaryText(tester, 'daily-summary-protein-left'), '—');
+    expect(_macroBar('protein'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('checking nutrition access hides amounts and calculation help', (
+    tester,
+  ) async {
+    await pumpDiaryEvidence(
+      tester,
+      _macroGoalExample(),
+      subscription: const AsyncLoading(),
+    );
+    expect(
+      find.byKey(const Key('premium-nutrition-checking')),
+      findsNWidgets(3),
+    );
+    expect(find.bySemanticsLabel('40 g remaining'), findsNothing);
+    expect(find.bySemanticsLabel('10 g over'), findsNothing);
+    final details = find
+        .ancestor(
+          of: find.byKey(const Key('daily-summary-carbs-grams')),
+          matching: find.byType(Tooltip),
+        )
+        .first;
+    expect(TooltipVisibility.of(tester.element(details)), isFalse);
+
+    expect(_macroModeToggle, findsNothing);
+    expect(
+      find.byKey(const Key('daily-summary-carbs-energy-share')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('verified Free keeps the macro upgrade without a mode toggle', (
+    tester,
+  ) async {
+    await pumpDiaryEvidence(
+      tester,
+      _macroGoalExample(),
+      subscription: AsyncData(
+        SubscriptionState(
+          plan: CommercePlan.free,
+          entitlements: const {},
+          authority: EntitlementAuthority.verifiedServer,
+          isPurchasable: false,
+          canRestorePurchases: false,
+        ),
+      ),
+    );
+    expect(_macroModeToggle, findsNothing);
+    final upgrades = find.byKey(const Key('premium-nutrition-glass'));
+    expect(upgrades, findsNWidgets(3));
+    expect(tester.widget<InkWell>(upgrades.first).onTap, isNotNull);
+    expect(find.bySemanticsLabel('40 g remaining'), findsNothing);
+  });
+
+  testWidgets(
+    'unavailable nutrition access keeps retry without a mode toggle',
+    (tester) async {
+      await pumpDiaryEvidence(
+        tester,
+        _macroGoalExample(),
+        subscription: AsyncError(StateError('offline'), StackTrace.empty),
+      );
+      expect(_macroModeToggle, findsNothing);
+      final retries = find.byKey(
+        const Key('premium-nutrition-entitlement-retry'),
+      );
+      expect(retries, findsNWidgets(3));
+      expect(tester.widget<InkWell>(retries.first).onTap, isNotNull);
+      expect(find.bySemanticsLabel('40 g remaining'), findsNothing);
     },
   );
 
@@ -176,6 +401,9 @@ void main() {
         find.descendant(of: macros, matching: find.text('0')),
         findsNothing,
       );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 10));
     },
   );
 
@@ -293,8 +521,9 @@ void main() {
     for (final macro in {'carbs': 250, 'protein': 100, 'fat': 70}.entries) {
       expect(
         diaryText(tester, 'daily-summary-${macro.key}-grams'),
-        '0 / ${macro.value}',
+        '0 g / ${macro.value}',
       );
+      expect(_macroHint(tester, macro.key), '${macro.value} g remaining');
       expect(
         tester
             .widget<Semantics>(
@@ -325,4 +554,45 @@ void main() {
       expect(diaryText(tester, 'daily-food-insights-1'), 'NC —  P —  F —');
     },
   );
+}
+
+DailyLogSnapshot _macroGoalExample() => DailyLogSnapshot(
+  arabic: false,
+  meals: [
+    diaryMeal([diaryMacroGoalItem()]),
+  ],
+  water: const [],
+  calorieGoal: 2000,
+  carbsGoal: 100,
+  fatGoal: 100,
+);
+
+Finder get _macroEnergyTrack =>
+    find.byKey(const Key('daily-summary-macro-energy-track'));
+
+String? _macroHint(WidgetTester tester, String nutrient) => tester
+    .widget<Semantics>(find.byKey(Key('daily-summary-$nutrient-percent')))
+    .properties
+    .hint;
+
+Finder _macroBar(String nutrient) => find.descendant(
+  of: find.byKey(Key('daily-summary-$nutrient-percent')),
+  matching: find.byType(LinearProgressIndicator),
+);
+
+Finder get _macroModeToggle =>
+    find.byKey(const Key('daily-summary-macro-mode-toggle'));
+
+Future<void> _rotateMacroMode(WidgetTester tester) async {
+  await tester.ensureVisible(_macroModeToggle);
+  await tester.tap(_macroModeToggle);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _selectMacroMode(WidgetTester tester, String mode) async {
+  final state = find.byKey(Key('daily-summary-macro-mode-$mode'));
+  for (var attempt = 0; attempt < 2 && state.evaluate().isEmpty; attempt++) {
+    await _rotateMacroMode(tester);
+  }
+  expect(state, findsOneWidget);
 }

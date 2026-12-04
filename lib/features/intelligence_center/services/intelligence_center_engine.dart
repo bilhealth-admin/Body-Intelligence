@@ -9,6 +9,7 @@ import 'external_knowledge_provider.dart';
 import 'intelligence_health_context_provider.dart';
 import 'coach_intent_normalizer.dart';
 import 'coach_language_resolver.dart';
+import 'coach_provider_timeout.dart';
 import 'coach_speech_policy.dart';
 import 'local_coach_api.dart';
 import 'local_coach_command_parser.dart';
@@ -161,7 +162,7 @@ class IntelligenceCenterEngine {
             ),
           );
     if (local.serviceStatus != CoachServiceStatus.ready) {
-      if (local.serviceStatus == CoachServiceStatus.temporarilyUnavailable &&
+      if (coachServiceStatusAllowsSameRequestRetry(local.serviceStatus) &&
           _isGreeting(normalized)) {
         return _reply(
           tr(
@@ -629,6 +630,9 @@ class IntelligenceCenterEngine {
         'نفدت توكنات AI المتاحة. لم تُحتسب الرسالة. أضف توكنات AI Boost للمتابعة.',
       ),
       CoachServiceStatus.safetyBlocked => AiCoachSafetyCopy.resolve(locale),
+      CoachServiceStatus.providerTimedOut => CoachProviderTimeout.message(
+        locale,
+      ),
       CoachServiceStatus.temporarilyUnavailable => tr(
         'The personalized AI Coach is temporarily unavailable. If this request was sent, check its status before trying again.',
         'المدرب الذكي المخصص غير متاح مؤقتًا. إذا أُرسل هذا الطلب، تحقّق من حالته قبل المحاولة مجددًا.',

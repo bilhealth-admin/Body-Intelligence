@@ -1,12 +1,20 @@
 import 'vision_estimate_evidence.dart';
 import 'unit_food_evidence.dart';
 import 'recipe_serving_evidence.dart';
+import 'stored_printed_label_nutrition.dart';
 
 import '../../features/intelligence_center/domain/food_v2/coach_food_v2.dart';
+import '../../features/nutrition/domain/confirmed_printed_label_nutrition.dart';
 import 'app_database.dart';
 import 'nutrient_evidence.dart';
 
 enum MealFoodEvidenceState { legacy, valid, invalid }
+
+enum MealNetCarbohydrateSource {
+  visionEstimate,
+  printedNet,
+  derivedFromTotalAndFiber,
+}
 
 /// Validates the complete immutable basis and its compatibility projection.
 /// An invalid modern snapshot is unavailable evidence, never a legacy fallback.
@@ -149,7 +157,109 @@ final class MealFoodEvidence {
   final RecipeServingEvidence? recipe;
   final UnitFoodEvidence? unit;
   final VisionMealEvidence? vision;
-  double? get directNetCarbohydrates => vision?.netCarbohydrates;
+
+  late final ConfirmedPrintedLabelNutrition? confirmedPrintedLabel =
+      _readConfirmedPrintedLabel();
+
+  double? get directNetCarbohydrates =>
+      vision != null ? vision!.netCarbohydrates : printedNetCarbohydrates;
+
+  double? get printedNetCarbohydrates =>
+      _scaledPrintedValue(confirmedPrintedLabel?.netCarbohydratesGrams);
+
+  bool get hasPrintedCarbohydrateDeclaration =>
+      confirmedPrintedLabel?.hasCarbohydrateDeclaration ?? false;
+
+  /// Closed days with a printed qualification must capture the resulting
+  /// amount, including an unknown amount. Corrupt evidence cannot become a
+  /// legacy subtraction just because its label no longer decodes.
+  bool get usesPrintedLabelNetSnapshot =>
+      item.printedLabelNutritionJson != null &&
+      (confirmedPrintedLabel == null ||
+          hasPrintedCarbohydrateDeclaration ||
+          confirmedPrintedLabel!.netCarbohydratesGrams != null);
+
+  double? get carbohydratesExcludingFiber => _scaledPrintedValue(
+    confirmedPrintedLabel?.declaredCarbohydratesExcludingFiberGrams(
+      fiberGrams: _printedBasisFiber,
+    ),
+  );
+
+  double? get printedPolyolsGrams =>
+      _scaledPrintedValue(confirmedPrintedLabel?.polyolsGrams);
+
+  double? get netCarbohydrates => netCarbohydrateObservation()?.grams;
+
+  /// A declared fiber-exclusive quantity does not state any polyol treatment.
+  /// Only the independently printed net, a Vision observation, or the existing
+  /// derivation for genuinely legacy/normalized items defines semantic net.
+  ({double grams, MealNetCarbohydrateSource source})?
+  netCarbohydrateObservation({bool allowLegacyDerivation = true}) {
+    if (!isValid) return null;
+    if (vision case final estimate?) {
+      final net = estimate.netCarbohydrates;
+      return net == null
+          ? null
+          : (grams: net, source: MealNetCarbohydrateSource.visionEstimate);
+    }
+    if (printedNetCarbohydrates case final net?) {
+      return (grams: net, source: MealNetCarbohydrateSource.printedNet);
+    }
+    if (usesPrintedLabelNetSnapshot || (!allowLegacyDerivation && !isModern)) {
+      return null;
+    }
+    final carbs = value(TrackedNutrient.carbohydrates);
+    final fiber = value(TrackedNutrient.fiber);
+    if (carbs == null ||
+        fiber == null ||
+        (!allowLegacyDerivation && fiber > carbs)) {
+      return null;
+    }
+    return (
+      grams: (carbs - fiber).clamp(0, double.infinity).toDouble(),
+      source: MealNetCarbohydrateSource.derivedFromTotalAndFiber,
+    );
+  }
+
+  ConfirmedPrintedLabelNutrition? _readConfirmedPrintedLabel() {
+    if (!isValid) return null;
+    final label = StoredPrintedLabelNutrition.readMeal(item);
+    if (label == null || label.declaredCarbohydratesGrams == null) return label;
+
+    final scale = _printedScale;
+    if (scale == null) return null;
+    final expected = label.normalizedTotalCarbohydratesGrams(
+      fiberGrams: _printedBasisFiber,
+    );
+    final stored = value(TrackedNutrient.carbohydrates);
+    final matches = expected == null || stored == null
+        ? expected == null && stored == null
+        : _near(stored, expected * scale);
+    return matches ? label : null;
+  }
+
+  double? get _printedScale {
+    final scale = item.quantity / item.servingSizeSnapshot;
+    return scale.isFinite && scale > 0 ? scale : null;
+  }
+
+  double? get _printedBasisFiber {
+    if (portion case final basis?) {
+      return basis.food.nutrients[FoodNutrient.fiber];
+    }
+    if (unit case final basis?) return basis.nutrients[FoodNutrient.fiber];
+    final scale = _printedScale;
+    final fiber = value(TrackedNutrient.fiber);
+    return scale == null || fiber == null ? null : fiber / scale;
+  }
+
+  double? _scaledPrintedValue(double? printedAmount) {
+    final scale = _printedScale;
+    if (scale == null || printedAmount == null) return null;
+    final amount = printedAmount * scale;
+    return amount.isFinite ? amount : null;
+  }
+
   String? get foodName =>
       vision?.food.estimate.name ??
       portion?.food.name ??

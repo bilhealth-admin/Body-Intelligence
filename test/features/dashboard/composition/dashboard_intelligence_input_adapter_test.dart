@@ -2,6 +2,7 @@ import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/repositories/meal_repository.dart';
 import 'package:body_intelligence_log/data/repositories/nutrition_goal_schedule_repository.dart';
 import 'package:body_intelligence_log/features/dashboard/composition/dashboard_intelligence_input_adapter.dart';
+import 'package:body_intelligence_log/features/dashboard/domain/dashboard_intelligence_composer.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -115,6 +116,37 @@ void main() {
       expect(input.todayWater, isEmpty);
       expect(input.allMeals.single.dayKey, '2026-07-31');
       expect(input.allWater.single.dayKey, '2026-07-31');
+    });
+
+    test('uses the assigned diary day while keeping the actual event time', () {
+      final now = DateTime(2026, 8, 1, 1, 30);
+      final diaryDate = DateTime(2026, 7, 31, 12);
+      final meal = _meal(now);
+      final water = _water(now);
+      final input = const DashboardIntelligenceInputAdapter().adapt(
+        now: now,
+        diaryDate: diaryDate,
+        profile: _profile(now),
+        weights: const [],
+        todayMeals: [meal],
+        todayWater: [water],
+        allMeals: [meal],
+        allWater: [water],
+        dailyLogs: const [],
+        todayContexts: const [],
+        allContexts: const [],
+        memories: const [],
+        skippedWeightToday: false,
+        planSetting: null,
+      );
+
+      expect(input.now, now);
+      expect(input.todayMeals.single.at, now);
+      expect(input.todayWater.single.at, now);
+      final snapshot = const DashboardIntelligenceComposer().compose(input);
+      expect(snapshot.calories, 420);
+      expect(snapshot.waterMl, 350);
+      expect(snapshot.calorieByDay, {DateTime(2026, 7, 31): 420});
     });
 
     test('bridges private diary tags without exposing free-text notes', () {

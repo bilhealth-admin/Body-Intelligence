@@ -12,6 +12,7 @@ import 'package:body_intelligence_log/features/commerce/domain/subscription_prov
 import 'package:body_intelligence_log/features/commerce/presentation/bil_store_plans_page.dart';
 import 'package:body_intelligence_log/features/commerce/presentation/bil_dynamic_store_offers.dart';
 import 'package:body_intelligence_log/features/commerce/presentation/bil_store_copy.dart';
+import 'package:body_intelligence_log/features/commerce/providers/app_purchase_providers.dart';
 import 'package:body_intelligence_log/features/commerce/providers/commerce_providers.dart';
 import 'package:body_intelligence_log/features/commerce/services/verified_store_purchase_service.dart';
 import 'package:body_intelligence_log/features/commerce/services/android_store_purchase_readiness.dart';
@@ -459,6 +460,11 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        final purchaseError = find.text(
+          BilStoreCopy.text('en', 'purchase_error'),
+        );
+        expect(store.presentationMessageCode, 'purchase_cancelled');
+        expect(purchaseError, findsNothing);
         final restore = find.text(BilStoreCopy.text('en', 'restore'));
         await tester.ensureVisible(restore);
         await tester.runAsync(() async {
@@ -477,6 +483,8 @@ void main() {
         expect(store.state, VerifiedStoreState.failed);
         expectBlocked('subscription');
         expect(store.hasAndroidCheckoutFailure, isTrue);
+        expect(store.presentationMessageCode, 'purchase_cancelled');
+        expect(purchaseError, findsNothing);
         expect(store.userOperationInProgress, isFalse);
         expect(store.busy, isFalse);
         final offers = tester.widget<BilDynamicStoreOffers>(
@@ -594,6 +602,86 @@ void main() {
         expect(native.restores, 1);
         expect(store.verifiedBenefitRevision, benefitRevision);
         expect(boost.verifiedCreditsRevision, creditRevision);
+        expectNoFinancialMutation();
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        container?.dispose();
+        debugDefaultTargetPlatformOverride = null;
+      }
+    },
+  );
+
+  testWidgets(
+    'real Plans hides witnessed Android Boost cancellation during recovery',
+    (tester) async {
+      ProviderContainer? container;
+      try {
+        await tester.runAsync(() async {
+          await ready('subscription');
+          await ready('boost');
+        });
+        final free = SubscriptionState(
+          plan: CommercePlan.free,
+          entitlements: const {},
+          authority: EntitlementAuthority.verifiedServer,
+          lifecycle: SubscriptionLifecycle.inactive,
+          verifiedAt: DateTime.now().toUtc(),
+          isPurchasable: true,
+          canRestorePurchases: true,
+        );
+        container = ProviderContainer(
+          overrides: [
+            verifiedEntitlementOwnerIdProvider.overrideWithValue(_owner),
+            verifiedSubscriptionAccessProvider.overrideWithValue(
+              AsyncValue.data(free),
+            ),
+            appSubscriptionPurchaseProvider.overrideWithValue(store),
+            appBoostPurchaseProvider.overrideWithValue(boost),
+          ],
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: BilStorePlansPage(initialFocus: 'boost'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.runAsync(() async {
+          await buy('boost');
+        });
+        await tester.pump();
+        expect(boost.state, AiBoostPurchaseState.pending);
+        expect(
+          find.text(BilStoreCopy.text('en', 'purchase_in_progress')),
+          findsOneWidget,
+        );
+
+        await tester.runAsync(() async {
+          api.emit(_result(BillingResponse.userCanceled));
+          await _drain();
+        });
+        await tester.pumpAndSettle();
+
+        expect(boost.hasAndroidCheckoutFailure, isTrue);
+        expectBlocked('boost');
+        expect(boost.presentationErrorCode, 'purchase_cancelled');
+        expect(
+          find.text(BilStoreCopy.text('en', 'purchase_error')),
+          findsNothing,
+        );
+        expect(
+          find.text(BilStoreCopy.text('en', 'purchase_in_progress')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('store-continue-verification')),
+          findsOneWidget,
+        );
+        expect(api.launches, 1);
         expectNoFinancialMutation();
         expect(tester.takeException(), isNull);
       } finally {
@@ -1057,73 +1145,80 @@ void main() {
     );
   }
 
-  testWidgets(
-    'real Plans shows native failure with recovery, not waiting confirmation',
-    (tester) async {
-      ProviderContainer? container;
-      try {
-        await tester.runAsync(() async {
-          await ready('subscription');
-          await reject('subscription');
-        });
-        final paid = SubscriptionState(
-          plan: CommercePlan.premiumAiCoach,
-          entitlements: PaidPlanCatalog.composedEntitlementsFor(
-            CommercePlan.premiumAiCoach,
-          ),
-          authority: EntitlementAuthority.verifiedServer,
-          provider: SubscriptionProvider.google,
-          lifecycle: SubscriptionLifecycle.active,
-          startedAt: DateTime.now().toUtc().subtract(const Duration(days: 1)),
-          currentPeriodEndsAt: DateTime.now().toUtc().add(
-            const Duration(days: 1),
-          ),
-          verifiedAt: DateTime.now().toUtc(),
-          isPurchasable: true,
-          canRestorePurchases: true,
-        );
-        container = ProviderContainer(
-          overrides: [
-            verifiedEntitlementOwnerProvider.overrideWith(
-              (_) => Stream.value(_owner),
+  for (final response in const [
+    BillingResponse.itemUnavailable,
+    BillingResponse.billingUnavailable,
+  ]) {
+    testWidgets(
+      response == BillingResponse.billingUnavailable
+          ? 'real Plans reports unavailable native billing as a recoverable failure'
+          : 'real Plans shows native failure with recovery, not waiting confirmation',
+      (tester) async {
+        ProviderContainer? container;
+        try {
+          await tester.runAsync(() async {
+            await ready('subscription');
+            await reject('subscription', response: response);
+          });
+          final paid = SubscriptionState(
+            plan: CommercePlan.premiumAiCoach,
+            entitlements: PaidPlanCatalog.composedEntitlementsFor(
+              CommercePlan.premiumAiCoach,
             ),
-            verifiedEntitlementLoaderProvider.overrideWithValue(
-              () async => paid,
+            authority: EntitlementAuthority.verifiedServer,
+            provider: SubscriptionProvider.google,
+            lifecycle: SubscriptionLifecycle.active,
+            startedAt: DateTime.now().toUtc().subtract(const Duration(days: 1)),
+            currentPeriodEndsAt: DateTime.now().toUtc().add(
+              const Duration(days: 1),
             ),
-          ],
-        );
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: MaterialApp(
-              home: BilStorePlansPage(
-                store: store,
-                connectToDeviceStore: false,
-                productIds: const {_sku},
+            verifiedAt: DateTime.now().toUtc(),
+            isPurchasable: true,
+            canRestorePurchases: true,
+          );
+          container = ProviderContainer(
+            overrides: [
+              verifiedEntitlementOwnerProvider.overrideWith(
+                (_) => Stream.value(_owner),
+              ),
+              verifiedEntitlementLoaderProvider.overrideWithValue(
+                () async => paid,
+              ),
+            ],
+          );
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: MaterialApp(
+                home: BilStorePlansPage(
+                  store: store,
+                  connectToDeviceStore: false,
+                  productIds: const {_sku},
+                ),
               ),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(
-          find.text(BilStoreCopy.text('en', 'purchase_confirmation_pending')),
-          findsNothing,
-        );
-        expect(
-          find.text(BilStoreCopy.text('en', 'purchase_error')),
-          findsOneWidget,
-        );
-        expect(purchasable('subscription'), isFalse);
-        expect(api.launches, 1);
-        expectNoFinancialMutation();
-      } finally {
-        try {
-          await tester.pumpWidget(const SizedBox.shrink());
+          );
+          await tester.pumpAndSettle();
+          expect(
+            find.text(BilStoreCopy.text('en', 'purchase_confirmation_pending')),
+            findsNothing,
+          );
+          expect(
+            find.text(BilStoreCopy.text('en', 'purchase_error')),
+            findsOneWidget,
+          );
+          expect(purchasable('subscription'), isFalse);
+          expect(api.launches, 1);
+          expectNoFinancialMutation();
         } finally {
-          container?.dispose();
-          debugDefaultTargetPlatformOverride = null;
+          try {
+            await tester.pumpWidget(const SizedBox.shrink());
+          } finally {
+            container?.dispose();
+            debugDefaultTargetPlatformOverride = null;
+          }
         }
-      }
-    },
-  );
+      },
+    );
+  }
 }

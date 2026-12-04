@@ -9,7 +9,10 @@ extension _CoachHealthFlow on _IntelligenceCenterPageState {
     BilLocalePolicy.canonicalTag(Localizations.localeOf(context)),
   );
 
-  CoachHealthAdapters _newCoachHealthAdapters(AppDatabase database) {
+  CoachHealthAdapters _newCoachHealthAdapters(
+    AppDatabase database, {
+    Future<DiaryDayPolicy>? exerciseDiaryPolicy,
+  }) {
     final daily = ref.read(dailyLogRepositoryProvider);
     final life = ref.read(lifeContextRepositoryProvider);
     return CoachHealthAdapters([
@@ -40,6 +43,7 @@ extension _CoachHealthFlow on _IntelligenceCenterPageState {
         dailyLogs: daily,
         restoreDailyLog: daily.restoreCoachRecord,
         weights: ref.read(weightRepositoryProvider),
+        diaryPolicy: exerciseDiaryPolicy,
       ),
       CoachPlanCommandAdapter(
         database: database,

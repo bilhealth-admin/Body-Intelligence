@@ -241,7 +241,30 @@ void main() {
     )..writeAsStringSync('outside target must remain unchanged');
     final sourceBefore = fixture.sourcePubspec.readAsStringSync();
     final packageConfigBefore = fixture.packageConfig.readAsStringSync();
-    link.createSync(outside.path);
+    try {
+      link.createSync(outside.path);
+    } on FileSystemException catch (error) {
+      if (!Platform.isWindows || error.osError?.errorCode != 1314) rethrow;
+      // Unprivileged Windows hosts can exercise the same reparse guard with
+      // a directory junction. A symbolic link remains the first choice.
+      final junction = Process.runSync(
+        'powershell.exe',
+        [
+          '-NoLogo',
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          r"$ErrorActionPreference = 'Stop'; "
+              r'New-Item -ItemType Junction -Path $env:BIL_TEST_OVERRIDE_LINK '
+              r'-Target $env:BIL_TEST_OVERRIDE_TARGET | Out-Null',
+        ],
+        environment: {
+          'BIL_TEST_OVERRIDE_LINK': link.path,
+          'BIL_TEST_OVERRIDE_TARGET': outside.path,
+        },
+      );
+      expect(junction.exitCode, 0, reason: junction.stderr.toString());
+    }
     expect(
       FileSystemEntity.typeSync(link.path, followLinks: false),
       FileSystemEntityType.link,

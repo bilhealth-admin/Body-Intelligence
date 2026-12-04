@@ -1,16 +1,5 @@
 part of 'daily_log_summary_widgets.dart';
 
-abstract final class DailyMealMacroPalette {
-  static const light = [
-    Color(0xFF0A8F88),
-    Color(0xFF6F1096),
-    Color(0xFFC56A00),
-  ];
-  static const dark = [Color(0xFF63D5C4), Color(0xFFC795EE), Color(0xFFFFC16F)];
-  static List<Color> forBrightness(Brightness brightness) =>
-      brightness == Brightness.dark ? dark : light;
-}
-
 class DailyMealDetailSummary extends StatelessWidget {
   const DailyMealDetailSummary({
     super.key,
@@ -76,72 +65,83 @@ class DailyMealDetailSummary extends StatelessWidget {
             mealDetailStyle: true,
             showGoal: false,
           );
-          final macroDials = Row(
-            key: const Key('daily-meal-detail-macros'),
-            children: [
-              Expanded(
-                child: _MealMacroDial(
-                  key: const Key('daily-meal-macro-carbs'),
-                  label: _summaryText(context, 'carbs'),
-                  grams: carbs,
-                  goalGrams: mealCarbsGoal,
-                  progress: targetProgress(carbs, mealCarbsGoal),
-                  displayPercent:
-                      macroDisplay?.mode == MealMacroDisplayMode.percent,
-                  color: macroColors[0],
-                ),
-              ),
-              Expanded(
-                child: _MealMacroDial(
-                  key: const Key('daily-meal-macro-fat'),
-                  label: _summaryText(context, 'fat'),
-                  grams: fat,
-                  goalGrams: mealFatGoal,
-                  progress: targetProgress(fat, mealFatGoal),
-                  displayPercent:
-                      macroDisplay?.mode == MealMacroDisplayMode.percent,
-                  color: macroColors[1],
-                ),
-              ),
-              Expanded(
-                child: _MealMacroDial(
-                  key: const Key('daily-meal-macro-protein'),
-                  label: _summaryText(context, 'proteinShort'),
-                  grams: protein,
-                  goalGrams: mealProteinGoal,
-                  progress: targetProgress(protein, mealProteinGoal),
-                  displayPercent:
-                      macroDisplay?.mode == MealMacroDisplayMode.percent,
-                  color: macroColors[2],
-                ),
-              ),
-            ],
-          );
-          final macroTotals = IntrinsicHeight(
-            child: Row(
-              key: const Key('daily-meal-detail-macro-totals'),
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final metric in [
-                  (_summaryText(context, 'proteinShort'), protein),
-                  (_summaryText(context, 'carbs'), carbs),
-                  (_summaryText(context, 'fat'), fat),
-                ]) ...[
-                  if (metric.$1 != _summaryText(context, 'proteinShort'))
-                    const SizedBox(width: 6),
-                  Expanded(
-                    child: NutrientMetric(
-                      label: metric.$1,
-                      value: metric.$2,
-                      unit: 'g',
-                      compact: true,
-                      unknownAsDash: true,
-                    ),
-                  ),
-                ],
-              ],
+          final stackMacros =
+              constraints.maxWidth < 270 ||
+              MediaQuery.textScalerOf(context).scale(1) >= 1.35;
+          final dials = [
+            _MealMacroDial(
+              key: const Key('daily-meal-macro-carbs'),
+              label: _summaryText(context, 'carbs'),
+              grams: carbs,
+              goalGrams: mealCarbsGoal,
+              progress: targetProgress(carbs, mealCarbsGoal),
+              displayPercent:
+                  macroDisplay?.mode == MealMacroDisplayMode.percent,
+              color: macroColors[0],
             ),
-          );
+            _MealMacroDial(
+              key: const Key('daily-meal-macro-fat'),
+              label: _summaryText(context, 'fat'),
+              grams: fat,
+              goalGrams: mealFatGoal,
+              progress: targetProgress(fat, mealFatGoal),
+              displayPercent:
+                  macroDisplay?.mode == MealMacroDisplayMode.percent,
+              color: macroColors[1],
+            ),
+            _MealMacroDial(
+              key: const Key('daily-meal-macro-protein'),
+              label: _summaryText(context, 'proteinShort'),
+              grams: protein,
+              goalGrams: mealProteinGoal,
+              progress: targetProgress(protein, mealProteinGoal),
+              displayPercent:
+                  macroDisplay?.mode == MealMacroDisplayMode.percent,
+              color: macroColors[2],
+            ),
+          ];
+          final totals = [
+            for (final metric in [
+              (_summaryText(context, 'proteinShort'), protein),
+              (_summaryText(context, 'carbs'), carbs),
+              (_summaryText(context, 'fat'), fat),
+            ])
+              NutrientMetric(
+                label: metric.$1,
+                value: metric.$2,
+                unit: 'g',
+                compact: true,
+                unknownAsDash: true,
+              ),
+          ];
+          final macroDials = stackMacros
+              ? Column(
+                  key: const Key('daily-meal-detail-macros'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 8,
+                  children: dials,
+                )
+              : Row(
+                  key: const Key('daily-meal-detail-macros'),
+                  children: [for (final dial in dials) Expanded(child: dial)],
+                );
+          final macroTotals = stackMacros
+              ? Column(
+                  key: const Key('daily-meal-detail-macro-totals'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 8,
+                  children: totals,
+                )
+              : IntrinsicHeight(
+                  child: Row(
+                    key: const Key('daily-meal-detail-macro-totals'),
+                    spacing: 6,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final total in totals) Expanded(child: total),
+                    ],
+                  ),
+                );
           final premiumNutrition = PremiumNutritionFieldsGroup(
             key: const Key('daily-meal-detail-premium-group'),
             child: Padding(
@@ -169,6 +169,12 @@ class DailyMealDetailSummary extends StatelessWidget {
                 calorieOnly: mealCalorieGoal,
                 onEdit: onEditMealGoal,
               ),
+              if (items.isNotEmpty || mealGoal != null)
+                _MealNutritionDetails(
+                  evidence: evidence,
+                  hasItems: items.isNotEmpty,
+                  goal: mealGoal,
+                ),
             ],
           );
         },
@@ -177,7 +183,96 @@ class DailyMealDetailSummary extends StatelessWidget {
   }
 }
 
-class _MealMacroDial extends StatelessWidget {
+class _MealNutritionDetails extends StatelessWidget {
+  const _MealNutritionDetails({
+    required this.evidence,
+    required this.hasItems,
+    required this.goal,
+  });
+
+  final DailyLogNutritionEvidence evidence;
+  final bool hasItems;
+  final NutritionGoalTarget? goal;
+
+  @override
+  Widget build(BuildContext context) {
+    final target = goal;
+    double? knownTarget(double value) =>
+        value.isFinite && value >= 0 ? value : null;
+
+    return Material(
+      type: MaterialType.transparency,
+      child: ExpansionTile(
+        key: const Key('daily-meal-analysis-details'),
+        tilePadding: EdgeInsets.zero,
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        childrenPadding: const EdgeInsets.only(bottom: 8),
+        title: Text(
+          context.strings.text('Nutrition'),
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        children: [
+          if (hasItems)
+            _metrics('mg', [
+              for (final (nutrient, label) in const [
+                (TrackedNutrient.sodium, RuntimeCopy.sodium),
+                (TrackedNutrient.potassium, RuntimeCopy.potassium),
+                (TrackedNutrient.magnesium, RuntimeCopy.magnesium),
+              ])
+                (
+                  'daily-meal-mineral-${nutrient.name}',
+                  context.strings.text(label),
+                  evidence.total(nutrient),
+                ),
+            ]),
+          if (target != null) ...[
+            Padding(
+              padding: EdgeInsets.only(top: hasItems ? 12 : 0, bottom: 6),
+              child: Text(
+                '${_summaryText(context, 'mealGoal')} · ${_summaryText(context, 'macros')}',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+            ),
+            _metrics('g', [
+              (
+                'daily-meal-target-carbs',
+                _summaryText(context, 'carbs'),
+                knownTarget(target.carbsGrams),
+              ),
+              (
+                'daily-meal-target-fat',
+                _summaryText(context, 'fat'),
+                knownTarget(target.fatGrams),
+              ),
+              (
+                'daily-meal-target-protein',
+                _summaryText(context, 'proteinShort'),
+                knownTarget(target.proteinGrams),
+              ),
+            ]),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _metrics(String unit, List<(String, String, double?)> values) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final (key, label, value) in values)
+        NutrientMetric(
+          key: Key(key),
+          label: label,
+          value: value,
+          unit: unit,
+          compact: true,
+        ),
+    ],
+  );
+}
+
+class _MealMacroDial extends ConsumerWidget {
   const _MealMacroDial({
     super.key,
     required this.label,
@@ -196,7 +291,12 @@ class _MealMacroDial extends StatelessWidget {
   final bool displayPercent;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final compactLock = ref.watch(
+      premiumNutritionValueVisibilityProvider.select(
+        (visibility) => visibility.verifiedFreeDenied,
+      ),
+    );
     final hasGoal = goalGrams != null && goalGrams!.isFinite && goalGrams! > 0;
     final displayValue = grams == null
         ? '—'
@@ -213,53 +313,58 @@ class _MealMacroDial extends StatelessWidget {
           PremiumNutritionGlass(
             compact: true,
             showLabel: false,
-            child: Semantics(
-              value: displayValue,
-              child: LayoutBuilder(
-                builder: (context, constraints) => SizedBox.square(
-                  dimension: constraints.maxWidth.clamp(62.0, 82.0),
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Positioned.fill(
-                        child: ExcludeSemantics(
-                          excluding: grams == null || !hasGoal,
-                          child: BilStripedProgress(
-                            nutritionColors: true,
-                            child: CircularProgressIndicator(
-                              value: progress,
-                              strokeWidth: 6,
-                              color: color,
-                              backgroundColor: color.withValues(alpha: .13),
-                              strokeCap: StrokeCap.round,
-                            ),
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.all(9),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            displayValue,
-                            maxLines: 1,
-                            textDirection: TextDirection.ltr,
-                            style: Theme.of(context).textTheme.labelLarge
-                                ?.copyWith(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onSurface,
+            compactLockIcon: true,
+            child: compactLock
+                ? const SizedBox.square(dimension: 48)
+                : Semantics(
+                    value: displayValue,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => SizedBox.square(
+                        dimension: constraints.maxWidth.clamp(62.0, 82.0),
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            Positioned.fill(
+                              child: ExcludeSemantics(
+                                excluding: grams == null || !hasGoal,
+                                child: BilStripedProgress(
+                                  nutritionColors: true,
+                                  child: CircularProgressIndicator(
+                                    value: progress,
+                                    strokeWidth: 6,
+                                    color: color,
+                                    backgroundColor: color.withValues(
+                                      alpha: .13,
+                                    ),
+                                    strokeCap: StrokeCap.round,
+                                  ),
                                 ),
-                          ),
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.all(9),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  displayValue,
+                                  maxLines: 1,
+                                  textDirection: TextDirection.ltr,
+                                  style: Theme.of(context).textTheme.labelLarge
+                                      ?.copyWith(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.onSurface,
+                                      ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
-            ),
           ),
           const SizedBox(height: 5),
           Text(

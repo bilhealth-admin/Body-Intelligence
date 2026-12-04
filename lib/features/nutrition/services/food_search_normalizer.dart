@@ -17,7 +17,7 @@ class FoodSearchNormalizer {
 
   static String normalize(String input) {
     var value = input.toLowerCase().trim();
-    value = _normalizeDigits(value);
+    value = normalizeDigits(value);
     value = value.replaceAll('ـ', '');
     value = value.replaceAll(_diacritics, '');
     value = value
@@ -38,9 +38,9 @@ class FoodSearchNormalizer {
   }
 
   static String normalizeBarcode(String input) =>
-      _normalizeDigits(input).replaceAll(RegExp(r'\D'), '');
+      normalizeDigits(input).replaceAll(RegExp(r'\D'), '');
 
-  static String _normalizeDigits(String input) {
+  static String normalizeDigits(String input) {
     const source = '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹';
     const target = '01234567890123456789';
     final buffer = StringBuffer();

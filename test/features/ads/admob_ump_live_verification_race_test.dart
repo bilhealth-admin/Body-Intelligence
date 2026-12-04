@@ -98,10 +98,14 @@ final class _QueuedUmpPlatform implements UmpPlatformBridge {
       UmpPrivacyOptionsRequirement.required;
 
   @override
-  Future<void> loadAndShowConsentFormIfRequired() async {}
+  Future<void> loadAndShowConsentFormIfRequired({
+    bool Function()? stillEligible,
+  }) async {}
 
   @override
-  Future<void> requestConsentInfoUpdate() async {}
+  Future<void> requestConsentInfoUpdate({
+    bool Function()? stillEligible,
+  }) async {}
 
   @override
   Future<void> showPrivacyOptionsForm() async {}

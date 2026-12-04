@@ -11,9 +11,11 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:simple_barcode_scanner/simple_barcode_scanner.dart';
 
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/localization/runtime_copy_food_actions.dart';
 import '../../../shared/widgets/bil_pearl_alert_dialog.dart';
 import '../../../app/localization/bil_locale_policy.dart';
 import '../../../app/services/recoverable_image_picker.dart';
+import '../domain/barcode_identity.dart';
 import 'barcode_runtime_copy.dart';
 import 'barcode_scanner_helpers.dart';
 import 'nutrition_copy.dart';
@@ -22,6 +24,7 @@ import '../../visual_2026/bil_calm_visual_scope.dart';
 export 'barcode_scanner_helpers.dart';
 
 part 'food_barcode_scanner_painter.dart';
+part 'food_barcode_scanner_fallbacks.dart';
 
 class FoodBarcodeScannerPage extends StatefulWidget {
   const FoodBarcodeScannerPage({super.key, this.scannerEnabled = true});
@@ -36,7 +39,7 @@ class FoodBarcodeScannerPage extends StatefulWidget {
 }
 
 class _FoodBarcodeScannerPageState extends State<FoodBarcodeScannerPage>
-    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+    with WidgetsBindingObserver {
   final MobileScannerController controller = MobileScannerController(
     autoStart: false,
     detectionSpeed: DetectionSpeed.noDuplicates,
@@ -45,11 +48,11 @@ class _FoodBarcodeScannerPageState extends State<FoodBarcodeScannerPage>
   bool starting = true;
   bool analyzingImage = false;
   bool handled = false;
+  bool _manualEntryOpen = false;
   bool _cameraShouldRun = true;
   Future<void>? _mobileOperation;
+  int _cameraGeneration = 0;
   Object? startError;
-  late final AnimationController _scanBeamController;
-  late final Animation<double> _scanBeamProgress;
 
   bool get isWindows =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
@@ -66,20 +69,13 @@ class _FoodBarcodeScannerPageState extends State<FoodBarcodeScannerPage>
           defaultTargetPlatform == TargetPlatform.iOS);
 
   bool get scannerSupported => isWindows || mobileScannerSupported;
+  bool get _hasMobileCamera =>
+      widget.scannerEnabled && mobileScannerSupported && !isWindows;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _scanBeamController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1650),
-    );
-    _scanBeamProgress = CurvedAnimation(
-      parent: _scanBeamController,
-      curve: Curves.easeInOutCubic,
-    );
-
     if (!widget.scannerEnabled) {
       starting = false;
       return;
@@ -102,31 +98,6 @@ class _FoodBarcodeScannerPageState extends State<FoodBarcodeScannerPage>
     }
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncScanBeamMotion();
-  }
-
-  void _syncScanBeamMotion() {
-    if (!widget.scannerEnabled ||
-        !mobileScannerSupported ||
-        isWindows ||
-        handled) {
-      _scanBeamController.stop();
-      return;
-    }
-    final reduceMotion =
-        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
-    if (reduceMotion) {
-      _scanBeamController
-        ..stop()
-        ..value = .5;
-    } else if (!_scanBeamController.isAnimating) {
-      _scanBeamController.repeat(reverse: true);
-    }
-  }
-
   Future<void> _startWindows() async {
     if (!mounted || handled || starting) return;
 
@@ -144,9 +115,7 @@ class _FoodBarcodeScannerPageState extends State<FoodBarcodeScannerPage>
           enableBackButton: true,
           // The installed SDK accepts Icon here. Shared SDK arrow feedback
           // decorates the enabled button without changing that contract.
-          backButtonIcon: const BilCrystalActionIcon(
-            Icons.chevron_left_rounded,
-          ),
+          backButtonIcon: const BilCrystalActionIcon.back(),
         ),
         isShowFlashIcon: false,
         delayMillis: 350,
@@ -176,30 +145,12 @@ class _FoodBarcodeScannerPageState extends State<FoodBarcodeScannerPage>
     }
   }
 
-  Future<void> _startMobile() async {
-    if (!mounted ||
-        !widget.scannerEnabled ||
-        !mobileScannerSupported ||
-        isWindows ||
-        !_cameraShouldRun ||
-        handled) {
-      return;
-    }
-
+  Future<void> _runMobileOperation(Future<void> Function() action) async {
     final previous = _mobileOperation;
-    if (previous != null) {
-      await previous;
-      if (!mounted ||
-          !widget.scannerEnabled ||
-          !mobileScannerSupported ||
-          isWindows ||
-          !_cameraShouldRun ||
-          handled) {
-        return;
-      }
-    }
-
-    final operation = _startMobileInternal();
+    final operation = () async {
+      if (previous != null) await previous;
+      await action();
+    }();
     _mobileOperation = operation;
     try {
       await operation;
@@ -208,8 +159,22 @@ class _FoodBarcodeScannerPageState extends State<FoodBarcodeScannerPage>
     }
   }
 
+  Future<void> _startMobile() {
+    final generation = ++_cameraGeneration;
+    return _runMobileOperation(() async {
+      if (generation == _cameraGeneration) await _startMobileInternal();
+    });
+  }
+
   Future<void> _startMobileInternal() async {
-    if (!mounted || !_cameraShouldRun || handled) return;
+    if (!mounted ||
+        !_hasMobileCamera ||
+        !_cameraShouldRun ||
+        handled ||
+        _manualEntryOpen ||
+        controller.value.isRunning) {
+      return;
+    }
 
     setState(() {
       starting = true;
@@ -229,38 +194,86 @@ class _FoodBarcodeScannerPageState extends State<FoodBarcodeScannerPage>
     }
   }
 
-  Future<void> _stopMobile() async {
-    _cameraShouldRun = false;
-    final previous = _mobileOperation;
-    final operation = () async {
-      if (previous != null) await previous;
-      try {
-        await controller.stop();
-      } catch (_) {
-        // Stopping an already-stopped native camera is harmless. Do not allow
-        // a vendor camera service exception to take down the Flutter route.
-      }
-    }();
-    _mobileOperation = operation;
-    try {
-      await operation;
-    } finally {
-      if (identical(_mobileOperation, operation)) _mobileOperation = null;
+  Future<void> _toggleMobileTorch() async {
+    if (_mobileOperation != null ||
+        !_cameraShouldRun ||
+        handled ||
+        _manualEntryOpen ||
+        !controller.value.isRunning) {
+      return;
     }
+    final target = controller.value.torchState == TorchState.off
+        ? TorchState.on
+        : TorchState.off;
+    await _runMobileOperation(() => _requestTorch(target));
+  }
+
+  Future<void> _requestTorch(TorchState target) async {
+    final state = controller.value;
+    if (!state.isRunning ||
+        state.torchState == TorchState.unavailable ||
+        state.torchState == target) {
+      return;
+    }
+    final observed = Completer<void>();
+    void verify() {
+      final current = controller.value;
+      if (!observed.isCompleted &&
+          (!current.isRunning || current.torchState == target)) {
+        observed.complete();
+      }
+    }
+
+    controller.addListener(verify);
+    try {
+      // The native toggle returns before the updated torch state event.
+      await (() async {
+        await controller.toggleTorch();
+        verify();
+        await observed.future;
+      })().timeout(const Duration(milliseconds: 500));
+    } on Object {
+      // An unavailable torch must never prevent camera teardown.
+    } finally {
+      controller.removeListener(verify);
+      if (!observed.isCompleted) observed.complete();
+    }
+  }
+
+  Future<void> _stopCameraController() async {
+    if (controller.value.torchState == TorchState.on) {
+      await _requestTorch(TorchState.off);
+    }
+    try {
+      await controller.stop().timeout(const Duration(seconds: 2));
+    } on Object {
+      // The vendor session might already have been released.
+    }
+  }
+
+  Future<void> _stopMobile() {
+    _cameraShouldRun = false;
+    _cameraGeneration++;
+    return _runMobileOperation(_stopCameraController);
+  }
+
+  Future<void> _closeScanner() async {
+    final navigator = Navigator.of(context);
+    if (handled || !navigator.canPop()) return;
+    handled = true;
+    if (_hasMobileCamera && controller.value.isRunning) await _stopMobile();
+    if (mounted && ModalRoute.of(context)?.isCurrent == true) navigator.pop();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!widget.scannerEnabled || !mobileScannerSupported || isWindows) return;
-
-    if (state == AppLifecycleState.resumed && !handled) {
+    if (!_hasMobileCamera) return;
+    if (state == AppLifecycleState.resumed && !handled && !_manualEntryOpen) {
       _cameraShouldRun = true;
-      _syncScanBeamMotion();
       unawaited(_startMobile());
     } else if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
-      _scanBeamController.stop();
       unawaited(_stopMobile());
     }
   }
@@ -270,12 +283,11 @@ class _FoodBarcodeScannerPageState extends State<FoodBarcodeScannerPage>
   }
 
   Future<void> _lookupBarcodeValue(String? rawValue) async {
-    if (handled) return;
+    if (handled || _manualEntryOpen) return;
     final value = rawValue?.trim();
     if (value == null || value.isEmpty) return;
     handled = true;
-    _scanBeamController.stop();
-    await _stopMobile();
+    if (_hasMobileCamera) await _stopMobile();
     if (mounted) Navigator.of(context).pop(value);
   }
 
@@ -328,183 +340,306 @@ class _FoodBarcodeScannerPageState extends State<FoodBarcodeScannerPage>
   }
 
   Future<void> _enterBarcodeManually() async {
-    if (handled) return;
-    final input = TextEditingController();
-    final value = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => BilPearlAlertDialog(
-        title: Text(
-          nutritionText(
-            dialogContext,
-            'Enter barcode manually',
-            'أدخل الباركود يدويًا',
-          ),
+    if (handled || _manualEntryOpen) return;
+    final resumeCamera =
+        _hasMobileCamera && (starting || controller.value.isRunning);
+    _manualEntryOpen = true;
+
+    String? result;
+    var input = '';
+    try {
+      if (resumeCamera) {
+        final stopping = _stopMobile();
+        if (controller.value.isRunning) {
+          await stopping;
+        } else {
+          // Startup cannot have turned on the torch. Entry stays available
+          // while an outstanding permission decision is being resolved.
+          unawaited(stopping);
+        }
+      }
+      if (!mounted || handled) return;
+      result = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, update) {
+            void submit(String raw) {
+              if (BarcodeIdentity.parse(raw).digits.isNotEmpty) {
+                Navigator.pop(dialogContext, raw);
+              }
+            }
+
+            return BilPearlAlertDialog(
+              title: Text(
+                nutritionText(
+                  context,
+                  'Enter barcode manually',
+                  'أدخل الباركود يدويًا',
+                ),
+              ),
+              content: TextField(
+                key: const Key('barcode-manual-input'),
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.search,
+                textDirection: TextDirection.ltr,
+                decoration: InputDecoration(
+                  labelText: nutritionText(context, 'Barcode', 'الباركود'),
+                ),
+                inputFormatters: <TextInputFormatter>[
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9٠-٩۰-۹\s-]')),
+                ],
+                onChanged: (raw) => update(() => input = raw),
+                onSubmitted: submit,
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: Text(
+                    MaterialLocalizations.of(context).cancelButtonLabel,
+                  ),
+                ),
+                FilledButton(
+                  key: const Key('barcode-manual-submit'),
+                  onPressed: BarcodeIdentity.parse(input).digits.isEmpty
+                      ? null
+                      : () => submit(input),
+                  child: Text(nutritionText(context, 'Look up', 'بحث')),
+                ),
+              ],
+            );
+          },
         ),
-        content: TextField(
-          key: const Key('barcode-manual-input'),
-          controller: input,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          inputFormatters: <TextInputFormatter>[
-            FilteringTextInputFormatter.allow(RegExp(r'[0-9٠-٩۰-۹\s-]')),
-          ],
-          onSubmitted: (raw) => Navigator.pop(dialogContext, raw),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(
-              MaterialLocalizations.of(dialogContext).cancelButtonLabel,
-            ),
-          ),
-          FilledButton(
-            key: const Key('barcode-manual-submit'),
-            onPressed: () => Navigator.pop(dialogContext, input.text),
-            child: Text(nutritionText(dialogContext, 'Look up', 'بحث')),
-          ),
-        ],
-      ),
-    );
-    input.dispose();
-    if (!mounted) return;
-    await _lookupBarcodeValue(value);
+      );
+    } finally {
+      _manualEntryOpen = false;
+    }
+    if (!mounted || handled) return;
+    if (result != null) {
+      await _lookupBarcodeValue(result);
+    } else if (resumeCamera &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      _cameraShouldRun = true;
+      unawaited(_startMobile());
+    }
   }
 
   @override
   void dispose() {
     _cameraShouldRun = false;
     WidgetsBinding.instance.removeObserver(this);
-    _scanBeamController.dispose();
     // Keep native teardown ordered after an in-flight start/stop operation.
     // Disposing the controller while AVFoundation is attaching its preview
     // can terminate the process instead of reporting a Dart error.
     final operation = _mobileOperation;
     unawaited(() async {
       if (operation != null) await operation;
+      await _stopCameraController();
       try {
-        await controller.stop();
-      } catch (_) {}
-      await controller.dispose();
+        await controller.dispose().timeout(const Duration(seconds: 2));
+      } catch (_) {
+        // The native session may be unavailable or already gone on exit.
+      }
     }());
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final t = context.strings.text;
-
+    final allowScan = widget.scannerEnabled && scannerSupported;
     return BilCalmVisualScope(
       builder: (context) => Scaffold(
         appBar: AppBar(
-          title: Text(t('Scan food barcode')),
-          actions: [
-            if (widget.scannerEnabled)
-              IconButton(
-                key: const Key('barcode-manual-entry-action'),
-                tooltip: nutritionText(
-                  context,
-                  'Enter barcode manually',
-                  'إدخال الباركود يدويًا',
-                ),
-                onPressed: handled ? null : _enterBarcodeManually,
-                icon: const Icon(Icons.keyboard_alt_outlined),
-              ),
-            if (widget.scannerEnabled && galleryAnalysisSupported)
-              IconButton(
-                key: const Key('barcode-gallery-image-action'),
-                tooltip: _barcodeImageCopy(context).chooseImage,
-                onPressed: analyzingImage ? null : _analyzeGalleryImage,
-                icon: analyzingImage
-                    ? const SizedBox.square(
-                        dimension: 20,
-                        child: BilFeatureWelcomeStatus(),
-                      )
-                    : const Icon(Icons.image_search_rounded),
-              ),
-            if (widget.scannerEnabled && mobileScannerSupported && !isWindows)
-              ValueListenableBuilder<MobileScannerState>(
-                valueListenable: controller,
-                builder: (context, state, _) => IconButton(
-                  tooltip: t('Toggle flashlight'),
-                  onPressed: state.torchState == TorchState.unavailable
-                      ? null
-                      : controller.toggleTorch,
-                  icon: Icon(
-                    state.torchState == TorchState.on
-                        ? Icons.flash_on
-                        : Icons.flash_off,
-                  ),
-                ),
-              ),
-          ],
+          leading: CloseButton(
+            key: const Key('barcode-scanner-close'),
+            onPressed: _closeScanner,
+          ),
+          toolbarHeight: MediaQuery.textScalerOf(
+            context,
+          ).scale(42).clamp(56.0, 100.0),
+          title: Text(context.strings.text('Scan food barcode'), maxLines: 2),
         ),
-        body: !widget.scannerEnabled || !scannerSupported
-            ? _UnsupportedScanner(onManualEntry: _enterBarcodeManually)
-            : isWindows
-            ? _WindowsScannerLauncher(
-                starting: starting,
-                error: startError,
-                onScan: _startWindows,
-              )
-            : Stack(
-                fit: StackFit.expand,
-                children: [
-                  MobileScanner(
-                    controller: controller,
-                    onDetect: _onDetect,
-                    errorBuilder: (context, error) => _ScannerError(
-                      message: t(
-                        'Camera permission or scanner startup failed.',
-                      ),
-                      onRetry: _startMobile,
+        body: SafeArea(
+          top: false,
+          bottom: false,
+          child: LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: Padding(
+                      padding: const EdgeInsets.all(BilCalmTokens.pageInset),
+                      child: !allowScan
+                          ? const _UnsupportedScanner()
+                          : isWindows
+                          ? _WindowsScannerLauncher(
+                              starting: starting,
+                              error: startError,
+                              onScan: _startWindows,
+                            )
+                          : SizedBox(
+                              height: (constraints.maxHeight - 32).clamp(
+                                168.0,
+                                600.0,
+                              ),
+                              width: double.infinity,
+                              child: _mobilePreview(context),
+                            ),
                     ),
                   ),
-                  IgnorePointer(
-                    child: CustomPaint(
-                      key: const Key('barcode-animated-scan-beam'),
-                      painter: _ScanFramePainter(
-                        color: Theme.of(context).colorScheme.primary,
-                        progress: _scanBeamProgress,
-                      ),
-                    ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        bottomNavigationBar: _scannerActions(context, allowScan: allowScan),
+      ),
+    );
+  }
+
+  Widget _mobilePreview(BuildContext context) {
+    return Material(
+      color: const Color(0xff14202b),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          MobileScanner(
+            controller: controller,
+            onDetect: _onDetect,
+            useAppLifecycleState: false,
+            // The controller state gives denial and startup one recovery surface.
+            errorBuilder: (context, error) => const SizedBox.expand(),
+          ),
+          ValueListenableBuilder<MobileScannerState>(
+            valueListenable: controller,
+            builder: (context, state, child) {
+              if (starting) {
+                return const Center(child: BilFeatureWelcomeStatus());
+              }
+              final error = startError ?? state.error;
+              if (error != null) {
+                final permissionDenied =
+                    !kIsWeb &&
+                    error is MobileScannerException &&
+                    error.errorCode == MobileScannerErrorCode.permissionDenied;
+                return _ScannerError(
+                  message: context.strings.text(
+                    permissionDenied
+                        ? FoodActionRuntimeCopy.enableCamera
+                        : FoodActionRuntimeCopy.cameraUnavailableManualBarcode,
                   ),
-                  SafeArea(
-                    child: Align(
-                      alignment: Alignment.bottomCenter,
-                      child: Container(
-                        margin: const EdgeInsets.all(20),
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.surface.withValues(alpha: .92),
-                          borderRadius: BorderRadius.circular(18),
-                        ),
-                        child: Text(
-                          t(
+                  onRetry: _startMobile,
+                );
+              }
+              if (!state.isRunning) return const SizedBox.shrink();
+              return const IgnorePointer(
+                child: CustomPaint(
+                  key: Key('barcode-scan-brackets'),
+                  painter: _ScanFramePainter(),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _scannerActions(BuildContext context, {required bool allowScan}) {
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      child: SafeArea(
+        top: false,
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: ValueListenableBuilder<MobileScannerState>(
+                valueListenable: controller,
+                builder: (context, state, child) {
+                  final live =
+                      _hasMobileCamera &&
+                      !starting &&
+                      startError == null &&
+                      state.isRunning;
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (live) ...[
+                        Text(
+                          context.strings.text(
                             'Place the product barcode inside the frame. '
                             'Nothing is uploaded.',
                           ),
                           textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodySmall,
                         ),
+                        const SizedBox(height: 8),
+                      ],
+                      Row(
+                        children: [
+                          Expanded(
+                            child: FilledButton.icon(
+                              key: allowScan
+                                  ? const Key('barcode-manual-entry-action')
+                                  : const Key('barcode-manual-entry-return'),
+                              onPressed: handled ? null : _enterBarcodeManually,
+                              icon: const Icon(Icons.keyboard_alt_outlined),
+                              label: Text(
+                                nutritionText(
+                                  context,
+                                  'Enter barcode manually',
+                                  'أدخل الباركود يدويًا',
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (allowScan && galleryAnalysisSupported) ...[
+                            const SizedBox(width: 8),
+                            IconButton.filledTonal(
+                              key: const Key('barcode-gallery-image-action'),
+                              tooltip: _barcodeImageCopy(context).chooseImage,
+                              onPressed: analyzingImage || handled
+                                  ? null
+                                  : _analyzeGalleryImage,
+                              icon: analyzingImage
+                                  ? const SizedBox.square(
+                                      dimension: 20,
+                                      child: BilFeatureWelcomeStatus(),
+                                    )
+                                  : const Icon(Icons.image_search_rounded),
+                            ),
+                          ],
+                          if (live &&
+                              state.hasCameraPermission &&
+                              state.torchState != TorchState.unavailable) ...[
+                            const SizedBox(width: 8),
+                            IconButton.filledTonal(
+                              key: const Key('barcode-torch-action'),
+                              tooltip: context.strings.text(
+                                'Toggle flashlight',
+                              ),
+                              onPressed: handled ? null : _toggleMobileTorch,
+                              isSelected: state.torchState == TorchState.on,
+                              icon: const Icon(Icons.flash_off_outlined),
+                              selectedIcon: const Icon(Icons.flash_on_rounded),
+                            ),
+                          ],
+                        ],
                       ),
-                    ),
-                  ),
-                  if (starting)
-                    const ColoredBox(
-                      color: Color(0x66000000),
-                      child: Center(child: BilFeatureWelcomeStatus()),
-                    ),
-                  if (startError != null)
-                    _ScannerError(
-                      message: t(
-                        'Camera permission was denied or the camera is '
-                        'unavailable. You can retry or use manual barcode entry.',
-                      ),
-                      onRetry: _startMobile,
-                    ),
-                ],
+                    ],
+                  );
+                },
               ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -514,137 +649,3 @@ BarcodeImageRuntimeCopy _barcodeImageCopy(BuildContext context) =>
     BarcodeImageRuntimeCopy.of(
       BilLocalePolicy.canonicalTag(Localizations.localeOf(context)),
     );
-
-class _WindowsScannerLauncher extends StatelessWidget {
-  const _WindowsScannerLauncher({
-    required this.starting,
-    required this.error,
-    required this.onScan,
-  });
-
-  final bool starting;
-  final Object? error;
-  final Future<void> Function() onScan;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              error == null
-                  ? Icons.qr_code_scanner
-                  : Icons.no_photography_outlined,
-              size: 72,
-            ),
-            const SizedBox(height: 20),
-            Text(
-              error == null
-                  ? nutritionText(
-                      context,
-                      'Hold the product barcode in front of the laptop camera.',
-                      'وجّه باركود المنتج إلى كاميرا اللابتوب.',
-                    )
-                  : nutritionText(
-                      context,
-                      'Camera failed. Check Windows camera permission and WebView2, then retry.',
-                      'تعذر فتح الكاميرا. تحقق من إذن كاميرا Windows وتثبيت WebView2 ثم أعد المحاولة.',
-                    ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              onPressed: starting ? null : onScan,
-              icon: starting
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: BilFeatureWelcomeStatus(),
-                    )
-                  : const Icon(Icons.camera_alt_outlined),
-              label: Text(
-                nutritionText(
-                  context,
-                  'Open laptop camera',
-                  'فتح كاميرا اللابتوب',
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _UnsupportedScanner extends StatelessWidget {
-  const _UnsupportedScanner({required this.onManualEntry});
-
-  final VoidCallback onManualEntry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.qr_code_scanner_rounded, size: 52),
-            const SizedBox(height: 16),
-            Text(
-              nutritionText(
-                context,
-                'Camera scanning is not supported on this platform. Use manual barcode entry.',
-                'المسح بالكاميرا غير مدعوم على هذه المنصة. استخدم الإدخال اليدوي للباركود.',
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              key: const Key('barcode-manual-entry-return'),
-              onPressed: onManualEntry,
-              icon: const Icon(Icons.keyboard_alt_outlined),
-              label: Text(context.strings.text('Enter barcode manually')),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ScannerError extends StatelessWidget {
-  const _ScannerError({required this.message, required this.onRetry});
-
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return ColoredBox(
-      color: Theme.of(context).colorScheme.surface,
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.no_photography_outlined, size: 48),
-              const SizedBox(height: 16),
-              Text(message, textAlign: TextAlign.center),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: onRetry,
-                icon: const BilNavigationFeedback(child: Icon(Icons.refresh)),
-                label: Text(context.strings.text('Try again')),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}

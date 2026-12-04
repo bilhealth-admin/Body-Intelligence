@@ -89,7 +89,7 @@ class _ConnectedSourcesView extends StatelessWidget {
           (value.deviceVerified ||
               value.lastSyncAt != null ||
               value.signals.isNotEmpty);
-      final listed = active || paused;
+      final listed = _hasHealthSourceReadAccess(value) && (active || paused);
       final statusColor = active
           ? const Color(0xFF178A4B)
           : paused
@@ -238,6 +238,8 @@ class _FitnessDeviceSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     String tr(String en, String ar) => connectedHealthText(context, en, ar);
+    final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    final permissionAction = isIos ? tr('Continue', 'متابعة') : null;
     final snapshot = ref.watch(fitnessDeviceProvider);
     final controller = ref.read(fitnessDeviceProvider.notifier);
     final busy =
@@ -267,7 +269,7 @@ class _FitnessDeviceSection extends ConsumerWidget {
               context,
             ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
-          if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) ...[
+          if (isIos) ...[
             const SizedBox(height: PremiumDesignTokens.spaceXs),
             Text(
               tr(
@@ -320,10 +322,8 @@ class _FitnessDeviceSection extends ConsumerWidget {
                             ? () => controller.connect(device)
                             : onRequestAccess,
                         child: Text(
-                          accessGranted
-                              ? tr('Connect', 'اتصال')
-                              : checking
-                              ? tr('Connect', 'اتصال')
+                          accessGranted || checking
+                              ? permissionAction ?? tr('Connect', 'اتصال')
                               : verifiedDenied
                               ? tr('Upgrade', 'ترقية')
                               : tr('Retry', 'إعادة المحاولة'),
@@ -358,10 +358,9 @@ class _FitnessDeviceSection extends ConsumerWidget {
             label: Text(
               !snapshot.supported
                   ? tr('Requires Android or iPhone', 'يتطلب Android أو iPhone')
-                  : accessGranted
-                  ? tr('Scan for fitness devices', 'البحث عن أجهزة لياقة')
-                  : checking
-                  ? tr('Scan for fitness devices', 'البحث عن أجهزة لياقة')
+                  : accessGranted || checking
+                  ? permissionAction ??
+                        tr('Scan for fitness devices', 'البحث عن أجهزة لياقة')
                   : verifiedDenied
                   ? tr('Upgrade', 'ترقية')
                   : tr('Retry', 'إعادة المحاولة'),

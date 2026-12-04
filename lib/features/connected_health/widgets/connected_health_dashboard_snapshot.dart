@@ -1,27 +1,128 @@
 part of 'connected_health_card.dart';
 
+enum _DashboardSyncOutcome {
+  completed,
+  partial,
+  noRecords,
+  noNewRecords,
+  accessNeeded,
+  failed,
+}
+
+bool _newerDashboardRead(DateTime? current, DateTime? previous) =>
+    current != null && (previous == null || current.isAfter(previous));
+
+bool _dashboardHealthNeedsAccess(ConnectedHealthSnapshot snapshot) =>
+    snapshot.status == ConnectedHealthStatus.permissionRequired ||
+    snapshot.status == ConnectedHealthStatus.permissionDenied ||
+    snapshot.androidReadPermissionGranted == false;
+
+_DashboardSyncOutcome _dashboardHealthReadOutcome(
+  ConnectedHealthSnapshot? before,
+  ConnectedHealthSnapshot? after,
+) {
+  if (after == null) return _DashboardSyncOutcome.failed;
+  if (_dashboardHealthNeedsAccess(after)) {
+    return _DashboardSyncOutcome.accessNeeded;
+  }
+  if (after.failureCode == 'health_history_sync_incomplete') {
+    return _DashboardSyncOutcome.partial;
+  }
+  if (after.failureCode == 'health_sync_empty_result_cache_preserved') {
+    return _DashboardSyncOutcome.noNewRecords;
+  }
+  if (after.failureCode != null ||
+      !_newerDashboardRead(after.lastSyncAt, before?.lastSyncAt)) {
+    return _DashboardSyncOutcome.failed;
+  }
+  if (after.status == ConnectedHealthStatus.authorizationRequested ||
+      (after.status == ConnectedHealthStatus.synchronized &&
+          ![
+            ...after.signals,
+            ...after.stepHistory,
+            ...after.signalHistory,
+          ].any(liveHealthWatchSignalIsActual))) {
+    // Apple Health intentionally gives the same empty result for unavailable
+    // records and a declined read grant. Never infer a denial here.
+    return _DashboardSyncOutcome.noRecords;
+  }
+  return after.status == ConnectedHealthStatus.synchronized &&
+          after.deviceVerified
+      ? _DashboardSyncOutcome.completed
+      : _DashboardSyncOutcome.failed;
+}
+
+_DashboardSyncOutcome _dashboardBleReadOutcome(
+  FitnessDeviceSnapshot before,
+  FitnessDeviceSnapshot after,
+) {
+  if (identical(before, after) ||
+      after.status != FitnessDeviceConnectionStatus.connected ||
+      before.connectedDeviceId != after.connectedDeviceId ||
+      after.failureCode != null) {
+    return _DashboardSyncOutcome.failed;
+  }
+  if (after.measurements.isEmpty) return _DashboardSyncOutcome.noRecords;
+  return _newerDashboardRead(after.lastMeasurementAt, before.lastMeasurementAt)
+      ? _DashboardSyncOutcome.completed
+      : _DashboardSyncOutcome.failed;
+}
+
+_DashboardSyncOutcome _combineDashboardSyncOutcomes(
+  List<_DashboardSyncOutcome> outcomes,
+) {
+  if (outcomes.every((item) => item == outcomes.first)) return outcomes.first;
+  if (outcomes.contains(_DashboardSyncOutcome.completed) ||
+      outcomes.contains(_DashboardSyncOutcome.partial)) {
+    return _DashboardSyncOutcome.partial;
+  }
+  if (outcomes.contains(_DashboardSyncOutcome.accessNeeded)) {
+    return _DashboardSyncOutcome.accessNeeded;
+  }
+  if (outcomes.every(
+    (item) =>
+        item == _DashboardSyncOutcome.noRecords ||
+        item == _DashboardSyncOutcome.noNewRecords,
+  )) {
+    return _DashboardSyncOutcome.noNewRecords;
+  }
+  return _DashboardSyncOutcome.failed;
+}
+
+bool _dashboardBleIsConnected(FitnessDeviceSnapshot snapshot) =>
+    snapshot.status == FitnessDeviceConnectionStatus.connected &&
+    snapshot.connectedDeviceId?.trim().isNotEmpty == true;
+
 @visibleForTesting
 ConnectedHealthSnapshot dashboardWatchSnapshot(
   ConnectedHealthSnapshot snapshot,
   FitnessDeviceSnapshot fitnessDevices,
 ) {
-  final connected =
-      fitnessDevices.status == FitnessDeviceConnectionStatus.connected &&
-      fitnessDevices.connectedDeviceId?.trim().isNotEmpty == true;
-  if (!connected) return snapshot;
+  if (!_dashboardBleIsConnected(fitnessDevices)) return snapshot;
 
   ConnectedHealthSignalView? latestHeartRate;
+  DateTime? scaleSyncAt;
   for (final packet in fitnessDevices.measurements) {
-    if (packet['kind'] != 'heart_rate' || packet['unit'] != 'bpm') continue;
+    final kind = packet['kind'];
+    final policy = BleMeasurementPolicy.supported[kind];
+    if (policy == null || packet['unit'] != policy.canonicalUnit) continue;
     final value = packet['value'];
     final observedAt = DateTime.tryParse('${packet['observedAt'] ?? ''}');
     if (value is! num ||
         !value.toDouble().isFinite ||
         observedAt == null ||
-        value < BleMeasurementPolicy.supported['heart_rate']!.minimum ||
-        value > BleMeasurementPolicy.supported['heart_rate']!.maximum) {
+        value < policy.minimum ||
+        value > policy.maximum) {
       continue;
     }
+    if (kind == 'weight' || kind == 'body_fat') {
+      // The controller only stamps a batch after accepting measurements.
+      if (fitnessDevices.failureCode == null) {
+        scaleSyncAt = fitnessDevices.lastMeasurementAt;
+      }
+      continue;
+    }
+    if (kind != 'heart_rate') continue;
     final candidate = ConnectedHealthSignalView(
       key: 'heartRate',
       value: value.toDouble(),
@@ -47,10 +148,12 @@ ConnectedHealthSnapshot dashboardWatchSnapshot(
     bleSource,
   }.toList(growable: false);
   final baseLastSync = baseUsable ? snapshot.lastSyncAt : null;
-  final latestSync = latestHeartRate == null
-      ? baseLastSync
-      : baseLastSync == null || latestHeartRate.observedAt.isAfter(baseLastSync)
-      ? latestHeartRate.observedAt
+  final heartRateAt = latestHeartRate?.observedAt;
+  final bleSyncAt = _newerDashboardRead(scaleSyncAt, heartRateAt)
+      ? scaleSyncAt
+      : heartRateAt;
+  final latestSync = _newerDashboardRead(bleSyncAt, baseLastSync)
+      ? bleSyncAt
       : baseLastSync;
   return ConnectedHealthSnapshot(
     status: latestHeartRate == null

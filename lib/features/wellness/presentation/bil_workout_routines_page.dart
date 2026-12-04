@@ -21,12 +21,15 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/localization/bil_locale_policy.dart';
 import '../../../app/localization/runtime_copy_release_polish.dart';
+import '../../../data/database/database_provider.dart';
 import '../../commerce/domain/subscription_state.dart';
 import '../../commerce/domain/commerce_plan.dart';
 import '../../commerce/presentation/premium_collection_item_gate.dart';
 import '../../commerce/presentation/premium_label_badge.dart';
+import '../../commerce/presentation/premium_route_glass_gate.dart';
 import '../../commerce/providers/commerce_providers.dart';
 import '../../daily_log/providers/daily_log_provider.dart';
+import '../../daily_log/providers/diary_capture_day.dart';
 import '../domain/static_workout_artwork.dart';
 import '../domain/workout_source_link.dart';
 import '../domain/gym_six_month_plan.dart';
@@ -39,10 +42,12 @@ import '../services/wellness_media_cache.dart';
 import '../services/wellness_video_resume.dart';
 import 'workout_access_policy.dart';
 import 'wellness_copy.dart';
+import 'wellness_tools_pages.dart' show DiaryWorkoutEntry;
 import 'workout_video_group_copy.dart';
 import '../../visual_2026/bil_calm_visual_scope.dart';
 
 part 'bil_workout_routines_list.dart';
+part 'bil_workout_offline_banner.dart';
 part 'bil_workout_routine_details.dart';
 part 'bil_workout_routine_media.dart';
 part 'bil_workout_fullscreen_copy.dart';
@@ -55,6 +60,10 @@ part 'bil_custom_workout_routines.dart';
 part 'bil_workout_routines_states.dart';
 part 'bil_workout_routines_library.dart';
 part 'bil_workout_videos_wall.dart';
+
+enum _WorkoutLibraryScope { all, gym, home }
+
+enum _WorkoutLibraryAction { programs, downloads }
 
 typedef WorkoutLibraryLoader =
     Future<List<WellnessContentItem>> Function(String locale);
@@ -89,6 +98,7 @@ class BilWorkoutRoutinesPage extends ConsumerStatefulWidget {
     this.gymPlanLoader,
     this.offline = false,
     this.initialItemId,
+    this.diaryEntry,
     this.returnToCallerAfterInitialItem = false,
   });
 
@@ -99,6 +109,7 @@ class BilWorkoutRoutinesPage extends ConsumerStatefulWidget {
   final CustomRoutineWriter? customRoutineWriter;
   final GymPlanLoader? gymPlanLoader;
   final String? initialItemId;
+  final DiaryWorkoutEntry? diaryEntry;
 
   /// Set only for verified movement opened from an active Smart Plan session.
   /// Normal library browsing and ordinary deep links are unaffected.
@@ -135,12 +146,14 @@ class _BilWorkoutRoutinesPageState extends ConsumerState<BilWorkoutRoutinesPage>
   late final WellnessMediaCache _mediaCache =
       widget.mediaCache ?? WellnessMediaCache();
   late final TabController _tabs;
+  late final DiaryWorkoutEntry? _diaryEntry;
   final _searchController = TextEditingController();
   Future<List<WellnessContentItem>>? _items;
   Future<GymSixMonthPlan>? _gymPlan;
   String? _loadedLocale;
   String _query = '';
   String? _category;
+  _WorkoutLibraryScope _scope = _WorkoutLibraryScope.all;
   _WorkoutPresenterFilter _presenterFilter = _WorkoutPresenterFilter.all;
   Set<String> _routineIds = const {};
   List<_CustomWorkoutRoutine> _customRoutines = const [];
@@ -155,7 +168,8 @@ class _BilWorkoutRoutinesPageState extends ConsumerState<BilWorkoutRoutinesPage>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 4, vsync: this)..addListener(_onTabChanged);
+    _diaryEntry = widget.diaryEntry;
+    _tabs = TabController(length: 2, vsync: this)..addListener(_onTabChanged);
     _loadRoutineIds();
   }
 
@@ -318,27 +332,13 @@ class _BilWorkoutRoutinesPageState extends ConsumerState<BilWorkoutRoutinesPage>
       await customHandler(item);
       return;
     }
-    final now = DateTime.now();
-    final repository = ref.read(dailyLogRepositoryProvider);
-    final existing = await repository.getForDay(now);
-    final entry = jsonEncode({
+    await _appendRoutine({
       'kind': 'trusted_workout_routine',
       'id': item.stableId,
       'title': item.title,
       'durationMinutes': item.durationMinutes,
       'source': item.sourceUrl.toString(),
-      'recordedAt': now.toIso8601String(),
     });
-    final previous = existing?.exerciseNotes?.trim();
-    await repository.save(
-      date: now,
-      notes: existing?.notes,
-      sleepHours: existing?.sleepHours,
-      steps: existing?.steps,
-      exerciseNotes: previous == null || previous.isEmpty
-          ? entry
-          : '$previous\n$entry',
-    );
   }
 
   Future<void> _logCustomRoutine(
@@ -348,26 +348,50 @@ class _BilWorkoutRoutinesPageState extends ConsumerState<BilWorkoutRoutinesPage>
     if (acceptedItems.isEmpty) {
       throw StateError('No trusted movements are available.');
     }
-    final now = DateTime.now();
-    final repository = ref.read(dailyLogRepositoryProvider);
-    final existing = await repository.getForDay(now);
-    final entry = jsonEncode({
+    await _appendRoutine({
       'kind': 'custom_workout_routine',
       'id': routine.id,
       'title': routine.name,
       'movementIds': acceptedItems.map((item) => item.id).toList(),
       'movementCount': acceptedItems.length,
-      'recordedAt': now.toIso8601String(),
     });
-    final previous = existing?.exerciseNotes?.trim();
-    await repository.save(
-      date: now,
-      notes: existing?.notes,
-      sleepHours: existing?.sleepHours,
-      steps: existing?.steps,
-      exerciseNotes: previous == null || previous.isEmpty
-          ? entry
-          : '$previous\n$entry',
+  }
+
+  Future<void> _appendRoutine(Map<String, Object?> fields) async {
+    final diaryEntry = _diaryEntry;
+    final database = ref.read(databaseProvider);
+    final repository = ref.read(dailyLogRepositoryProvider);
+    bool current() =>
+        mounted &&
+        (diaryEntry?.isCurrent() ?? true) &&
+        identical(ref.read(dailyLogRepositoryProvider), repository);
+
+    if (!current()) throw StateError('diary_workout_visit_retired');
+    final occurredAt = ref.read(dailyLogCalendarClockProvider)();
+    final day = await resolveDiaryCaptureDay(
+      container: ProviderScope.containerOf(context, listen: false),
+      database: database,
+      isCurrent: current,
+      enteredAt: occurredAt,
+      explicitDate: diaryEntry?.date,
+    );
+    if (day == null || !current()) {
+      throw StateError('diary_workout_visit_retired');
+    }
+    final evidence = await captureLocalDiaryDayEvidence(
+      day,
+      occurredAt: occurredAt,
+    );
+    if (!current()) throw StateError('diary_workout_visit_retired');
+    final entry = jsonEncode({
+      ...fields,
+      'recordedAt': occurredAt.toUtc().toIso8601String(),
+    });
+    await repository.appendRecordedExerciseNotes(
+      date: day.localDisplayDate,
+      encodedEntries: [entry],
+      evidence: evidence,
+      isCurrent: current,
     );
   }
 
@@ -377,7 +401,7 @@ class _BilWorkoutRoutinesPageState extends ConsumerState<BilWorkoutRoutinesPage>
     // library immediately if the verified server snapshot changes.
     ref.watch(verifiedSubscriptionAccessProvider);
     final future = _items;
-    final pageTitle = wellnessWorkoutVideosAndRoutinesTitle(context);
+    final pageTitle = _workoutHubCopy(context, 'Workouts');
     final titleStyle = bilPageHeadingStyle(context);
     final titleMeasure =
         TextPainter(
@@ -390,7 +414,7 @@ class _BilWorkoutRoutinesPageState extends ConsumerState<BilWorkoutRoutinesPage>
               (MediaQuery.sizeOf(context).width -
                       MediaQuery.paddingOf(context).horizontal -
                       56 -
-                      96 -
+                      48 -
                       32)
                   .clamp(1.0, double.infinity),
         );
@@ -420,35 +444,41 @@ class _BilWorkoutRoutinesPageState extends ConsumerState<BilWorkoutRoutinesPage>
             style: titleStyle,
           ),
           actions: [
-            IconButton(
-              key: const ValueKey('workout-programs-action'),
-              tooltip: _copy(
-                context,
-                '10 training categories',
-                '10 فئات تدريب',
+            bilPearlPopupMenuButton<_WorkoutLibraryAction>(
+              key: const ValueKey('workout-library-options'),
+              tooltip: MaterialLocalizations.of(context).moreButtonTooltip,
+              icon: const Icon(Icons.more_horiz_rounded),
+              onSelected: (action) => context.push(
+                switch (action) {
+                  _WorkoutLibraryAction.programs => '/wellness/workouts/log',
+                  _WorkoutLibraryAction.downloads => '/wellness/content-packs',
+                },
+                extra: action == _WorkoutLibraryAction.programs
+                    ? _diaryEntry
+                    : null,
               ),
-              onPressed: () => context.push('/wellness/workouts/log'),
-              icon: const Icon(Icons.playlist_add_check_circle_outlined),
-            ),
-            IconButton(
-              key: const ValueKey('workout-packs-action'),
-              tooltip: _copy(
-                context,
-                'Manage verified packs',
-                'إدارة الحزم الموثقة',
-              ),
-              onPressed: () => context.push('/wellness/content-packs'),
-              icon: const BilNavigationFeedback(
-                child: Icon(Icons.download_for_offline_outlined),
-              ),
+              itemBuilder: (context) => [
+                PopupMenuItem(
+                  key: const ValueKey('workout-programs-action'),
+                  value: _WorkoutLibraryAction.programs,
+                  child: Text(
+                    _copy(context, 'Wellness programs', 'برامج العافية'),
+                  ),
+                ),
+                PopupMenuItem(
+                  key: const ValueKey('workout-packs-action'),
+                  value: _WorkoutLibraryAction.downloads,
+                  child: Text(
+                    WorkoutRoutinesStateCopy.of(context).manageReviewedPacks,
+                  ),
+                ),
+              ],
             ),
           ],
           bottom: TabBar(
             controller: _tabs,
             tabs: [
-              Tab(text: _workoutHubCopy(context, 'Videos')),
-              Tab(text: _workoutHubCopy(context, 'Gym')),
-              Tab(text: _workoutHubCopy(context, 'Home')),
+              Tab(text: _copy(context, 'Explore', 'استكشف')),
               Tab(text: _workoutHubCopy(context, 'My plans')),
             ],
           ),

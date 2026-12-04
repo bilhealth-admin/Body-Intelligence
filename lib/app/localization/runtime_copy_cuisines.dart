@@ -22,6 +22,13 @@ abstract final class RuntimeCopyCuisines {
       'es': 'Por porción',
       'tr': 'Porsiyon başına',
     },
+    'Share of daily nutrition goals': {
+      'ar': 'النسبة من أهدافك الغذائية اليومية',
+      'en': 'Share of daily nutrition goals',
+      'fr': 'Part des objectifs nutritionnels quotidiens',
+      'es': 'Porcentaje de los objetivos nutricionales diarios',
+      'tr': 'Günlük beslenme hedeflerine oranı',
+    },
     'kcal': {
       'ar': 'سعرة حرارية',
       'en': 'kcal',

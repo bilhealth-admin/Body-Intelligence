@@ -18,5 +18,9 @@
 	<true/>
 	<key>com.apple.developer.healthkit.access</key>
 	<array/>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.bilhealth.bodyintelligencelog.todaywidget</string>
+	</array>
 </dict>
 </plist>

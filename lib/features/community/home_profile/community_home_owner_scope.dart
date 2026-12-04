@@ -73,7 +73,10 @@ extension _CommunityHomeOwnerScope on _CommunityHubPageState {
     _authSubscription = client.auth.onAuthStateChange.listen(
       (state) {
         if (!mounted || binding != _homeAuthBinding) return;
-        final nextOwner = state.session?.user.id;
+        final nextOwner = communityOwnerEventSession(
+          state,
+          client.auth.currentSession,
+        )?.user.id;
         final changed = nextOwner != _deliveredOwnerId;
         _deliveredOwnerId = nextOwner;
         if (!changed) return;

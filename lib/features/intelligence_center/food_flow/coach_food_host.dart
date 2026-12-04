@@ -7,63 +7,19 @@ import '../../../data/database/meal_food_evidence.dart';
 import '../../../data/repositories/food_repository.dart';
 import '../../../data/repositories/meal_repository.dart';
 import '../../../data/repositories/preferences_repository.dart';
+import '../../daily_log/domain/diary_day_policy.dart';
 import '../../recipe_import/repositories/trusted_recipe_repository.dart';
 import '../../recipe_import/services/trusted_recipe_diary_service.dart';
 import '../domain/intelligence_action.dart';
 import '../domain/food_v2/coach_food_v2.dart';
+import '../services/coach_date_resolver.dart';
 import '../services/local_coach_command_parser.dart';
 import 'coach_food_catalog_adapter.dart';
 import 'coach_food_personal_bil.dart';
 import 'coach_food_personal_recipe.dart';
 import 'coach_food_turn_parser.dart';
 part 'coach_food_host_target.dart';
-
-enum CoachFoodDraftKind { logFoods, replaceMealItem }
-
-sealed class CoachFoodHostResult {
-  const CoachFoodHostResult();
-}
-
-final class CoachFoodHostIgnored extends CoachFoodHostResult {
-  const CoachFoodHostIgnored();
-}
-
-final class CoachFoodHostClarification extends CoachFoodHostResult {
-  const CoachFoodHostClarification(this.code, this.message);
-  final String code;
-  final String message;
-}
-
-final class CoachFoodPersonalRuleSaved extends CoachFoodHostResult {
-  const CoachFoodPersonalRuleSaved(this.rule);
-  final CoachPersonalFoodRule rule;
-}
-
-final class CoachFoodPersonalRecipeRuleSaved extends CoachFoodHostResult {
-  const CoachFoodPersonalRecipeRuleSaved(this.rule);
-  final CoachPersonalRecipeRule rule;
-}
-
-/// A fully frozen app-owned write proposal. The shared Coach host only maps
-/// this value to IntelligenceAction and presentation. It must not re-resolve
-/// food identity or quantity after the review is shown.
-final class CoachFoodActionDraft extends CoachFoodHostResult {
-  const CoachFoodActionDraft({
-    required this.kind,
-    required this.operationId,
-    required this.day,
-    required this.mealType,
-    required this.payload,
-    required this.review,
-  });
-
-  final CoachFoodDraftKind kind;
-  final String operationId;
-  final DateTime day;
-  final String mealType;
-  final Map<String, Object?> payload;
-  final CoachFoodReview review;
-}
+part 'coach_food_host_results.dart';
 
 /// Native Food/Personal BIL turn owner. Parsing and resolution are side-effect
 /// free except the explicit Personal BIL approval path. Diary writes remain in
@@ -93,6 +49,7 @@ final class CoachFoodHost {
     required String localeTag,
     required CoachFoodOwnerScope ownerScope,
     int? preferredTargetItemId,
+    Future<DiaryDayAssignment> Function()? resolveDefaultDiaryDay,
   }) async {
     ownerScope.check();
     // Admitted native water, weight and calorie-only commands own their
@@ -127,7 +84,6 @@ final class CoachFoodHost {
     }
     final ownerKey = ownerScope.captured.ownerKey;
     final local = referenceLocal;
-    final today = DateTime(local.year, local.month, local.day);
 
     if (parsed.kind == CoachFoodTurnKind.approveRecipe) {
       final approval = parsed.recipeApproval!;
@@ -154,7 +110,7 @@ final class CoachFoodHost {
       final approval = parsed.fixedApproval!;
       final previous = await personal.find(approval.alias, ownerScope);
       ownerScope.check();
-      if (previous != null) {
+      if (previous != null && approval.inputUnit != 'scoop') {
         try {
           final rule = await personal.reapprove(
             scope: ownerScope,
@@ -214,25 +170,21 @@ final class CoachFoodHost {
     if (parsed.kind == CoachFoodTurnKind.likeYesterday) {
       // In "like yesterday", yesterday identifies the source. Only a real
       // explicit calendar date changes the destination day.
-      final explicitDestination = const CoachFoodTurnParser().parse(
-        input,
-        referenceLocal: referenceLocal,
-      );
-      final hasExplicit = _hasExplicitDate(input);
-      final destination = hasExplicit && explicitDestination.date != null
-          ? _civilWithClock(explicitDestination.date!, local)
-          : local;
-      final destinationDay = DateTime(
-        destination.year,
-        destination.month,
-        destination.day,
+      final destinationDate = const CoachDateResolver().hasExplicitDate(input)
+          ? parsed.date
+          : null;
+      final destination = await _logDate(
+        clock: local,
+        explicitDate: destinationDate,
+        ownerScope: ownerScope,
+        resolveDefaultDiaryDay: resolveDefaultDiaryDay,
       );
       final mealType =
           parsed.mealType ?? CoachFoodTurnParser.inferMealType(local);
       final sourceDay = DateTime(
-        destinationDay.year,
-        destinationDay.month,
-        destinationDay.day - 1,
+        destination.day.year,
+        destination.day.month,
+        destination.day.day - 1,
       );
       final sourceMeals = await meals.watchMealsForDate(sourceDay).first;
       ownerScope.check();
@@ -272,8 +224,9 @@ final class CoachFoodHost {
       return _logDraft(
         input: input,
         ownerKey: ownerKey,
-        day: destinationDay,
-        occurredAt: destination,
+        day: destination.day,
+        occurredAt: destination.event,
+        diaryDay: destination.assignment,
         mealType: mealType,
         portions: portions,
       );
@@ -290,9 +243,12 @@ final class CoachFoodHost {
       );
     }
 
-    final day = parsed.date == null
-        ? today
-        : DateTime(parsed.date!.year, parsed.date!.month, parsed.date!.day);
+    final destination = await _logDate(
+      clock: local,
+      explicitDate: parsed.date,
+      ownerScope: ownerScope,
+      resolveDefaultDiaryDay: resolveDefaultDiaryDay,
+    );
     final mealType =
         parsed.mealType ?? CoachFoodTurnParser.inferMealType(local);
     final portions = <CoachFoodPortion>[];
@@ -311,8 +267,9 @@ final class CoachFoodHost {
     return _logDraft(
       input: input,
       ownerKey: ownerKey,
-      day: day,
-      occurredAt: _civilWithClock(day, local),
+      day: destination.day,
+      occurredAt: destination.event,
+      diaryDay: destination.assignment,
       mealType: mealType,
       portions: portions,
     );
@@ -465,11 +422,13 @@ final class CoachFoodHost {
     } else if (fixedRecipe != null) {
       candidate = fixedRecipe.candidate(item.concept);
     } else {
-      final matches = await catalog.exactMatches(
+      final lookup = await catalog.matchesForPortion(
         item.concept,
         ownerKey: ownerScope.captured.ownerKey,
+        includePersonalRuleIdentity: item.unit != 'g',
       );
       ownerScope.check();
+      final matches = lookup.matches;
       if (matches.isEmpty) {
         return _clarify(
           localeTag,
@@ -481,7 +440,12 @@ final class CoachFoodHost {
       if (matches.length > 1) {
         return _identityClarification(localeTag, item.concept, matches);
       }
-      final snapshot = matches.single.snapshot;
+      final ruleIdentity = lookup.ruleIdentity;
+      final fallbackRule = ruleIdentity == null
+          ? null
+          : await personal.approvedForCatalogIdentity(ruleIdentity, ownerScope);
+      ownerScope.check();
+      final snapshot = fallbackRule?.snapshot ?? matches.single.snapshot;
       if (snapshot == null) {
         return _clarify(
           localeTag,
@@ -490,14 +454,16 @@ final class CoachFoodHost {
           'هذا الطعام لا يملك أساس غرام موثوقًا. أعطني كمية موثقة بالغرام أو اعتمد تحويلًا ثابتًا أولًا.',
         );
       }
-      candidate = CoachFoodCandidate(
-        concept: item.concept,
-        food: snapshot,
-        identityConfidence: CoachFoodConfidence(
-          score: 1,
-          basis: 'Exact saved-food identity match',
-        ),
-      );
+      candidate =
+          fallbackRule?.candidate(item.concept) ??
+          CoachFoodCandidate(
+            concept: item.concept,
+            food: snapshot,
+            identityConfidence: CoachFoodConfidence(
+              score: 1,
+              basis: 'Exact saved-food identity match',
+            ),
+          );
     }
     ownerScope.checkEvidence(candidate.food.source);
     final unit = item.unit;
@@ -606,6 +572,7 @@ final class CoachFoodHost {
     required String ownerKey,
     required DateTime day,
     required DateTime occurredAt,
+    required DiaryDayAssignment? diaryDay,
     required String mealType,
     required List<CoachFoodPortion> portions,
   }) {
@@ -616,6 +583,7 @@ final class CoachFoodHost {
       operationId: operationId,
       day: day,
       mealType: mealType,
+      diaryDay: diaryDay,
       review: review,
       payload: Map.unmodifiable({
         'date': _day(day),
@@ -664,6 +632,44 @@ final class CoachFoodHost {
     return 'food:$kind:${digest.toString().substring(0, 32)}';
   }
 
+  static Future<
+    ({DateTime day, DateTime event, DiaryDayAssignment? assignment})
+  >
+  _logDate({
+    required DateTime clock,
+    required DateTime? explicitDate,
+    required CoachFoodOwnerScope ownerScope,
+    required Future<DiaryDayAssignment> Function()? resolveDefaultDiaryDay,
+  }) async {
+    if (explicitDate != null) {
+      final day = DateTime(
+        explicitDate.year,
+        explicitDate.month,
+        explicitDate.day,
+      );
+      return (day: day, event: _civilWithClock(day, clock), assignment: null);
+    }
+    if (resolveDefaultDiaryDay == null) {
+      return (
+        day: DateTime(clock.year, clock.month, clock.day),
+        event: clock,
+        assignment: null,
+      );
+    }
+    ownerScope.check();
+    final assignment = await resolveDefaultDiaryDay();
+    ownerScope.check();
+    if (!assignment.eventInstant.isAtSameMomentAs(clock)) {
+      throw const CoachFoodContractError('diary_event_mismatch');
+    }
+    final date = assignment.civilDate;
+    return (
+      day: DateTime(date.year, date.month, date.day),
+      event: assignment.eventInstant,
+      assignment: assignment,
+    );
+  }
+
   static DateTime _civilWithClock(DateTime day, DateTime clock) => DateTime(
     day.year,
     day.month,
@@ -677,14 +683,6 @@ final class CoachFoodHost {
 
   static String _day(DateTime value) =>
       '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
-
-  static bool _hasExplicitDate(String input) =>
-      RegExp(r'\d{4}[-/]\d{1,2}[-/]\d{1,2}').hasMatch(input) ||
-      RegExp(
-        r'\d{1,2}\s+(?:jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december|يناير|فبراير|مارس|ابريل|مايو|يونيو|يوليو|اغسطس|سبتمبر|اكتوبر|نوفمبر|ديسمبر)\s+\d{4}',
-        caseSensitive: false,
-        unicode: true,
-      ).hasMatch(input);
 }
 
 final class _ResolvedPortion {

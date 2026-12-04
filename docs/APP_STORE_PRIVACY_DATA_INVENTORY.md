@@ -231,6 +231,44 @@ also describes IP-based general location, crashes, performance, identifiers,
 advertising data and interactions, and requires the developer to reconcile the
 app's disclosures. No SDK-owned rows or tracking settings were changed here.
 
+### iOS 52 App Review reconciliation
+
+Apple rejected iOS 1.0.0 build 50 under 5.1.2(i) and 5.1.1(iv).
+For 5.1.2(i), Apple saw the Google GDPR message in a build with no App
+Tracking Transparency permission request. For 5.1.1(iv), the buttons before
+the Bluetooth and HealthKit system dialogs asked reviewers to grant access or
+scan. The signed build contains Google Mobile Ads 13.13.0 and Google User
+Messaging Platform 3.1.0. The embedded Mobile Ads manifest marks Device ID as
+linked and used for tracking. The Runner manifest describes BIL-owned data
+and keeps Health and Fitness out of advertising and tracking.
+[Signed build 50](https://github.com/bilhealth-admin/Body-Intelligence/actions/runs/44990522156)
+[Apple review guidance](https://developer.apple.com/app-store/review/guidelines/)
+
+Prepare the App Store Connect disclosures against the final signed archive.
+
+- Reconcile the SDK manifest with Xcode's aggregate Privacy Report. Where
+  the final SDK makes the same Device ID declaration, include Device ID as
+  linked and used for tracking. Verify each other category and purpose
+  individually. Keep HealthKit, nutrition, weight and other health information
+  out of advertising.
+- For iOS ads, verify that a signed-in adult Free user reaches Apple's
+  optional ATT dialog before Google UMP or Mobile Ads. Then verify the
+  regional Google consent flow. Confirm the app remains usable after ATT
+  denial, and confirm that guests and paid accounts receive no ad requests.
+- Inspect network behavior on the exact signed build before ATT, after
+  denial, after consent and after consent is revoked. If instruments identify
+  a tracking domain used by the app or included SDK, reconcile it with the
+  packaged manifests and Apple's requirements before review. Preserve the
+  SDK's signed declaration during archive inspection.
+  [Apple tracking domain guidance](https://developer.apple.com/documentation/xcode/detecting-when-your-app-contacts-domains-that-may-be-profiling-users/)
+- On iPhone and iPad, open BIL's Apps & Devices screen and confirm that
+  the control before the HealthKit and Bluetooth system dialogs says
+  Continue in the selected language. Verify the app explains the purpose
+  and that the system dialog offers the choice.
+
+Prepare reviewer navigation notes from this evidence. The final archive,
+device behavior and live App Store Connect fields are separate evidence.
+
 ### Evidence still required; no privacy certificate
 
 - **PARTIALLY OBSERVED, 4 October 2026:** App Store Connect showed 20 data

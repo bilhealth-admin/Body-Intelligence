@@ -225,7 +225,67 @@ void main() {
     expect(bridge, contains('LANGUAGE_SWITCH_QUICK_RESPONSE'));
     expect(bridge, contains('EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES'));
     expect(bridge, isNot(contains('EXTRA_PREFER_OFFLINE')));
-    expect(bridge, contains('if (recognizer == null)'));
+    expect(
+      bridge,
+      matches(
+        RegExp(
+          r'val initialLocale = requestedLocale\s*\?:\s*if\s*\(\s*'
+          r'autoDetectLanguage && allowedLocaleIds\.isEmpty\(\)\s*\)\s*\{\s*'
+          r'Locale\.getDefault\(\)\.toLanguageTag\(\)\.takeIf',
+        ),
+      ),
+    );
+    expect(
+      bridge,
+      matches(
+        RegExp(
+          r'if \(autoDetectLanguage &&\s*'
+          r'Build\.VERSION\.SDK_INT >= Build\.VERSION_CODES\.UPSIDE_DOWN_CAKE &&\s*'
+          r'allowedLocaleIds\.isNotEmpty\(\)\) \{'
+          r'[\s\S]*?putExtra\(\s*RecognizerIntent\.EXTRA_ENABLE_LANGUAGE_SWITCH,',
+        ),
+      ),
+    );
+
+    // Each listen gets its own recognizer. The provider can still deliver a
+    // callback after an old recognizer is cancelled or replaced.
+    expect(
+      bridge,
+      matches(
+        RegExp(
+          r'resetRecognizer\(\)\s*detectedLanguageTag = null\s*'
+          r'val activeRecognizer = try \{\s*'
+          r'SpeechRecognizer\.createSpeechRecognizer\(activity\)\s*'
+          r'\} catch \(error: Exception\) \{\s*'
+          r'result\.error\("speech_unavailable", error\.message, null\)\s*'
+          r'emitError\("speech_unavailable"\)\s*return\s*\}\s*'
+          r'recognizer = activeRecognizer',
+        ),
+      ),
+    );
+    expect(
+      bridge,
+      matches(
+        RegExp(
+          r'activeRecognizer\.setRecognitionListener\(listenerFor\(activeRecognizer\)\)\s*'
+          r'activeRecognizer\.startListening\(intent\)',
+        ),
+      ),
+    );
+    expect(
+      bridge,
+      matches(
+        RegExp(
+          r'private fun listenerFor\(attempt: SpeechRecognizer\) = object : RecognitionListener \{\s*'
+          r'private fun isCurrent\(\) = recognizer === attempt && sessionActive'
+          r'[\s\S]*?if \(!isCurrent\(\) \|\| Build\.VERSION\.SDK_INT < '
+          r'Build\.VERSION_CODES\.UPSIDE_DOWN_CAKE\) return'
+          r'[\s\S]*?if \(isCurrent\(\)\) handleRecognitionError\(error\)'
+          r'[\s\S]*?if \(isCurrent\(\)\) emitResults\(results, true\)'
+          r'[\s\S]*?if \(isCurrent\(\)\) emitResults\(partialResults, false\)',
+        ),
+      ),
+    );
     expect(bridge, contains('val wasActive = sessionActive'));
     expect(bridge, contains('if (wasActive)'));
     expect(bridge, contains('recognizer?.stopListening()'));

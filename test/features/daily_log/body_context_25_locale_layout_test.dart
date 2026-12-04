@@ -77,6 +77,9 @@ void main() {
         find.byKey(const Key('daily-body-context-save-action')),
         findsOneWidget,
       );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 10));
     });
   }
 }

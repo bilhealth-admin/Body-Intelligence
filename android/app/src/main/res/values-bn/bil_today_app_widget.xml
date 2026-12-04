@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_today_widget_day">আজ</string>
+    <string name="bil_today_widget_water">পানি</string>
+    <string name="bil_today_widget_remaining">বাকি %1$s কিলোক্যালরি</string>
+    <string name="bil_today_widget_carbs">কার্বোহাইড্রেট %1$s গ্রাম</string>
+    <string name="bil_today_widget_protein">প্রোটিন %1$s গ্রাম</string>
+    <string name="bil_today_widget_fat">চর্বি %1$s গ্রাম</string>
+    <string name="bil_today_widget_water_ml">পানি %1$s মিলিলিটার</string>
+    <string name="bil_today_widget_water_fl_oz">পানি %1$s তরল আউন্স</string>
+    <string name="bil_today_widget_updated">আপডেট হয়েছে %1$s</string>
+    <string name="bil_today_widget_details">আজকের তথ্য দেখতে BIL খুলুন</string>
+</resources>

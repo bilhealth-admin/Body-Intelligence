@@ -53,13 +53,28 @@ class _MealImageGuidePageState extends ConsumerState<MealImageGuidePage> {
     super.dispose();
   }
 
+  void _advance() {
+    if (_page == _steps.length - 1) {
+      if (ref.read(mealVisionUsageProvider).asData?.value.canAnalyze == true) {
+        Navigator.of(context).pop(true);
+      }
+      return;
+    }
+    _controller.nextPage(
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final usage = ref.watch(mealVisionUsageProvider);
+    final lastStep = _page == _steps.length - 1;
     return BilCalmVisualScope(
       builder: (context) => Scaffold(
         appBar: AppBar(
+          automaticallyImplyLeading: false,
           title: Text(_mealGuideText(context, 'meal_scan')),
           actions: [
             TextButton(
@@ -79,6 +94,7 @@ class _MealImageGuidePageState extends ConsumerState<MealImageGuidePage> {
                   itemBuilder: (context, index) => _GuideStepView(
                     step: _steps[index],
                     stepNumber: index + 1,
+                    usage: usage,
                   ),
                 ),
               ),
@@ -104,38 +120,20 @@ class _MealImageGuidePageState extends ConsumerState<MealImageGuidePage> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 18),
-                    _VisionUsageCard(snapshot: usage),
                     const SizedBox(height: 12),
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton(
                         key: const Key('meal-image-guide-next'),
-                        onPressed: usage.asData?.value.canAnalyze == true
-                            ? () {
-                                if (_page == _steps.length - 1) {
-                                  Navigator.of(context).pop(true);
-                                } else {
-                                  _controller.nextPage(
-                                    duration: const Duration(milliseconds: 240),
-                                    curve: Curves.easeOutCubic,
-                                  );
-                                }
-                              }
+                        onPressed:
+                            !lastStep || usage.asData?.value.canAnalyze == true
+                            ? _advance
                             : null,
                         child: Text(
-                          _page == _steps.length - 1
+                          lastStep
                               ? _mealGuideText(context, 'choose_photo')
                               : _mealGuideText(context, 'continue'),
                         ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      _mealGuideText(context, 'suggestions_disclaimer'),
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],
@@ -206,58 +204,125 @@ class _VisionUsageCard extends StatelessWidget {
   }
 }
 
-class _GuideStepView extends StatelessWidget {
-  const _GuideStepView({required this.step, required this.stepNumber});
+class _GuideStepView extends StatefulWidget {
+  const _GuideStepView({
+    required this.step,
+    required this.stepNumber,
+    required this.usage,
+  });
 
   final _MealImageGuideStep step;
   final int stepNumber;
+  final AsyncValue<MealVisionUsageSnapshot> usage;
+
+  @override
+  State<_GuideStepView> createState() => _GuideStepViewState();
+}
+
+class _GuideStepViewState extends State<_GuideStepView> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 18, 24, 12),
-      child: Column(
-        children: [
-          Text(
-            _mealGuideText(
-              context,
-              'step_progress',
-              values: {
-                'current': _mealGuideNumber(context, stepNumber),
-                'total': _mealGuideNumber(context, 4),
-              },
-            ),
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-              color: colors.primary,
-              letterSpacing: 1.1,
-            ),
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final step = widget.step;
+    final stepNumber = widget.stepNumber;
+    final largeText = MediaQuery.textScalerOf(context).scale(16) >= 24;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact =
+            constraints.maxHeight < 350 ||
+            (largeText && constraints.maxHeight < 480);
+        final illustration = _MealImagePhonePreview(type: step.preview);
+        final preview = ExcludeSemantics(
+          key: ValueKey('meal-image-guide-preview-$stepNumber'),
+          child: compact
+              ? SizedBox(
+                  height: (constraints.maxHeight * .42).clamp(96.0, 176.0),
+                  child: FittedBox(fit: BoxFit.scaleDown, child: illustration),
+                )
+              : illustration,
+        );
+        final scroll = SingleChildScrollView(
+          key: ValueKey('meal-image-guide-content-$stepNumber'),
+          controller: _scroll,
+          padding: compact
+              ? const EdgeInsets.fromLTRB(20, 10, 20, 12)
+              : const EdgeInsets.fromLTRB(24, 18, 24, 12),
+          child: Column(
+            children: [
+              Text(
+                _mealGuideText(
+                  context,
+                  'step_progress',
+                  values: {
+                    'current': _mealGuideNumber(context, stepNumber),
+                    'total': _mealGuideNumber(context, 4),
+                  },
+                ),
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: colors.primary,
+                  letterSpacing: 1.1,
+                ),
+              ),
+              if (!compact) ...[
+                const SizedBox(height: 14),
+                BilNavigationFeedback(
+                  child: Icon(step.icon, color: colors.primary, size: 30),
+                ),
+                const SizedBox(height: 12),
+              ] else
+                const SizedBox(height: 8),
+              Text(
+                _mealGuideText(context, step.title),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (compact) ...[preview, const SizedBox(height: 10)],
+              Text(
+                _mealGuideText(context, step.body),
+                key: ValueKey('meal-image-guide-description-$stepNumber'),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: colors.onSurfaceVariant,
+                  height: 1.4,
+                ),
+              ),
+              if (!compact) ...[const SizedBox(height: 20), preview],
+              const SizedBox(height: 14),
+              _VisionUsageCard(snapshot: widget.usage),
+              const SizedBox(height: 10),
+              Text(
+                _mealGuideText(context, 'suggestions_disclaimer'),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 14),
-          _MealImagePhonePreview(type: step.preview),
-          const SizedBox(height: 26),
-          BilNavigationFeedback(
-            child: Icon(step.icon, color: colors.primary, size: 30),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            _mealGuideText(context, step.title),
-            textAlign: TextAlign.center,
-            style: Theme.of(
-              context,
-            ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            _mealGuideText(context, step.body),
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-              color: colors.onSurfaceVariant,
-              height: 1.4,
-            ),
-          ),
-        ],
-      ),
+        );
+        if (!compact) return scroll;
+        return RawScrollbar(
+          key: ValueKey('meal-image-guide-scrollbar-$stepNumber'),
+          controller: _scroll,
+          thumbVisibility: true,
+          thumbColor: colors.onSurfaceVariant,
+          thickness: 4,
+          radius: const Radius.circular(2),
+          child: scroll,
+        );
+      },
     );
   }
 }
@@ -273,30 +338,28 @@ class _MealImagePhonePreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Container(
-      width: 210,
-      // The review and selection previews contain several full-size labels.
-      // Give them enough vertical room instead of shrinking accessible text.
-      height: 360,
-      padding: const EdgeInsets.all(10),
+      width: 274,
+      padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: colors.onSurface,
-        borderRadius: BorderRadius.circular(30),
-        boxShadow: const [
+        color: colors.surfaceContainerLow,
+        border: Border.all(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(25),
+        boxShadow: [
           BoxShadow(
-            color: Color(0x24000000),
-            blurRadius: 24,
-            offset: Offset(0, 12),
+            color: colors.shadow.withValues(alpha: .10),
+            blurRadius: 18,
+            offset: const Offset(0, 7),
           ),
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(17),
         child: ColoredBox(
           color: colors.surface,
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: switch (type) {
-              _MealImagePreview.plate => _plate(context, colors),
+              _MealImagePreview.plate => _plate(context),
               _MealImagePreview.selection => _selection(context, colors),
               _MealImagePreview.search => _search(context, colors),
               _MealImagePreview.review => _review(context, colors),
@@ -307,25 +370,38 @@ class _MealImagePhonePreview extends StatelessWidget {
     );
   }
 
-  Widget _plate(BuildContext context, ColorScheme colors) => Column(
+  Widget _plate(BuildContext context) => Column(
     children: [
       Text(
         _mealGuideText(context, 'frame_meal'),
         style: const TextStyle(fontWeight: FontWeight.w700),
+        textAlign: TextAlign.center,
       ),
-      const Spacer(),
-      Container(
-        width: 150,
-        height: 150,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: colors.primaryContainer,
-          border: Border.all(color: colors.primary, width: 3),
+      const SizedBox(height: 12),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: AspectRatio(
+          aspectRatio: 1.18,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.asset(
+                'assets/images/professional/recipes/mediterranean_chicken_bowl.jpg',
+                fit: BoxFit.cover,
+              ),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border.all(color: Colors.white, width: 1.5),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-        child: const Icon(Icons.dinner_dining_rounded, size: 72),
       ),
-      const Spacer(),
-      const Icon(Icons.camera_alt_rounded, size: 36),
     ],
   );
 
@@ -337,20 +413,26 @@ class _MealImagePhonePreview extends StatelessWidget {
         style: const TextStyle(fontWeight: FontWeight.w700),
       ),
       const SizedBox(height: 14),
-      for (final item in const ['grilled_chicken', 'rice', 'mixed_salad'])
+      for (final item in const ['grilled_chicken', 'mixed_salad'])
         BilPearlMaterialCard(
           margin: const EdgeInsets.only(bottom: 9),
-          child: CheckboxListTile(
-            dense: true,
-            value: true,
-            onChanged: null,
-            title: Text(
-              _mealGuideText(context, item),
-              style: const TextStyle(fontSize: 15),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Row(
+              children: [
+                Icon(Icons.check_circle, size: 20, color: colors.primary),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _mealGuideText(context, item),
+                    style: const TextStyle(fontSize: 15),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
-      const Spacer(),
+      const SizedBox(height: 14),
       Text(
         _mealGuideText(context, 'confirm_visible'),
         textAlign: TextAlign.center,
@@ -371,14 +453,19 @@ class _MealImagePhonePreview extends StatelessWidget {
         style: const TextStyle(fontWeight: FontWeight.w700),
       ),
       const SizedBox(height: 14),
-      SizedBox(
-        height: 44,
-        child: TextField(
-          enabled: false,
-          decoration: InputDecoration(
-            isDense: true,
-            prefixIcon: const Icon(Icons.search, size: 18),
-            hintText: _mealGuideText(context, 'search_foods'),
+      DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Row(
+            children: [
+              const Icon(Icons.search, size: 18),
+              const SizedBox(width: 6),
+              Expanded(child: Text(_mealGuideText(context, 'search_foods'))),
+            ],
           ),
         ),
       ),
@@ -388,23 +475,19 @@ class _MealImagePhonePreview extends StatelessWidget {
         'sparkling_water',
         'pita_bread',
       ])
-        SizedBox(
-          height: 46,
-          child: ListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(
-              Icons.add_circle_outline,
-              color: colors.primary,
-              size: 20,
-            ),
-            title: Text(
-              _mealGuideText(context, item),
-              style: const TextStyle(fontSize: 15),
-            ),
+        ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(
+            Icons.add_circle_outline,
+            color: colors.primary,
+            size: 20,
+          ),
+          title: Text(
+            _mealGuideText(context, item),
+            style: const TextStyle(fontSize: 15),
           ),
         ),
-      const Spacer(),
     ],
   );
 
@@ -418,8 +501,7 @@ class _MealImagePhonePreview extends StatelessWidget {
       const SizedBox(height: 14),
       for (final item in const [
         ('chicken', 'trusted_source'),
-        ('rice', 'portion_review'),
-        ('salad', 'trusted_source'),
+        ('salad', 'portion_review'),
       ])
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
@@ -450,7 +532,7 @@ class _MealImagePhonePreview extends StatelessWidget {
             ],
           ),
         ),
-      const Spacer(),
+      const SizedBox(height: 14),
       Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(

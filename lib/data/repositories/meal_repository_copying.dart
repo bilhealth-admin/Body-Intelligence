@@ -1,6 +1,105 @@
 part of 'meal_repository.dart';
 
 extension MealRepositoryCopying on MealRepository {
+  Future<HistoricalMealCopyReceipt> copyHistoricalMealToDates({
+    required MealWithItems source,
+    required Iterable<DateTime> dates,
+    required String destinationMealType,
+    required bool appendToExisting,
+  }) {
+    final destinations =
+        dates
+            .map((date) => DateTime(date.year, date.month, date.day))
+            .toSet()
+            .toList()
+          ..sort();
+    if (destinations.isEmpty ||
+        destinations.length > HistoricalMealCopyReceipt.maximumDates) {
+      throw ArgumentError('Choose between 1 and 30 distinct dates.');
+    }
+    final template = createTemplateFromHistoricalMeal(
+      meal: source,
+      templateId: 'reuse-${source.meal.uuid}',
+      templateName: source.meal.name,
+    );
+    return _database.transaction(() async {
+      final meal = await (_database.select(
+        _database.meals,
+      )..where((row) => row.id.equals(source.meal.id))).getSingleOrNull();
+      if (meal == null ||
+          meal.deletedAt != null ||
+          !_sameCoachMeal(source.meal, meal)) {
+        throw const CoachMealConflict(CoachMealConflictReason.staleItem);
+      }
+      final activeSourceItems =
+          await (_database.select(_database.mealItems)..where(
+                (row) => row.mealId.equals(meal.id) & row.deletedAt.isNull(),
+              ))
+              .get();
+      final reviewedItems = {for (final row in source.items) row.id: row};
+      if (activeSourceItems.length != reviewedItems.length ||
+          activeSourceItems.any((item) {
+            final reviewed = reviewedItems[item.id];
+            return reviewed == null || !_sameCoachItem(reviewed, item);
+          })) {
+        throw const CoachMealConflict(CoachMealConflictReason.staleItem);
+      }
+      final copied = <MealItem>[];
+      for (final date in destinations) {
+        await _instantiateTemplate(
+          template: template,
+          date: date,
+          destinationMealType: destinationMealType,
+          appendToExisting: appendToExisting,
+          copiedItems: copied,
+        );
+      }
+      return HistoricalMealCopyReceipt._(this, destinations, copied);
+    });
+  }
+
+  /// An immediate undo can be retried with the original receipt. A later edit
+  /// or a closed day prevents the entire undo, keeping all diary changes.
+  Future<void> undoHistoricalMealCopy(HistoricalMealCopyReceipt receipt) async {
+    if (!identical(receipt._repository, this)) {
+      throw const CoachMealConflict(CoachMealConflictReason.ownerChanged);
+    }
+    final pending = receipt._undo;
+    if (pending != null) return pending;
+
+    final undo = _database.transaction(() async {
+      final mealIds = <int>{};
+      for (final expected in receipt._items) {
+        final current = await _mealItem(expected.id);
+        if (!_sameCoachItem(expected, current)) {
+          throw const CoachMealConflict(CoachMealConflictReason.staleItem);
+        }
+        mealIds.add(current.mealId);
+      }
+      for (final mealId in mealIds) {
+        final meal =
+            await (_database.select(_database.meals)..where(
+                  (row) => row.id.equals(mealId) & row.deletedAt.isNull(),
+                ))
+                .getSingleOrNull();
+        if (meal == null) {
+          throw const CoachMealConflict(CoachMealConflictReason.missingMeal);
+        }
+        await _requireOpenDayForMeals(meal.dayKey);
+      }
+      for (final item in receipt._items) {
+        await deleteMealItem(item.id);
+      }
+    });
+    receipt._undo = undo;
+    try {
+      await undo;
+    } catch (_) {
+      receipt._undo = null;
+      rethrow;
+    }
+  }
+
   Future<void> _requireEmptyDayForCopy(String dayKey) async {
     final occupied =
         await (_database.select(_database.mealItems).join([
@@ -63,6 +162,9 @@ extension MealRepositoryCopying on MealRepository {
                 nutrientEvidenceMask: Value(item.nutrientEvidenceMask),
                 foodSourceSnapshot: Value(item.foodSourceSnapshot),
                 foodEvidenceJson: Value(item.foodEvidenceJson),
+                printedLabelNutritionJson: Value(
+                  item.printedLabelNutritionJson,
+                ),
                 foodVerifiedSnapshot: Value(item.foodVerifiedSnapshot),
                 servingSizeSnapshot: Value(item.servingSizeSnapshot),
                 servingUnitSnapshot: Value(item.servingUnitSnapshot),
@@ -121,6 +223,7 @@ extension MealRepositoryCopying on MealRepository {
                   ]))
                 .get();
         if (sourceItems.isEmpty) continue;
+        await _requireWritableMealSlot(sourceMeal.type);
         // A visited meal or deletion of its last item can leave an empty bucket.
         // Consume each matching bucket only once: preserve its metadata and
         // tombstones, and keep separate legacy source buckets separate.
@@ -168,6 +271,9 @@ extension MealRepositoryCopying on MealRepository {
                   nutrientEvidenceMask: Value(item.nutrientEvidenceMask),
                   foodSourceSnapshot: Value(item.foodSourceSnapshot),
                   foodEvidenceJson: Value(item.foodEvidenceJson),
+                  printedLabelNutritionJson: Value(
+                    item.printedLabelNutritionJson,
+                  ),
                   foodVerifiedSnapshot: Value(item.foodVerifiedSnapshot),
                   servingSizeSnapshot: Value(item.servingSizeSnapshot),
                   servingUnitSnapshot: Value(item.servingUnitSnapshot),
@@ -268,6 +374,65 @@ extension MealRepositoryCopying on MealRepository {
       targets: targets,
       dietaryPreferences: dietaryPreferences,
     );
+  }
+
+  Future<int> _duplicateMealItem(int id) async {
+    return _database.transaction(() async {
+      final source = await _mealItem(id);
+      final meal = await _requireOpenMealDay(source.mealId);
+      await _requireWritableMealSlot(meal.type);
+      if (!MealFoodEvidence.read(source, ownerKey: _coachOwnerKey).isValid) {
+        throw const CoachMealConflict(CoachMealConflictReason.invalidEvidence);
+      }
+      return _appendCopiedDiaryItem(source, source.mealId);
+    });
+  }
+
+  Future<int> _appendCopiedDiaryItem(
+    MealItem source,
+    int destinationMealId,
+  ) async {
+    final siblings =
+        await (_database.select(_database.mealItems)..where(
+              (item) =>
+                  item.mealId.equals(destinationMealId) &
+                  item.deletedAt.isNull(),
+            ))
+            .get();
+    final nextPosition =
+        siblings.fold<int>(
+          0,
+          (maximum, item) => item.position > maximum ? item.position : maximum,
+        ) +
+        1;
+    return _database
+        .into(_database.mealItems)
+        .insert(
+          MealItemsCompanion.insert(
+            mealId: destinationMealId,
+            foodId: source.foodId,
+            quantity: Value(source.quantity),
+            position: Value(nextPosition),
+            calories: Value(source.calories),
+            protein: Value(source.protein),
+            carbs: Value(source.carbs),
+            fats: Value(source.fats),
+            fiber: Value(source.fiber),
+            sodium: Value(source.sodium),
+            potassium: Value(source.potassium),
+            calcium: Value(source.calcium),
+            magnesium: Value(source.magnesium),
+            phosphorus: Value(source.phosphorus),
+            sugar: Value(source.sugar),
+            nutrientEvidenceMask: Value(source.nutrientEvidenceMask),
+            foodSourceSnapshot: Value(source.foodSourceSnapshot),
+            foodEvidenceJson: Value(source.foodEvidenceJson),
+            printedLabelNutritionJson: Value(source.printedLabelNutritionJson),
+            foodVerifiedSnapshot: Value(source.foodVerifiedSnapshot),
+            servingSizeSnapshot: Value(source.servingSizeSnapshot),
+            servingUnitSnapshot: Value(source.servingUnitSnapshot),
+          ),
+        );
   }
 
   Future<Map<int, Food>> _foodsForItems(List<MealItem> items) async {

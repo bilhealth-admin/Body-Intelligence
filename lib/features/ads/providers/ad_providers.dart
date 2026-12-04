@@ -9,6 +9,7 @@ import '../../profile/providers/user_profile_provider.dart';
 import '../domain/ad_policy.dart';
 import '../services/admob_contextual_ad_gateway.dart';
 import '../services/contextual_ad_gateway.dart';
+import '../services/ios_no_idfa_ad_sdk_boundary.dart';
 
 /// Connectivity must be asserted by the host connectivity boundary. The
 /// default is deliberately offline so a newly configured provider cannot make
@@ -60,6 +61,10 @@ final registeredAdultFreeAdAudienceProvider = Provider<bool>((ref) {
       value.plan == CommercePlan.free &&
       ref.watch(adAgeEligibilityProvider) == AdAgeEligibility.adult;
 });
+
+final iosAdSdkPrivacyProvider = Provider<IosAdSdkPrivacyBoundary>(
+  (ref) => const IosAdSdkPrivacyBoundary(),
+);
 
 final contextualAdGatewayProvider = Provider<ContextualAdGateway>((ref) {
   final gateway = AdMobContextualAdGateway(

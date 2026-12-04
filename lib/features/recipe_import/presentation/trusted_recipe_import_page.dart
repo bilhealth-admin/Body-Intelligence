@@ -14,17 +14,27 @@ import '../../../data/database/database_scope.dart';
 import '../../../app/localization/bil_locale_policy.dart';
 import '../../nutrition/services/food_presentation_localizer.dart';
 import '../domain/trusted_recipe.dart';
+import '../domain/recipe_ingredient_evidence.dart';
 import '../providers/trusted_recipe_providers.dart';
 import '../repositories/trusted_recipe_repository.dart';
 import 'recipe_draft_form.dart';
+import 'recipe_link_import_dialog.dart';
 import '../services/trusted_recipe_ingredient_reconciler.dart';
 import '../../foods/providers/food_provider.dart';
 
+part 'trusted_recipe_ingredient_sources.dart';
+
 class TrustedRecipeImportPage extends ConsumerStatefulWidget {
-  const TrustedRecipeImportPage({this.recipeId, this.initialDraft, super.key})
-    : assert(recipeId == null || initialDraft == null);
+  const TrustedRecipeImportPage({
+    this.recipeId,
+    this.initialDraft,
+    this.formSeed,
+    super.key,
+  }) : assert(recipeId == null || (initialDraft == null && formSeed == null)),
+       assert(initialDraft == null || formSeed == null);
   final String? recipeId;
   final TrustedRecipeDraft? initialDraft;
+  final RecipeDraftFormSeed? formSeed;
 
   @override
   ConsumerState<TrustedRecipeImportPage> createState() =>
@@ -42,6 +52,9 @@ class _TrustedRecipeImportPageState
   bool _confirmed = false;
   bool _retired = false;
   List<TrustedIngredientMatch> _matches = const [];
+  Map<int, String> _pastedLines = const {};
+  DateTime? _importedAt;
+  bool _preserveSavedUnlinkedIngredients = false;
 
   @override
   void initState() {
@@ -70,7 +83,11 @@ class _TrustedRecipeImportPageState
       }
       final matches = rows.where((row) => row.id == widget.recipeId);
       if (matches.length != 1) throw StateError('Recipe unavailable');
-      await _setDraft(matches.single.recipe);
+      final entry = matches.single;
+      final saved = entry.recipe;
+      _importedAt = entry.importedAt;
+      _preserveSavedUnlinkedIngredients = saved.nutrition == null;
+      await _setDraft(saved);
     } on Object {
       if (mounted) {
         setState(
@@ -97,11 +114,19 @@ class _TrustedRecipeImportPageState
         setState(() {
           _draft = null;
           _formDraft = null;
+          _pastedLines = const {};
+          _importedAt = null;
           _loading = false;
           _error = _text('Account changed. Reopen the recipe.');
         });
       }
     });
+    if (!(widget.formSeed?.isOwnerCurrent() ?? true)) {
+      return Scaffold(
+        appBar: AppBar(title: Text(_text('Create recipe'))),
+        body: Center(child: Text(_text('Account changed. Reopen the recipe.'))),
+      );
+    }
     return PopScope(
       canPop: !_saving,
       child: Scaffold(
@@ -125,6 +150,25 @@ class _TrustedRecipeImportPageState
     );
   }
 
+  Future<RecipeLinkSelection?> _importLink(bool replacesDraft) async {
+    final repository = ref.read(trustedRecipeRepositoryProvider);
+    final generation = _generation;
+    bool isCurrent() =>
+        mounted &&
+        !_retired &&
+        generation == _generation &&
+        identical(repository, ref.read(trustedRecipeRepositoryProvider));
+    final selection = await showRecipeLinkImportDialog(
+      context,
+      reader: ref.read(recipeLinkReaderProvider),
+      isCurrent: isCurrent,
+      replacesDraft: replacesDraft,
+    );
+    if (!isCurrent()) return null;
+    if (selection != null) _importedAt = selection.importedAt;
+    return selection;
+  }
+
   Widget _input() => Column(
     children: [
       if (_error != null)
@@ -139,7 +183,18 @@ class _TrustedRecipeImportPageState
         TextButton(onPressed: _loadExisting, child: Text(_text('Retry')))
       else
         Expanded(
-          child: RecipeDraftForm(initial: _formDraft, onReview: _setDraft),
+          child: RecipeDraftForm(
+            initial: _formDraft,
+            seed: _formDraft == null ? widget.formSeed : null,
+            initialPastedLines: _pastedLines,
+            onReview: _setDraft,
+            onImportLink:
+                widget.recipeId == null &&
+                    widget.initialDraft == null &&
+                    widget.formSeed == null
+                ? _importLink
+                : null,
+          ),
         ),
     ],
   );
@@ -166,12 +221,19 @@ class _TrustedRecipeImportPageState
           onPressed: () => _openSource(recipe.sourceUrl!),
           label: Text(_text('Source')),
         ),
+      if (recipe.sourceUrl != null && _importedAt != null)
+        Text(
+          "${_text('Imported on')} ${MaterialLocalizations.of(context).formatShortDate(_importedAt!.toLocal())}",
+          key: const Key('reviewed-recipe-import-date'),
+        ),
       const SizedBox(height: 20),
+      if (recipe.cookedWeightGrams case final weight?)
+        Text("${_text('Net cooked weight')}: ${_number(weight)} ${_unit('g')}"),
       Text(
         _text('Ingredients'),
         style: Theme.of(context).textTheme.titleMedium,
       ),
-      for (final item in recipe.ingredients)
+      for (final (index, item) in recipe.ingredients.indexed) ...[
         ListTile(
           dense: true,
           onTap: _saving || _loading ? null : () => _linkIngredient(item),
@@ -187,9 +249,7 @@ class _TrustedRecipeImportPageState
               isCustom: widget.initialDraft == null,
             ),
           ),
-          subtitle: _matchFor(item)?.status == IngredientMatchStatus.exact
-              ? Text(_text('Linked food record'))
-              : Text(_text('Tap to choose the matching food')),
+          subtitle: Text(_ingredientStatus(item)),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -206,6 +266,26 @@ class _TrustedRecipeImportPageState
             ],
           ),
         ),
+        if (_matchFor(item)?.reviewableCup case final cup?)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 12, bottom: 4),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                key: ValueKey('recipe-use-documented-cup-$index'),
+                onPressed: _saving || _loading
+                    ? null
+                    : () => _confirmDocumentedCup(item, cup),
+                icon: const Icon(Icons.scale_outlined, size: 18),
+                label: Text(
+                  _locale.startsWith('ar')
+                      ? 'اعتمد ${_number(cup.grams)} ${_unit('g')}'
+                      : 'Use ${_number(cup.grams)} ${_unit('g')}',
+                ),
+              ),
+            ),
+          ),
+      ],
       const SizedBox(height: 12),
       Text(_text('Method'), style: Theme.of(context).textTheme.titleMedium),
       for (var index = 0; index < recipe.steps.length; index++)
@@ -242,11 +322,11 @@ class _TrustedRecipeImportPageState
           ],
         ),
       const SizedBox(height: 18),
-      if (widget.initialDraft != null) ...[
+      if (_reviewRequiresConfirmation) ...[
         CheckboxListTile(
           key: const Key('confirm-reviewed-recipe-evidence'),
           value: _confirmed,
-          onChanged: _allResolved
+          onChanged: _canConfirmRecipe
               ? (value) => setState(() => _confirmed = value == true)
               : null,
           title: Text(
@@ -255,7 +335,7 @@ class _TrustedRecipeImportPageState
             ),
           ),
           subtitle: Text(
-            _allResolved
+            _canConfirmRecipe
                 ? _text(
                     'This is your confirmation, not professional nutrition verification.',
                   )
@@ -271,7 +351,8 @@ class _TrustedRecipeImportPageState
         onPressed:
             _saving ||
                 _loading ||
-                (widget.initialDraft != null && (!_allResolved || !_confirmed))
+                (_reviewRequiresConfirmation &&
+                    (!_canConfirmRecipe || !_confirmed))
             ? null
             : _save,
         child: Text(_text('Save')),
@@ -288,8 +369,12 @@ class _TrustedRecipeImportPageState
     ],
   );
 
-  Future<void> _setDraft(TrustedRecipeDraft draft) async {
+  Future<void> _setDraft(
+    TrustedRecipeDraft draft, {
+    Map<int, String>? pastedLines,
+  }) async {
     if (_retired || !mounted) return;
+    final originalLines = pastedLines ?? _pastedLines;
     final generation = ++_generation;
     final authority = ref.read(foodRuntimeSearchAuthorityProvider);
     setState(() {
@@ -297,27 +382,41 @@ class _TrustedRecipeImportPageState
       _error = null;
     });
     try {
-      final matches = await TrustedRecipeIngredientReconciler(
-        authority,
-        localeTag: _locale,
-      ).reconcile(draft);
+      final matches =
+          await TrustedRecipeIngredientReconciler(
+            authority,
+            localeTag: _locale,
+          ).reconcile(
+            draft,
+            requireExplicitSources: {
+              ...originalLines.keys,
+              if (_preserveSavedUnlinkedIngredients)
+                for (final (index, row) in draft.ingredients.indexed)
+                  if (row.sourceRecordId == null) index,
+            },
+          );
       if (!mounted ||
           generation != _generation ||
           !identical(authority, ref.read(foodRuntimeSearchAuthorityProvider))) {
         return;
       }
-      final calculated =
-          draft.nutrition ??
-          RecipeNutritionCalculator.calculate(
-            draft,
-            matches,
-            ownerKey: LocalDatabaseScope.keyForOwner(
-              ref.read(databaseProvider).localOwnerId,
-            ),
-          );
+      final hasPreparationMismatch = matches.any(
+        (match) => match.status == IngredientMatchStatus.preparationMismatch,
+      );
+      final calculated = hasPreparationMismatch
+          ? null
+          : draft.nutrition ??
+                RecipeNutritionCalculator.calculate(
+                  draft,
+                  matches,
+                  ownerKey: LocalDatabaseScope.keyForOwner(
+                    ref.read(databaseProvider).localOwnerId,
+                  ),
+                );
       final reviewed = TrustedRecipeDraft(
         name: draft.name,
         servings: draft.servings,
+        cookedWeightGrams: draft.cookedWeightGrams,
         prepMinutes: draft.prepMinutes,
         cookMinutes: draft.cookMinutes,
         ingredients: draft.ingredients,
@@ -328,6 +427,7 @@ class _TrustedRecipeImportPageState
       setState(() {
         _draft = reviewed;
         _formDraft = reviewed;
+        _pastedLines = Map.unmodifiable(originalLines);
         _matches = matches;
         _confirmed = false;
       });
@@ -350,6 +450,16 @@ class _TrustedRecipeImportPageState
       initialQuery: ingredient.name,
     );
     if (!mounted || food == null || _draft != draft) return;
+    if (RecipeIngredientEvidence.hasPreparationMismatch(
+      ingredient.name,
+      food.name,
+      localizedSource: food.arabicName,
+    )) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_text(recipePreparationMismatchText))),
+      );
+      return;
+    }
     final label = FoodPresentationLocalizer.foodName(
       name: food.name,
       arabicName: food.arabicName,
@@ -361,6 +471,7 @@ class _TrustedRecipeImportPageState
       TrustedRecipeDraft(
         name: draft.name,
         servings: draft.servings,
+        cookedWeightGrams: draft.cookedWeightGrams,
         prepMinutes: draft.prepMinutes,
         cookMinutes: draft.cookMinutes,
         steps: draft.steps,
@@ -382,49 +493,68 @@ class _TrustedRecipeImportPageState
     );
   }
 
-  Future<void> _ingredientSource(TrustedRecipeIngredient ingredient) async {
-    final match = _matchFor(ingredient), id = ingredient.sourceRecordId;
-    if (id != null && RegExp(r'^usda:\d+$').hasMatch(id)) {
-      await _openSource(
-        Uri.parse(
-          'https://fdc.nal.usda.gov/food-details/${id.substring(5)}/nutrients',
+  Future<void> _confirmDocumentedCup(
+    TrustedRecipeIngredient ingredient,
+    ReviewedRecipeCup preview,
+  ) async {
+    final draft = _draft;
+    final match = _matchFor(ingredient);
+    final food = match?.food;
+    if (draft == null ||
+        food == null ||
+        match?.reviewableCup != preview ||
+        _loading ||
+        _saving ||
+        _retired) {
+      return;
+    }
+    final generation = ++_generation;
+    final authority = ref.read(foodRuntimeSearchAuthorityProvider);
+    setState(() => _loading = true);
+    try {
+      final verified = await TrustedRecipeIngredientReconciler(
+        authority,
+        localeTag: _locale,
+      ).documentedCupFor(ingredient, food);
+      if (!mounted ||
+          _retired ||
+          generation != _generation ||
+          !identical(_draft, draft) ||
+          !identical(authority, ref.read(foodRuntimeSearchAuthorityProvider))) {
+        return;
+      }
+      if (verified != preview) {
+        await _setDraft(draft);
+        return;
+      }
+      await _setDraft(
+        TrustedRecipeDraft(
+          name: draft.name,
+          servings: draft.servings,
+          cookedWeightGrams: draft.cookedWeightGrams,
+          prepMinutes: draft.prepMinutes,
+          cookMinutes: draft.cookMinutes,
+          steps: draft.steps,
+          sourceUrl: draft.sourceUrl,
+          ingredients: [
+            for (final row in draft.ingredients)
+              if (identical(row, ingredient))
+                TrustedRecipeIngredient(
+                  name: row.name,
+                  quantity: preview.grams,
+                  unit: 'g',
+                  sourceRecordId: food.uuid,
+                  reviewedCup: preview,
+                )
+              else
+                row,
+          ],
         ),
       );
-      return;
-    }
-    await showDialog<void>(
-      context: context,
-      builder: (context) => BilPearlMaterialAlertDialog(
-        title: Text(_text('Source')),
-        content: SingleChildScrollView(
-          child: SelectableText(
-            '${match?.foodName ?? ingredient.name}\n${match?.food?.source ?? _text('No linked source')}\n'
-            '${id ?? ''}\n${match?.food?.servingSize ?? ''} ${match?.food?.servingUnit ?? ''}',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(_text('Close')),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _openSource(Uri uri) async {
-    if (uri.scheme != 'https' || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
-      return;
-    }
-    try {
-      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
-    } on Object {
-      /* Visible failure below. */
-    }
-    if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(_text('Could not open link.'))));
+    } finally {
+      if (mounted && generation == _generation) {
+        setState(() => _loading = false);
+      }
     }
   }
 
@@ -435,50 +565,73 @@ class _TrustedRecipeImportPageState
     return null;
   }
 
+  bool get _reviewRequiresConfirmation =>
+      widget.formSeed != null ||
+      widget.initialDraft != null ||
+      (widget.recipeId == null && _draft?.sourceUrl != null);
+
+  bool get _canConfirmRecipe => widget.initialDraft == null || _allResolved;
+
   bool get _allResolved =>
       _matches.length == (_draft?.ingredients.length ?? 0) &&
       _matches.every((match) => match.status == IngredientMatchStatus.exact);
 
   Future<void> _save() async {
-    if (_retired || _saving || _loading || _draft == null) return;
+    if (!(widget.formSeed?.isOwnerCurrent() ?? true) ||
+        _retired ||
+        _saving ||
+        _loading ||
+        _draft == null ||
+        (_reviewRequiresConfirmation && (!_canConfirmRecipe || !_confirmed))) {
+      return;
+    }
+    final draft = _draft!;
+    final importedAt = _importedAt;
+    final repository = ref.read(trustedRecipeRepositoryProvider);
+    final generation = _generation;
+    bool isCurrent() =>
+        mounted &&
+        !_retired &&
+        (widget.formSeed?.isOwnerCurrent() ?? true) &&
+        generation == _generation &&
+        identical(repository, ref.read(trustedRecipeRepositoryProvider));
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
-      final repository = ref.read(trustedRecipeRepositoryProvider);
-      late final SavedTrustedRecipe saved;
-      if (widget.recipeId == null) {
-        saved = await repository.saveReviewed(_draft!);
-      } else {
-        saved = await repository.replaceReviewed(widget.recipeId!, _draft!);
-      }
-      if (!mounted ||
-          _retired ||
-          !identical(repository, ref.read(trustedRecipeRepositoryProvider))) {
-        return;
-      }
+      final recipeId = widget.recipeId;
+      final saved = recipeId == null
+          ? await repository.saveReviewed(
+              draft,
+              importedAt: importedAt,
+              isCurrent: isCurrent,
+            )
+          : await repository.replaceReviewed(
+              recipeId,
+              draft,
+              isCurrent: isCurrent,
+            );
+      if (!isCurrent()) return;
       final readback = await repository.load();
-      if (!mounted ||
-          _retired ||
-          !identical(repository, ref.read(trustedRecipeRepositoryProvider))) {
-        return;
-      }
+      if (!isCurrent()) return;
       if (!readback.any(
         (row) =>
             row.id == saved.id &&
-            row.recipe.fingerprint == saved.recipe.fingerprint,
+            row.recipe.fingerprint == saved.recipe.fingerprint &&
+            row.recipe.sourceUrl == saved.recipe.sourceUrl &&
+            row.importedAt == saved.importedAt,
       )) {
         throw StateError('Saved recipe readback failed.');
       }
       ref.invalidate(trustedRecipesProvider);
       if (mounted) Navigator.pop(context);
     } on DuplicateRecipeException {
-      if (mounted) {
+      if (isCurrent()) {
         setState(() => _error = _text('This recipe is already saved.'));
       }
     } on Object {
-      if (mounted) {
+      if (isCurrent()) {
         setState(() => _error = _text('The recipe could not be saved.'));
       }
     } finally {

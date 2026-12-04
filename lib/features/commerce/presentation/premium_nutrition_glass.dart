@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../domain/commerce_entitlement.dart';
+import '../domain/commerce_plan.dart';
 import '../domain/subscription_state.dart';
 import '../providers/commerce_providers.dart';
 import 'premium_value_mask.dart';
@@ -45,6 +46,40 @@ class PremiumNutritionFieldsGroup extends StatelessWidget {
   );
 }
 
+/// The raw entitlement decision for both masks and controls over masked values.
+final premiumNutritionValueVisibilityProvider =
+    Provider.autoDispose<
+      ({
+        bool valuesVisible,
+        bool checking,
+        bool unavailable,
+        bool verifiedFreeDenied,
+      })
+    >((ref) {
+      final access = ref.watch(verifiedSubscriptionAccessProvider);
+      final state = access.asData?.value;
+      final verified = state?.authority == EntitlementAuthority.verifiedServer;
+      final publicFree = ref.watch(verifiedFreePresentationProvider);
+      final checking = access.isLoading && !publicFree;
+      final unavailable =
+          !checking && !publicFree && (access.hasError || !verified);
+      final granted =
+          verified && state!.grants(CommerceEntitlement.advancedIntelligence);
+      return (
+        valuesVisible: granted && !checking && !unavailable,
+        checking: checking,
+        unavailable: unavailable,
+        // A Free presentation can survive a reread. Only settled, raw Free
+        // authority may collapse a previously reserved paid layout region.
+        verifiedFreeDenied:
+            verified &&
+            state!.plan == CommercePlan.free &&
+            !granted &&
+            !access.isLoading &&
+            !access.hasError,
+      );
+    });
+
 /// Protects a paid value/action region, never its public field/card heading.
 /// Callers keep names, units, sources, warnings and free actions outside it.
 class PremiumNutritionGlass extends ConsumerWidget {
@@ -52,6 +87,7 @@ class PremiumNutritionGlass extends ConsumerWidget {
     required this.child,
     this.borderRadius = 16,
     this.compact = false,
+    this.compactLockIcon = false,
     this.showLabel = true,
     super.key,
   });
@@ -59,21 +95,15 @@ class PremiumNutritionGlass extends ConsumerWidget {
   final Widget child;
   final double borderRadius;
   final bool compact;
+  final bool compactLockIcon;
   final bool showLabel;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final access = ref.watch(verifiedSubscriptionAccessProvider);
-    final state = access.asData?.value;
-    final verified = state?.authority == EntitlementAuthority.verifiedServer;
-    final publicFree = ref.watch(verifiedFreePresentationProvider);
-    final checking = access.isLoading && !publicFree;
-    final unavailable =
-        !checking && !publicFree && (access.hasError || !verified);
-    final granted =
-        verified && state!.grants(CommerceEntitlement.advancedIntelligence);
+    final (:valuesVisible, :checking, :unavailable, verifiedFreeDenied: _) = ref
+        .watch(premiumNutritionValueVisibilityProvider);
     return PremiumValueMask(
-      locked: !checking && !unavailable && !granted,
+      locked: !checking && !unavailable && !valuesVisible,
       checking: checking,
       onRetry: unavailable
           ? () => ref.invalidate(verifiedSubscriptionStateProvider)
@@ -81,6 +111,7 @@ class PremiumNutritionGlass extends ConsumerWidget {
       onUpgrade: () => context.push('/plans'),
       borderRadius: borderRadius,
       compact: compact,
+      compactLockIcon: compactLockIcon,
       showLabel: showLabel,
       actionKey: Key(
         unavailable

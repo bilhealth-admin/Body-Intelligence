@@ -11,20 +11,11 @@ import '../../app/theme/bil_semantic_icons.dart';
 import '../../data/repositories/preferences_repository.dart';
 import '../profile/providers/user_profile_provider.dart';
 import 'providers/connected_health_provider.dart';
+import 'steps_goal_preference.dart';
 import '../visual_2026/bil_calm_visual_scope.dart';
 
-const stepGoalMinimum = 1000;
-const stepGoalMaximum = 100000;
-
-@visibleForTesting
-int? parseStoredStepGoal(String? raw) {
-  if (raw == null || !RegExp(r'^\d+$').hasMatch(raw.trim())) return null;
-  final value = int.tryParse(raw.trim());
-  if (value == null || value < stepGoalMinimum || value > stepGoalMaximum) {
-    return null;
-  }
-  return value;
-}
+export 'steps_goal_preference.dart'
+    show parseStoredStepGoal, stepGoalMaximum, stepGoalMinimum;
 
 @visibleForTesting
 String? parseStoredStepSource(String? raw) =>
@@ -47,7 +38,7 @@ final class StepsPreferencesStore {
   Future<StepsPreferenceSnapshot> load() async {
     final values = await Future.wait([
       _repository.get('steps.source'),
-      _repository.get('steps.dailyGoal'),
+      _repository.get(stepDailyGoalPreferenceKey),
     ]);
     return StepsPreferenceSnapshot(
       source: parseStoredStepSource(values[0]),
@@ -66,7 +57,7 @@ final class StepsPreferencesStore {
     if (parseStoredStepGoal('$value') != value) {
       throw ArgumentError.value(value, 'value', 'invalid step goal');
     }
-    return _repository.set('steps.dailyGoal', '$value');
+    return _repository.set(stepDailyGoalPreferenceKey, '$value');
   }
 }
 
@@ -205,6 +196,7 @@ class _StepsSettingsPageState extends ConsumerState<StepsSettingsPage> {
                               ref.read(preferencesRepositoryProvider),
                             ).saveGoal(parsed);
                             if (!mounted) return;
+                            ref.invalidate(storedDailyStepGoalProvider);
                             setState(() => goal = parsed);
                             if (dialogContext.mounted) {
                               Navigator.pop(dialogContext);

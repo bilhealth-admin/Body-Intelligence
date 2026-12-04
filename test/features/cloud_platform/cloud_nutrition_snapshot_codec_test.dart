@@ -1,8 +1,11 @@
 import 'dart:convert';
 
+import 'package:body_intelligence_log/app/services/local_data_lifecycle_service.dart';
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/database/food_basis_evidence.dart';
 import 'package:body_intelligence_log/data/database/meal_food_evidence.dart';
+import 'package:body_intelligence_log/data/repositories/diary_day_evidence_store.dart';
+import 'package:body_intelligence_log/data/repositories/diary_meal_slots_repository.dart';
 import 'package:body_intelligence_log/data/repositories/first_meal_milestone.dart';
 import 'package:body_intelligence_log/data/repositories/food_repository.dart';
 import 'package:body_intelligence_log/data/repositories/meal_repository.dart';
@@ -10,10 +13,15 @@ import 'package:body_intelligence_log/data/repositories/nutrition_goal_schedule_
 import 'package:body_intelligence_log/data/repositories/preferences_repository.dart';
 import 'package:body_intelligence_log/features/cloud_platform/services/cloud_nutrition_snapshot_codec.dart';
 import 'package:body_intelligence_log/features/cloud_platform/services/local_data_account_boundary.dart';
+import 'package:body_intelligence_log/features/daily_log/domain/diary_day_evidence.dart';
+import 'package:body_intelligence_log/features/daily_log/domain/diary_day_policy.dart';
+import 'package:body_intelligence_log/features/nutrition/domain/confirmed_printed_label_nutrition.dart';
 import 'package:body_intelligence_log/features/nutrition/domain/nutrition_goal_snapshot.dart';
+import 'package:body_intelligence_log/features/nutrition/domain/product_label_basis.dart';
 import 'package:body_intelligence_log/features/nutrition/domain/unified_food.dart';
 import 'package:body_intelligence_log/features/recipe_import/repositories/trusted_recipe_repository.dart';
 import 'package:drift/native.dart';
+import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -62,6 +70,514 @@ void main() {
       CloudNutritionSnapshot.fromJson(
         (jsonDecode(jsonEncode(value.toJson())) as Map).cast<String, Object?>(),
       );
+
+  test(
+    'legacy backup and portable CSV leave custom meal history in the app',
+    () async {
+      final slots = DiaryMealSlotsRepository(PreferencesRepository(a));
+      expect(await slots.add('Training snack', isCurrent: () => true), isTrue);
+      final id = (await slots.get()).last.id;
+      final foodId = await FoodRepository(a).addFood(
+        name: 'Test cereal',
+        category: 'custom',
+        calories: 140,
+        protein: 5,
+        carbs: 25,
+        fats: 2,
+        servingSize: 100,
+        servingUnit: 'g',
+      );
+      final day = DateTime(2026, 12, 3);
+      final original = await MealRepository(a).addReviewedFoodAtomically(
+        date: day,
+        mealType: id,
+        foodId: foodId,
+        quantity: 80,
+        quantityInGrams: true,
+      );
+      await slots.setArchived(id, true, isCurrent: () => true);
+      final legacy = await MealRepository(a).addReviewedFoodAtomically(
+        date: day,
+        mealType: 'lunch',
+        foodId: foodId,
+        quantity: 120,
+        quantityInGrams: true,
+      );
+      final localMeal = await (a.select(
+        a.meals,
+      )..where((row) => row.id.equals(original.mealId))).getSingle();
+      final captured = await source.capture(scopes: {'nutrition'});
+      final meal = captured.singleWhere((snapshot) => snapshot.type == 'meal');
+      expect((meal.data['meal'] as Map)['type'], 'lunch');
+      expect(
+        await source.capture(
+          scopes: {'nutrition'},
+          recordType: 'meal',
+          recordId: localMeal.uuid,
+        ),
+        isEmpty,
+      );
+      expect(await source.daysWithLocalOnlyMeals({'2026-12-03'}), {
+        '2026-12-03',
+      });
+      final transfer = LocalDataLifecycleService(a);
+      final portable = await transfer.exportPortableMealSummariesCsv();
+      expect(portable, contains(meal.id));
+      expect(portable, isNot(contains(localMeal.uuid)));
+      final fullExport = await transfer.exportJson(displayUnits: 'metric');
+      expect(fullExport, contains(id));
+      expect(fullExport, contains(original.uuid));
+
+      await target.apply(roundTrip(meal));
+      final history = (await MealRepository(
+        b,
+      ).watchMealsForDate(day).first).single;
+      expect(history.meal.type, 'lunch');
+      expect(history.items.single.uuid, legacy.uuid);
+      expect(history.items.single.quantity, 120);
+      final restored = DiaryMealSlotsRepository(PreferencesRepository(b));
+      expect(await restored.findWritableSlot(id), isNull);
+
+      final invalid = replace(meal, {
+        ...meal.data,
+        'meal': {...(meal.data['meal'] as Map), 'type': id},
+      });
+      await expectLater(
+        target.apply(roundTrip(invalid)),
+        throwsFormatException,
+      );
+      expect((await b.select(b.meals).getSingle()).type, 'lunch');
+      expect((await MealRepository(a).getMealItem(original.id)).quantity, 80);
+    },
+  );
+
+  test(
+    'versioned custom backup retains archived history and tombstones',
+    () async {
+      final key = List<int>.generate(32, (index) => index);
+      final keyId = sha256.convert(key).toString();
+      final sourceSlots = DiaryMealSlotsRepository(PreferencesRepository(a));
+      final targetSlots = DiaryMealSlotsRepository(PreferencesRepository(b));
+      expect(
+        await sourceSlots.add('Training snack', isCurrent: () => true),
+        isTrue,
+      );
+      final slotId = (await sourceSlots.get()).last.id;
+      final food = await FoodRepository(a).addFood(
+        name: 'Test cereal',
+        category: 'custom',
+        calories: 140,
+        protein: 5,
+        carbs: 25,
+        fats: 2,
+        servingSize: 100,
+        servingUnit: 'g',
+      );
+      final date = DateTime(2026, 12, 3);
+      final logged = await MealRepository(a).addReviewedFoodAtomically(
+        date: date,
+        mealType: slotId,
+        foodId: food,
+        quantity: 80,
+        quantityInGrams: true,
+      );
+      expect(
+        await sourceSlots.setArchived(slotId, true, isCurrent: () => true),
+        isTrue,
+      );
+      final sourceMeal = (await source.captureCustomDiaryMeals()).single;
+      final clear = sourceMeal.encode(accountKey: key, keyId: keyId);
+      final recordId = clear['record_id']! as String;
+
+      CloudCustomDiaryMeal decode(
+        Map<String, Object?> value,
+        String mutation,
+      ) => CloudCustomDiaryMeal.decode(
+        value,
+        accountKey: key,
+        ownerId: owner,
+        keyId: keyId,
+        recordId: recordId,
+        mutation: mutation,
+      );
+
+      expect(() => decode(clear, 'clear'), throwsFormatException);
+      expect(
+        () => decode({...clear, 'owner_id': 'another-account'}, 'set'),
+        throwsFormatException,
+      );
+      final incoming = decode(clear, 'set');
+      expect(incoming.slotId, slotId);
+      expect(
+        await source.capture(
+          scopes: const {'nutrition'},
+          recordType: 'meal',
+          recordId: incoming.mealUuid,
+        ),
+        isEmpty,
+      );
+      await expectLater(
+        target.applyCustomDiaryMeal(incoming),
+        throwsStateError,
+      );
+      expect(await b.select(b.meals).get(), isEmpty);
+      final definitions = await a.transaction(
+        () => sourceSlots.captureCustomSlotsInCurrentTransaction(
+          ownerId: owner,
+          ownerIsCurrent: () => true,
+        ),
+      );
+      await b.transaction(
+        () => targetSlots.applyCustomSlotsInCurrentTransaction(
+          ownerId: owner,
+          ownerIsCurrent: () => true,
+          definitions: definitions,
+          expectedLocal: const [],
+        ),
+      );
+      await target.applyCustomDiaryMeal(incoming);
+      await target.applyCustomDiaryMeal(incoming);
+      final restored = (await MealRepository(
+        b,
+      ).watchMealsForDate(date).first).single;
+      expect(restored.meal.uuid, incoming.mealUuid);
+      expect(restored.meal.type, slotId);
+      expect(restored.items.single.uuid, logged.uuid);
+      expect(restored.items.single.quantity, 80);
+      expect(await targetSlots.findWritableSlot(slotId), isNull);
+
+      await MealRepository(a).deleteMealCascade(logged.mealId);
+      final deleted = (await source.captureCustomDiaryMeals()).single;
+      final deletion = deleted.encode(accountKey: key, keyId: keyId);
+      expect(deletion['record_id'], recordId);
+      await target.applyCustomDiaryMeal(decode(deletion, 'clear'));
+      expect(await MealRepository(b).watchMealsForDate(date).first, isEmpty);
+      expect(
+        (await target.captureCustomDiaryMeals()).single.encode(
+          accountKey: key,
+          keyId: keyId,
+        ),
+        deletion,
+      );
+    },
+  );
+
+  test(
+    'meal backup round trips the observed per-item day on another store',
+    () async {
+      const evidenceKey = 'itemDiaryDayEvidenceV1';
+      final localMeals = MealRepository(a);
+      final foodId = await FoodRepository(a).addFood(
+        name: 'Known fixture',
+        category: 'custom',
+        calories: 90,
+        protein: 5,
+        carbs: 12,
+        fats: 2,
+        servingSize: 100,
+        servingUnit: 'g',
+      );
+      final selected = DateTime(2026, 11, 20);
+      final event = DateTime.utc(2026, 11, 21, 1, 30);
+      final selectedEvidence = DiaryDayEvidence.capture(
+        const DiaryDayPolicy.calendar().resolve(
+          occurredAt: event,
+          selectedDate: selected,
+        ),
+        observedOffset: const Duration(hours: 3),
+        observedZoneId: 'Asia/Amman',
+      );
+      final capturedItem = await localMeals.addReviewedFoodAtomically(
+        date: selected,
+        mealType: 'lunch',
+        foodId: foodId,
+        quantity: 50,
+        quantityInGrams: true,
+        dayEvidence: selectedEvidence,
+      );
+      final uuid = capturedItem.uuid;
+      await localMeals.addReviewedFoodAtomically(
+        date: selected,
+        mealType: 'lunch',
+        foodId: foodId,
+        quantity: 75,
+        quantityInGrams: true,
+      );
+      final snapshots = await source.capture(scopes: {'nutrition'});
+      final meal = snapshots.singleWhere((snapshot) => snapshot.type == 'meal');
+      final legacy = replace(meal, {...meal.data}..remove(evidenceKey));
+      expect(meal.data[evidenceKey], {uuid: selectedEvidence.encode()});
+      expect(meal.data['items'], legacy.data['items']);
+      final received = DiaryDayEvidenceStore(b);
+      await target.apply(roundTrip(legacy));
+      expect(await received.read(DiaryDayEvidenceKind.food, uuid), isNull);
+      await target.apply(roundTrip(meal));
+      await target.apply(roundTrip(legacy));
+      expect(
+        (await received.read(DiaryDayEvidenceKind.food, uuid))?.encode(),
+        selectedEvidence.encode(),
+      );
+      expect((await b.select(b.meals).getSingle()).dayKey, '2026-11-20');
+      expect(await b.select(b.mealItems).get(), hasLength(2));
+
+      final wrongItem = replace(meal, {
+        ...meal.data,
+        evidenceKey: {'unrelated-id': selectedEvidence.encode()},
+      });
+      await expectLater(
+        target.apply(roundTrip(wrongItem)),
+        throwsFormatException,
+      );
+      final wrongDay = replace(meal, {
+        ...meal.data,
+        evidenceKey: {
+          uuid: selectedEvidence.encode().replaceFirst(
+            '2026-11-20',
+            '2026-11-19',
+          ),
+        },
+      });
+      await expectLater(
+        target.apply(roundTrip(wrongDay)),
+        throwsFormatException,
+      );
+      final changedTime = replace(meal, {
+        ...meal.data,
+        evidenceKey: {
+          uuid: selectedEvidence.encode().replaceFirst('01:30', '01:35'),
+        },
+      });
+      await expectLater(
+        target.apply(roundTrip(changedTime)),
+        throwsFormatException,
+      );
+      expect(
+        (await received.read(DiaryDayEvidenceKind.food, uuid))?.eventInstant,
+        event,
+      );
+      await localMeals.deleteMealItem(capturedItem.id);
+      final deletedItem = (await source.capture(
+        scopes: {'nutrition'},
+      )).singleWhere((snapshot) => snapshot.type == 'meal');
+      expect(deletedItem.data.containsKey(evidenceKey), isFalse);
+      await localMeals.restoreMealItem(capturedItem.id);
+      final recaptured = (await source.capture(
+        scopes: {'nutrition'},
+      )).singleWhere((snapshot) => snapshot.type == 'meal');
+      expect(recaptured.data[evidenceKey], meal.data[evidenceKey]);
+    },
+  );
+
+  test(
+    'existing sync wire retains same-row label evidence on its source device',
+    () async {
+      final id = await FoodRepository(a).addFood(
+        name: 'Printed fixture',
+        category: 'custom',
+        calories: 90,
+        protein: 5,
+        carbs: 0,
+        carbsKnown: false,
+        fats: 2,
+        servingSize: 100,
+        servingUnit: 'g',
+        printedLabelNutrition: ConfirmedPrintedLabelNutrition(
+          printedBasis: ProductLabelBasis.per100Grams,
+          netCarbohydratesGrams: 7,
+        ),
+      );
+      await MealRepository(a).addReviewedFoodAtomically(
+        date: DateTime(2026, 11, 20),
+        mealType: 'lunch',
+        foodId: id,
+        quantity: 50,
+        quantityInGrams: true,
+      );
+      final snapshots = await source.capture(scopes: {'nutrition'});
+      final foodEvidence =
+          (await a.select(a.foods).getSingle()).printedLabelNutritionJson;
+      final itemEvidence =
+          (await a.select(a.mealItems).getSingle()).printedLabelNutritionJson;
+      expect(foodEvidence, isNotNull);
+      expect(itemEvidence, isNotNull);
+      for (final snapshot in snapshots) {
+        expect(
+          jsonEncode(snapshot.toJson()),
+          isNot(contains('printedLabelNutritionJson')),
+        );
+        await target.apply(roundTrip(snapshot));
+        await source.apply(roundTrip(snapshot));
+      }
+      expect(
+        (await a.select(a.foods).getSingle()).printedLabelNutritionJson,
+        foodEvidence,
+      );
+      expect(
+        (await a.select(a.mealItems).getSingle()).printedLabelNutritionJson,
+        itemEvidence,
+      );
+      expect(
+        (await b.select(b.foods).getSingle()).printedLabelNutritionJson,
+        isNull,
+      );
+      expect(
+        (await b.select(b.mealItems).getSingle()).printedLabelNutritionJson,
+        isNull,
+      );
+    },
+  );
+
+  test(
+    'legacy peer quantity edits preserve a locally confirmed gram or volume label',
+    () async {
+      final date = DateTime(2026, 11, 20);
+      final localMeals = MealRepository(a);
+      final peerMeals = MealRepository(b);
+      final originalLabels = <String, String>{};
+      for (final (unit, basis) in [
+        ('g', ProductLabelBasis.per100Grams),
+        ('ml', ProductLabelBasis.per100Milliliters),
+      ]) {
+        final foodId = await FoodRepository(a).addFood(
+          name: 'Printed fixture $unit',
+          category: 'custom',
+          calories: 90,
+          protein: 5,
+          carbs: 14,
+          fats: 2,
+          servingSize: 100,
+          servingUnit: unit,
+          printedLabelNutrition: ConfirmedPrintedLabelNutrition(
+            printedBasis: basis,
+            netCarbohydratesGrams: 7,
+            preparationState: 'As sold',
+          ),
+        );
+        final item = await localMeals.addReviewedFoodAtomically(
+          date: date,
+          mealType: 'lunch',
+          foodId: foodId,
+          quantity: 50,
+          quantityInGrams: unit == 'g',
+        );
+        originalLabels[item.uuid] = item.printedLabelNutritionJson!;
+        expect(MealFoodEvidence.read(item).printedNetCarbohydrates, 3.5);
+      }
+      final initial = await source.capture(scopes: {'nutrition'});
+      for (final snapshot in initial) {
+        await target.apply(roundTrip(snapshot));
+      }
+      for (final item in await b.select(b.mealItems).get()) {
+        expect(item.printedLabelNutritionJson, isNull);
+        await peerMeals.updateMealItem(id: item.id, quantity: 175);
+      }
+      final edited = (await target.capture(
+        scopes: {'nutrition'},
+      )).singleWhere((snapshot) => snapshot.type == 'meal');
+      expect(
+        jsonEncode(edited.toJson()),
+        isNot(contains('printedLabelNutritionJson')),
+      );
+      await source.apply(roundTrip(edited));
+
+      final rows = await a.select(a.mealItems).get();
+      expect(rows, hasLength(2));
+      for (final item in rows) {
+        final evidence = MealFoodEvidence.read(item);
+        expect(item.quantity, 175);
+        expect(item.carbs, closeTo(24.5, 1e-9));
+        expect(item.printedLabelNutritionJson, originalLabels[item.uuid]);
+        expect(evidence.printedNetCarbohydrates, closeTo(12.25, 1e-9));
+      }
+      expect(
+        (await b.select(b.mealItems).get()).map(
+          (item) => item.printedLabelNutritionJson,
+        ),
+        everyElement(isNull),
+      );
+    },
+  );
+
+  test(
+    'legacy peer replacement of the immutable basis clears the old label',
+    () async {
+      final date = DateTime(2026, 11, 20);
+      final originalFoodId = await FoodRepository(a).addFood(
+        name: 'One food identity',
+        category: 'custom',
+        calories: 90,
+        protein: 5,
+        carbs: 14,
+        fats: 2,
+        servingSize: 100,
+        servingUnit: 'g',
+        printedLabelNutrition: ConfirmedPrintedLabelNutrition(
+          printedBasis: ProductLabelBasis.per100Grams,
+          netCarbohydratesGrams: 7,
+        ),
+      );
+      final original = await MealRepository(a).addReviewedFoodAtomically(
+        date: date,
+        mealType: 'lunch',
+        foodId: originalFoodId,
+        quantity: 50,
+        quantityInGrams: true,
+      );
+      expect(original.printedLabelNutritionJson, isNotNull);
+      final initial = await source.capture(scopes: {'nutrition'});
+      for (final snapshot in initial) {
+        await target.apply(roundTrip(snapshot));
+      }
+      final peerMeal = initial.singleWhere((row) => row.type == 'meal');
+      final peerFood = await b.select(b.foods).getSingle();
+      await FoodRepository(b).updateCustomFood(
+        id: peerFood.id,
+        name: peerFood.name,
+        category: 'custom',
+        calories: 115,
+        protein: 5,
+        carbs: 20,
+        fats: 2,
+        servingSize: 100,
+        servingUnit: 'g',
+      );
+      final changed = await MealRepository(b).addReviewedFoodAtomically(
+        date: date,
+        mealType: 'dinner',
+        foodId: peerFood.id,
+        quantity: 50,
+        quantityInGrams: true,
+      );
+      final after = (await target.capture(
+        scopes: {'nutrition'},
+      )).where((row) => row.type == 'meal' && row.id != peerMeal.id).single;
+      final changedRow = ((after.data['items']! as List).single as Map)
+          .cast<String, Object?>();
+      expect(changedRow['uuid'], changed.uuid);
+      final replacement = replace(peerMeal, {
+        ...peerMeal.data,
+        'foods': after.data['foods'],
+        'items': [
+          {
+            ...changedRow,
+            'uuid': original.uuid,
+            'revision': original.revision + 1,
+          },
+        ],
+      });
+      await source.apply(roundTrip(replacement));
+
+      final restored = await a.select(a.mealItems).getSingle();
+      expect(restored.uuid, original.uuid);
+      expect(restored.foodId, original.foodId);
+      expect(restored.servingSizeSnapshot, original.servingSizeSnapshot);
+      expect(restored.servingUnitSnapshot, original.servingUnitSnapshot);
+      expect(restored.quantity, original.quantity);
+      expect(restored.carbs, 10);
+      expect(restored.printedLabelNutritionJson, isNull);
+      expect(MealFoodEvidence.read(restored).printedNetCarbohydrates, isNull);
+    },
+  );
 
   test(
     'food tombstone on empty SQLite survives late historical dependencies',

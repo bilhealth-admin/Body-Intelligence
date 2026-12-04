@@ -187,8 +187,28 @@ void main() {
       try {
         await body(tester);
       } finally {
+        // Resume frame delivery for teardown without a foreground refresh.
+        if (tester.binding.lifecycleState == AppLifecycleState.paused) {
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.hidden,
+          );
+        }
+        if (tester.binding.lifecycleState == AppLifecycleState.hidden) {
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+        }
         await tester.pumpWidget(const SizedBox.shrink());
         await _pump(tester);
+        expect(find.byType(CommunityAttentionScope), findsNothing);
+        // The fixture owns both clients. Cancel last-channel disconnect
+        // timers before Flutter checks for timers left in widget fake time.
+        await tester.runAsync(() async {
+          await Future.wait([
+            fixture.client.realtime.disconnect(),
+            replacement.client.realtime.disconnect(),
+          ]);
+        });
         debugDefaultTargetPlatformOverride = null;
       }
     });

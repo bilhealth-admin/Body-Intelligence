@@ -1,6 +1,8 @@
 import 'dart:convert';
 
+import '../../../data/database/app_database.dart';
 import '../../../data/database/database_scope.dart';
+import '../../nutrition/services/food_unit_engine.dart';
 import '../../../data/repositories/preferences_repository.dart';
 import '../domain/food_v2/coach_food_v2.dart';
 import 'coach_food_catalog_adapter.dart';
@@ -17,6 +19,8 @@ final class CoachPersonalFoodRule {
     required this.snapshot,
     required this.inputUnit,
     required this.gramsPerUnit,
+    this.scoopFoodUuid,
+    this.scoopFoodRevision,
   });
 
   final String id;
@@ -28,6 +32,8 @@ final class CoachPersonalFoodRule {
   final CoachFoodSnapshot snapshot;
   final String inputUnit;
   final double gramsPerUnit;
+  final String? scoopFoodUuid;
+  final int? scoopFoodRevision;
 
   CoachFoodCandidate candidate(String concept) => CoachFoodCandidate(
     concept: concept,
@@ -55,6 +61,8 @@ final class CoachPersonalFoodRule {
     'snapshot': snapshot.toJson(),
     'inputUnit': inputUnit,
     'gramsPerUnit': gramsPerUnit,
+    if (scoopFoodUuid != null) 'scoopFoodUuid': scoopFoodUuid,
+    if (scoopFoodRevision != null) 'scoopFoodRevision': scoopFoodRevision,
   };
 
   static CoachPersonalFoodRule fromJson(Object? raw) {
@@ -62,6 +70,15 @@ final class CoachPersonalFoodRule {
     final json = Map<String, Object?>.from(raw);
     final revision = json['revision'];
     final grams = json['gramsPerUnit'];
+    final scoopUuid = json['scoopFoodUuid'];
+    final scoopRevision = json['scoopFoodRevision'];
+    if ((scoopUuid != null || scoopRevision != null) &&
+        (scoopUuid is! String ||
+            scoopUuid.isEmpty ||
+            scoopRevision is! int ||
+            scoopRevision < 1)) {
+      throw const FormatException('personal_scoop_identity_invalid');
+    }
     final approvedAt = DateTime.tryParse(json['approvedAt']?.toString() ?? '');
     if (revision is! int ||
         revision < 1 ||
@@ -79,6 +96,8 @@ final class CoachPersonalFoodRule {
       snapshot: CoachFoodSnapshot.fromJson(json['snapshot']),
       inputUnit: json['inputUnit']!.toString(),
       gramsPerUnit: grams.toDouble(),
+      scoopFoodUuid: scoopUuid as String?,
+      scoopFoodRevision: scoopRevision as int?,
     );
   }
 }
@@ -125,6 +144,79 @@ final class CoachPersonalFoodRuleStore {
     return matches.length == 1 ? matches.single : null;
   }
 
+  Future<CoachPersonalFoodRule?> approvedScoopFor(
+    Food selected,
+    CoachFoodOwnerScope scope,
+  ) async {
+    final owner = scope.captured.ownerKey;
+    final entry = CoachFoodCatalogAdapter.entryFor(selected, ownerKey: owner);
+    if (entry == null) return null;
+    final rules = await read(scope);
+    scope.check();
+    final matches = <CoachPersonalFoodRule>[];
+    for (final rule in rules) {
+      if (rule.inputUnit != 'item') continue;
+      if (rule.scoopFoodUuid != null) {
+        if (rule.scoopFoodUuid != selected.uuid ||
+            rule.scoopFoodRevision != selected.revision) {
+          continue;
+        }
+      } else if (!FoodUnitEngine.isScoop(selected.servingUnit)) {
+        // Older item rules alone cannot distinguish a scoop from a piece.
+        continue;
+      }
+      if (_matchesFrozenRule(rule, entry, owner)) matches.add(rule);
+    }
+    return matches.length == 1 ? matches.single : null;
+  }
+
+  Future<CoachPersonalFoodRule?> approvedForCatalogIdentity(
+    CoachFoodCatalogEntry entry,
+    CoachFoodOwnerScope scope,
+  ) async {
+    scope.check();
+    // A scoop approval has a separate product and revision contract.
+    if (FoodUnitEngine.isScoop(entry.row.servingUnit)) return null;
+    final owner = scope.captured.ownerKey;
+    final rules = await read(scope);
+    scope.check();
+    final matches = rules
+        .where(
+          (rule) =>
+              rule.scoopFoodUuid == null &&
+              const {'item', 'ml'}.contains(rule.inputUnit) &&
+              _matchesFrozenRule(rule, entry, owner),
+        )
+        .toList();
+    return matches.length == 1 ? matches.single : null;
+  }
+
+  bool _matchesFrozenRule(
+    CoachPersonalFoodRule rule,
+    CoachFoodCatalogEntry entry,
+    String owner,
+  ) {
+    if (rule.ownerKey != owner ||
+        !rule.gramsPerUnit.isFinite ||
+        rule.gramsPerUnit <= 0 ||
+        rule.gramsPerUnit > 100000 ||
+        rule.approvalDigest != 'snapshot:${rule.snapshot.digest}') {
+      return false;
+    }
+    try {
+      final frozen = entry.freezePersonal(
+        ownerKey: owner,
+        ruleId: rule.id,
+        revision: rule.revision,
+        inputUnit: rule.inputUnit,
+        gramsPerUnit: rule.gramsPerUnit,
+      );
+      return frozen.digest == rule.snapshot.digest;
+    } on CoachFoodContractError {
+      return false;
+    }
+  }
+
   Future<CoachPersonalFoodRule> reapprove({
     required CoachFoodOwnerScope scope,
     required CoachPersonalFoodRule previous,
@@ -138,6 +230,9 @@ final class CoachPersonalFoodRuleStore {
     if (previous.ownerKey != scope.captured.ownerKey) {
       scope.cancel();
       throw const CoachFoodContractError('owner_changed');
+    }
+    if (FoodUnitEngine.isScoop(inputUnit)) {
+      throw const CoachFoodContractError('fixed_rule_reselect');
     }
     final normalizedUnit = normalizeFoodUnit(inputUnit);
     if (!const {'item', 'ml'}.contains(normalizedUnit) ||
@@ -197,7 +292,7 @@ final class CoachPersonalFoodRuleStore {
         'ownerKey': scope.captured.ownerKey,
         'rules': retained.map((rule) => rule.toJson()).toList(growable: false),
       });
-    });
+    }, isCurrent: () => _checkApprovalScope(scope));
     scope.check();
     _checkDatabaseOwner(scope);
     return result!;
@@ -255,6 +350,12 @@ final class CoachPersonalFoodRuleStore {
         snapshot: snapshot,
         inputUnit: normalizedUnit,
         gramsPerUnit: gramsPerUnit,
+        scoopFoodUuid: FoodUnitEngine.isScoop(inputUnit)
+            ? source.row.uuid
+            : null,
+        scoopFoodRevision: FoodUnitEngine.isScoop(inputUnit)
+            ? source.row.revision
+            : null,
       );
       final retained = [
         for (final rule in existing)
@@ -267,7 +368,7 @@ final class CoachPersonalFoodRuleStore {
         'ownerKey': scope.captured.ownerKey,
         'rules': retained.map((rule) => rule.toJson()).toList(growable: false),
       });
-    });
+    }, isCurrent: () => _checkApprovalScope(scope));
     scope.check();
     _checkDatabaseOwner(scope);
     return result!;
@@ -284,6 +385,12 @@ final class CoachPersonalFoodRuleStore {
     final rows = decoded['rules'];
     if (rows is! List) throw const FormatException('personal_rules_rows');
     return [for (final row in rows) CoachPersonalFoodRule.fromJson(row)];
+  }
+
+  bool _checkApprovalScope(CoachFoodOwnerScope scope) {
+    scope.check();
+    _checkDatabaseOwner(scope);
+    return true;
   }
 
   void _checkDatabaseOwner(CoachFoodOwnerScope scope) {

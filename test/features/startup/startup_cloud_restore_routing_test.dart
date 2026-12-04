@@ -1,6 +1,10 @@
 import 'dart:io';
 
 import 'package:body_intelligence_log/app/localization/app_localizations.dart';
+import 'package:body_intelligence_log/data/database/app_database.dart';
+import 'package:body_intelligence_log/data/database/database_provider.dart';
+import 'package:body_intelligence_log/data/repositories/user_profile_repository.dart';
+import 'package:body_intelligence_log/data/repositories/water_repository.dart';
 import 'package:body_intelligence_log/features/cloud_platform/providers/cloud_sync_providers.dart';
 import 'package:body_intelligence_log/features/cloud_platform/services/cloud_runtime_access_gate.dart';
 import 'package:body_intelligence_log/features/cloud_platform/services/cloud_runtime_preparation.dart';
@@ -8,9 +12,11 @@ import 'package:body_intelligence_log/features/cloud_platform/services/local_dat
 import 'package:body_intelligence_log/features/profile/providers/user_profile_provider.dart';
 import 'package:body_intelligence_log/features/startup/startup_page.dart';
 import 'package:body_intelligence_log/features/weight/providers/weight_provider.dart';
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -93,6 +99,7 @@ void main() {
       expect(find.text('تعذّر فتح بياناتك المحلية'), findsNothing);
       expect(find.byIcon(Icons.refresh), findsOneWidget);
       expect(find.text('Onboarding Page'), findsNothing);
+      expect(attempts, 1);
       await tester.tap(find.byIcon(Icons.refresh));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 2300));
@@ -174,6 +181,164 @@ void main() {
     },
   );
 
+  testWidgets(
+    'signed-in v23 adult reopens the same owner data on the ordinary startup path',
+    (tester) async {
+      const ownerId = 'owner-upgrading-from-v23';
+      final day = DateTime.utc(2026, 11, 22, 12, 30);
+      final directory = (await tester.runAsync(
+        () => Directory.systemTemp.createTemp('bil-returning-v23-'),
+      ))!;
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File('${directory.path}/member.sqlite');
+      final fixture = (await tester.runAsync(
+        () => _seedReturningV23(file, ownerId, day),
+      ))!;
+      final database = AppDatabase.forTesting(
+        NativeDatabase(file),
+        localOwnerId: ownerId,
+      );
+      final active = ValueNotifier(database);
+      addTearDown(database.close);
+      addTearDown(active.dispose);
+      LocalDataAccountBinding? binding;
+      var cloudRestoreCalls = 0;
+
+      await tester.pumpWidget(
+        _app(
+          authClient: _FakeGoTrueClient(_session(ownerId)),
+          activeDatabase: active,
+          overrides: [
+            dailyCheckInDueProvider.overrideWith((ref) async => false),
+            localDataAccountBindingProvider.overrideWith((ref) async {
+              final scopedDatabase = ref.watch(databaseProvider);
+              final result = await LocalDataAccountBoundary(
+                scopedDatabase,
+              ).bindAuthenticatedOwner(ownerId);
+              binding = result;
+              return result;
+            }),
+            startupCloudProfileRestoreProvider.overrideWith((ref, owner) async {
+              cloudRestoreCalls++;
+              return false;
+            }),
+            cloudRuntimePreparationProvider.overrideWith(
+              (ref) async => const CloudRuntimePreparation(
+                disposition: CloudRuntimeAccessDisposition.unavailable,
+              ),
+            ),
+          ],
+        ),
+      );
+
+      await tester.pump(const Duration(milliseconds: 2300));
+      await _pumpUntilVisible(tester, find.text('Dashboard Page'));
+      expect(find.text('Onboarding Page'), findsNothing);
+      expect(find.text('Account Gateway Page'), findsNothing);
+      expect(cloudRestoreCalls, 0);
+      expect(
+        binding?.disposition,
+        LocalDataAccountBindingDisposition.matchedExistingOwner,
+      );
+      expect(binding?.hasSubstantiveLocalData, isTrue);
+      final retained = (await tester.runAsync(() async {
+        final profiles = await database.select(database.userProfile).get();
+        final water = await database.select(database.waterEntries).get();
+        return (
+          profiles: profiles,
+          water: water,
+          owner: await LocalDataAccountBoundary(database).readBoundOwnerId(),
+          version:
+              (await database.customSelect('PRAGMA user_version').getSingle())
+                  .read<int>('user_version'),
+        );
+      }))!;
+      expect(retained.owner, ownerId);
+      expect(retained.version, 24);
+      expect(retained.profiles, [fixture.profile]);
+      expect(retained.water, [fixture.water]);
+
+      // Drain the deferred Drift subscription close within the test clock.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
+
+  testWidgets('older database owner cannot trigger onboarding after sign-in', (
+    tester,
+  ) async {
+    const ownerId = 'owner-returning';
+    final priorDb = AppDatabase.forTesting(
+      NativeDatabase.memory(),
+      localOwnerId: 'owner-previous',
+    );
+    final currentDb = AppDatabase.forTesting(
+      NativeDatabase.memory(),
+      localOwnerId: ownerId,
+    );
+    final activeDb = ValueNotifier(priorDb);
+    addTearDown(priorDb.close);
+    addTearDown(currentDb.close);
+    addTearDown(activeDb.dispose);
+    var restores = 0;
+    await tester.pumpWidget(
+      _app(
+        authClient: _FakeGoTrueClient(_session(ownerId)),
+        activeDatabase: activeDb,
+        overrides: _readyOverrides(
+          binding: () => _cleanBinding,
+          restore: (owner) async {
+            expect(owner, ownerId);
+            expect(activeDb.value, same(currentDb));
+            restores++;
+            return true;
+          },
+        ),
+      ),
+    );
+
+    await tester.pump(const Duration(seconds: 3));
+    expect(restores, 0);
+    expect(find.text('Onboarding Page'), findsNothing);
+    expect(find.text('Dashboard Page'), findsNothing);
+    activeDb.value = currentDb;
+    await _pumpUntilVisible(tester, find.text('Dashboard Page'));
+    expect(find.text('Onboarding Page'), findsNothing);
+    expect(restores, 1);
+  });
+
+  testWidgets(
+    'a missing signed-in binding stays retryable without onboarding',
+    (tester) async {
+      const ownerId = 'owner-binding-in-progress';
+      var bound = false;
+      var restores = 0;
+      await tester.pumpWidget(
+        _app(
+          authClient: _FakeGoTrueClient(_session(ownerId)),
+          overrides: _readyOverrides(
+            binding: () => bound ? _cleanBinding : null,
+            restore: (owner) async {
+              expect(owner, ownerId);
+              restores++;
+              return true;
+            },
+          ),
+        ),
+      );
+      await _pumpUntilVisible(tester, find.byIcon(Icons.refresh), maxPumps: 85);
+      expect(restores, 0);
+      expect(find.text('Onboarding Page'), findsNothing);
+
+      bound = true;
+      await tester.tap(find.byIcon(Icons.refresh));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 2400));
+      await _pumpUntilVisible(tester, find.text('Dashboard Page'));
+      expect(restores, 1);
+    },
+  );
+
   test('restored progress is re-read before startup chooses its route', () {
     final source = File(
       'lib/features/startup/startup_page.dart',
@@ -211,24 +376,110 @@ Future<void> _pumpUntilVisible(
   );
 }
 
+Future<({UserProfileData profile, WaterEntry water})> _seedReturningV23(
+  File file,
+  String ownerId,
+  DateTime day,
+) async {
+  final database = AppDatabase.forTesting(
+    NativeDatabase(file),
+    localOwnerId: ownerId,
+  );
+  try {
+    await UserProfileRepository(database).save(
+      gender: 'female',
+      age: 37,
+      height: 167,
+      currentWeight: 73,
+      targetWeight: 71,
+      activityLevel: 'moderate',
+      exercises: true,
+    );
+    await WaterRepository(database).add(occurredAt: day, amountMl: 420);
+    await LocalDataAccountBoundary(database).bindAuthenticatedOwner(ownerId);
+    final profile = (await UserProfileRepository(database).getProfile())!;
+    final water = await database.select(database.waterEntries).getSingle();
+
+    // iOS 50 and Android 43 both used schema 23. Recreate that shape by
+    // removing only the three nullable columns added by schema 24.
+    await database.customStatement(
+      'ALTER TABLE foods DROP COLUMN printed_label_nutrition_json',
+    );
+    await database.customStatement(
+      'ALTER TABLE meal_items DROP COLUMN printed_label_nutrition_json',
+    );
+    await database.customStatement(
+      'ALTER TABLE daily_logs DROP COLUMN final_printed_label_net_json',
+    );
+    await database.customStatement('PRAGMA user_version = 23');
+    expect(
+      (await database.customSelect('PRAGMA user_version').getSingle())
+          .read<int>('user_version'),
+      23,
+    );
+    return (profile: profile, water: water);
+  } finally {
+    await database.close();
+  }
+}
+
+List<Override> _readyOverrides({
+  required LocalDataAccountBinding? Function() binding,
+  required Future<bool> Function(String) restore,
+}) => [
+  userProfileProvider.overrideWith((ref) => Stream.value(null)),
+  dailyCheckInDueProvider.overrideWith((ref) async => false),
+  forceOnboardingProvider.overrideWith((ref) async => false),
+  accountGatewayReviewedProvider.overrideWith((ref) async => false),
+  localDataAccountBindingProvider.overrideWith((ref) async => binding()),
+  startupCloudProfileRestoreProvider.overrideWith(
+    (ref, owner) => restore(owner),
+  ),
+  cloudRuntimePreparationProvider.overrideWith(
+    (ref) async => const CloudRuntimePreparation(
+      disposition: CloudRuntimeAccessDisposition.unavailable,
+    ),
+  ),
+];
+
 Widget _app({
-  required dynamic overrides,
+  required List<Override> overrides,
   required GoTrueClient authClient,
   Session? initialAuthSession,
-}) => ProviderScope(
-  overrides: overrides,
-  child: MaterialApp.router(
-    locale: const Locale('ar'),
-    routerConfig: _router(authClient, initialAuthSession),
-    supportedLocales: AppLocalizations.supportedLocales,
-    localizationsDelegates: const [
-      AppLocalizations.delegate,
-      GlobalMaterialLocalizations.delegate,
-      GlobalWidgetsLocalizations.delegate,
-      GlobalCupertinoLocalizations.delegate,
+  ValueNotifier<AppDatabase>? activeDatabase,
+}) {
+  final database =
+      activeDatabase?.value ??
+      AppDatabase.forTesting(
+        NativeDatabase.memory(),
+        localOwnerId:
+            (initialAuthSession ?? authClient.currentSession)?.user.id,
+      );
+  if (activeDatabase == null) addTearDown(database.close);
+  return ProviderScope(
+    overrides: [
+      ...overrides,
+      databaseProvider.overrideWith((ref) {
+        if (activeDatabase == null) return database;
+        final notify = ref.invalidateSelf;
+        activeDatabase.addListener(notify);
+        ref.onDispose(() => activeDatabase.removeListener(notify));
+        return activeDatabase.value;
+      }),
     ],
-  ),
-);
+    child: MaterialApp.router(
+      locale: const Locale('ar'),
+      routerConfig: _router(authClient, initialAuthSession),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+    ),
+  );
+}
 
 GoRouter _router(GoTrueClient authClient, Session? initialAuthSession) =>
     GoRouter(

@@ -247,7 +247,7 @@ class _RetainedAiCoachSurfaceState
                 top: MediaQuery.paddingOf(context).top,
                 left: 4,
                 child: Material(
-                  color: Theme.of(context).colorScheme.surface,
+                  type: MaterialType.transparency,
                   child: BackButton(
                     onPressed: () => _handlePremiumRouteBack(
                       context,

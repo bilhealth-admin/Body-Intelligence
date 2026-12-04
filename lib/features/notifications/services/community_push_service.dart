@@ -262,19 +262,21 @@ class CommunityPushService {
   );
 
   Future<CommunityPushPreferences> loadPreferences() async {
+    const unavailable = CommunityPushPreferences(
+      enabled: false,
+      timeZone: 'UTC',
+      sensitivePreviewAllowed: null,
+      providerReady: false,
+    );
     final user = _client.auth.currentUser;
     if (user == null || !_availability()) {
-      return const CommunityPushPreferences(enabled: false, timeZone: 'UTC');
+      return unavailable;
     }
     return _forOwner((operation) async {
       final capability = await _tokenProvider.capability();
       operation.check();
       if (!capability.ready) {
-        return const CommunityPushPreferences(
-          enabled: false,
-          timeZone: 'UTC',
-          providerReady: false,
-        );
+        return unavailable;
       }
       final response = await _client.rpc('bil_get_push_preferences');
       operation.check();
@@ -282,11 +284,13 @@ class CommunityPushService {
       _verifyCategoryOwner(user.id);
       final rows = (response as List).cast<Map<String, dynamic>>();
       final row = rows.isEmpty ? null : rows.first;
+      final preview = rows.length == 1
+          ? rows.single['sensitive_preview_allowed']
+          : null;
       return CommunityPushPreferences(
         enabled: row?['enabled'] as bool? ?? false,
         timeZone: row?['timezone'] as String? ?? 'UTC',
-        sensitivePreviewAllowed:
-            row?['sensitive_preview_allowed'] as bool? ?? false,
+        sensitivePreviewAllowed: preview is bool ? preview : null,
         deliveryCategories: categories,
       );
     });

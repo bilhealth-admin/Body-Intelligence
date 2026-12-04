@@ -20,6 +20,8 @@ abstract final class FoodLogRuntimeCopy {
   static const notNow = 'Not now';
   static const loadingNutrition = 'Loading nutrition';
   static const snack = 'Snack';
+  static const recentFoods = 'Recent foods';
+  static const typeAMeal = 'Type a meal';
 
   static const sources = <String>[
     mostPopular,
@@ -35,6 +37,8 @@ abstract final class FoodLogRuntimeCopy {
     notNow,
     loadingNutrition,
     snack,
+    recentFoods,
+    typeAMeal,
   ];
 
   static const supported = <String>{
@@ -80,6 +84,8 @@ abstract final class FoodLogRuntimeCopy {
       'ليس الآن',
       'جارٍ تحميل بيانات التغذية',
       'وجبة خفيفة',
+      'الأطعمة الأخيرة',
+      'اكتب وجبتك',
     ],
     'en': sources,
     'fr': <String>[
@@ -96,6 +102,8 @@ abstract final class FoodLogRuntimeCopy {
       'Pas maintenant',
       'Chargement des données nutritionnelles',
       'En-cas',
+      'Aliments récents',
+      'Saisir un repas',
     ],
     'es': <String>[
       'Más populares',
@@ -111,6 +119,8 @@ abstract final class FoodLogRuntimeCopy {
       'Ahora no',
       'Cargando datos de nutrición',
       'Tentempié',
+      'Alimentos recientes',
+      'Escribe una comida',
     ],
     'tr': <String>[
       'En popüler',
@@ -126,6 +136,8 @@ abstract final class FoodLogRuntimeCopy {
       'Şimdi değil',
       'Beslenme verileri yükleniyor',
       'Ara öğün',
+      'Son kaydedilen yiyecekler',
+      'Öğün yaz',
     ],
     'de': <String>[
       'Am beliebtesten',
@@ -141,6 +153,8 @@ abstract final class FoodLogRuntimeCopy {
       'Nicht jetzt',
       'Ernährungsdaten werden geladen',
       'Zwischenmahlzeit',
+      'Zuletzt erfasste Lebensmittel',
+      'Mahlzeit eingeben',
     ],
     'it': <String>[
       'Più popolari',
@@ -156,6 +170,8 @@ abstract final class FoodLogRuntimeCopy {
       'Non ora',
       'Caricamento dei dati nutrizionali',
       'Spuntino',
+      'Alimenti recenti',
+      'Scrivi il pasto',
     ],
     'pt-BR': <String>[
       'Mais populares',
@@ -171,6 +187,8 @@ abstract final class FoodLogRuntimeCopy {
       'Agora não',
       'Carregando dados de nutrição',
       'Lanche',
+      'Alimentos recentes',
+      'Digite uma refeição',
     ],
     'pt-PT': <String>[
       'Mais populares',
@@ -186,6 +204,8 @@ abstract final class FoodLogRuntimeCopy {
       'Agora não',
       'A carregar dados de nutrição',
       'Lanche',
+      'Alimentos recentes',
+      'Escreva uma refeição',
     ],
     'ur': <String>[
       'سب سے مقبول',
@@ -201,6 +221,8 @@ abstract final class FoodLogRuntimeCopy {
       'ابھی نہیں',
       'غذائیت کا ڈیٹا لوڈ ہو رہا ہے',
       'ہلکی غذا',
+      'حال ہی میں درج کیے گئے کھانے',
+      'اپنا کھانا لکھیں',
     ],
     'fa': <String>[
       'محبوب‌ترین‌ها',
@@ -216,6 +238,8 @@ abstract final class FoodLogRuntimeCopy {
       'الان نه',
       'در حال بارگذاری داده‌های تغذیه',
       'میان‌وعده',
+      'غذاهای اخیر',
+      'وعده غذایی را بنویسید',
     ],
     'hi': <String>[
       'सबसे लोकप्रिय',
@@ -231,6 +255,8 @@ abstract final class FoodLogRuntimeCopy {
       'अभी नहीं',
       'पोषण डेटा लोड हो रहा है',
       'स्नैक',
+      'हाल में दर्ज किए गए खाद्य पदार्थ',
+      'अपना भोजन लिखें',
     ],
     'id': <String>[
       'Paling populer',
@@ -246,6 +272,8 @@ abstract final class FoodLogRuntimeCopy {
       'Jangan sekarang',
       'Memuat data nutrisi',
       'Camilan',
+      'Makanan yang baru dicatat',
+      'Ketik makanan Anda',
     ],
     'ms': <String>[
       'Paling popular',
@@ -261,6 +289,8 @@ abstract final class FoodLogRuntimeCopy {
       'Bukan sekarang',
       'Memuatkan data pemakanan',
       'Snek',
+      'Makanan yang baru direkod',
+      'Taip hidangan anda',
     ],
     'ja': <String>[
       '人気の食品',
@@ -276,6 +306,8 @@ abstract final class FoodLogRuntimeCopy {
       '今はしない',
       '栄養データを読み込んでいます',
       '間食',
+      '最近の食べ物',
+      '食事内容を入力',
     ],
     'ko': <String>[
       '인기 음식',
@@ -291,6 +323,8 @@ abstract final class FoodLogRuntimeCopy {
       '나중에',
       '영양 데이터를 불러오는 중',
       '간식',
+      '최근 음식',
+      '식사 내용 입력',
     ],
     'zh-Hans': <String>[
       '最常用',
@@ -306,6 +340,8 @@ abstract final class FoodLogRuntimeCopy {
       '暂不',
       '正在加载营养数据',
       '加餐',
+      '最近记录的食物',
+      '输入餐食内容',
     ],
     'zh-Hant': <String>[
       '最常用',
@@ -321,6 +357,8 @@ abstract final class FoodLogRuntimeCopy {
       '暫時不要',
       '正在載入營養資料',
       '加餐',
+      '最近記錄的食物',
+      '輸入餐點內容',
     ],
     'ru': <String>[
       'Самые популярные',
@@ -336,6 +374,8 @@ abstract final class FoodLogRuntimeCopy {
       'Не сейчас',
       'Загрузка данных о питании',
       'Перекус',
+      'Недавние продукты',
+      'Опишите, что вы съели',
     ],
     'bn': <String>[
       'সবচেয়ে জনপ্রিয়',
@@ -351,6 +391,8 @@ abstract final class FoodLogRuntimeCopy {
       'এখন নয়',
       'পুষ্টি তথ্য লোড হচ্ছে',
       'হালকা খাবার',
+      'সম্প্রতি নথিভুক্ত খাবার',
+      'খাবারের বিবরণ লিখুন',
     ],
     'vi': <String>[
       'Phổ biến nhất',
@@ -366,6 +408,8 @@ abstract final class FoodLogRuntimeCopy {
       'Để sau',
       'Đang tải dữ liệu dinh dưỡng',
       'Bữa phụ',
+      'Thực phẩm gần đây',
+      'Nhập bữa ăn',
     ],
     'th': <String>[
       'ยอดนิยม',
@@ -381,6 +425,8 @@ abstract final class FoodLogRuntimeCopy {
       'ไว้ก่อน',
       'กำลังโหลดข้อมูลโภชนาการ',
       'ของว่าง',
+      'อาหารที่บันทึกล่าสุด',
+      'พิมพ์รายการอาหาร',
     ],
     'pl': <String>[
       'Najpopularniejsze',
@@ -396,6 +442,8 @@ abstract final class FoodLogRuntimeCopy {
       'Nie teraz',
       'Ładowanie danych żywieniowych',
       'Przekąska',
+      'Ostatnio zapisane produkty',
+      'Wpisz posiłek',
     ],
     'nl': <String>[
       'Populairst',
@@ -411,6 +459,8 @@ abstract final class FoodLogRuntimeCopy {
       'Niet nu',
       'Voedingsgegevens laden',
       'Tussendoortje',
+      'Recente voedingsmiddelen',
+      'Typ een maaltijd',
     ],
     'uk': <String>[
       'Найпопулярніше',
@@ -426,8 +476,47 @@ abstract final class FoodLogRuntimeCopy {
       'Не зараз',
       'Завантаження даних про харчування',
       'Перекус',
+      'Останні продукти',
+      'Опишіть, що ви їли',
     ],
   };
+
+  static const _nutritionBadges = <String, (String, String)>{
+    'en': ('High protein', 'Low saturated fat'),
+    'ar': ('عالي البروتين', 'قليل الدهون المشبعة'),
+    'fr': ('Riche en protéines', 'Peu de graisses saturées'),
+    'es': ('Alto en proteínas', 'Bajo en grasas saturadas'),
+    'tr': ('Yüksek protein', 'Düşük doymuş yağ'),
+    'de': ('Proteinreich', 'Wenig gesättigte Fettsäuren'),
+    'it': ('Ricco di proteine', 'Pochi grassi saturi'),
+    'pt-BR': ('Rico em proteínas', 'Pouca gordura saturada'),
+    'pt-PT': ('Rico em proteínas', 'Pouca gordura saturada'),
+    'ur': ('پروٹین زیادہ', 'سیر شدہ چکنائی کم'),
+    'fa': ('پروتئین بالا', 'چربی اشباع کم'),
+    'hi': ('उच्च प्रोटीन', 'कम संतृप्त वसा'),
+    'id': ('Tinggi protein', 'Rendah lemak jenuh'),
+    'ms': ('Tinggi protein', 'Rendah lemak tepu'),
+    'ja': ('高たんぱく', '飽和脂肪が少ない'),
+    'ko': ('고단백', '포화지방이 적음'),
+    'zh-Hans': ('高蛋白', '饱和脂肪较少'),
+    'zh-Hant': ('高蛋白', '飽和脂肪較少'),
+    'ru': ('Много белка', 'Мало насыщенных жиров'),
+    'bn': ('বেশি প্রোটিন', 'কম সম্পৃক্ত চর্বি'),
+    'vi': ('Giàu protein', 'Ít chất béo bão hòa'),
+    'th': ('โปรตีนสูง', 'ไขมันอิ่มตัวต่ำ'),
+    'pl': ('Dużo białka', 'Mało tłuszczów nasyconych'),
+    'nl': ('Eiwitrijk', 'Weinig verzadigd vet'),
+    'uk': ('Багато білка', 'Мало насичених жирів'),
+  };
+
+  static ({String highProtein, String lowSaturatedFat}) nutritionBadgeLabels(
+    String localeTag,
+  ) {
+    final tag = BilLocalePolicy.canonicalSupportedTag(localeTag);
+    final (protein, saturatedFat) =
+        _nutritionBadges[tag] ?? _nutritionBadges['en']!;
+    return (highProtein: protein, lowSaturatedFat: saturatedFat);
+  }
 
   static String? resolve(String source, String localeTag) {
     final index = sources.indexOf(source);
@@ -443,6 +532,11 @@ abstract final class FoodLogRuntimeCopy {
 
   static bool get balanced =>
       supported.length == 25 &&
+      _nutritionBadges.length == supported.length &&
+      supported.every((tag) {
+        final labels = _nutritionBadges[tag];
+        return labels != null && labels.$1.isNotEmpty && labels.$2.isNotEmpty;
+      }) &&
       rows.keys.toSet().containsAll(supported) &&
       supported.containsAll(rows.keys) &&
       rows.values.every(

@@ -3,12 +3,17 @@ part of 'daily_log_page.dart';
 extension _DailyLogNavigationActions on _DailyLogPageState {
   Widget _buildDateNavigator(
     DateTime date,
+    DateTime today,
     bool mutationBusy,
     DateTime latestPlannableDate,
-  ) => DiaryDateNavigator(
+  ) => DiaryCalendarNavigation(
+    lastDate: latestPlannableDate,
+    busy: mutationBusy,
     date: date,
+    today: today,
     arabic: _arabic,
     todayHeader: true,
+    onProfile: () => GoRouter.maybeOf(context)?.push('/profile-settings'),
     onBack: mutationBusy
         ? null
         : () {
@@ -18,45 +23,16 @@ extension _DailyLogNavigationActions on _DailyLogPageState {
               context.go(widget.returnPath ?? '/dashboard');
             }
           },
-    onPrevious: mutationBusy
-        ? null
-        : () {
-            // Read the latest state at tap time. A fast
-            // double-tap must advance from the first
-            // tap, not from the date captured by the
-            // previous build.
-            final date = ref.read(selectedLogDateProvider);
-            ref.read(selectedLogDateProvider.notifier).state = date.subtract(
-              const Duration(days: 1),
-            );
-          },
-    onNext: date.isBefore(latestPlannableDate)
-        ? mutationBusy
-              ? null
-              : () {
-                  final date = ref.read(selectedLogDateProvider);
-                  ref.read(selectedLogDateProvider.notifier).state = date.add(
-                    const Duration(days: 1),
-                  );
-                }
-        : null,
-    onPick: mutationBusy
-        ? null
-        : () async {
-            final picked = await showBilCrystalDatePicker(
-              context: context,
-              initialDate: date,
-              firstDate: DateTime(2000),
-              lastDate: latestPlannableDate,
-            );
-            if (picked != null) {
-              ref.read(selectedLogDateProvider.notifier).state = picked;
-            }
-          },
   );
 
   void _returnFromSelectedFoodToSearch() {
     if (selectedFood == null) return;
+    if (selectedResultOffset > 0 && foodSearch.text.trim().isNotEmpty) {
+      pendingResultReturn = (
+        query: foodSearch.text.trim(),
+        offset: selectedResultOffset,
+      );
+    }
     _updateState(() {
       selectedFood = null;
       mealSearchActive = true;
@@ -101,9 +77,35 @@ extension _DailyLogNavigationActions on _DailyLogPageState {
       context.go(widget.returnPath ?? '/daily-log');
       return;
     }
+    final offset = diaryReturnOffset;
     _updateState(() {
       selectedFood = null;
       mealSearchActive = false;
+      diaryReturnOffset = null;
+    });
+    if (offset == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || mealSearchActive || !scrollController.hasClients) return;
+      final position = scrollController.position;
+      position.jumpTo(
+        offset
+            .clamp(position.minScrollExtent, position.maxScrollExtent)
+            .toDouble(),
+      );
+    });
+  }
+
+  void _openDiaryMeal(String type) {
+    if (!mealSearchActive && scrollController.hasClients) {
+      diaryReturnOffset = scrollController.offset;
+    }
+    _updateState(() {
+      mealType = type;
+      selectedFood = null;
+      selectedVoiceDraftRevision = null;
+      voiceDraft.invalidate();
+      mealSearchActive = true;
+      foodSearch.clear();
     });
   }
 
@@ -119,16 +121,95 @@ extension _DailyLogNavigationActions on _DailyLogPageState {
     foodSearch.openView();
   }
 
-  void _openFoodSearchAfterBuild([int attempt = 0]) {
+  Future<void> _openPreferredFoodSearch() async {
+    if (!mounted ||
+        preferredFoodSearchOpening ||
+        mealSaving ||
+        selectedFood != null ||
+        !mealSearchActive ||
+        !foodSearch.isAttached ||
+        foodSearch.isOpen) {
+      return;
+    }
+    final visit = ref.read(diaryDateVisitProvider);
+    final destination = mealType;
+    bool current() =>
+        mounted &&
+        identical(visit, ref.read(diaryDateVisitProvider)) &&
+        destination == mealType &&
+        mealSearchActive &&
+        selectedFood == null &&
+        (ModalRoute.of(context)?.isCurrent ?? true);
+    preferredFoodSearchOpening = true;
+    try {
+      String? enabled;
+      try {
+        enabled = await ref
+            .read(preferencesRepositoryProvider)
+            .get('diary.multiAddByDefault');
+      } on Object {
+        if (current()) _openFoodSearchView();
+        return;
+      }
+      if (!mounted || !current()) return;
+      if (enabled != 'true') {
+        _openFoodSearchView();
+        return;
+      }
+      final query = foodSearch.text;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => DiaryRouteDay.inheritForOverlay(
+            context,
+            Consumer(
+              builder: (routeContext, routeRef, _) {
+                if (!identical(visit, routeRef.watch(diaryDateVisitProvider))) {
+                  final route = ModalRoute.of(routeContext);
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (route != null && route.isActive) {
+                      route.navigator?.removeRoute(route);
+                    }
+                  });
+                  return const SizedBox.shrink();
+                }
+                return FoodLogPage(
+                  initialMealType: destination,
+                  initialQuery: query,
+                  preferNavigatorPop: true,
+                );
+              },
+            ),
+          ),
+        ),
+      );
+    } on Object {
+      if (mounted && current()) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.strings.text('Could not add food'))),
+        );
+      }
+    } finally {
+      preferredFoodSearchOpening = false;
+    }
+  }
+
+  void _openFoodSearchAfterBuild({int attempt = 0, bool preferBasket = false}) {
     if (mealSearchOpenScheduled) return;
     mealSearchOpenScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       mealSearchOpenScheduled = false;
       if (!mounted || selectedFood != null || !mealSearchActive) return;
       if (foodSearch.isAttached) {
-        _openFoodSearchView();
+        if (preferBasket) {
+          _openPreferredFoodSearch();
+        } else {
+          _openFoodSearchView();
+        }
       } else if (attempt < 3) {
-        _openFoodSearchAfterBuild(attempt + 1);
+        _openFoodSearchAfterBuild(
+          attempt: attempt + 1,
+          preferBasket: preferBasket,
+        );
       }
     });
   }
@@ -162,20 +243,26 @@ extension _DailyLogNavigationActions on _DailyLogPageState {
         case 'barcode':
           await _scanBarcode();
         case 'voice':
-          await _captureMealVoice();
+          await _captureMealPhrase();
         case 'photo':
           await _analyzeMealImage(directCamera: widget.directPhotoCapture);
         case 'recovered-photo':
           await _analyzeMealImage(recoveredOnly: true);
         case 'water':
           final origin = Uri.encodeComponent(widget.returnPath ?? '/daily-log');
-          context.go('/daily-log/water?from=$origin');
+          context.go(
+            '/daily-log/water?from=$origin',
+            extra: DiaryRouteDay.fromSelection(context, ref),
+          );
         case 'notes':
           final location = Uri(
             path: '/daily-log/body-context',
             queryParameters: {'from': widget.returnPath ?? '/daily-log'},
           ).toString();
-          await context.push(location);
+          await context.push(
+            location,
+            extra: DiaryRouteDay.fromSelection(context, ref),
+          );
         case 'exercise':
           await _reveal(exerciseSectionKey);
         case 'quick-macros':
@@ -211,7 +298,10 @@ extension _DailyLogNavigationActions on _DailyLogPageState {
             if (widget.returnPath != null) 'from': widget.returnPath!,
           },
         ).toString();
-        context.go(cleanLocation);
+        context.go(
+          cleanLocation,
+          extra: DiaryRouteDay.fromSelection(context, ref),
+        );
       }
     }
   }
@@ -273,9 +363,18 @@ extension _DailyLogNavigationActions on _DailyLogPageState {
   }
 }
 
+final _groupedDiaryQuantity = RegExp(
+  r'^[+-]?[0-9٠-٩۰-۹]{1,3}(?:٬[0-9٠-٩۰-۹]{3})+(?:[.,٫][0-9٠-٩۰-۹]+)?$',
+);
+
 double? _parsePositiveQuantity(String raw) {
-  final value = double.tryParse(raw.replaceAll(',', '.'));
-  if (value == null || !value.isFinite || value < 0.1 || value > 100000) {
+  // The shared normalizer strips Arabic thousands separators. Check their
+  // placement first so a malformed grouping cannot silently change quantity.
+  if (raw.contains('٬') && !_groupedDiaryQuantity.hasMatch(raw.trim())) {
+    return null;
+  }
+  final value = parseNutritionNumber(raw);
+  if (value == null || value < 0.1 || value > 100000) {
     return null;
   }
   return value;

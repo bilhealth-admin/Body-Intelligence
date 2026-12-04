@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_today_widget_day">今天</string>
+    <string name="bil_today_widget_water">饮水</string>
+    <string name="bil_today_widget_remaining">剩余 %1$s 千卡</string>
+    <string name="bil_today_widget_carbs">碳水化合物 %1$s 克</string>
+    <string name="bil_today_widget_protein">蛋白质 %1$s 克</string>
+    <string name="bil_today_widget_fat">脂肪 %1$s 克</string>
+    <string name="bil_today_widget_water_ml">饮水 %1$s 毫升</string>
+    <string name="bil_today_widget_water_fl_oz">饮水 %1$s 液盎司</string>
+    <string name="bil_today_widget_updated">更新时间 %1$s</string>
+    <string name="bil_today_widget_details">打开 BIL 查看今日数据</string>
+</resources>

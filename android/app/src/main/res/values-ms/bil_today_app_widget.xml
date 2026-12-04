@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_today_widget_day">Hari ini</string>
+    <string name="bil_today_widget_water">Air</string>
+    <string name="bil_today_widget_remaining">Baki %1$s kkal</string>
+    <string name="bil_today_widget_carbs">Karbohidrat %1$s g</string>
+    <string name="bil_today_widget_protein">Protein %1$s g</string>
+    <string name="bil_today_widget_fat">Lemak %1$s g</string>
+    <string name="bil_today_widget_water_ml">Air %1$s mL</string>
+    <string name="bil_today_widget_water_fl_oz">Air %1$s fl oz</string>
+    <string name="bil_today_widget_updated">Dikemas kini pada %1$s</string>
+    <string name="bil_today_widget_details">Buka BIL untuk melihat data hari ini</string>
+</resources>

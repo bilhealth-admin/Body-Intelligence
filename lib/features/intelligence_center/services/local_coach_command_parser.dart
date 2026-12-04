@@ -13,9 +13,11 @@ part 'local_coach_command_quantity.dart';
 class LocalCoachCommandParser {
   const LocalCoachCommandParser({
     this.dateResolver = const CoachDateResolver(),
+    this.deferImplicitDiaryDate = false,
   });
 
   final CoachDateResolver dateResolver;
+  final bool deferImplicitDiaryDate;
 
   List<IntelligenceAction> parse(
     String input, {
@@ -61,6 +63,7 @@ class LocalCoachCommandParser {
     if (healthParser.recognizesHealthIntent(input)) return const [];
     final calorieOnly = LocalCoachCalorieCommand(
       dateResolver: dateResolver,
+      deferImplicitDiaryDate: deferImplicitDiaryDate,
     ).parse(input, locale: code, referenceLocal: referenceLocal);
     if (calorieOnly != null) return [calorieOnly];
 

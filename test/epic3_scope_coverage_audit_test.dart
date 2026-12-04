@@ -1,6 +1,9 @@
 import 'dart:io';
 
+import 'package:body_intelligence_log/app/environment/app_environment.dart';
+import 'package:body_intelligence_log/app/router/app_router.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 void main() {
   const routeFamilies = <String, String>{
@@ -75,6 +78,7 @@ void main() {
     '/wellness/fasting': 'wellness',
     '/wellness/recipes': 'wellness',
     '/nutrition/recipes/import': 'nutrition',
+    '/nutrition/recipes/shared': 'recipe-sharing',
     '/meal-planner': 'nutrition',
     '/wellness/content-packs': 'wellness',
     '/location-settings': 'settings',
@@ -84,13 +88,15 @@ void main() {
     '/help/delete-account': 'settings',
     '/settings/analytics': 'settings',
     '/settings/diary': 'settings',
+    '/settings/diary/day-start': 'diary-day-settings',
     '/settings/diary/search-tab': 'settings',
     '/settings/diary/sharing': 'settings',
     '/settings/diary/meal-names': 'settings',
     '/settings/email': 'settings',
     '/settings/account-email': 'settings',
     '/settings/account-password': 'settings',
-    '/settings/account-connections/facebook': 'settings',
+    if (AppEnvironment.facebookLoginEnabled)
+      '/settings/account-connections/facebook': 'settings',
     '/settings/account-connections/google': 'settings',
     '/settings/units': 'settings',
     '/settings/appearance': 'settings',
@@ -104,6 +110,7 @@ void main() {
     '/settings/language': 'settings',
     '/settings/sharing-privacy': 'privacy',
     '/settings/local-export': 'settings',
+    '/settings/progress-history-transfer': 'progress-history-transfer',
     '/dashboard': 'dashboard',
     '/dashboard/decision-explanation': 'dashboard',
     '/daily-log': 'diary',
@@ -116,6 +123,7 @@ void main() {
     '/foods': 'nutrition',
     '/history': 'progress',
     '/weight-history': 'progress',
+    '/progress/photos': 'progress-photos',
     '/analytics': 'progress',
     '/settings': 'settings',
     '/dashboard/preferences': 'dashboard',
@@ -173,6 +181,12 @@ void main() {
     'nutrition': [
       'test/features/nutrition/daily_search_closure_contract_test.dart',
     ],
+    'recipe-sharing': [
+      'test/features/recipe_import/recipe_share_app_test.dart',
+    ],
+    'progress-history-transfer': [
+      'test/features/settings/progress_history_transfer_test.dart',
+    ],
     'notifications': [
       'lib/features/notifications/presentation/notification_settings_page.dart',
     ],
@@ -186,9 +200,17 @@ void main() {
       'test/premium_dashboard_benchmark_test.dart',
       'test/dashboard_loading_skeleton_test.dart',
     ],
+    'diary-day-settings': [
+      'test/reference_diary_settings_contract_test.dart',
+      'test/features/settings/diary_day_settings_page_test.dart',
+    ],
     'diary': [
       'test/daily_log_layout_contract_test.dart',
       'test/daily_log_recovery_test.dart',
+    ],
+    'progress-photos': [
+      'test/features/daily_check_in/weight_progress_photo_contract_test.dart',
+      'test/features/daily_check_in/progress_photos_test.dart',
     ],
     'progress': [
       'test/analytics_recovery_test.dart',
@@ -196,38 +218,34 @@ void main() {
     ],
   };
 
-  test(
-    'every active application route is classified with existing evidence',
-    () {
-      final router = [
-        [
-          File('lib/app/router/app_router.dart').readAsStringSync(),
-          File('lib/app/router/app_community_routes.dart').readAsStringSync(),
-        ].join('\n'),
-        File('lib/app/router/app_wellness_routes.dart').readAsStringSync(),
-      ].join('\n');
-      final discovered = RegExp(
-        r"path:\s*'([^']+)'",
-      ).allMatches(router).map((match) => match.group(1)!).toSet();
+  test('every active application route is classified with existing evidence', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final router = AppRouter.router;
+    addTearDown(router.dispose);
+    final registered = _registeredRoutePaths(
+      router.configuration.routes,
+    ).toSet();
 
-      expect(routeFamilies.keys.toSet(), discovered);
-      for (final entry in routeFamilies.entries) {
-        final evidence = familyEvidence[entry.value];
-        expect(
-          evidence,
-          isNotNull,
-          reason: '${entry.key} has no evidence family',
-        );
-        for (final path in evidence!) {
-          expect(
-            File(path).existsSync(),
-            isTrue,
-            reason: '${entry.key}: $path',
-          );
-        }
+    final classified = routeFamilies.keys.toSet();
+    expect(
+      classified,
+      registered,
+      reason:
+          'Unclassified routes: ${registered.difference(classified)}\n'
+          'Classified but unregistered routes: ${classified.difference(registered)}',
+    );
+    for (final entry in routeFamilies.entries) {
+      final evidence = familyEvidence[entry.value];
+      expect(
+        evidence,
+        isNotNull,
+        reason: '${entry.key} has no evidence family',
+      );
+      for (final path in evidence!) {
+        expect(File(path).existsSync(), isTrue, reason: '${entry.key}: $path');
       }
-    },
-  );
+    }
+  });
 
   test('state and visual review axes have executable evidence', () {
     const stateEvidence = <String, String>{
@@ -256,4 +274,21 @@ void main() {
       }
     }
   });
+}
+
+Iterable<String> _registeredRoutePaths(
+  List<RouteBase> routes, {
+  String parentPath = '',
+}) sync* {
+  for (final route in routes) {
+    if (route is GoRoute) {
+      final segments = [...parentPath.split('/'), ...route.path.split('/')];
+      final path =
+          '/${segments.where((segment) => segment.isNotEmpty).join('/')}';
+      yield path;
+      yield* _registeredRoutePaths(route.routes, parentPath: path);
+    } else {
+      yield* _registeredRoutePaths(route.routes, parentPath: parentPath);
+    }
+  }
 }

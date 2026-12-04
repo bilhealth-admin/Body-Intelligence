@@ -10,14 +10,23 @@ export function verifiedStoreEnvironment(value: unknown): StoreEnvironment {
 
 export function googleSubscriptionEnvironment(
   testPurchase: unknown,
+  requireCanonicalMarker = false,
 ): StoreEnvironment {
-  return testPurchase ? "sandbox" : "production";
+  const isTest = requireCanonicalMarker
+    ? testPurchase !== null && typeof testPurchase === "object" &&
+      !Array.isArray(testPurchase)
+    : Boolean(testPurchase);
+  return isTest ? "sandbox" : "production";
 }
 
 export function googleProductEnvironment(
   purchaseType: unknown,
+  requireCanonicalMarker = false,
 ): StoreEnvironment {
-  return Number(purchaseType ?? -1) === 0 ? "sandbox" : "production";
+  const isTest = requireCanonicalMarker
+    ? purchaseType === 0
+    : Number(purchaseType ?? -1) === 0;
+  return isTest ? "sandbox" : "production";
 }
 
 export function appleServerHost(environment: StoreEnvironment): string {

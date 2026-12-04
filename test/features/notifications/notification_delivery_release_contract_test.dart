@@ -4,6 +4,8 @@ import 'dart:convert';
 
 import 'package:body_intelligence_log/app/localization/app_localizations.dart';
 import 'package:body_intelligence_log/app/theme/bil_flagship_theme.dart';
+import 'package:body_intelligence_log/features/community/services/community_owner_http_client.dart';
+import 'package:body_intelligence_log/features/community/services/community_owner_operation.dart';
 import 'package:body_intelligence_log/features/notifications/domain/daily_reminder.dart';
 import 'package:body_intelligence_log/features/notifications/domain/notification_delivery_preferences.dart';
 import 'package:body_intelligence_log/features/notifications/domain/community_push_preferences.dart';
@@ -12,17 +14,24 @@ import 'package:body_intelligence_log/features/notifications/presentation/notifi
 import 'package:body_intelligence_log/features/notifications/services/bil_notification_service.dart';
 import 'package:body_intelligence_log/features/notifications/services/daily_reminder_store.dart';
 import 'package:body_intelligence_log/features/notifications/services/community_push_service.dart';
+import 'package:body_intelligence_log/features/notifications/services/community_push_quiet_hours_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:yet_another_json_isolate/yet_another_json_isolate.dart';
+
+import '../community/support/community_rewards_rpc_fixture.dart';
 
 part 'notification_delivery_release_gateway_fixtures.dart';
 part 'notification_delivery_master_contract_tests.dart';
+part 'notification_delivery_community_quiet_hours_tests.dart';
 
 // Real preference repository and SharedPreferences SDK/platform boundary.
 // Native notification delivery is an explicitly isolated host gateway, not
@@ -40,6 +49,7 @@ void main() {
   });
   tearDownAll(() => _hostCloudClient.dispose());
   _addMasterContractTests();
+  _addCommunityQuietHoursTests();
 
   test(
     'delivery explicit friendAccepted OFF survives real save and reload',
@@ -467,6 +477,7 @@ Future<void> _mountSettings(
   required String language,
   _HostNotificationGateway? gateway,
   CommunityPushService? push,
+  CommunityPushQuietHoursService? quietHours,
 }) async {
   // An explicit iOS host rendering fixture avoids Android's grouped native
   // shade API. The fake gateway above never claims actual OS delivery.
@@ -492,6 +503,7 @@ Future<void> _mountSettings(
         home: NotificationSettingsPage(
           notificationService: gateway ?? _HostNotificationGateway(),
           communityPushService: push,
+          communityPushQuietHoursService: quietHours,
         ),
       ),
     ),

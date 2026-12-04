@@ -1,0 +1,36 @@
+{
+  "schema": "BIL_QA_LAUNCH_AGGREGATE_V1",
+  "source": "syntheticQa",
+  "as_of_utc": "2026-12-01T12:00:00.000Z",
+  "consenting_participants": 3,
+  "first_qualified_open": 3,
+  "first_meal_within_24h": {
+    "numerator": 2,
+    "denominator": 2,
+    "rate": 1.0
+  },
+  "return_and_save_day_7": {
+    "numerator": 1,
+    "denominator": 2,
+    "rate": 0.5
+  },
+  "return_and_save_day_30": {
+    "numerator": 1,
+    "denominator": 1,
+    "rate": 1.0
+  },
+  "unavailable": {
+    "store_net_proceeds": {
+      "apple": "Missing settled App Store Connect Extended Partner Share, currency and Sale or Return rows for BIL products.",
+      "google_play": "Missing Google Play Earnings Report charges, charge refunds, Google fees and fee refunds in the merchant currency."
+    },
+    "billed_provider_cost": {
+      "voice": "Missing reconciled provider billing for consented QA usage in this capability, including charged failures and credits.",
+      "image": "Missing reconciled provider billing for consented QA usage in this capability, including charged failures and credits.",
+      "coach": "Missing reconciled provider billing for consented QA usage in this capability, including charged failures and credits."
+    },
+    "trial_to_paid": "Missing distinct, consented trials with authoritative settled outcomes.",
+    "voluntary_cancellation": "Missing separately collected, consented voluntary responses.",
+    "failure_rate_and_p95": "Missing authorized operation outcomes and durations under a defined load."
+  }
+}

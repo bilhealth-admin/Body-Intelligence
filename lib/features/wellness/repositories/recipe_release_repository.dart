@@ -289,7 +289,7 @@ final class RecipeReleaseRepository implements RecipeImageCatalog {
       dietaryBytes,
       expectedBytes: 35646,
       expectedSha256:
-          'd80168545656d8e14d5457215f0e2b2898d7589105ea99f2118bc31ee070bc96',
+          '42d373de34262ed47146cc930b216330d6cd2192f4b1d80d810172e94e773371',
     );
     final result = await compute(_decodeRecipeIndex, (
       bytes: indexBytes,

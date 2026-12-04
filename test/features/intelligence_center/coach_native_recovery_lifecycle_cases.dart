@@ -63,6 +63,12 @@ void _nativeRecoveryLifecycleCases() {
         (a) async {
           await _saveRecoveryWater(tester, a);
           final original = (await a.receipts()).single;
+          final originalAfter = original['after']! as Map;
+          final originalDay = await DiaryDayEvidenceStore(
+            a.database,
+          ).read(DiaryDayEvidenceKind.water, originalAfter['uuid'] as String);
+          expect(originalDay, isNotNull);
+          final instant = originalDay!.eventInstant;
           await _unmountNativeCoach(tester);
           final b = _NativeFixture([], ownerId: 'owner-b');
           addTearDown(b.database.close);
@@ -72,28 +78,26 @@ void _nativeRecoveryLifecycleCases() {
             ownerId: 'owner-b',
             isCurrent: () => true,
           );
-          final command = await repository.prepare(
-            toolId: 'log_water',
-            operationId: original['operation_id']! as String,
-            arguments: {'amountMl': 250},
-            scope: scope,
-            now: DateTime.parse(
-              (original['after']! as Map)['occurred_at'] as String,
-            ),
-          );
-          final committed = await repository.commit(
-            command: command,
-            scope: scope,
-          );
-          expect(
-            committed.argumentsDigest,
-            (original['after'] as Map)['arguments_digest'],
-          );
+          // Diary evidence calls the timezone platform channel with a timeout.
+          // Let it and the SQLite work complete outside the widget test clock.
+          final committed = (await tester.runAsync(() async {
+            final command = await repository.prepare(
+              toolId: 'log_water',
+              operationId: original['operation_id']! as String,
+              arguments: {'amountMl': 250},
+              scope: scope,
+              // The row clock is rounded, but the digest uses the original
+              // diary-day observation.
+              now: instant,
+              diaryAssignment: Future.value(
+                const DiaryDayPolicy.calendar().resolve(occurredAt: instant),
+              ),
+            );
+            return repository.commit(command: command, scope: scope);
+          }))!;
+          expect(committed.argumentsDigest, originalAfter['arguments_digest']);
           expect(committed.after.water!.id.toString(), original['entity_id']);
-          expect(
-            committed.after.water!.uuid,
-            isNot((original['after'] as Map)['uuid']),
-          );
+          expect(committed.after.water!.uuid, isNot(originalAfter['uuid']));
           final raw = (await PreferencesRepository(
             a.database,
           ).get('intelligenceConversationV1'))!;

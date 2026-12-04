@@ -8,6 +8,9 @@ abstract final class FitnessWatchRuntimeCopy {
   static const linkFitness = 'Link fitness';
   static const connectFitness = 'Connect fitness';
   static const lastSync = 'Last sync';
+  static const lastAttempt = 'Last attempt';
+  static const checkingSources = 'Checking sources…';
+  static const waitingForData = 'Waiting for data…';
 
   static const sources = <String>[
     snapshot,
@@ -16,6 +19,9 @@ abstract final class FitnessWatchRuntimeCopy {
     linkFitness,
     connectFitness,
     lastSync,
+    lastAttempt,
+    checkingSources,
+    waitingForData,
   ];
   static const supported = <String>{
     'ar',
@@ -53,6 +59,9 @@ abstract final class FitnessWatchRuntimeCopy {
       'ربط اللياقة',
       'ربط اللياقة',
       'آخر مزامنة',
+      'آخر محاولة',
+      'جارٍ التحقق من المصادر…',
+      'بانتظار البيانات…',
     ],
     'en': sources,
     'fr': <String>[
@@ -62,6 +71,9 @@ abstract final class FitnessWatchRuntimeCopy {
       'Associer le fitness',
       'Connecter le fitness',
       'Dernière synchronisation',
+      'Dernière tentative',
+      'Vérification des sources…',
+      'En attente de données…',
     ],
     'es': <String>[
       'Resumen de fitness',
@@ -70,6 +82,9 @@ abstract final class FitnessWatchRuntimeCopy {
       'Vincular fitness',
       'Conectar fitness',
       'Última sincronización',
+      'Último intento',
+      'Comprobando fuentes…',
+      'Esperando datos…',
     ],
     'tr': <String>[
       'Fitness özeti',
@@ -78,6 +93,9 @@ abstract final class FitnessWatchRuntimeCopy {
       'Fitness bağlantısı kur',
       'Fitness bağlantısı kur',
       'Son eşitleme',
+      'Son deneme',
+      'Kaynaklar kontrol ediliyor…',
+      'Veriler bekleniyor…',
     ],
     'de': <String>[
       'Fitnessübersicht',
@@ -86,6 +104,9 @@ abstract final class FitnessWatchRuntimeCopy {
       'Fitness verknüpfen',
       'Fitness verbinden',
       'Letzte Synchronisierung',
+      'Letzter Versuch',
+      'Quellen werden geprüft…',
+      'Warten auf Daten…',
     ],
     'it': <String>[
       'Riepilogo fitness',
@@ -94,6 +115,9 @@ abstract final class FitnessWatchRuntimeCopy {
       'Collega fitness',
       'Connetti fitness',
       'Ultima sincronizzazione',
+      'Ultimo tentativo',
+      'Verifica delle fonti…',
+      'In attesa dei dati…',
     ],
     'pt-BR': <String>[
       'Resumo fitness',
@@ -102,6 +126,9 @@ abstract final class FitnessWatchRuntimeCopy {
       'Vincular fitness',
       'Conectar fitness',
       'Última sincronização',
+      'Última tentativa',
+      'Verificando as fontes…',
+      'Aguardando dados…',
     ],
     'pt-PT': <String>[
       'Resumo de fitness',
@@ -110,6 +137,9 @@ abstract final class FitnessWatchRuntimeCopy {
       'Associar fitness',
       'Ligar fitness',
       'Última sincronização',
+      'Última tentativa',
+      'A verificar as fontes…',
+      'A aguardar dados…',
     ],
     'ur': <String>[
       'فٹنس خلاصہ',
@@ -118,6 +148,9 @@ abstract final class FitnessWatchRuntimeCopy {
       'فٹنس منسلک کریں',
       'فٹنس جوڑیں',
       'آخری ہم آہنگی',
+      'آخری کوشش',
+      'ذرائع کی جانچ جاری ہے…',
+      'ڈیٹا کا انتظار ہے…',
     ],
     'fa': <String>[
       'خلاصه تناسب اندام',
@@ -126,6 +159,9 @@ abstract final class FitnessWatchRuntimeCopy {
       'پیوند تناسب اندام',
       'اتصال تناسب اندام',
       'آخرین همگام‌سازی',
+      'آخرین تلاش',
+      'در حال بررسی منابع…',
+      'در انتظار داده‌ها…',
     ],
     'hi': <String>[
       'फ़िटनेस सारांश',
@@ -134,6 +170,9 @@ abstract final class FitnessWatchRuntimeCopy {
       'फ़िटनेस जोड़ें',
       'फ़िटनेस कनेक्ट करें',
       'पिछला सिंक',
+      'पिछला प्रयास',
+      'स्रोतों की जाँच हो रही है…',
+      'डेटा की प्रतीक्षा है…',
     ],
     'id': <String>[
       'Ringkasan kebugaran',
@@ -142,6 +181,9 @@ abstract final class FitnessWatchRuntimeCopy {
       'Tautkan kebugaran',
       'Hubungkan kebugaran',
       'Sinkronisasi terakhir',
+      'Percobaan terakhir',
+      'Memeriksa sumber…',
+      'Menunggu data…',
     ],
     'ms': <String>[
       'Ringkasan kecergasan',
@@ -150,6 +192,9 @@ abstract final class FitnessWatchRuntimeCopy {
       'Pautkan kecergasan',
       'Sambungkan kecergasan',
       'Penyegerakan terakhir',
+      'Percubaan terakhir',
+      'Menyemak sumber…',
+      'Menunggu data…',
     ],
     'ja': <String>[
       'フィットネス概要',
@@ -158,6 +203,9 @@ abstract final class FitnessWatchRuntimeCopy {
       'フィットネスを連携',
       'フィットネスを接続',
       '最終同期',
+      '前回の試行',
+      'データソースを確認中…',
+      'データを待機中…',
     ],
     'ko': <String>[
       '피트니스 요약',
@@ -166,9 +214,32 @@ abstract final class FitnessWatchRuntimeCopy {
       '피트니스 연결',
       '피트니스 연결하기',
       '마지막 동기화',
+      '마지막 시도',
+      '데이터 소스 확인 중…',
+      '데이터 대기 중…',
     ],
-    'zh-Hans': <String>['健身概览', '管理健身来源', '关联健身来源', '关联健身', '连接健身', '上次同步'],
-    'zh-Hant': <String>['健身概覽', '管理健身來源', '連結健身來源', '連結健身', '連接健身', '上次同步'],
+    'zh-Hans': <String>[
+      '健身概览',
+      '管理健身来源',
+      '关联健身来源',
+      '关联健身',
+      '连接健身',
+      '上次同步',
+      '上次尝试',
+      '正在检查数据来源…',
+      '正在等待数据…',
+    ],
+    'zh-Hant': <String>[
+      '健身概覽',
+      '管理健身來源',
+      '連結健身來源',
+      '連結健身',
+      '連接健身',
+      '上次同步',
+      '上次嘗試',
+      '正在檢查資料來源…',
+      '正在等待資料…',
+    ],
     'ru': <String>[
       'Сводка фитнеса',
       'Управлять источниками фитнеса',
@@ -176,6 +247,9 @@ abstract final class FitnessWatchRuntimeCopy {
       'Связать фитнес',
       'Подключить фитнес',
       'Последняя синхронизация',
+      'Последняя попытка',
+      'Проверка источников…',
+      'Ожидание данных…',
     ],
     'bn': <String>[
       'ফিটনেস সারাংশ',
@@ -184,6 +258,9 @@ abstract final class FitnessWatchRuntimeCopy {
       'ফিটনেস যুক্ত করুন',
       'ফিটনেস সংযোগ করুন',
       'সর্বশেষ সিঙ্ক',
+      'শেষ চেষ্টা',
+      'উৎস যাচাই করা হচ্ছে…',
+      'ডেটার জন্য অপেক্ষা করা হচ্ছে…',
     ],
     'vi': <String>[
       'Tóm tắt thể chất',
@@ -192,6 +269,9 @@ abstract final class FitnessWatchRuntimeCopy {
       'Liên kết thể chất',
       'Kết nối thể chất',
       'Lần đồng bộ gần nhất',
+      'Lần thử gần nhất',
+      'Đang kiểm tra nguồn…',
+      'Đang chờ dữ liệu…',
     ],
     'th': <String>[
       'สรุปฟิตเนส',
@@ -200,6 +280,9 @@ abstract final class FitnessWatchRuntimeCopy {
       'เชื่อมโยงฟิตเนส',
       'เชื่อมต่อฟิตเนส',
       'ซิงค์ล่าสุด',
+      'ความพยายามล่าสุด',
+      'กำลังตรวจสอบแหล่งข้อมูล…',
+      'กำลังรอข้อมูล…',
     ],
     'pl': <String>[
       'Podsumowanie fitness',
@@ -208,6 +291,9 @@ abstract final class FitnessWatchRuntimeCopy {
       'Połącz fitness',
       'Podłącz fitness',
       'Ostatnia synchronizacja',
+      'Ostatnia próba',
+      'Sprawdzanie źródeł…',
+      'Oczekiwanie na dane…',
     ],
     'nl': <String>[
       'Fitnessoverzicht',
@@ -216,6 +302,9 @@ abstract final class FitnessWatchRuntimeCopy {
       'Fitness koppelen',
       'Fitness verbinden',
       'Laatste synchronisatie',
+      'Laatste poging',
+      'Bronnen controleren…',
+      'Wachten op gegevens…',
     ],
     'uk': <String>[
       'Огляд фітнесу',
@@ -224,6 +313,9 @@ abstract final class FitnessWatchRuntimeCopy {
       'Під’єднати фітнес',
       'Підключити фітнес',
       'Остання синхронізація',
+      'Остання спроба',
+      'Перевірка джерел…',
+      'Очікування даних…',
     ],
   };
 

@@ -79,6 +79,14 @@ extension _WorkoutLibrarySelection on _WorkoutLibraryPageState {
           ),
     ];
     if (chosen.isEmpty || saving) return;
+    final enteredAt = ref.read(dailyLogCalendarClockProvider)();
+    final day = await _workoutReviewDay(enteredAt);
+    if (!mounted || day == null || !_workoutVisitCurrent) return;
+    final date = day.localDisplayDate;
+    final showDiaryDay = !DateUtils.isSameDay(date, enteredAt.toLocal());
+    final formattedDay = MaterialLocalizations.of(
+      context,
+    ).formatMediumDate(date);
     final selectedMinutes = <String, double>{
       for (final item in chosen) item.id: 20,
     };
@@ -95,10 +103,15 @@ extension _WorkoutLibrarySelection on _WorkoutLibraryPageState {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    tr(
-                      '${chosen.length} workouts for today',
-                      '${chosen.length} تمارين لليوم',
-                    ),
+                    showDiaryDay
+                        ? tr(
+                            '${chosen.length} workouts · $formattedDay',
+                            '${chosen.length} تمارين · $formattedDay',
+                          )
+                        : tr(
+                            '${chosen.length} workouts for today',
+                            '${chosen.length} تمارين لليوم',
+                          ),
                   ),
                   const SizedBox(height: 8),
                   for (final item in chosen) ...[
@@ -159,6 +172,7 @@ extension _WorkoutLibrarySelection on _WorkoutLibraryPageState {
         chosen.map(
           (item) => (workout: item, minutes: selectedMinutes[item.id]!.round()),
         ),
+        day: day,
       );
       if (!mounted) return;
       _updateState(() {
@@ -172,10 +186,15 @@ extension _WorkoutLibrarySelection on _WorkoutLibraryPageState {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            tr(
-              '${chosen.length} workouts added to today’s health record.',
-              'تمت إضافة ${chosen.length} تمارين إلى سجل اليوم الصحي.',
-            ),
+            _diaryEntry == null
+                ? tr(
+                    '${chosen.length} workouts added to today’s health record.',
+                    'تمت إضافة ${chosen.length} تمارين إلى سجل اليوم الصحي.',
+                  )
+                : tr(
+                    '${chosen.length} workouts added to the selected diary day.',
+                    'تمت إضافة ${chosen.length} تمارين إلى اليوم المختار في اليومية.',
+                  ),
           ),
         ),
       );
@@ -194,6 +213,11 @@ extension _WorkoutLibrarySelection on _WorkoutLibraryPageState {
     _Workout workout, {
     double initialMinutes = 20,
   }) async {
+    final enteredAt = ref.read(dailyLogCalendarClockProvider)();
+    final day = await _workoutReviewDay(enteredAt);
+    if (!mounted || day == null || !_workoutVisitCurrent) return;
+    final date = day.localDisplayDate;
+    final showDiaryDay = !DateUtils.isSameDay(date, enteredAt.toLocal());
     _updateState(() {
       selected = workout;
       minutes = initialMinutes.clamp(5, 120);
@@ -239,6 +263,16 @@ extension _WorkoutLibrarySelection on _WorkoutLibraryPageState {
                       ),
                     ],
                   ),
+                  if (showDiaryDay)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        MaterialLocalizations.of(
+                          context,
+                        ).formatMediumDate(date),
+                        key: const Key('workout-review-diary-day'),
+                      ),
+                    ),
                   const SizedBox(height: 22),
                 ],
               ),
@@ -321,9 +355,14 @@ extension _WorkoutLibrarySelection on _WorkoutLibraryPageState {
                     onPressed: saving
                         ? null
                         : () async {
-                            final saved = await _saveWorkout();
-                            if (saved && sheetContext.mounted) {
+                            final pending = _saveWorkout(day);
+                            setSheetState(() {});
+                            final saved = await pending;
+                            if (!sheetContext.mounted) return;
+                            if (saved) {
                               Navigator.of(sheetContext).pop();
+                            } else {
+                              setSheetState(() {});
                             }
                           },
                     icon: const Icon(Icons.check_rounded),
@@ -338,45 +377,90 @@ extension _WorkoutLibrarySelection on _WorkoutLibraryPageState {
     );
   }
 
-  Future<bool> _saveWorkout() async {
+  Future<bool> _saveWorkout(DiaryDayAssignment day) async {
     final workout = selected;
     if (workout == null || saving) return false;
     _updateState(() => saving = true);
     try {
-      await _appendWorkouts([(workout: workout, minutes: minutes.round())]);
+      await _appendWorkouts([
+        (workout: workout, minutes: minutes.round()),
+      ], day: day);
       if (!mounted) return true;
-      _updateState(() => saving = false);
       await _loadHistory();
       if (!mounted) return true;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            tr(
-              'Workout added to today’s health record.',
-              'تمت إضافة التمرين إلى سجل اليوم الصحي.',
-            ),
+            _diaryEntry == null
+                ? tr(
+                    'Workout added to today’s health record.',
+                    'تمت إضافة التمرين إلى سجل اليوم الصحي.',
+                  )
+                : tr(
+                    'Workout added to the selected diary day.',
+                    'تمت إضافة التمرين إلى اليوم المختار في اليومية.',
+                  ),
           ),
         ),
       );
       return true;
     } catch (_) {
       if (!mounted) return false;
-      _updateState(() => saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(tr('Could not save workout.', 'تعذر حفظ التمرين.')),
         ),
       );
       return false;
+    } finally {
+      if (mounted) _updateState(() => saving = false);
+    }
+  }
+
+  Future<DiaryDayAssignment?> _workoutReviewDay(DateTime enteredAt) async {
+    if (_resolvingWorkoutDay || !_workoutVisitCurrent) return null;
+    _resolvingWorkoutDay = true;
+    try {
+      return await resolveDiaryCaptureDay(
+        container: ProviderScope.containerOf(context, listen: false),
+        database: _diaryDatabase,
+        isCurrent: () => _workoutVisitCurrent,
+        enteredAt: enteredAt,
+        explicitDate: _diaryEntry?.date,
+      );
+    } on Object {
+      if (mounted && _workoutVisitCurrent) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(
+              tr(
+                'The diary day is unavailable. Try again.',
+                'يوم السجل غير متاح الآن. حاول مجددًا.',
+              ),
+            ),
+          ),
+        );
+      }
+      return null;
+    } finally {
+      _resolvingWorkoutDay = false;
     }
   }
 
   Future<void> _appendWorkouts(
-    Iterable<({int minutes, _Workout workout})> entries,
-  ) async {
-    final date = DateTime.now();
+    Iterable<({int minutes, _Workout workout})> entries, {
+    required DiaryDayAssignment day,
+  }) async {
+    void checkVisit() {
+      if (!_workoutVisitCurrent) {
+        throw StateError('diary_workout_visit_retired');
+      }
+    }
+
+    checkVisit();
+    final occurredAt = ref.read(dailyLogCalendarClockProvider)();
     final repository = ref.read(dailyLogRepositoryProvider);
-    final recordedAt = DateTime.now().toUtc().toIso8601String();
+    final recordedAt = occurredAt.toUtc().toIso8601String();
     final encoded = entries
         .map((entry) {
           final estimate = _manualEnergyEstimate(entry.workout, entry.minutes);
@@ -394,7 +478,17 @@ extension _WorkoutLibrarySelection on _WorkoutLibraryPageState {
           });
         })
         .toList(growable: false);
-    await repository.appendExerciseNotes(date: date, encodedEntries: encoded);
+    final evidence = await captureLocalDiaryDayEvidence(
+      day,
+      occurredAt: occurredAt,
+    );
+    checkVisit();
+    await repository.appendRecordedExerciseNotes(
+      date: day.localDisplayDate,
+      encodedEntries: encoded,
+      evidence: evidence,
+      isCurrent: () => _workoutVisitCurrent,
+    );
   }
 
   ExerciseCalorieEstimate? _manualEnergyEstimate(

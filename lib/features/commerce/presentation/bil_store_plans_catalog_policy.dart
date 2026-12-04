@@ -18,6 +18,7 @@ bool _mayClearOfferFeedback({
       'purchase_reconciliation_failed',
       'purchase_owned_by_another_account',
       'restore_verification_failed',
+      'market_plan_mismatch',
     }.contains(feedback);
 
 Future<List<BilStoreOfferMetadata>> _loadVisibleStoreOffers(
@@ -51,6 +52,8 @@ bool _hasUnresolvedStorePurchase(
               'reconciliation_verification_failed',
               'verification_failed',
               'restore_verification_failed',
+              'restore_timeout',
+              'market_plan_mismatch',
               'purchase_status_unknown',
               'store_finish_pending',
             }.contains(store.messageCode));

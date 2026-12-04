@@ -242,6 +242,7 @@ extension _BilSmartPlanCreationFlow on _BilSmartPlanPageState {
         highRiskSymptoms: request.highRiskSymptoms,
         underMedicalReview: request.needsMedicalReview,
         setup: setup,
+        recipeStyle: request.diet,
         phases:
             request.focus == BilPlanFocus.nutrition ||
                 setup?.environment == BilPlanEnvironment.home

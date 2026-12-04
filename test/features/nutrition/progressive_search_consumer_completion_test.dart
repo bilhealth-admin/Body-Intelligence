@@ -10,8 +10,11 @@ import 'package:body_intelligence_log/features/foods/providers/food_provider.dar
 import 'package:body_intelligence_log/features/nutrition/food_page.dart';
 import 'package:body_intelligence_log/features/nutrition/presentation/nutrition_food_picker.dart';
 import 'package:body_intelligence_log/features/nutrition/services/food_runtime_search_authority.dart';
+import 'package:body_intelligence_log/features/nutrition/services/trusted_food_network_search_resolver.dart';
+import 'package:body_intelligence_log/features/nutrition/domain/unified_food.dart';
 import 'package:body_intelligence_log/features/profile/providers/user_profile_provider.dart';
 import 'package:body_intelligence_log/shared/widgets/bil_compact_activity_indicator.dart';
+import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -51,6 +54,21 @@ class _HeldAuthority extends FoodRuntimeSearchAuthority {
 
 enum _Surface { foodLog, catalog, picker }
 
+class _RespondingResolver extends TrustedFoodNetworkSearchResolver {
+  final calls = <String>[];
+  int status = 503;
+  @override
+  Future<List<UnifiedFood>> search(String query, {int limit = 10}) async {
+    calls.add(query);
+    return decodeSearchResponseForTesting(
+      status,
+      status == 503
+          ? {'error': 'food_provider_unavailable'}
+          : {'status': 'unresolved', 'foods': []},
+    );
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late AppDatabase database;
@@ -59,7 +77,12 @@ void main() {
   late Food egg;
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    database = AppDatabase.forTesting(NativeDatabase.memory());
+    database = AppDatabase.forTesting(
+      DatabaseConnection(
+        NativeDatabase.memory(),
+        closeStreamsSynchronously: true,
+      ),
+    );
     repository = FoodRepository(database);
     await repository.addFood(
       name: 'Egg pending fixture',
@@ -74,14 +97,11 @@ void main() {
     egg = (await repository.getFoods()).single;
     authority = _HeldAuthority(repository);
   });
-  tearDown(() async {
-    for (final stream in authority.streams.values) {
-      if (!stream.isClosed) await stream.close();
-    }
-    await database.close();
-  });
-
-  Future<void> mount(WidgetTester tester, _Surface surface) async {
+  Future<void> mount(
+    WidgetTester tester,
+    _Surface surface, {
+    FoodRuntimeSearchAuthority? runtime,
+  }) async {
     tester.view.physicalSize = const Size(800, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -93,7 +113,9 @@ void main() {
             PreferencesRepository(database),
           ),
           foodRepositoryProvider.overrideWithValue(repository),
-          foodRuntimeSearchAuthorityProvider.overrideWithValue(authority),
+          foodRuntimeSearchAuthorityProvider.overrideWithValue(
+            runtime ?? authority,
+          ),
           foodsProvider.overrideWith((ref) => Stream.value(const [])),
           favoriteFoodsProvider.overrideWith((ref) => Stream.value(const [])),
           recentFoodsProvider.overrideWith((ref) => Stream.value(const [])),
@@ -138,14 +160,80 @@ void main() {
     _Surface.catalog => find.byKey(const Key('food-search-empty-state')),
     _Surface.picker => find.textContaining('No local match yet.'),
   };
-  Future<void> unmount(WidgetTester tester) async {
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump();
-    expect(tester.takeException(), isNull);
+  void searchTest(String description, WidgetTesterCallback body) {
+    testWidgets(description, (tester) async {
+      try {
+        await body(tester);
+      } finally {
+        try {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+        } finally {
+          for (final stream in authority.streams.values) {
+            if (!stream.isClosed) await stream.close();
+          }
+          await database.close();
+        }
+      }
+      expect(tester.takeException(), isNull);
+    });
   }
 
+  searchTest(
+    'Food Log exercises the real progressive authority and remote response decoder for 503 and completed 404',
+    (tester) async {
+      final resolver = _RespondingResolver();
+      await mount(
+        tester,
+        _Surface.foodLog,
+        runtime: FoodRuntimeSearchAuthority(
+          repository,
+          catalogResolver: () async => null,
+          networkSearchResolver: resolver,
+        ),
+      );
+      for (final visit in [(503, 'absent fixture'), (404, 'missing fixture')]) {
+        resolver.status = visit.$1;
+        await tester.enterText(
+          find.byKey(const Key('food-log-search')),
+          visit.$2,
+        );
+        final incomplete = find.byKey(const Key('diary-search-incomplete'));
+        final expected = visit.$1 == 503 ? incomplete : empty(_Surface.foodLog);
+        for (var i = 0; i < 48 && expected.evaluate().isEmpty; i++) {
+          await tester.pump(const Duration(milliseconds: 60));
+        }
+        expect(resolver.calls, contains(visit.$2));
+        expect(expected, findsOneWidget);
+        expect(
+          visit.$1 == 503 ? empty(_Surface.foodLog) : incomplete,
+          findsNothing,
+        );
+        expect(find.byType(BilCompactActivityIndicator), findsNothing);
+      }
+    },
+  );
+
   for (final surface in _Surface.values) {
-    testWidgets(
+    if (surface == _Surface.foodLog) {
+      searchTest('foodLog: failed empty is distinct from completed empty', (
+        tester,
+      ) async {
+        await mount(tester, surface);
+        await query(tester, surface, 'egg');
+        authority.emit('egg', const []);
+        await tester.pump();
+        authority.streams['egg']!.addError(StateError('controlled failure'));
+        await authority.finish('egg');
+        await tester.pumpAndSettle();
+        expect(empty(surface), findsNothing);
+        expect(
+          find.byKey(const Key('diary-search-incomplete')),
+          findsOneWidget,
+        );
+      });
+    }
+    searchTest(
       '${surface.name}: initial empty stays pending until delayed remote result',
       (tester) async {
         await mount(tester, surface);
@@ -173,11 +261,10 @@ void main() {
         expect(empty(surface), findsNothing);
         expect(find.text('Egg pending fixture'), findsOneWidget);
         expect(find.byType(BilCompactActivityIndicator), findsNothing);
-        await unmount(tester);
       },
     );
 
-    testWidgets(
+    searchTest(
       '${surface.name}: no result is shown only after all sources complete',
       (tester) async {
         await mount(tester, surface);
@@ -189,34 +276,37 @@ void main() {
         await tester.pumpAndSettle();
         expect(empty(surface), findsOneWidget);
         expect(find.byType(BilCompactActivityIndicator), findsNothing);
-        await unmount(tester);
       },
     );
 
-    testWidgets(
+    searchTest(
       '${surface.name}: retired query cannot clear the new query pending state',
       (tester) async {
         await mount(tester, surface);
         await query(tester, surface, 'old');
         authority.emit('old', const []);
         await tester.pump();
-        await query(tester, surface, 'egg');
+        // The owner database contains only the stale marker. The active
+        // query should remain pending until its distinct result arrives.
+        final kiwi = egg.copyWith(name: 'Kiwi current fixture');
+        await query(tester, surface, 'kiwi');
         expect(authority.retired, contains('old'));
         authority.emit('old', [egg]);
         await authority.finish('old');
         await tester.pump();
         expect(find.text('Egg pending fixture'), findsNothing);
+        expect(find.text('Kiwi current fixture'), findsNothing);
         expect(empty(surface), findsNothing);
         expect(find.byType(BilCompactActivityIndicator), findsWidgets);
-        authority.emit('egg', [egg]);
-        await authority.finish('egg');
+        authority.emit('kiwi', [kiwi]);
+        await authority.finish('kiwi');
         await tester.pumpAndSettle();
-        expect(find.text('Egg pending fixture'), findsOneWidget);
-        await unmount(tester);
+        expect(find.text('Kiwi current fixture'), findsOneWidget);
+        expect(find.text('Egg pending fixture'), findsNothing);
       },
     );
 
-    testWidgets(
+    searchTest(
       '${surface.name}: later search error does not erase received rows',
       (tester) async {
         await mount(tester, surface);
@@ -230,14 +320,18 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Egg pending fixture'), findsOneWidget);
         expect(empty(surface), findsNothing);
-        if (surface == _Surface.picker) {
+        if (surface == _Surface.foodLog) {
+          expect(
+            find.byKey(const Key('diary-search-incomplete')),
+            findsOneWidget,
+          );
+        } else if (surface == _Surface.picker) {
           expect(
             find.text('Search unavailable. Edit the phrase and retry.'),
             findsOneWidget,
           );
         }
         expect(find.byType(BilCompactActivityIndicator), findsNothing);
-        await unmount(tester);
       },
     );
   }

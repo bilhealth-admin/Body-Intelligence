@@ -83,8 +83,9 @@ extension _CoachMealPreparation on _IntelligenceCenterPageState {
   }
 
   Future<_PreparedCoachMealAction?> _prepareCoachMealAction(
-    IntelligenceAction action,
-  ) async {
+    IntelligenceAction action, {
+    DiaryDayEvidence? foodDayEvidence,
+  }) async {
     if (!const {
       IntelligenceActionType.quickAddMacros,
       IntelligenceActionType.updateMealItem,
@@ -103,7 +104,10 @@ extension _CoachMealPreparation on _IntelligenceCenterPageState {
     if (cached != null) {
       if (cached.action.toolId != action.toolId ||
           cached.action.type != action.type ||
-          !mapEquals(cached.action.payload, action.payload)) {
+          !mapEquals(cached.action.payload, action.payload) ||
+          (foodDayEvidence != null &&
+              cached.command?.arguments['diaryDayEvidence'] !=
+                  foodDayEvidence.encode())) {
         throw const CoachMealConflict(
           CoachMealConflictReason.operationMismatch,
         );
@@ -120,9 +124,26 @@ extension _CoachMealPreparation on _IntelligenceCenterPageState {
       scope.check(database.localOwnerId);
       if (action.type == IntelligenceActionType.quickAddMacros) {
         final requestedDate = action.payload['date'];
-        final date = requestedDate == null
-            ? ref.read(intelligenceConversationClockProvider)()
-            : DateTime.parse(requestedDate as String);
+        final now = ref.read(intelligenceConversationClockProvider)();
+        final DateTime date;
+        final DateTime occurredAt;
+        DiaryDayEvidence? dayEvidence;
+        if (requestedDate == null) {
+          final policy = await ref.read(coachDiaryPolicyProvider.future);
+          scope.check(database.localOwnerId);
+          final day = policy.resolve(occurredAt: now);
+          date = day.localDisplayDate;
+          occurredAt = now.toUtc();
+          dayEvidence = await captureLocalDiaryDayEvidence(
+            day,
+            occurredAt: now,
+          );
+          scope.check(database.localOwnerId);
+        } else {
+          date = DateTime.parse(requestedDate as String);
+          // A date-only proposal has no reported time of day.
+          occurredAt = date;
+        }
         double? number(String key) => (action.payload[key] as num?)?.toDouble();
         prepared.command = CoachMealCommand.quickMacros(
           operationId: operationId,
@@ -132,9 +153,8 @@ extension _CoachMealPreparation on _IntelligenceCenterPageState {
           protein: number('protein'),
           carbohydrates: number('carbohydrates'),
           fat: number('fat'),
-          // A date-only proposal has no reported time of day. Freeze its
-          // civil date instead of borrowing the clock from the later commit.
-          occurredAt: date,
+          occurredAt: occurredAt,
+          dayEvidence: dayEvidence,
         );
       } else if (action.type == IntelligenceActionType.logFoods) {
         final review = CoachFoodReview(
@@ -150,6 +170,7 @@ extension _CoachMealPreparation on _IntelligenceCenterPageState {
           mealType: action.payload['mealType']! as String,
           review: review,
           occurredAt: occurredAt,
+          dayEvidence: foodDayEvidence,
         );
       } else if (action.type == IntelligenceActionType.replaceMealItem) {
         final expectedRaw = Map<String, Object?>.from(

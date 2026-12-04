@@ -17,38 +17,37 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app/environment/app_environment.dart';
 import 'app/analytics/bil_incoming_link_controller.dart';
 import 'app/analytics/bil_launch_event.dart';
+import 'app/analytics/bil_local_launch_preview_runtime.dart';
 import 'app/localization/app_localizations.dart';
 import 'app/localization/bil_locale_policy.dart';
 import 'app/router/app_router.dart';
 import 'app/services/app_resume_dashboard_coordinator.dart';
-import 'app/services/app_switcher_privacy_shield.dart';
 import 'app/services/app_observability.dart';
 import 'app/services/app_settings_provider.dart';
 import 'app/services/health_storage_privacy.dart';
 import 'app/services/recoverable_image_picker.dart';
+import 'app/services/wearable_diary_phone_provider.dart';
 import 'features/ads/presentation/ad_runtime_bootstrap.dart';
 import 'features/commerce/providers/commerce_providers.dart';
 import 'features/cloud_platform/presentation/cloud_auto_sync_coordinator.dart';
+import 'features/dashboard/today_home_widget.dart';
+import 'features/global_platform/wearables/diary/wearable_diary_controls.dart';
 import 'features/community/services/community_owner_http_client.dart';
 import 'features/auth/apple_credential_lifecycle.dart';
 import 'features/auth/bil_auth_callback_controller.dart';
 import 'features/auth/native_facebook_oauth.dart';
 import 'features/auth/oauth_browser_return.dart';
+import 'features/notifications/services/conditional_meal_reminder_coordinator.dart';
 import 'features/notifications/services/inactivity_reminder_coordinator.dart';
 import 'features/notifications/presentation/ai_coach_reset_notice_coordinator.dart';
 import 'features/notifications/presentation/community_push_registration_coordinator.dart';
+import 'features/recipe_import/domain/recipe_share_link.dart';
+import 'features/security/app_lock/app_lock_scope.dart';
 import 'features/startup/premium_splash_experience.dart';
 import 'app/theme/bil_flagship_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-    // Android 15+ enforces edge-to-edge and Android 16 ignores orientation
-    // locks on large displays. Opt in consistently on older Android versions
-    // as well; BIL's Flutter surfaces already consume system-bar insets.
-    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
-  }
   // iOS orientation support is owned by Info.plist: iPhone stays portrait,
   // while iPad supports all four orientations for multitasking and Stage
   // Manager. Do not override that native per-device contract at runtime.
@@ -80,6 +79,23 @@ Future<void> main() async {
     unawaited(BilRecoverableImagePicker.instance.recoverAtStartup());
   });
   runApp(const ProviderScope(child: _BILBootstrap()));
+}
+
+Future<void> _configureAndroidWindow() async {
+  try {
+    // Keep the explicit edge-to-edge opt-in and all four orientations. Send
+    // both requests without letting either platform reply delay startup.
+    await Future.wait<void>([
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),
+      SystemChrome.setPreferredOrientations(DeviceOrientation.values),
+    ], eagerError: true);
+  } catch (error) {
+    AppObservability.logger.record(
+      AppLogLevel.warning,
+      'android_window_setup_failed',
+      attributes: {'errorType': error.runtimeType.toString()},
+    );
+  }
 }
 
 Future<void> _predecodeLaunchWordmark() async {
@@ -138,7 +154,10 @@ class _BILBootstrapState extends State<_BILBootstrap> {
   void initState() {
     super.initState();
     ready = !_cloudConfigured && !_healthStoragePrivacy.requiresProtection;
-    // Never initialize platform plugins before Flutter submits its first
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      unawaited(_configureAndroidWindow());
+    }
+    // Defer cloud and storage protection until Flutter submits its first
     // frame. On a standalone Android install SharedPreferences/AppLinks setup
     // can be substantially slower than it is under `flutter run`; invoking it
     // here synchronously kept Android's plain-blue starting window above an
@@ -409,6 +428,17 @@ class _BILLinkBootstrapState extends State<_BILLinkBootstrap> {
 
   Future<void> _handleIncomingUri(Uri uri) async {
     if (await _authController.handle(uri)) return;
+    final recipeConfiguration = RecipeShareConfiguration.current;
+    if (recipeConfiguration != null) {
+      final sharedRecipe = RecipeShareLink.parse(uri, recipeConfiguration);
+      if (sharedRecipe != null) {
+        // Never send a recipe capability through the generic route analytics,
+        // logger, or a GoRouter path. Startup keeps the actual return stack.
+        await widget.cloudInitialization;
+        if (mounted) AppRouter.openRecipeShare(sharedRecipe);
+        return;
+      }
+    }
     await _controller.handle(uri);
   }
 
@@ -435,6 +465,9 @@ class BILApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(appSettingsProvider);
+    final launchPreview = bilLocalLaunchPreviewSupported
+        ? ref.watch(bilLocalLaunchPreviewProvider)
+        : null;
     final selectedLocale =
         locale ?? BilLocalePolicy.localeFromTag(settings.localeCode);
     // Legacy copy helpers without a BuildContext must observe the selected
@@ -514,26 +547,41 @@ class BILApp extends ConsumerWidget {
             child: CommunityPushRegistrationCoordinator(
               child: AiCoachResetNoticeCoordinator(
                 child: CloudAutoSyncCoordinator(
-                  child: InactivityReminderCoordinator(
-                    child: BilAppleCredentialLifecycleCoordinator(
-                      child: AppResumeDashboardCoordinator(
-                        onMeaningfulResume: () {
-                          // Resume is not a cold launch. Retain the active route,
-                          // theme, locale and draft while refreshing server truth.
-                          // Re-entering startup here raced restored iOS metrics.
-                          ref.invalidate(verifiedSubscriptionStateProvider);
-                          ref
-                              .read(aiCoachUsageRefreshProvider.notifier)
-                              .requestAuthoritativeReload();
-                        },
-                        child: AppSwitcherPrivacyShield(
-                          child: Semantics(
-                            container: true,
-                            label: AppLocalizations.of(
-                              context,
-                            ).get('app_title'),
-                            child: AppPurchaseCoordinator(
-                              child: CommunityAttentionScope(child: content),
+                  child: ConditionalMealReminderCoordinator(
+                    child: InactivityReminderCoordinator(
+                      child: BilAppleCredentialLifecycleCoordinator(
+                        child: AppResumeDashboardCoordinator(
+                          onMeaningfulResume: () {
+                            launchPreview?.qualifiedForegroundVisit();
+                            // Resume is not a cold launch. Retain the active route,
+                            // theme, locale and draft while refreshing server truth.
+                            // Re-entering startup here raced restored iOS metrics.
+                            ref.invalidate(verifiedSubscriptionStateProvider);
+                            unawaited(
+                              ref.read(wearableDiaryPhoneProvider).drain(),
+                            );
+                            ref
+                                .read(aiCoachUsageRefreshProvider.notifier)
+                                .requestAuthoritativeReload();
+                          },
+                          child: AppLockScope(
+                            bindExternalContentGate:
+                                AppRouter.bindExternalContentGate,
+                            child: Semantics(
+                              container: true,
+                              label: AppLocalizations.of(
+                                context,
+                              ).get('app_title'),
+                              child: AppPurchaseCoordinator(
+                                child: TodayHomeWidgetCoordinator(
+                                  locale: selectedLocale,
+                                  child: WearableDiaryRuntime(
+                                    child: CommunityAttentionScope(
+                                      child: content,
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),

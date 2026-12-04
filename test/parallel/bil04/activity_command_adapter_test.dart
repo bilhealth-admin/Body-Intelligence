@@ -5,13 +5,16 @@ import 'dart:io';
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/database/date_keys.dart';
 import 'package:body_intelligence_log/data/repositories/daily_log_repository.dart';
+import 'package:body_intelligence_log/data/repositories/diary_day_evidence_store.dart';
 import 'package:body_intelligence_log/data/repositories/preferences_repository.dart';
 import 'package:body_intelligence_log/data/repositories/weight_repository.dart';
+import 'package:body_intelligence_log/features/daily_log/domain/diary_day_policy.dart';
 import 'package:body_intelligence_log/features/intelligence_center/app_commands/coach_activity_adapter.dart';
 import 'package:body_intelligence_log/features/intelligence_center/app_commands/coach_activity_catalog.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 void main() {
   late AppDatabase database;
@@ -47,6 +50,81 @@ void main() {
 
   Future<Map<String, Object?>> snapshot(Map<String, Object?> resolved) =>
       adapter.snapshot(resolved: resolved, checkAccess: _allowed);
+
+  test(
+    'Coach uses the diary cutoff for an undated exercise and undoes its receipt',
+    () async {
+      final policy = DiaryDayPolicy.custom(
+        zoneId: 'UTC',
+        cutoffMinutes: 4 * 60,
+        locationForId: (_) => tz.UTC,
+      );
+      adapter = CoachActivityCommandAdapter(
+        dailyLogs: dailyLogs,
+        restoreDailyLog: dailyLogs.restoreCoachRecord,
+        diaryPolicy: Future.value(policy),
+      );
+      final instant = DateTime.utc(2026, 10, 7, 1, 15, 42);
+      final proposal = await adapter.resolve(
+        toolId: 'log_exercise',
+        operationId: 'cutoff-exercise',
+        arguments: const {'workoutId': 'walk', 'minutes': 20},
+        now: instant,
+        checkAccess: _allowed,
+      );
+      final target = DateTime(2026, 10, 6);
+      expect(proposal['date'], '2026-10-06');
+      expect(proposal['timePrecision'], 'recordedAt');
+      final before = await snapshot(proposal);
+      await database.transaction(
+        () => adapter.apply(
+          resolved: proposal,
+          before: before,
+          checkAccess: _allowed,
+        ),
+      );
+      final log = (await dailyLogs.getForDay(target))!;
+      final id = (jsonDecode(log.exerciseNotes!) as Map)['eventUuid'] as String;
+      final store = DiaryDayEvidenceStore(database);
+      final evidence = await store.read(DiaryDayEvidenceKind.exercise, id);
+      expect(evidence?.dayKey, '2026-10-06');
+      expect(evidence?.eventInstant, instant);
+      expect(evidence?.policyCutoffMinutes, 240);
+      expect((await dailyLogs.getForDay(DateTime(2026, 10, 7))), isNull);
+      final after = await snapshot(proposal);
+      expect((after['receipt'] as Map)['matchingEntries'], 1);
+      await database.transaction(
+        () => adapter.compensate(
+          resolved: proposal,
+          before: before,
+          after: after,
+          checkAccess: _allowed,
+        ),
+      );
+      expect(await dailyLogs.getForDay(target), isNull);
+      expect(await store.read(DiaryDayEvidenceKind.exercise, id), isNull);
+
+      final historicalAdapter = CoachActivityCommandAdapter(
+        dailyLogs: dailyLogs,
+        restoreDailyLog: dailyLogs.restoreCoachRecord,
+        diaryPolicy: Completer<DiaryDayPolicy>().future,
+      );
+      final historical = await historicalAdapter.resolve(
+        toolId: 'log_exercise',
+        operationId: 'explicit-exercise',
+        arguments: const {
+          'workoutId': 'walk',
+          'minutes': 20,
+          'date': '2026-10-05',
+        },
+        now: instant,
+        checkAccess: _allowed,
+      );
+      expect(historical['date'], '2026-10-05');
+      expect(historical['timePrecision'], 'day');
+      expect(historical.containsKey('diaryDayEvidence'), isFalse);
+    },
+  );
 
   test('catalog projection matches the existing workout library exactly', () {
     final source = File(

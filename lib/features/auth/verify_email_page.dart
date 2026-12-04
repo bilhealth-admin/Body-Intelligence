@@ -9,15 +9,17 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../shared/widgets/bil_wordmark.dart';
 import '../../shared/widgets/bil_pinned_header_body.dart';
 import '../../shared/widgets/bil_page_heading.dart';
+import 'email_auth_challenge.dart';
 import 'auth_entry_locale_copy.dart';
 import 'auth_error_localizer.dart';
 import 'auth_page_top_bar.dart';
 import 'supabase_auth_service.dart';
 
 class VerifyEmailPage extends StatefulWidget {
-  const VerifyEmailPage({super.key, required this.email});
+  const VerifyEmailPage({super.key, required this.email, this.challengeKind});
 
   final String email;
+  final BilEmailChallengeKind? challengeKind;
 
   @override
   State<VerifyEmailPage> createState() => _VerifyEmailPageState();
@@ -77,7 +79,9 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
   }
 
   Future<void> verify() async {
-    if (loading || code.text.length != 6) return;
+    if (widget.challengeKind == null || loading || code.text.length != 6) {
+      return;
+    }
     FocusScope.of(context).unfocus();
     setState(() {
       loading = true;
@@ -112,16 +116,20 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
   }
 
   Future<void> resend() async {
-    if (loading || resendSeconds != 0) return;
+    final challengeKind = widget.challengeKind;
+    if (challengeKind == null || loading || resendSeconds != 0) return;
     setState(() {
       loading = true;
       status = null;
       statusIsError = false;
     });
     try {
-      await SupabaseAuthService(
-        Supabase.instance.client,
-      ).sendEmailOtp(widget.email);
+      final auth = SupabaseAuthService(Supabase.instance.client);
+      if (challengeKind == BilEmailChallengeKind.signup) {
+        await auth.resendSignupCode(widget.email);
+      } else {
+        await auth.sendEmailOtp(widget.email, shouldCreateUser: false);
+      }
       if (!mounted) return;
       code.clear();
       _startCountdown(notify: true);
@@ -384,7 +392,10 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
                                 SizedBox(height: compact ? 21 : 28),
                                 FilledButton(
                                   key: const Key('verify-email-submit'),
-                                  onPressed: code.text.length == 6 && !loading
+                                  onPressed:
+                                      widget.challengeKind != null &&
+                                          code.text.length == 6 &&
+                                          !loading
                                       ? verify
                                       : null,
                                   style: FilledButton.styleFrom(
@@ -421,7 +432,10 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
                                 const SizedBox(height: 12),
                                 TextButton(
                                   key: const Key('resend-email-code'),
-                                  onPressed: resendSeconds == 0 && !loading
+                                  onPressed:
+                                      widget.challengeKind != null &&
+                                          resendSeconds == 0 &&
+                                          !loading
                                       ? resend
                                       : null,
                                   style: TextButton.styleFrom(

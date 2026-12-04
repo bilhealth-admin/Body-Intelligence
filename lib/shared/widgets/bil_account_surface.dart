@@ -1,5 +1,4 @@
-import 'package:body_intelligence_log/shared/widgets/bil_crystal_arrow.dart';
-import '../../app/theme/bil_navigation_press_style.dart';
+import 'bil_back_button.dart';
 import 'package:flutter/material.dart';
 
 import 'bil_wordmark.dart';
@@ -79,16 +78,10 @@ class BilAccountSurface extends StatelessWidget {
                               dimension: 48,
                               child: onBack == null
                                   ? null
-                                  : IconButton.filledTonal(
+                                  : bilBackButton(
+                                      context,
                                       key: const Key('bil-account-back'),
-                                      style:
-                                          BilNavigationPressStyle.neutralBubble(
-                                            context,
-                                          ),
                                       onPressed: onBack,
-                                      icon: const BilCrystalArrow(
-                                        child: BackButtonIcon(),
-                                      ),
                                     ),
                             );
                             if (stack) {

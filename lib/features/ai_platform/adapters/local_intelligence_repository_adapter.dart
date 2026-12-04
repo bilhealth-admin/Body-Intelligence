@@ -46,7 +46,8 @@ final class LocalIntelligenceRepositoryAdapter {
         await (database.select(database.waterEntries)..where(
               (row) =>
                   row.deletedAt.isNull() &
-                  row.occurredAt.isBiggerOrEqualValue(start) &
+                  row.dayKey.isBiggerOrEqualValue(_key(start)) &
+                  row.dayKey.isSmallerOrEqualValue(_key(end)) &
                   row.occurredAt.isSmallerOrEqualValue(asOf.toUtc()),
             ))
             .get();
@@ -88,7 +89,7 @@ final class LocalIntelligenceRepositoryAdapter {
     final waterByDay = <String, int>{};
     for (final row in waters) {
       waterByDay.update(
-        _key(row.occurredAt),
+        row.dayKey,
         (value) => value + row.amountMl,
         ifAbsent: () => row.amountMl,
       );

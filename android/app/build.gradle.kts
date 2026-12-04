@@ -34,6 +34,7 @@ if (hasReleaseSigning) {
 android {
     namespace = "com.bilhealth.bodyintelligencelog"
     compileSdk = 36
+    sourceSets["main"].java.srcDir(rootProject.file("wear-common/src/main/kotlin"))
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -117,6 +118,7 @@ flutter {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    implementation("com.google.android.gms:play-services-wearable:20.0.1")
     constraints {
         // Secure-storage migration can initialize Tink. Keep its wire format
         // while requiring the upstream constant-time verification repair.

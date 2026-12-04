@@ -6,6 +6,7 @@ import '../../app/localization/runtime_copy.dart';
 import '../../app/localization/bil_locale_policy.dart';
 import '../../app/localization/runtime_copy_health_devices_review.dart';
 import '../../app/localization/runtime_copy_health_device_status.dart';
+import '../../app/localization/runtime_copy_health_access_status.dart';
 import 'connected_health_model.dart';
 
 const connectedHealthHistoryIncompleteEnglish =
@@ -132,6 +133,7 @@ String connectedHealthTextForLanguage(
   String arabic,
 ) {
   final reviewed =
+      HealthAccessStatusCopy.resolve(english, languageCode) ??
       HealthDeviceStatusCopy.resolve(english, languageCode) ??
       HealthDevicesReviewCopy.resolve(english, languageCode);
   if (reviewed != null) return reviewed;

@@ -327,7 +327,10 @@ void main() {
     }
   }
 
-  Future<void> waitForStoreCondition(bool Function() condition) async {
+  Future<void> waitForStoreCondition(
+    bool Function() condition, {
+    Duration timeout = const Duration(seconds: 2),
+  }) async {
     final reached = Completer<void>();
     void changed() {
       if (!reached.isCompleted && condition()) reached.complete();
@@ -337,7 +340,7 @@ void main() {
     native.completionChanges.addListener(changed);
     try {
       changed();
-      await reached.future.timeout(const Duration(seconds: 2));
+      await reached.future.timeout(timeout);
     } finally {
       store.removeListener(changed);
       native.completionChanges.removeListener(changed);
@@ -1797,6 +1800,227 @@ void main() {
       expect(verificationCalls, 1);
     },
   );
+  test(
+    'verified annual access survives a late replay that would otherwise hit 429',
+    () async {
+      await ready();
+      final now = DateTime.now().toUtc();
+      subscriptionRows = [
+        {
+          'provider': 'apple',
+          'plan_id': 'premium',
+          'lifecycle': 'active',
+          'verified_at': now.toIso8601String(),
+          'started_at': now
+              .subtract(const Duration(minutes: 1))
+              .toIso8601String(),
+          'expires_at': now.add(const Duration(days: 365)).toIso8601String(),
+          'grace_period_ends_at': null,
+        },
+      ];
+      final annualReceipt = _receipt(
+        productId: StoreCatalogConfiguration.premiumAnnual,
+        purchaseId: 'annual-verified-late-pending',
+        verificationData: 'annual-signed-proof',
+      );
+      native.updates.add([annualReceipt]);
+      await verificationStarted.future;
+      verification.complete(_verifiedSubscriptionResponse());
+      await waitForStoreCondition(
+        () =>
+            store.state == VerifiedStoreState.verified &&
+            store.lastVerifiedProductId ==
+                StoreCatalogConfiguration.premiumAnnual &&
+            !store.busy,
+      );
+
+      expect(store.entitlement?.grantsPaidAccess, isTrue);
+      expect(store.messageCode, 'subscription_verified');
+      expect(store.canStartPurchase, isTrue);
+      expect(verificationCalls, 1);
+      expect(native.completionCalls, 1);
+
+      // If sent to verification, this exact native replay would encounter a
+      // 429. The settled annual benefit must survive without another request.
+      verificationResponse = (_) => http.Response(
+        '{"error":"rate_limited","retry_after_seconds":3600}',
+        429,
+        headers: {'content-type': 'application/json'},
+      );
+      native.updates.add([
+        _receipt(
+          status: PurchaseStatus.pending,
+          productId: StoreCatalogConfiguration.premiumAnnual,
+          purchaseId: 'annual-verified-late-pending',
+          verificationData: 'annual-signed-proof',
+        ),
+      ]);
+      await drain();
+
+      expect(verificationCalls, 1);
+      expect(store.state, VerifiedStoreState.verified);
+      expect(store.messageCode, 'subscription_verified');
+      expect(store.entitlement?.grantsPaidAccess, isTrue);
+      expect(
+        store.lastVerifiedProductId,
+        StoreCatalogConfiguration.premiumAnnual,
+      );
+      expect(store.verificationBackedOff, isFalse);
+      expect(store.canStartPurchase, isTrue);
+      expect(native.launches, 0);
+    },
+  );
+  test(
+    'first rate-limited receipt refreshes canonical access without replaying verification',
+    () async {
+      await ready();
+      final now = DateTime.now().toUtc();
+      verificationResponse = (_) {
+        // The server already persisted this exact owner-level paid state
+        // before the client receives the throttled response.
+        subscriptionRows = [
+          {
+            'provider': 'apple',
+            'plan_id': 'premium',
+            'lifecycle': 'active',
+            'verified_at': now.toIso8601String(),
+            'started_at': now
+                .subtract(const Duration(minutes: 1))
+                .toIso8601String(),
+            'expires_at': now.add(const Duration(days: 29)).toIso8601String(),
+            'grace_period_ends_at': null,
+          },
+        ];
+        return http.Response(
+          '{"error":"rate_limited","retry_after_seconds":120}',
+          429,
+          headers: {'content-type': 'application/json'},
+        );
+      };
+      var paidSurfaceWasNotified = false;
+      void observeStoreChange() {
+        paidSurfaceWasNotified |= store.entitlement?.grantsPaidAccess == true;
+      }
+
+      store.addListener(observeStoreChange);
+
+      native.purchaseLaunch.complete(true);
+      await store.purchasePlan(
+        CommercePlan.premium,
+        term: SubscriptionTerm.oneMonth,
+      );
+      expect(native.launches, 1);
+      native.updates.add([
+        _receipt(
+          productId: StoreCatalogConfiguration.premiumMonthly,
+          purchaseId: 'first-429-canonical-active',
+          verificationData: 'first-429-signed-proof',
+        ),
+      ]);
+      await verificationStarted.future.timeout(const Duration(seconds: 20));
+      await waitForStoreCondition(
+        () =>
+            store.state == VerifiedStoreState.failed &&
+            store.messageCode == 'verification_failed' &&
+            !store.busy,
+        timeout: const Duration(seconds: 20),
+      );
+      store.removeListener(observeStoreChange);
+
+      // The canonical row is independently server-verified access evidence.
+      // It must refresh the paid surface, while the exact receipt stays
+      // unresolved and cannot launch or be verified again during Retry-After.
+      expect(store.entitlement?.grantsPaidAccess, isTrue);
+      expect(paidSurfaceWasNotified, isTrue);
+      expect(store.state, VerifiedStoreState.failed);
+      expect(store.messageCode, 'verification_failed');
+      expect(store.verificationBackedOff, isTrue);
+      expect(store.canStartPurchase, isFalse);
+      expect(verificationCalls, 1);
+      expect(native.completionCalls, 0);
+      expect(native.launches, 1);
+
+      await store.restore();
+      expect(native.restoreCalls, 0);
+      expect(verificationCalls, 1);
+      expect(native.completionCalls, 0);
+      expect(native.launches, 1);
+      expect(store.entitlement?.grantsPaidAccess, isTrue);
+      expect(store.canStartPurchase, isFalse);
+    },
+  );
+  test(
+    'first rate-limited receipt stays unresolved until an explicit post-Retry-After restore',
+    () async {
+      await ready();
+      const purchaseId = 'first-429-still-unsettled';
+      const proof = 'first-429-still-unsettled-proof';
+      verificationResponse = (_) => http.Response(
+        '{"error":"rate_limited","retry_after_seconds":1}',
+        429,
+        headers: {'content-type': 'application/json'},
+      );
+
+      native.purchaseLaunch.complete(true);
+      await store.purchasePlan(
+        CommercePlan.premium,
+        term: SubscriptionTerm.oneMonth,
+      );
+      expect(native.launches, 1);
+      native.updates.add([
+        _receipt(
+          productId: StoreCatalogConfiguration.premiumMonthly,
+          purchaseId: purchaseId,
+          verificationData: proof,
+        ),
+      ]);
+      await verificationStarted.future.timeout(const Duration(seconds: 20));
+      await waitForStoreCondition(
+        () =>
+            store.state == VerifiedStoreState.failed &&
+            store.messageCode == 'verification_failed' &&
+            !store.busy,
+        timeout: const Duration(seconds: 20),
+      );
+      expect(store.entitlement?.grantsPaidAccess, isNot(true));
+      expect(store.verificationBackedOff, isTrue);
+      expect(store.canStartPurchase, isFalse);
+      expect(verificationCalls, 1);
+      expect(native.completionCalls, 0);
+      expect(native.launches, 1);
+
+      // During Retry-After, explicit Restore reports a temporary verification
+      // block without asking either store again or repeating the API request.
+      await store.restore();
+      expect(native.restoreCalls, 0);
+      expect(verificationCalls, 1);
+      expect(store.canStartPurchase, isFalse);
+      expect(native.launches, 1);
+
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      expect(store.verificationBackedOff, isFalse);
+      native.restoreReceipt = _receipt(
+        status: PurchaseStatus.restored,
+        productId: StoreCatalogConfiguration.premiumMonthly,
+        purchaseId: purchaseId,
+        verificationData: proof,
+      );
+      await store.restore();
+
+      // The native Restore replays that exact transaction. A second 429 leaves
+      // it unresolved and blocks checkout; it does not open a new purchase.
+      await Future<void>.delayed(const Duration(milliseconds: 1250));
+      expect(native.restoreCalls, 1);
+      expect(verificationCalls, 2);
+      expect(native.completionCalls, 0);
+      expect(native.launches, 1);
+      expect(store.state, VerifiedStoreState.failed);
+      expect(store.messageCode, 'restore_verification_failed');
+      expect(store.verificationBackedOff, isFalse);
+      expect(store.entitlement?.grantsPaidAccess, isNot(true));
+      expect(store.canStartPurchase, isFalse);
+    },
+  );
   for (final throws in [false, true]) {
     test(
       'late Boost launch failure (throws=$throws) cannot replace a verified receipt',
@@ -1967,7 +2191,7 @@ void main() {
       native.updates.addError(StateError('native stream unavailable'));
       expect(store.busy, isTrue);
       verification.complete(_verifiedResponse());
-      await drain();
+      await waitForStoreCondition(() => !store.busy);
       expect(store.state, VerifiedStoreState.verified);
       expect(store.busy, isFalse);
     },
@@ -2678,11 +2902,12 @@ void main() {
       await store.initialize();
       expect(
         store.messageCode,
-        'purchase_status_unknown',
+        'restore_timeout',
         reason: 're-entering Plans must retain an actionable unresolved result',
       );
       // A retry observes the same App Store operation; it must not open another
       // authentication sheet while the first native operation is unresolved.
+      await store.continueVerification();
       final retry = store.restore();
       await Future<void>.delayed(const Duration(milliseconds: 15));
       final syncCallsBeforeNative = native.appleSyncCalls;
@@ -2691,10 +2916,15 @@ void main() {
       await retry;
       expect(returnedBeforeNative, isTrue);
       expect(busyBeforeNative, isFalse);
-      expect(codeBeforeNative, 'purchase_status_unknown');
+      expect(codeBeforeNative, 'restore_timeout');
       expect(mayPurchaseBeforeNative, isFalse);
       expect(syncCallsBeforeNative, 1);
       expect(native.restoreCalls, 1);
+      await store.continueVerification();
+      expect(native.appleSyncCalls, 1);
+      await store.restore();
+      expect(native.appleSyncCalls, 2);
+      expect(native.launches, 0);
     },
   );
 
@@ -2775,7 +3005,7 @@ void main() {
       subscriptionRows = [
         {
           'provider': 'apple',
-          'plan_id': 'premium',
+          'plan_id': 'premium_ai_coach',
           'lifecycle': 'active',
           'verified_at': now.toIso8601String(),
           'started_at': now
@@ -2792,6 +3022,12 @@ void main() {
 
       expect(store.messageCode, 'restore_unconfirmed');
       expect(store.state, VerifiedStoreState.verified);
+      expect(store.entitlement?.plan, CommercePlan.premiumAiCoach);
+      expect(store.entitlement?.grantsPaidAccess, isTrue);
+      await store.continueVerification();
+      expect(native.appleSyncCalls, 1);
+      expect(native.restoreCalls, 1);
+      expect(store.messageCode, 'restore_unconfirmed');
       expect(store.entitlement?.grantsPaidAccess, isTrue);
       store.state = VerifiedStoreState.failed;
       store.messageCode = 'purchase_owned_by_another_account';
@@ -2856,6 +3092,26 @@ void main() {
       expect(verificationCalls, 0);
       expect(native.completionCalls, 0);
       expect(native.launches, 0);
+      await store.continueVerification();
+      expect(
+        native.appleSyncCalls,
+        1,
+        reason: 'Verification must not ask Apple to sign in again',
+      );
+      expect(
+        native.restoreCalls,
+        2,
+        reason: 'Read current entitlements without another sync',
+      );
+      expect(store.messageCode, 'purchase_status_unknown');
+      expect(store.canStartPurchase, isFalse);
+      expect(verificationCalls, 0);
+      await store.restore();
+      expect(
+        native.appleSyncCalls,
+        2,
+        reason: 'A separate explicit Restore may request sign-in',
+      );
     },
   );
   test(
@@ -3281,12 +3537,12 @@ void main() {
     expect(native.launches, 0);
   });
   test(
-    'a verified inactive subscription completes without restoring stale paid access',
+    'a verified expired subscription reports an accurate restore outcome',
     () async {
       final now = DateTime.now().toUtc();
       final inactiveVerifiedAt = now.add(const Duration(minutes: 1));
-      // Simulate an App Store response that has already recorded an inactive
-      // lifecycle while the subscription read still returns its old active row.
+      // Simulate an expired App Store transaction while the subscription read
+      // still returns its old active row.
       subscriptionRows = [
         {
           'provider': 'apple',
@@ -3329,6 +3585,7 @@ void main() {
           jsonEncode({
             'verified': true,
             'entitlement_active': false,
+            'lifecycle': 'expired',
             'verified_at': inactiveVerifiedAt.toIso8601String(),
           }),
           200,
@@ -3342,14 +3599,14 @@ void main() {
         container.read(verifiedPurchaseHandoffProvider)?.plan,
         CommercePlan.free,
         reason:
-            'authoritative revocation must reach readers before native finish',
+            'authoritative expiration must reach readers before native finish',
       );
       expect(native.completionCalls, 1);
       nativeFinish.complete();
       await restoring;
       expect(store.entitlement?.grantsPaidAccess, isNot(true));
       expect(store.state, VerifiedStoreState.ready);
-      expect(store.messageCode, 'no_restorable_purchases');
+      expect(store.messageCode, 'restore_expired');
       expect(store.canStartPurchase, isTrue);
       expect(native.launches, 0);
 

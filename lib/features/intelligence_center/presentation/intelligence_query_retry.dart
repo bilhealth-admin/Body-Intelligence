@@ -76,8 +76,16 @@ extension _IntelligenceQueryRetry on _IntelligenceCenterPageState {
 
   CoachCloudRequest _newCoachCloudRequest() {
     final epoch = conversationPersistenceEpoch;
+    final owner = ref.read(verifiedEntitlementOwnerProvider);
+    final funding = ref.read(aiCoachAccessSnapshotStoreProvider);
     return CoachCloudRequest(
       requestId: 'coach-${const Uuid().v4()}',
+      // The owner-scoped status snapshot advertises this contract. The server
+      // still revalidates the current balance when it reserves the request.
+      usesEarnedGold:
+          !owner.hasError &&
+          ref.read(verifiedEntitlementOwnerIdProvider) != null &&
+          funding.verifiedEarnedGoldRemaining != null,
       isCurrent: () =>
           _coachMessageVisitIsCurrent() &&
           conversationPersistenceEpoch == epoch,

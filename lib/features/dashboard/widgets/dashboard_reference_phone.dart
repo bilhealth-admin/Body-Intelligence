@@ -129,7 +129,7 @@ class _ReferenceDashboardPhone extends StatelessWidget {
           net: netCalories,
           remainingOverride: remainingCalories,
           burnedApplied: burnedCaloriesApplied,
-          onEdit: () => context.go('/daily-log'),
+          onEdit: () => openDashboardDiaryToday(context, '/daily-log'),
         ),
       );
     }
@@ -194,7 +194,11 @@ class _ReferenceDashboardPhone extends StatelessWidget {
           child: _CircularNutrientCard(
             key: const Key('dashboard-heart-circle-card'),
             title: tr('Heart Healthy', 'صحة القلب'),
-            onTap: () => context.push('/analytics/nutrition?tab=nutrients'),
+            onTap: () => openDashboardDiaryToday(
+              context,
+              '/analytics/nutrition?tab=nutrients',
+              push: true,
+            ),
             emptyMessage:
                 sodiumEvidenceValue == null &&
                     fiberEvidenceValue == null &&
@@ -316,8 +320,10 @@ class _ReferenceDashboardPhone extends StatelessWidget {
                     kind: BilSemanticIconKind.foodLog,
                     label: tr('Food', 'الطعام'),
                     recorded: meals?.recorded ?? false,
-                    onTap: () =>
-                        context.go('/daily-log?foodLog=1&from=%2Fdashboard'),
+                    onTap: () => openDashboardDiaryToday(
+                      context,
+                      '/daily-log?foodLog=1&from=%2Fdashboard',
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -326,8 +332,10 @@ class _ReferenceDashboardPhone extends StatelessWidget {
                     kind: BilSemanticIconKind.water,
                     label: tr('Water', 'الماء'),
                     recorded: water?.recorded ?? false,
-                    onTap: () =>
-                        context.go('/daily-log/water?from=%2Fdashboard'),
+                    onTap: () => openDashboardDiaryToday(
+                      context,
+                      '/daily-log/water?from=%2Fdashboard',
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),

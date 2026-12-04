@@ -12,6 +12,7 @@ import 'bil_notification_navigation.dart';
 import 'notification_extended_copy.dart';
 
 part 'bil_daily_notification_grouping.dart';
+part 'bil_conditional_meal_notifications.dart';
 
 enum BilNotificationPermissionState {
   granted,
@@ -613,6 +614,26 @@ const _sleepScheduleCopy =
   return _withCategoryMarker(copy, _backgroundNotificationMarker(kind));
 }
 
+const _privateDailyReminderCopy = <String, (String, String)>{
+  'ar': ('تذكير صحي من BIL', 'افتح BIL لمراجعة سجلك الصحي الخاص أو تحديثه.'),
+  'en': (
+    'BIL health reminder',
+    'Open BIL to review or update your private health log.',
+  ),
+  'fr': (
+    'Rappel santé BIL',
+    'Ouvrez BIL pour consulter ou mettre à jour votre journal de santé privé.',
+  ),
+  'es': (
+    'Recordatorio de salud BIL',
+    'Abre BIL para revisar o actualizar tu registro de salud privado.',
+  ),
+  'tr': (
+    'BIL sağlık hatırlatıcısı',
+    'Özel sağlık kaydınızı incelemek veya güncellemek için BIL’i açın.',
+  ),
+};
+
 @visibleForTesting
 (String, String) bilBackgroundCopyForTesting(
   String localeTag,
@@ -624,28 +645,7 @@ const _sleepScheduleCopy =
     BilBackgroundCopyKind.fastingOngoing => _fastingOngoingCopy,
     BilBackgroundCopyKind.fastingHydration => _fastingHydrationCopy,
     BilBackgroundCopyKind.returnAfterDay => _returnCopy,
-    BilBackgroundCopyKind.dailyReminder => const <String, (String, String)>{
-      'ar': (
-        'تذكير صحي من BIL',
-        'افتح BIL لمراجعة سجلك الصحي الخاص أو تحديثه.',
-      ),
-      'en': (
-        'BIL health reminder',
-        'Open BIL to review or update your private health log.',
-      ),
-      'fr': (
-        'Rappel santé BIL',
-        'Ouvrez BIL pour consulter ou mettre à jour votre journal de santé privé.',
-      ),
-      'es': (
-        'Recordatorio de salud BIL',
-        'Abre BIL para revisar o actualizar tu registro de salud privado.',
-      ),
-      'tr': (
-        'BIL sağlık hatırlatıcısı',
-        'Özel sağlık kaydınızı incelemek veya güncellemek için BIL’i açın.',
-      ),
-    },
+    BilBackgroundCopyKind.dailyReminder => _privateDailyReminderCopy,
   };
   return _backgroundCopy(base, localeTag, kind);
 }

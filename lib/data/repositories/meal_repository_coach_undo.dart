@@ -84,6 +84,13 @@ extension CoachMealCompensation on MealRepository {
             scope,
           );
         }
+        await _coachAwait(
+          () => DiaryDayEvidenceStore(_database).removeInCurrentTransaction(
+            kind: DiaryDayEvidenceKind.food,
+            eventUuids: current.values.map((snapshot) => snapshot.item.uuid),
+          ),
+          scope,
+        );
       } else {
         for (final before in journal.before) {
           final actual = current[before.item.id];

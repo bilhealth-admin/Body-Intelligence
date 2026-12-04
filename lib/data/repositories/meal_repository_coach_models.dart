@@ -115,6 +115,7 @@ final class CoachMealCommand {
     double? carbohydrates,
     double? fat,
     DateTime? occurredAt,
+    DiaryDayEvidence? dayEvidence,
   }) {
     _validateMealType(mealType);
     final values = [calories, protein, carbohydrates, fat];
@@ -129,17 +130,24 @@ final class CoachMealCommand {
     if (!values.any((value) => value != null && value > 0)) {
       throw ArgumentError('At least one known positive nutrient is required');
     }
+    final day = dayKeyFor(date);
+    if (dayEvidence != null &&
+        (dayEvidence.dayKey != day ||
+            occurredAt?.toUtc() != dayEvidence.eventInstant)) {
+      throw ArgumentError('Quick Add time and diary day evidence do not match');
+    }
     return CoachMealCommand._(
       operationId: operationId,
       kind: CoachMealCommandKind.quickMacros,
       arguments: {
-        'day': dayKeyFor(date),
+        'day': day,
         'mealType': mealType,
         'calories': calories,
         'protein': protein,
         'carbohydrates': carbohydrates,
         'fat': fat,
         if (occurredAt != null) 'occurredAt': occurredAt.toIso8601String(),
+        if (dayEvidence != null) 'diaryDayEvidence': dayEvidence.encode(),
       },
     );
   }
@@ -174,16 +182,24 @@ final class CoachMealCommand {
     required String mealType,
     required CoachFoodReview review,
     DateTime? occurredAt,
+    DiaryDayEvidence? dayEvidence,
   }) {
     _validateMealType(mealType);
+    final day = dayKeyFor(date);
+    if (dayEvidence != null &&
+        (day != dayEvidence.dayKey ||
+            occurredAt?.toUtc() != dayEvidence.eventInstant)) {
+      throw ArgumentError('Coach food evidence does not match its diary event');
+    }
     return CoachMealCommand._(
       operationId: operationId,
       kind: CoachMealCommandKind.foods,
       arguments: {
-        'day': dayKeyFor(date),
+        'day': day,
         'mealType': mealType,
         'portions': review.items.map((item) => item.toJson()).toList(),
         if (occurredAt != null) 'occurredAt': occurredAt.toIso8601String(),
+        if (dayEvidence != null) 'diaryDayEvidence': dayEvidence.encode(),
       },
     );
   }
@@ -367,6 +383,7 @@ final class CoachMealCommit {
     required Iterable<CoachMealSnapshot?> current,
     required this.state,
     required this.replayed,
+    this.eventInstant,
     this.undoneAt,
   }) : before = List.unmodifiable(before),
        after = List.unmodifiable(after),
@@ -383,6 +400,7 @@ final class CoachMealCommit {
   final List<CoachMealSnapshot?> current;
   final CoachMealResultState state;
   final bool replayed;
+  final DateTime? eventInstant;
   final DateTime? undoneAt;
 
   bool get canUndo => state == CoachMealResultState.committed;

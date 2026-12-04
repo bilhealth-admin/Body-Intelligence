@@ -128,14 +128,16 @@ class ConfiguredSubscription extends VerifiedStorePurchaseService {
 PurchaseDetails oldInactive({
   bool boost = false,
   PurchaseStatus status = PurchaseStatus.restored,
+  String? transactionId = 'synthetic-expired-transaction',
+  String proof = 'synthetic-receipt',
 }) => PurchaseDetails(
-  purchaseID: 'synthetic-expired-transaction',
+  purchaseID: transactionId,
   productID: boost
       ? StoreCatalogConfiguration.aiBoost
       : StoreCatalogConfiguration.premiumMonthly,
   verificationData: PurchaseVerificationData(
-    localVerificationData: 'synthetic-receipt',
-    serverVerificationData: 'synthetic-receipt',
+    localVerificationData: proof,
+    serverVerificationData: proof,
     source: 'app_store',
   ),
   transactionDate: '1',
@@ -426,7 +428,51 @@ void main() {
     },
   );
   test(
-    'newer pending callback cannot be overwritten by an older inactive finish',
+    'a pending replay after the exact inactive transaction finished does not block checkout',
+    () async {
+      native.settleCatalog();
+      await service.initialize();
+      native.updates.add([oldInactive()]);
+      await verificationStarted.future;
+      inactiveVerified();
+      await idle();
+      expect(service.canStartPurchase, isTrue);
+
+      native.updates.add([oldInactive(status: PurchaseStatus.pending)]);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(service.state, VerifiedStoreState.ready);
+      expect(service.messageCode, 'no_restorable_purchases');
+      expect(service.canStartPurchase, isTrue);
+      expect(service.entitlement?.grantsPaidAccess ?? false, isFalse);
+      expect(verificationCalls, 1);
+      expect(native.finishes, 1);
+      expect(native.launches, 0);
+    },
+  );
+  test(
+    'a pending replay queued in the same batch cannot supersede server verification',
+    () async {
+      native.settleCatalog();
+      await service.initialize();
+      native.updates.add([
+        oldInactive(),
+        oldInactive(status: PurchaseStatus.pending),
+      ]);
+      await verificationStarted.future;
+      inactiveVerified();
+      await until(() => native.finished == 1);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(service.state, VerifiedStoreState.ready);
+      expect(service.canStartPurchase, isTrue);
+      expect(service.entitlement?.grantsPaidAccess ?? false, isFalse);
+      expect(verificationCalls, 1);
+      expect(native.finishes, 1);
+    },
+  );
+  test(
+    'a different pending transaction cannot be overwritten by an older inactive finish',
     () async {
       final finish = Completer<void>();
       native.finish = () => finish.future;
@@ -436,7 +482,12 @@ void main() {
       await verificationStarted.future;
       inactiveVerified();
       await until(() => native.finishes == 1 && !service.busy);
-      native.updates.add([oldInactive(status: PurchaseStatus.pending)]);
+      native.updates.add([
+        oldInactive(
+          status: PurchaseStatus.pending,
+          transactionId: 'synthetic-distinct-pending-transaction',
+        ),
+      ]);
       await until(() => service.state == VerifiedStoreState.purchasePending);
       native.settleCatalog();
       await init;
@@ -447,6 +498,38 @@ void main() {
       expect(native.launches, 0);
     },
   );
+  for (final update in [
+    (
+      label: 'no transaction ID',
+      purchase: oldInactive(
+        status: PurchaseStatus.pending,
+        transactionId: null,
+      ),
+    ),
+    (
+      label: 'different verification data with the same transaction ID',
+      purchase: oldInactive(
+        status: PurchaseStatus.pending,
+        proof: 'synthetic-new-purchase-proof',
+      ),
+    ),
+  ]) {
+    test('pending with ${update.label} still blocks checkout', () async {
+      native.settleCatalog();
+      await service.initialize();
+      native.updates.add([oldInactive()]);
+      await verificationStarted.future;
+      inactiveVerified();
+      await idle();
+
+      native.updates.add([update.purchase]);
+      await until(() => service.state == VerifiedStoreState.purchasePending);
+
+      expect(service.canStartPurchase, isFalse);
+      expect(verificationCalls, 1);
+      expect(native.finishes, 1);
+    });
+  }
   test(
     'startup stream error cannot reset a newer pending receipt when catalog arrives',
     () async {

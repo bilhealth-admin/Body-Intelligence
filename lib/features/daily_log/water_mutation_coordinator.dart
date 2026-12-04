@@ -1,6 +1,8 @@
+import '../../data/database/app_database.dart' show WaterEntry;
 import '../../data/repositories/water_repository.dart';
+import 'domain/diary_day_evidence.dart';
 
-enum WaterMutationOutcome { success, failure, alreadyBusy }
+enum WaterMutationOutcome { success, failure, alreadyBusy, skipped }
 
 /// Serializes water mutations shared by the diary controls.
 ///
@@ -19,20 +21,58 @@ final class WaterMutationCoordinator {
     required WaterRepository repository,
     required DateTime occurredAt,
     required int amountMl,
-  }) => _run(() async {
-    await repository.add(occurredAt: occurredAt, amountMl: amountMl);
+    DateTime? diaryDate,
+    Future<bool> Function()? canWrite,
+    Future<DiaryDayEvidence?> Function()? captureEvidence,
+    bool Function()? isCurrent,
+    bool exportCurrentEvent = false,
+  }) => _run(canWrite, () async {
+    final evidence = await captureEvidence?.call();
+    if (isCurrent?.call() == false) {
+      throw StateError('Water diary visit changed');
+    }
+    await repository.recordManualWater(
+      occurredAt: occurredAt,
+      amountMl: amountMl,
+      diaryDate: diaryDate,
+      evidence: evidence,
+      exportCurrentEvent: exportCurrentEvent,
+      isCurrent: isCurrent,
+    );
   });
 
   Future<WaterMutationOutcome> delete({
     required WaterRepository repository,
     required int id,
-  }) => _run(() => repository.delete(id));
+    Future<bool> Function()? canWrite,
+  }) => _run(canWrite, () => repository.delete(id));
 
-  Future<WaterMutationOutcome> _run(Future<void> Function() operation) async {
+  Future<WaterMutationOutcome> edit({
+    required WaterRepository repository,
+    required WaterEntry entry,
+    required int amountMl,
+    required Future<bool> Function() canWrite,
+    required bool Function() isCurrent,
+  }) => _run(
+    canWrite,
+    () => repository.updateAmount(
+      entry: entry,
+      amountMl: amountMl,
+      isCurrent: isCurrent,
+    ),
+  );
+
+  Future<WaterMutationOutcome> _run(
+    Future<bool> Function()? canWrite,
+    Future<void> Function() operation,
+  ) async {
     if (_busy) return WaterMutationOutcome.alreadyBusy;
     _busy = true;
     onBusyChanged(true);
     try {
+      if (canWrite != null && !await canWrite()) {
+        return WaterMutationOutcome.skipped;
+      }
       await operation();
       return WaterMutationOutcome.success;
     } on Object {

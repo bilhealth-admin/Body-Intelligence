@@ -74,7 +74,7 @@ abstract interface class LocalCoachApi {
 
 class DeterministicLocalCoachApi implements LocalCoachApi {
   const DeterministicLocalCoachApi({
-    this.parser = const LocalCoachCommandParser(),
+    this.parser = const LocalCoachCommandParser(deferImplicitDiaryDate: true),
     this.normalizer = const CoachIntentNormalizer(),
   });
 
@@ -99,7 +99,7 @@ class ModelBackedLocalCoachApi implements LocalCoachApi {
   const ModelBackedLocalCoachApi({
     required this.gateway,
     required this.context,
-    this.parser = const LocalCoachCommandParser(),
+    this.parser = const LocalCoachCommandParser(deferImplicitDiaryDate: true),
     this.registry = const BilToolRegistry(),
     this.normalizer = const CoachIntentNormalizer(),
   });

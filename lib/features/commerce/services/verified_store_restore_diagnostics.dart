@@ -54,6 +54,7 @@ final class _StoreRestoreAttempt {
   StoreRestorePhase phase = StoreRestorePhase.operation;
   StoreRestoreDiagnostic? failure;
   bool sawReceipt = false;
+  bool marketPlanMismatch = false;
 }
 
 extension _VerifiedStoreRestoreDiagnostics on VerifiedStorePurchaseService {
@@ -135,6 +136,8 @@ extension _VerifiedStoreRestoreDiagnostics on VerifiedStorePurchaseService {
     return _restoreOwnershipConflict ||
         (verifiedBenefitRevision > attempt.benefitRevision &&
             benefitOwnerId == attempt.visit.ownerId) ||
-        (attempt.sawReceipt && messageCode == 'restore_verification_failed');
+        (attempt.sawReceipt &&
+            (attempt.marketPlanMismatch ||
+                messageCode == 'restore_verification_failed'));
   }
 }

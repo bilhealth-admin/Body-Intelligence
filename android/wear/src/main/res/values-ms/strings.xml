@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_wear_name">BIL</string>
+    <string name="bil_wear_pair">Pasangkan dengan BIL</string>
+    <string name="bil_wear_refresh">Muat semula hari ini</string>
+    <string name="bil_wear_retry">Cuba lagi</string>
+    <string name="bil_wear_log_amount">Rekod %1$s mL</string>
+    <string name="bil_wear_today_water">Air hari ini: %1$s mL</string>
+    <string name="bil_wear_pair_prompt">Benarkan gandingan dalam BIL pada telefon.</string>
+    <string name="bil_wear_refresh_prompt">Muat semula untuk melihat air hari ini dalam BIL.</string>
+    <string name="bil_wear_pending">Menunggu pengesahan telefon.</string>
+    <string name="bil_wear_stored">Air direkodkan.</string>
+    <string name="bil_wear_rejected">Telefon menolak permintaan.</string>
+    <string name="bil_wear_reopen_diary">Buka semula hari ini dalam BIL pada telefon.</string>
+    <string name="bil_wear_check_clock">Semak tarikh dan waktu jam.</string>
+    <string name="bil_wear_waiting_connection">Permintaan disimpan. Cuba lagi berhampiran telefon.</string>
+    <string name="bil_wear_paired">Dipasangkan dengan BIL.</string>
+    <string name="bil_wear_phone_unreachable">BIL pada telefon tidak tersedia.</string>
+    <string name="bil_wear_multiple_phones">Lebih daripada satu telefon dengan BIL tersedia.</string>
+    <string name="bil_wear_local_unavailable">Permintaan tidak dapat disediakan.</string>
+    <string name="bil_wear_remaining">Baki %1$s kkal</string>
+    <string name="bil_wear_carbs">Karbohidrat %1$s g</string>
+    <string name="bil_wear_protein">Protein %1$s g</string>
+    <string name="bil_wear_fat">Lemak %1$s g</string>
+    <string name="bil_wear_quick_calories">Kalori</string>
+    <string name="bil_wear_calorie_amount">Jumlah</string>
+    <string name="bil_wear_meal_type">Jenis hidangan</string>
+    <string name="bil_wear_breakfast">Sarapan pagi</string>
+    <string name="bil_wear_lunch">Makan tengah hari</string>
+    <string name="bil_wear_dinner">makan malam</string>
+    <string name="bil_wear_snack">Snek</string>
+    <string name="bil_wear_confirm">sahkan</string>
+    <string name="bil_wear_cancel">Batal</string>
+    <string name="bil_wear_save">Jimat</string>
+    <string name="bil_wear_calories_stored">Disimpan</string>
+    <string name="bil_wear_calorie_value">%1$s kcal</string>
+    <string name="bil_wear_open_diary">Buka Diari</string>
+    <string name="bil_wear_familiar_foods">Makanan yang pernah direkodkan</string>
+    <string name="bil_wear_food_changed">Maklumat makanan berubah. Muat semula data hari ini.</string>
+    <string name="bil_wear_food_portion">%1$s %2$s</string>
+</resources>

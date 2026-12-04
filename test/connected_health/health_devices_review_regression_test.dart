@@ -116,6 +116,10 @@ ConnectedHealthSnapshot _snapshot(
   lastSyncAt: _now.subtract(const Duration(minutes: 16)),
   failureCode: null,
   deviceVerified: true,
+  bilReadRequestRecorded: true,
+  androidReadPermissionGranted: platform == TargetPlatform.android
+      ? true
+      : null,
 );
 
 class _Gateway implements ConnectedHealthGateway {
@@ -257,6 +261,109 @@ void main() {
       variant: TargetPlatformVariant.only(TargetPlatform.iOS),
     );
   }
+  for (final (locale, label) in [
+    (const Locale('en'), 'Continue'),
+    (const Locale('ar'), 'متابعة'),
+    (const Locale('ja'), '続ける'),
+  ]) {
+    testWidgets(
+      'iOS Bluetooth requests follow the neutral action in ${locale.languageCode}',
+      (tester) async {
+        const channel = MethodChannel('bil.global/fitness_ble');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        final calls = <String>[];
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          calls.add(call.method);
+          return switch (call.method) {
+            'discover' => [
+              {
+                'id': 'fixture-scale',
+                'name': 'Fitness scale',
+                'profiles': ['181D'],
+              },
+            ],
+            'deviceStatus' => {'connected': true},
+            'readMeasurements' => <Map<String, Object?>>[],
+            _ => null,
+          };
+        });
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              preferencesRepositoryProvider.overrideWithValue(_Preferences()),
+              connectedHealthGatewayProvider.overrideWithValue(
+                _Gateway(_snapshot(TargetPlatform.iOS)),
+              ),
+              verifiedSubscriptionAccessProvider.overrideWithValue(
+                AsyncData(
+                  SubscriptionState(
+                    plan: CommercePlan.premium,
+                    entitlements: PaidPlanCatalog.composedEntitlementsFor(
+                      CommercePlan.premium,
+                    ),
+                    authority: EntitlementAuthority.verifiedServer,
+                    isPurchasable: true,
+                    canRestorePurchases: true,
+                  ),
+                ),
+              ),
+              fitnessDeviceProvider.overrideWith(
+                (ref) =>
+                    FitnessDeviceController(MethodChannelBleFitnessBridge()),
+              ),
+            ],
+            child: MaterialApp(
+              locale: locale,
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                ...GlobalMaterialLocalizations.delegates,
+              ],
+              home: const ConnectedHealthPage(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final scan = find.byKey(const Key('scan-fitness-devices-button'));
+        await tester.scrollUntilVisible(
+          scan,
+          320,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(
+          find.descendant(of: scan, matching: find.text(label)),
+          findsOneWidget,
+        );
+        expect(calls, isEmpty);
+        await tester.ensureVisible(scan);
+        await tester.tap(scan);
+        await tester.pumpAndSettle();
+        expect(calls, ['requestPermissions', 'discover']);
+
+        final device = find.byKey(const Key('fitness-device-fixture-scale'));
+        final pair = find.descendant(
+          of: device,
+          matching: find.widgetWithText(FilledButton, label),
+        );
+        expect(pair, findsOneWidget);
+        await tester.ensureVisible(pair);
+        await tester.tap(pair);
+        await tester.pumpAndSettle();
+        expect(calls, [
+          'requestPermissions',
+          'discover',
+          'requestPermissions',
+          'pair',
+          'deviceStatus',
+          'readMeasurements',
+        ]);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+  }
+
   for (final (platform, plan) in [
     for (final platform in [TargetPlatform.iOS, TargetPlatform.android])
       for (final plan in [CommercePlan.premium, CommercePlan.free])

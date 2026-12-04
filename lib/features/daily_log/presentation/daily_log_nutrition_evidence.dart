@@ -51,13 +51,5 @@ final class DailyLogNutritionEvidence {
     return sum;
   }
 
-  static double? netCarbohydrates(MealFoodEvidence row) {
-    if (row.vision != null) return row.directNetCarbohydrates;
-    final carbs = row.value(TrackedNutrient.carbohydrates);
-    final fiber = row.value(TrackedNutrient.fiber);
-    if (carbs == null || fiber == null) return null;
-    // Legacy fibre records can exceed total carbs; preserve the established
-    // nonnegative display rule without treating an absent value as zero.
-    return (carbs - fiber).clamp(0, double.infinity).toDouble();
-  }
+  static double? netCarbohydrates(MealFoodEvidence row) => row.netCarbohydrates;
 }

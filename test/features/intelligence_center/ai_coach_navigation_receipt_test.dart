@@ -7,23 +7,97 @@ import 'package:body_intelligence_log/app/localization/app_localizations.dart';
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/database/database_provider.dart';
 import 'package:body_intelligence_log/data/repositories/preferences_repository.dart';
+import 'package:body_intelligence_log/features/daily_log/domain/diary_day_policy.dart';
+import 'package:body_intelligence_log/features/daily_log/presentation/diary_route_day_scope.dart';
+import 'package:body_intelligence_log/features/daily_log/providers/daily_log_provider.dart';
 import 'package:body_intelligence_log/features/intelligence_center/ai_coach_chat_copy.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/bil_tool_registry.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/coach_context_snapshot.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/intelligence_action.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/intelligence_message.dart';
 import 'package:body_intelligence_log/features/intelligence_center/presentation/intelligence_center_page.dart';
+import 'package:body_intelligence_log/features/intelligence_center/services/coach_action_presentation_policy.dart';
 import 'package:body_intelligence_log/features/intelligence_center/services/coach_context_provider.dart';
+import 'package:body_intelligence_log/features/intelligence_center/services/coach_overview_context_provider.dart';
 import 'package:body_intelligence_log/features/intelligence_center/services/intelligence_health_context_provider.dart';
 import 'package:body_intelligence_log/features/intelligence_center/services/local_model_gateway.dart';
+import 'package:body_intelligence_log/shared/widgets/bil_pearl_feature_welcome.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 void main() {
+  test('diary navigation requires a complete destination request', () {
+    const policy = CoachActionPresentationPolicy();
+    for (final command in [
+      'Open my diary.',
+      'Please open the daily log',
+      'Go to my diary',
+      'افتح السجل',
+      'لو سمحت، افتح يومياتي',
+    ]) {
+      expect(policy.isExplicitDiaryOpen(command), isTrue, reason: command);
+    }
+    for (final other in [
+      'Review my day',
+      'Explain my sleep',
+      'Can you explain my diary?',
+      'Do not open my diary',
+      'Open my diary and log 500 ml',
+      'Open my diary for yesterday',
+      'How do I open my diary?',
+      'Save a note: Open my diary',
+      'راجع يومي',
+      'لا تفتح السجل',
+      'اشرح نومي',
+      'خطتي',
+      'افتح سجل الماء',
+      'افتح السجل ثم سجل ٥٠٠ مل',
+    ]) {
+      expect(policy.isExplicitDiaryOpen(other), isFalse, reason: other);
+    }
+  });
+
+  testWidgets(
+    'explicit diary commands navigate without a model call or a health write',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 932));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final gateway = _RecordingLanguageGateway();
+      final opened = <(String, bool)>[];
+      await tester.pumpWidget(
+        _coachApp(
+          database: db,
+          gateway: gateway,
+          navigation: (_, path, push) async {
+            opened.add((path, push));
+          },
+        ),
+      );
+      try {
+        await openCoachConversationFromOverview(tester);
+        await tester.pumpAndSettle();
+        for (final input in ['Open my diary', 'افتح السجل']) {
+          await _send(tester, input);
+          await tester.pumpAndSettle();
+        }
+        expect(opened, [('/daily-log', false), ('/daily-log', false)]);
+        expect(gateway.locales, isEmpty);
+        expect(await db.select(db.mealItems).get(), isEmpty);
+        expect(await db.select(db.goals).get(), isEmpty);
+      } finally {
+        await _disposeCoachAndFlushDrift(tester);
+      }
+    },
+  );
+
   testWidgets('day review English Arabic English switches actual gateway hint', (
     tester,
   ) async {
@@ -86,7 +160,95 @@ void main() {
     },
   );
 
-  testWidgets('weight plan meal and workout actions use their exact routes', (
+  testWidgets('overview nutrition uses its day without moving diary history', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final database = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(database.close);
+    final historicalDay = DateTime(2026, 10, 3);
+    final opened = <({Uri route, bool push, DateTime? day})>[];
+    var now = DateTime.utc(2026, 10, 11, 5);
+    String? visibleDay = '2026-10-10';
+
+    await tester.pumpWidget(
+      _coachApp(
+        database: database,
+        navigation: (_, _, _) async => fail('Expected a scoped diary route'),
+        diaryNavigation: (_, path, push, day) async {
+          opened.add((
+            route: Uri.parse(path),
+            push: push,
+            day: day.selectedDateFor(database),
+          ));
+        },
+        overrides: [
+          selectedLogDateProvider.overrideWith((_) => historicalDay),
+          intelligenceConversationClockProvider.overrideWithValue(() => now),
+          coachDiaryPolicyProvider.overrideWith(
+            (_) => DiaryDayPolicy.custom(
+              zoneId: tz.UTC.name,
+              cutoffMinutes: 240,
+              locationForId: (_) => tz.UTC,
+            ),
+          ),
+          coachOverviewPresentationContextProvider.overrideWith(
+            (_) => visibleDay == null
+                ? null
+                : CoachOverviewContext(
+                    snapshot: CoachContextSnapshot(
+                      generatedAt: now,
+                      diaryDayKey: visibleDay,
+                      profile: const {},
+                      weights: const [],
+                      nutritionDays: const [],
+                      waterHistory: const [],
+                      computedHealth: const {},
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+    try {
+      await tester.pump(bilFeatureEntryDuration);
+      await tester.pumpAndSettle();
+      final overview = find.byKey(const Key('coach-reference-workspace'));
+      final scope = ProviderScope.containerOf(tester.element(overview));
+      await tester.tap(find.text('Calories'));
+      await tester.pumpAndSettle();
+
+      visibleDay = null;
+      now = DateTime.utc(2026, 10, 11, 1, 30);
+      scope.invalidate(coachOverviewPresentationContextProvider);
+      await tester.pumpAndSettle();
+      for (final macro in ['Protein', 'Carbs', 'Fat']) {
+        await tester.tap(find.text(macro));
+        await tester.pumpAndSettle();
+      }
+      expect(
+        opened.map((entry) => entry.route.path),
+        everyElement('/analytics/nutrition'),
+      );
+      expect(opened.map((entry) => entry.route.queryParameters['tab']), [
+        null,
+        'macros',
+        'macros',
+        'macros',
+      ]);
+      expect(opened.map((entry) => entry.push), everyElement(isTrue));
+      expect(
+        opened.map((entry) => entry.day),
+        everyElement(DateTime(2026, 10, 10)),
+      );
+      expect(scope.read(selectedLogDateProvider), historicalDay);
+    } finally {
+      await _disposeCoachAndFlushDrift(tester);
+    }
+  });
+
+  testWidgets('screen actions keep route and exact explicit or relative day', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(430, 932));
@@ -112,6 +274,27 @@ void main() {
         requiresConfirmation: false,
       ),
       const IntelligenceAction(
+        id: 'open-meals-yesterday',
+        type: IntelligenceActionType.reviewMeal,
+        label: 'Open meals yesterday',
+        payload: {'dayOffset': -1},
+        requiresConfirmation: false,
+      ),
+      const IntelligenceAction(
+        id: 'open-meals-today',
+        type: IntelligenceActionType.reviewMeal,
+        label: 'Open meals today',
+        payload: {'dayOffset': 0},
+        requiresConfirmation: false,
+      ),
+      const IntelligenceAction(
+        id: 'open-diary-water',
+        type: IntelligenceActionType.openDailyLog,
+        label: 'Open water diary',
+        payload: {'action': 'water'},
+        requiresConfirmation: false,
+      ),
+      const IntelligenceAction(
         id: 'open-workouts',
         type: IntelligenceActionType.reviewWorkout,
         label: 'Open workouts',
@@ -134,12 +317,33 @@ void main() {
       jsonEncode(<Object?>[message.toJson()]),
     );
     final opened = <(String, bool)>[];
+    final diaryDays = <DateTime?>[];
+    final rootHistory = DateTime(2026, 10, 3);
+    final entryDay = DateTime(2026, 10, 7);
     await tester.pumpWidget(
       _coachApp(
         database: database,
-        navigation: (context, path, push) async {
+        initialDiaryDay: DiaryRouteDay(date: entryDay, database: database),
+        navigation: (_, path, push) async {
           opened.add((path, push));
         },
+        diaryNavigation: (_, path, push, day) async {
+          opened.add((path, push));
+          diaryDays.add(day.selectedDateFor(database));
+        },
+        overrides: [
+          selectedLogDateProvider.overrideWith((_) => rootHistory),
+          intelligenceConversationClockProvider.overrideWithValue(
+            () => DateTime.utc(2026, 10, 11, 1, 30),
+          ),
+          coachDiaryPolicyProvider.overrideWith(
+            (_) => DiaryDayPolicy.custom(
+              zoneId: tz.UTC.name,
+              cutoffMinutes: 4 * 60,
+              locationForId: (_) => tz.UTC,
+            ),
+          ),
+        ],
       ),
     );
     await openCoachConversationFromOverview(tester);
@@ -154,15 +358,29 @@ void main() {
       await tester.ensureVisible(finder);
       await tester.pumpAndSettle();
       await tester.tap(finder);
-      await tester.pump();
+      await tester.pumpAndSettle();
     }
 
     expect(opened, <(String, bool)>[
       ('/weight-history', false),
       ('/plan?origin=dashboard', false),
       ('/daily-log?focus=meal', false),
+      ('/daily-log?focus=meal', false),
+      ('/daily-log?focus=meal', false),
+      ('/daily-log?action=water', false),
       ('/wellness/workouts/log', true),
     ]);
+    expect(diaryDays, [
+      entryDay,
+      DateTime(2026, 10, 9),
+      DateTime(2026, 10, 10),
+      entryDay,
+    ]);
+    final root = ProviderScope.containerOf(
+      tester.element(find.byType(MaterialApp)),
+      listen: false,
+    );
+    expect(root.read(selectedLogDateProvider), rootHistory);
     await _disposeCoachAndFlushDrift(tester);
   });
 
@@ -373,6 +591,9 @@ Future<void> _disposeCoachAndFlushDrift(WidgetTester tester) async {
 Widget _coachApp({
   required AppDatabase database,
   required IntelligenceCenterNavigationExecutor navigation,
+  IntelligenceCenterDiaryNavigationExecutor? diaryNavigation,
+  DiaryRouteDay? initialDiaryDay,
+  List<Override> overrides = const [],
   LocalModelGateway? gateway,
   CoachContextSnapshot? snapshot,
 }) {
@@ -381,7 +602,8 @@ Widget _coachApp({
     routes: <RouteBase>[
       GoRoute(
         path: '/intelligence-center',
-        builder: (_, _) => const IntelligenceCenterPage(),
+        builder: (_, _) =>
+            DiaryRouteDay.wrap(initialDiaryDay, const IntelligenceCenterPage()),
       ),
     ],
   );
@@ -391,6 +613,11 @@ Widget _coachApp({
       intelligenceCenterNavigationExecutorProvider.overrideWithValue(
         navigation,
       ),
+      intelligenceCenterDiaryNavigationExecutorProvider.overrideWithValue(
+        diaryNavigation ??
+            ((context, path, push, _) => navigation(context, path, push)),
+      ),
+      ...overrides,
       if (gateway != null)
         intelligenceCenterModelGatewayProvider.overrideWithValue(gateway),
       coachContextSnapshotProvider.overrideWith(

@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../data/repositories/first_meal_milestone.dart';
 import '../../profile/providers/user_profile_provider.dart';
 import '../../foods/providers/food_provider.dart';
 import '../../../data/repositories/meal_repository.dart';
 import '../providers/dashboard_provider.dart';
+import '../presentation/dashboard_diary_navigation.dart';
 import 'first_meal_celebration.dart';
 import '../../../shared/widgets/bil_experience_presentation.dart';
 import 'first_use_context_coachmark.dart';
@@ -182,7 +182,12 @@ class _DashboardFirstUseExperienceState
       return;
     }
     setState(() => _saving = false);
-    if (openFood) context.go('/daily-log?foodLog=1&guide=1&from=%2Fdashboard');
+    if (openFood) {
+      openDashboardDiaryToday(
+        context,
+        '/daily-log?foodLog=1&guide=1&from=%2Fdashboard',
+      );
+    }
   }
 
   String _guideCopy(

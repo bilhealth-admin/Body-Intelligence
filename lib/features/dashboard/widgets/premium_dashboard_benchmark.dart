@@ -14,6 +14,7 @@ import '../providers/dashboard_preferences_provider.dart';
 import '../dashboard_five_locale_copy.dart';
 import '../domain/dashboard_heart_health_policy.dart';
 import '../domain/dashboard_step_trend.dart';
+import '../presentation/dashboard_diary_navigation.dart';
 import 'premium_dashboard_card_lock.dart';
 import '../../connected_health/widgets/connected_health_card.dart';
 import 'daily_return_card.dart';

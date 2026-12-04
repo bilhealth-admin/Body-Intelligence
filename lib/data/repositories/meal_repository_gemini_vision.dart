@@ -10,6 +10,7 @@ extension MealRepositoryGeminiVision on MealRepository {
     required String requestId,
     required List<ReviewedGeminiVisionEstimate> items,
     required bool Function() isCurrentOwner,
+    DateTime? occurredAt,
   }) async {
     void current() {
       if (ownerId.trim().isEmpty ||
@@ -24,7 +25,7 @@ extension MealRepositoryGeminiVision on MealRepository {
         items.length > 8 ||
         requestId.trim().isEmpty ||
         requestId.length > 128 ||
-        !const {'breakfast', 'lunch', 'dinner', 'snack'}.contains(mealType)) {
+        !isDiaryMealSlotId(mealType)) {
       throw const FormatException('Invalid reviewed Gemini meal.');
     }
     final reviewed = List<ReviewedGeminiVisionEstimate>.unmodifiable(items);
@@ -61,10 +62,12 @@ extension MealRepositoryGeminiVision on MealRepository {
       records.add((food: food, quantity: quantity.quantity));
     }
     final requestDigest = sha256.convert(utf8.encode(requestId)).toString();
+    final eventInstant = occurredAt?.toUtc().toIso8601String();
     final intent = _VisionCommitIntent(
       key: 'visionMealCommitV2.$ownerKey.$requestDigest',
       ownerScope: ownerKey,
       requestDigest: requestDigest,
+      eventInstant: eventInstant,
       payloadDigest: sha256
           .convert(
             utf8.encode(
@@ -72,6 +75,7 @@ extension MealRepositoryGeminiVision on MealRepository {
                 'dayKey': dayKeyFor(date),
                 'mealType': mealType,
                 'items': [for (final item in reviewed) item.toJson()],
+                'eventInstant': ?eventInstant,
               }),
             ),
           )
@@ -90,6 +94,7 @@ extension MealRepositoryGeminiVision on MealRepository {
         date: date,
         name: mealType,
         type: mealType,
+        occurredAt: occurredAt,
       );
       current();
       for (final record in records) {

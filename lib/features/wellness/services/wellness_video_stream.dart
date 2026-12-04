@@ -50,12 +50,14 @@ final class WellnessVideoStreamResolver {
   final WellnessAccessTokenLoader _accessTokenLoader;
   final Duration idleTimeout;
 
-  /// Returns `null` only for a valid asset hosted outside BIL's first-party
-  /// workout origin, allowing the caller to use its digest-verifying download.
+  /// Returns `null` when playback requires a verified local file. Private QA
+  /// has no isolated streaming origin and may only reuse its local library.
   Future<WellnessVideoStream?> resolve(WellnessMediaAsset asset) async {
     _validateMetadata(asset);
     final uri = asset.url;
-    if (uri.host.toLowerCase() != _deliveryHost) return null;
+    if (wellnessLocalMediaOnly || uri.host.toLowerCase() != _deliveryHost) {
+      return null;
+    }
     if (asset.mimeType != 'video/mp4') {
       throw const FormatException(
         'First-party streamed wellness media must be video/mp4.',

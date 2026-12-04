@@ -74,7 +74,7 @@ void main() {
       );
       addTearDown(database.close);
 
-      expect(database.schemaVersion, 23);
+      expect(database.schemaVersion, 24);
       final decision = await database
           .select(database.decisionMemories)
           .getSingle();

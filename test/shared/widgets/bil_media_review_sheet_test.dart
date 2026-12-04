@@ -1,10 +1,11 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:body_intelligence_log/shared/widgets/bil_media_review_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/dart_library_source.dart';
 import 'package:image/image.dart' as image;
 
 Uint8List _photoBytes() {
@@ -235,9 +236,9 @@ void main() {
   );
 
   test('shared camera does not commit the picture at shutter press', () {
-    final code = File(
+    final code = readDartLibrarySource(
       'lib/shared/widgets/bil_camera_capture_page.dart',
-    ).readAsStringSync();
+    );
     expect(code, contains('_capturedForReview = image'));
     expect(code, contains("Key('bil-camera-retake')"));
     expect(code, contains("Key('bil-camera-use-photo')"));
@@ -249,7 +250,19 @@ void main() {
       reason:
           'Camera acceptance must stay disabled until the original frame decoded successfully.',
     );
-    expect(code, contains('!_reviewReady || _reviewFailed'));
+    final acceptStart = code.indexOf('void _useCapturedPhoto()');
+    expect(acceptStart, greaterThanOrEqualTo(0));
+    final acceptEnd = code.indexOf(
+      'Future<void> _chooseMealPhoto()',
+      acceptStart,
+    );
+    expect(acceptEnd, greaterThan(acceptStart));
+    final accept = code.substring(acceptStart, acceptEnd);
+    expect(accept, contains(RegExp(r'!_reviewReady\s*\|\|\s*_reviewFailed')));
+    expect(
+      accept.indexOf('!_reviewReady'),
+      lessThan(accept.indexOf('pop(photo)')),
+    );
     expect(code, isNot(contains('Navigator.of(context).pop(image)')));
   });
 

@@ -12,12 +12,17 @@ import 'package:drift/native.dart';
 final class _Gateway implements ConnectedHealthGateway {
   _Gateway(this.snapshot);
   ConnectedHealthSnapshot snapshot;
+  int settingsVisits = 0;
+  int permissionRequests = 0;
 
   @override
   Future<ConnectedHealthSnapshot> load() async => snapshot;
 
   @override
-  Future<ConnectedHealthSnapshot> requestPermissions() async => snapshot;
+  Future<ConnectedHealthSnapshot> requestPermissions() async {
+    permissionRequests++;
+    return snapshot;
+  }
 
   @override
   Future<ConnectedHealthSnapshot> requestWeightWritePermission() async =>
@@ -27,7 +32,9 @@ final class _Gateway implements ConnectedHealthGateway {
   Future<ConnectedHealthSnapshot> revokePermissions() async => snapshot;
 
   @override
-  Future<void> openSystemSettings() async {}
+  Future<void> openSystemSettings() async {
+    settingsVisits++;
+  }
 
   @override
   Future<ConnectedHealthSnapshot> synchronize() async => snapshot;
@@ -36,6 +43,8 @@ final class _Gateway implements ConnectedHealthGateway {
 ConnectedHealthSnapshot _snapshot(
   ConnectedHealthStatus status, {
   String platformSource = 'Health Connect',
+  bool? bilRequest,
+  bool? androidGrant,
 }) => ConnectedHealthSnapshot(
   status: status,
   platformSource: platformSource,
@@ -44,6 +53,8 @@ ConnectedHealthSnapshot _snapshot(
   importedCount: 0,
   lastSyncAt: null,
   failureCode: null,
+  bilReadRequestRecorded: bilRequest,
+  androidReadPermissionGranted: androidGrant,
 );
 
 void main() {
@@ -51,6 +62,7 @@ void main() {
     WidgetTester tester,
     ConnectedHealthStatus status, {
     TargetPlatform platform = TargetPlatform.android,
+    _Gateway? gateway,
   }) async {
     debugDefaultTargetPlatformOverride = platform;
     final database = AppDatabase.forTesting(NativeDatabase.memory());
@@ -60,14 +72,15 @@ void main() {
         overrides: [
           databaseProvider.overrideWithValue(database),
           connectedHealthGatewayProvider.overrideWithValue(
-            _Gateway(
-              _snapshot(
-                status,
-                platformSource: platform == TargetPlatform.iOS
-                    ? 'Apple Health'
-                    : 'Health Connect',
-              ),
-            ),
+            gateway ??
+                _Gateway(
+                  _snapshot(
+                    status,
+                    platformSource: platform == TargetPlatform.iOS
+                        ? 'Apple Health'
+                        : 'Health Connect',
+                  ),
+                ),
           ),
         ],
         child: const MaterialApp(home: ConnectedHealthPage()),
@@ -101,8 +114,77 @@ void main() {
     expect(find.textContaining('Permission was denied'), findsOneWidget);
     expect(find.text('Connected and synchronized.'), findsNothing);
     expect(find.text('Grant health access'), findsOneWidget);
+    expect(find.byKey(const Key('connected-health-sync-now')), findsNothing);
     await disposePage(tester);
   });
+
+  testWidgets('returning from Health Connect settings respects revoked reads', (
+    tester,
+  ) async {
+    final gateway = _Gateway(
+      _snapshot(
+        ConnectedHealthStatus.synchronized,
+        bilRequest: true,
+        androidGrant: true,
+      ),
+    );
+    await pump(tester, gateway.snapshot.status, gateway: gateway);
+    final sync = find.byKey(const Key('connected-health-sync-now'));
+    expect(sync, findsOneWidget);
+    expect(tester.widget<FilledButton>(sync).onPressed, isNotNull);
+
+    final review = find.byKey(const Key('connected-health-review-access'));
+    await tester.ensureVisible(review);
+    await tester.tap(review);
+    await tester.pumpAndSettle();
+    expect(gateway.settingsVisits, 1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    gateway.snapshot = gateway.snapshot.copyWith(
+      status: ConnectedHealthStatus.degraded,
+      androidReadPermissionGranted: false,
+      lastSyncAt: DateTime(2026, 11, 29),
+      failureCode: 'native_health_status_unavailable',
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Connected and synchronized.'), findsNothing);
+    expect(sync, findsNothing);
+    expect(
+      find.text('Health Connect reports no current read permissions.'),
+      findsOneWidget,
+    );
+    expect(find.text('Grant health access'), findsOneWidget);
+    await tester.tap(find.text('Connected'));
+    await tester.pumpAndSettle();
+    expect(find.text('Connected (0)'), findsOneWidget);
+    await disposePage(tester);
+  });
+
+  for (final (label, bilRequest, androidGrant) in [
+    ('permission status unavailable', true, null),
+    ('system grant without a BIL request', false, true),
+  ]) {
+    testWidgets('Android cannot advertise Sync now with $label', (
+      tester,
+    ) async {
+      final gateway = _Gateway(
+        _snapshot(
+          ConnectedHealthStatus.synchronized,
+          bilRequest: bilRequest,
+          androidGrant: androidGrant,
+        ),
+      );
+      await pump(tester, gateway.snapshot.status, gateway: gateway);
+      expect(find.text('Connected and synchronized.'), findsNothing);
+      expect(find.byKey(const Key('connected-health-sync-now')), findsNothing);
+      expect(
+        find.text('Grant health access'),
+        bilRequest ? findsNothing : findsOneWidget,
+      );
+      await disposePage(tester);
+    });
+  }
 
   testWidgets('provider update requirement and compatibility are reachable', (
     tester,
@@ -144,6 +226,39 @@ void main() {
     );
     await disposePage(tester);
   });
+
+  for (final status in [
+    ConnectedHealthStatus.permissionRequired,
+    ConnectedHealthStatus.permissionDenied,
+  ]) {
+    testWidgets(
+      'iOS HealthKit action uses Continue and requests only after tap ($status)',
+      (tester) async {
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final gateway = _Gateway(
+          _snapshot(status, platformSource: 'Apple Health'),
+        );
+        await pump(
+          tester,
+          status,
+          platform: TargetPlatform.iOS,
+          gateway: gateway,
+        );
+        final action = find.descendant(
+          of: find.byKey(const Key('connected-health-source-card')),
+          matching: find.text('Continue'),
+        );
+        expect(action, findsOneWidget);
+        expect(find.text('Grant health access'), findsNothing);
+        expect(gateway.permissionRequests, 0);
+        await tester.ensureVisible(action);
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        expect(gateway.permissionRequests, 1);
+        await disposePage(tester);
+      },
+    );
+  }
 
   testWidgets('iOS never advertises Android-only health paths', (tester) async {
     await pump(

@@ -138,8 +138,16 @@ class _CancelAfterWaterInsert extends WaterRepository {
   _CancelAfterWaterInsert(super.database, this.cancel);
   final void Function() cancel;
   @override
-  Future<int> add({required DateTime occurredAt, required int amountMl}) async {
-    final id = await super.add(occurredAt: occurredAt, amountMl: amountMl);
+  Future<int> add({
+    required DateTime occurredAt,
+    required int amountMl,
+    DateTime? diaryDate,
+  }) async {
+    final id = await super.add(
+      occurredAt: occurredAt,
+      amountMl: amountMl,
+      diaryDate: diaryDate,
+    );
     cancel();
     return id;
   }

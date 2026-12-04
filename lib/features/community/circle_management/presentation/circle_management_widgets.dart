@@ -273,6 +273,9 @@ class CircleVerifiedMedia extends StatelessWidget {
     this.height = 144,
     this.radius = 12,
     this.fallback,
+    this.missingFallback,
+    this.onUnavailableRetry,
+    this.retryLabel,
     super.key,
   });
 
@@ -282,35 +285,62 @@ class CircleVerifiedMedia extends StatelessWidget {
   final double height;
   final double radius;
   final Widget? fallback;
+  final Widget? missingFallback;
+  final VoidCallback? onUnavailableRetry;
+  final String? retryLabel;
 
   @override
   Widget build(BuildContext context) {
-    Widget unavailable() => Semantics(
-      label:
-          '$label: ${circleManagementText(context, 'Image unavailable', 'الصورة غير متاحة')}',
-      child:
-          fallback ??
-          Container(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            alignment: Alignment.center,
-            padding: const EdgeInsets.all(12),
-            child: Text(
-              circleManagementText(
-                context,
-                'Image unavailable',
-                'الصورة غير متاحة',
+    Widget unavailable() {
+      final content = Semantics(
+        label:
+            '$label: ${circleManagementText(context, 'Image unavailable', 'الصورة غير متاحة')}',
+        child:
+            fallback ??
+            Container(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.all(12),
+              child: Text(
+                circleManagementText(
+                  context,
+                  'Image unavailable',
+                  'الصورة غير متاحة',
+                ),
+                textAlign: TextAlign.center,
               ),
-              textAlign: TextAlign.center,
+            ),
+      );
+      if (media == null || onUnavailableRetry == null) return content;
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          content,
+          PositionedDirectional(
+            end: 8,
+            bottom: 8,
+            child: IconButton.filledTonal(
+              key: const Key('circle-verified-media-retry'),
+              tooltip:
+                  retryLabel ??
+                  circleManagementText(context, 'Retry', 'إعادة المحاولة'),
+              onPressed: onUnavailableRetry,
+              icon: const Icon(Icons.refresh_rounded),
             ),
           ),
-    );
+        ],
+      );
+    }
+
     final url = media?.signedUrl;
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: SizedBox(
         width: width,
         height: height,
-        child: url == null || url.isEmpty
+        child: media == null && missingFallback != null
+            ? missingFallback!
+            : url == null || url.isEmpty
             ? unavailable()
             : Image.network(
                 url,

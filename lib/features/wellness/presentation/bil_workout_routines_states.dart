@@ -131,12 +131,14 @@ class _WorkoutLibraryEmpty extends StatelessWidget {
 class _WorkoutMetadataPreviews extends StatelessWidget {
   const _WorkoutMetadataPreviews({
     required this.offline,
+    required this.showPackDetails,
     required this.onCardio,
     required this.onStrength,
     required this.onManagePacks,
   });
 
   final bool offline;
+  final bool showPackDetails;
   final VoidCallback onCardio, onStrength, onManagePacks;
 
   @override
@@ -149,8 +151,10 @@ class _WorkoutMetadataPreviews extends StatelessWidget {
           context,
         ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
       ),
-      const SizedBox(height: 6),
-      Text(WorkoutRoutinesStateCopy.of(context).previewExplanation),
+      if (showPackDetails) ...[
+        const SizedBox(height: 6),
+        Text(WorkoutRoutinesStateCopy.of(context).previewExplanation),
+      ],
       const SizedBox(height: 16),
       _WorkoutMetadataPreviewCard(
         key: const ValueKey('workout-metadata-preview-cardio'),
@@ -165,13 +169,15 @@ class _WorkoutMetadataPreviews extends StatelessWidget {
         asset: StaticWorkoutArtwork.strength,
         onTap: onStrength,
       ),
-      const SizedBox(height: 16),
-      OutlinedButton.icon(
-        key: const ValueKey('workout-preview-manage-packs'),
-        onPressed: onManagePacks,
-        icon: const Icon(Icons.verified_outlined),
-        label: Text(WorkoutRoutinesStateCopy.of(context).manageReviewedPacks),
-      ),
+      if (showPackDetails) ...[
+        const SizedBox(height: 16),
+        OutlinedButton.icon(
+          key: const ValueKey('workout-preview-manage-packs'),
+          onPressed: onManagePacks,
+          icon: const Icon(Icons.verified_outlined),
+          label: Text(WorkoutRoutinesStateCopy.of(context).manageReviewedPacks),
+        ),
+      ],
       if (offline) ...[
         const SizedBox(height: 10),
         Text(WorkoutRoutinesStateCopy.of(context).offlineExplanation),
@@ -275,13 +281,6 @@ class _CenteredLibraryState extends StatelessWidget {
 
 String _copy(BuildContext context, String english, String arabic) =>
     wellnessCopy(context, english, arabic);
-
-String _routineCount(BuildContext context, int count) =>
-    ReleasePolishRuntimeCopy.format(
-      ReleasePolishRuntimeCopy.routineCount,
-      Localizations.localeOf(context),
-      count: count,
-    );
 
 String _workoutMinutes(BuildContext context, int minutes) =>
     ReleasePolishRuntimeCopy.format(

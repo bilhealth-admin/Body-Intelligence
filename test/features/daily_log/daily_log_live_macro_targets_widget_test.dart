@@ -123,6 +123,9 @@ void main() {
       await tester.tap(find.byKey(const Key('daily-meal-log-breakfast')));
       await tester.pump();
       expect(opened, isTrue);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 10));
     },
   );
 
@@ -213,14 +216,17 @@ void main() {
     expect(progress('fat'), '40%');
     expect(
       _textBelow(tester, const Key('daily-summary-carbs-grams')),
-      '40 / 80',
+      '40 g / 80',
     );
-    expect(find.text('Carbs · g'), findsOneWidget);
+    expect(find.text('Carbs'), findsOneWidget);
     expect(
       _textBelow(tester, const Key('daily-summary-protein-grams')),
-      '25 / 50',
+      '25 g / 50',
     );
-    expect(_textBelow(tester, const Key('daily-summary-fat-grams')), '10 / 25');
+    expect(
+      _textBelow(tester, const Key('daily-summary-fat-grams')),
+      '10 g / 25',
+    );
   });
 }
 

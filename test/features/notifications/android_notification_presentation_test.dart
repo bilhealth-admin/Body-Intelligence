@@ -304,7 +304,7 @@ void main() {
     expect(activity, contains('override fun onNewIntent(intent: Intent)'));
     expect(activity, contains('"takeInitialPayload"'));
     expect(activity, contains('"notificationTap"'));
-    expect(activity, contains('ArrayDeque<String>()'));
+    expect(activity, contains('ArrayDeque<RemotePushTap>()'));
     expect(activity, contains('pendingRemotePushDeepLinks.peekFirst()'));
     expect(activity, contains('MAX_PENDING_PUSH_TAPS = 32'));
     expect(activity, contains('"providerStatus"'));
@@ -313,6 +313,8 @@ void main() {
       contains('removeExtra(REMOTE_PUSH_DEEP_LINK_EXTRA)'),
       reason: 'A delivered Intent payload must not replay after recreation.',
     );
+    expect(activity, contains('removeExtra(REMOTE_PUSH_OUTBOX_ID_EXTRA)'));
+    expect(activity, contains('payload.channelPayload()'));
     expect(pushProvider, contains('"configured" to false'));
   });
 }

@@ -18,6 +18,7 @@ extension _CoachFoodConversationFlow on _IntelligenceCenterPageState {
       ),
     );
     try {
+      final now = ref.read(intelligenceConversationClockProvider)();
       final host = CoachFoodHost(
         foods: ref.read(foodRepositoryProvider),
         meals: witness.repository,
@@ -25,10 +26,24 @@ extension _CoachFoodConversationFlow on _IntelligenceCenterPageState {
       );
       final result = await host.prepare(
         input: text,
-        referenceLocal: ref.read(intelligenceConversationClockProvider)(),
+        referenceLocal: now,
         localeTag: localeTag,
         ownerScope: foodScope,
         preferredTargetItemId: _latestCoachFoodTargetItemId(),
+        resolveDefaultDiaryDay: () async {
+          foodScope.check();
+          try {
+            final policy = await ref.read(coachDiaryPolicyProvider.future);
+            foodScope.check();
+            witness.scope.check(witness.database.localOwnerId);
+            return policy.resolve(occurredAt: now);
+          } on CoachFoodContractError {
+            rethrow;
+          } on Object {
+            foodScope.check();
+            throw const CoachFoodContractError('diary_day_unavailable');
+          }
+        },
       );
       foodScope.check();
       witness.scope.check(witness.database.localOwnerId);
@@ -89,7 +104,19 @@ extension _CoachFoodConversationFlow on _IntelligenceCenterPageState {
             );
           }
           // Freeze UUID/revision/owner before the confirmation card appears.
-          final prepared = await _prepareCoachMealAction(binding.action);
+          final day = result.diaryDay;
+          final evidence = day == null
+              ? null
+              : await captureLocalDiaryDayEvidence(
+                  day,
+                  occurredAt: day.eventInstant,
+                );
+          foodScope.check();
+          witness.scope.check(witness.database.localOwnerId);
+          final prepared = await _prepareCoachMealAction(
+            binding.action,
+            foodDayEvidence: evidence,
+          );
           if (prepared == null) {
             throw const CoachMealConflict(
               CoachMealConflictReason.operationMismatch,
@@ -106,7 +133,7 @@ extension _CoachFoodConversationFlow on _IntelligenceCenterPageState {
           return true;
       }
     } on CoachFoodContractError catch (error) {
-      if (!mounted) return true;
+      if (!mounted || !witness.scope.isCurrent) return true;
       _appendCoachFoodMessage(
         localeTag.toLowerCase().startsWith('ar')
             ? 'تعذر تجهيز تسجيل الطعام بأمان (${error.code}). لم تتغير بياناتك.'
@@ -326,7 +353,25 @@ extension _CoachFoodConversationFlow on _IntelligenceCenterPageState {
               : 'Correct ${snapshot.foodName}';
         },
         onUndo: () => _undoCoachAction(message.id),
-        onViewDailyLog: () => _openCoachRoute('/daily-log?focus=meal'),
+        onViewDailyLog: () async {
+          final database = ref.read(databaseProvider);
+          if (LocalDatabaseScope.keyForOwner(database.localOwnerId) !=
+              commit.ownerScope) {
+            return;
+          }
+          final dayKey = commit.after
+              .map((row) => row.meal.dayKey)
+              .toSet()
+              .single;
+          final date = DateTime.parse(dayKey);
+          if (dayKeyFor(date) != dayKey) {
+            throw StateError('invalid_committed_diary_day');
+          }
+          await _openCoachRoute(
+            '/daily-log?focus=meal',
+            day: DiaryRouteDay(date: date, database: database),
+          );
+        },
       ),
     );
   }

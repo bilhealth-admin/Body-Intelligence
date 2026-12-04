@@ -4,6 +4,63 @@ import 'package:body_intelligence_log/features/recipe_import/services/trusted_re
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'pasted ingredients parse explicit Arabic and English measures only',
+    () {
+      final rows = TrustedRecipeParser.pasteIngredientLines(
+        '  • 150g chicken\n'
+        '١/٢ كوب أرز\n'
+        '1 1/2 tbsp sesame oil\n'
+        '١٫٥ ملعقة صغيرة كمون\n'
+        '2 eggs\n'
+        'salt to taste\n'
+        '1,000 g flour\n'
+        '1/0 cup water',
+        availableRows: 8,
+      );
+      expect(rows.take(4).map((row) => (row.name, row.quantity, row.unit)), [
+        ('chicken', 150, 'g'),
+        ('أرز', .5, 'cup'),
+        ('sesame oil', 1.5, 'tbsp'),
+        ('كمون', 1.5, 'tsp'),
+      ]);
+      expect(rows.first.original, '  • 150g chicken');
+      expect(
+        rows.skip(4).every((row) => row.quantity == null && row.unit == null),
+        isTrue,
+      );
+      expect(rows[4].name, '2 eggs');
+      expect(rows[6].original, '1,000 g flour');
+    },
+  );
+
+  test('paste respects both the available rows and the recipe limit', () {
+    expect(
+      TrustedRecipeParser.pasteIngredientLines('  \n\t ', availableRows: 0),
+      isEmpty,
+    );
+    expect(
+      () => TrustedRecipeParser.pasteIngredientLines(
+        '100 g rice\n\n1 tsp oil',
+        availableRows: 1,
+      ),
+      throwsA(
+        isA<TrustedRecipeParseException>().having(
+          (error) => error.code,
+          'code',
+          'too_many_pasted_ingredients',
+        ),
+      ),
+    );
+    expect(
+      () => TrustedRecipeParser.pasteIngredientLines(
+        List.filled(101, '1 tsp oil').join('\n'),
+        availableRows: 101,
+      ),
+      throwsA(isA<TrustedRecipeParseException>()),
+    );
+  });
+
   Map<String, Object?> validRecipe() => {
     'name': 'Lentil bowl',
     'servings': 2,

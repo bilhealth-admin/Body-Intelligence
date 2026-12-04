@@ -458,6 +458,16 @@ extension _CommunityMemberProfilePrimaryContent
                   ownerChanges: visit.changes,
                   currentUserId: visit.ownerId,
                   referenceMetadata: _referenceByPost[posts[index].id],
+                  authorProfile: profile.userId == posts[index].authorId
+                      ? profile
+                      : null,
+                  onAuthorFollowChanged: (updated) {
+                    if (visit.isCurrent() &&
+                        !_followBusy &&
+                        updated.userId == _profile?.userId) {
+                      _setProfileState(() => _profile = updated);
+                    }
+                  },
                   actionsEnabled: !_managingPost,
                   showModerationStatus: profile.isSelf,
                   onAction: (action) => _managePost(posts[index], action),

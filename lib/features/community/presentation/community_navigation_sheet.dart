@@ -186,12 +186,7 @@ class _CommunityNavigationSheetState extends State<_CommunityNavigationSheet> {
       title: Text(communityText(context, english, arabic)),
       subtitle: subtitle == null ? null : Text(subtitle),
       trailing: BilNavigationFeedback(
-        child: Icon(
-          Directionality.of(context) == TextDirection.rtl
-              ? Icons.chevron_left_rounded
-              : Icons.chevron_right_rounded,
-          size: 20,
-        ),
+        child: Icon(Icons.chevron_right_rounded, size: 20),
       ),
       onTap: () {
         if (mounted && ModalRoute.of(context)?.isCurrent == true) {

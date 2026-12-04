@@ -21,6 +21,55 @@ final class CoachMealReadIntent {
   final CoachMealReadRequest? request;
 }
 
+final class _MealReadTarget {
+  const _MealReadTarget(
+    this.mealType, {
+    this.explicitDay,
+    this.offset = 0,
+    this.dateSpecified = true,
+  });
+
+  final String mealType;
+  final DateTime? explicitDay;
+  final int offset;
+  final bool dateSpecified;
+
+  CoachMealReadColumnRequest resolve(DateTime diaryDay) =>
+      CoachMealReadColumnRequest(
+        explicitDay ??
+            DateTime(diaryDay.year, diaryDay.month, diaryDay.day + offset),
+        mealType,
+      );
+}
+
+/// A recognized meal request can be bound to an owner diary day after access
+/// checks. A literal date never depends on the current policy.
+final class CoachMealReadPlan {
+  const CoachMealReadPlan._(this.state, [this._targets = const []]);
+
+  final CoachMealReadIntentState state;
+  final List<_MealReadTarget> _targets;
+
+  bool get needsDiaryDay =>
+      _targets.any((target) => target.explicitDay == null);
+
+  CoachMealReadIntent resolve(DateTime diaryDay) {
+    if (state != CoachMealReadIntentState.ready) {
+      return CoachMealReadIntent(state);
+    }
+    final columns = [for (final target in _targets) target.resolve(diaryDay)];
+    if (columns.length == 2 &&
+        columns[0].day == columns[1].day &&
+        columns[0].mealType == columns[1].mealType) {
+      return const CoachMealReadIntent(CoachMealReadIntentState.clarification);
+    }
+    return CoachMealReadIntent(
+      state,
+      CoachMealReadRequest(List.unmodifiable(columns)),
+    );
+  }
+}
+
 final class CoachMealReadParser {
   const CoachMealReadParser();
   static const _types = <String, String>{
@@ -38,7 +87,10 @@ final class CoachMealReadParser {
   };
   static final _meal = _types.keys.map(RegExp.escape).join('|');
 
-  CoachMealReadIntent parse(String input, {required DateTime referenceLocal}) {
+  CoachMealReadIntent parse(String input, {required DateTime referenceLocal}) =>
+      recognize(input).resolve(referenceLocal);
+
+  CoachMealReadPlan recognize(String input) {
     final normalized = _digits(input.trim()).replaceAll(RegExp(r'\s+'), ' ');
     final value = normalized.toLowerCase();
     final mealAppears = RegExp('(?:$_meal)', unicode: true).hasMatch(value);
@@ -47,10 +99,10 @@ final class CoachMealReadParser {
       unicode: true,
     ).hasMatch(value);
     if (!mealAppears || !readAppears) {
-      return const CoachMealReadIntent(CoachMealReadIntentState.ignored);
+      return const CoachMealReadPlan._(CoachMealReadIntentState.ignored);
     }
     if (value.length > 500) {
-      return const CoachMealReadIntent(CoachMealReadIntentState.clarification);
+      return const CoachMealReadPlan._(CoachMealReadIntentState.clarification);
     }
     // Date-qualified sides are parsed independently. A common trailing date
     // is explicit, and assigned to both sides rather than guessed from prose.
@@ -59,44 +111,42 @@ final class CoachMealReadParser {
       unicode: true,
     ).firstMatch(value);
     if (compare != null) {
-      final first = _side(compare[1]!.trim(), referenceLocal);
-      final second = _side(compare[2]!.trim(), referenceLocal);
+      final first = _side(compare[1]!.trim());
+      final second = _side(compare[2]!.trim());
       if (first == null || second == null) {
-        return const CoachMealReadIntent(
+        return const CoachMealReadPlan._(
           CoachMealReadIntentState.clarification,
         );
       }
       // If only the second side states a date, that date is the common suffix.
-      final firstExplicit = _hasDate(compare[1]!);
-      final secondExplicit = _hasDate(compare[2]!);
-      final a = !firstExplicit && secondExplicit
-          ? CoachMealReadColumnRequest(second.day, first.mealType)
+      final a = !first.dateSpecified && second.dateSpecified
+          ? _MealReadTarget(
+              first.mealType,
+              explicitDay: second.explicitDay,
+              offset: second.offset,
+            )
           : first;
-      if (a.day == second.day && a.mealType == second.mealType) {
-        return const CoachMealReadIntent(
+      if (a.mealType == second.mealType &&
+          a.explicitDay == second.explicitDay &&
+          a.offset == second.offset) {
+        return const CoachMealReadPlan._(
           CoachMealReadIntentState.clarification,
         );
       }
-      return CoachMealReadIntent(
-        CoachMealReadIntentState.ready,
-        CoachMealReadRequest(List.unmodifiable([a, second])),
-      );
+      return CoachMealReadPlan._(CoachMealReadIntentState.ready, [a, second]);
     }
     final show = RegExp(
       r'^(?:show|nutrition for|اعرض|أظهر) (.+?)(?: nutrition| nutrients| تغذية)?$',
       unicode: true,
     ).firstMatch(value);
-    final column = show == null ? null : _side(show[1]!.trim(), referenceLocal);
+    final column = show == null ? null : _side(show[1]!.trim());
     if (column == null) {
-      return const CoachMealReadIntent(CoachMealReadIntentState.clarification);
+      return const CoachMealReadPlan._(CoachMealReadIntentState.clarification);
     }
-    return CoachMealReadIntent(
-      CoachMealReadIntentState.ready,
-      CoachMealReadRequest(List.unmodifiable([column])),
-    );
+    return CoachMealReadPlan._(CoachMealReadIntentState.ready, [column]);
   }
 
-  CoachMealReadColumnRequest? _side(String input, DateTime reference) {
+  _MealReadTarget? _side(String input) {
     input = input.replaceAll(
       RegExp(r' (?:nutrition|nutrients|تغذية|المغذيات)(?= |$)'),
       '',
@@ -109,28 +159,22 @@ final class CoachMealReadParser {
     final type = _types[match[1]];
     if (type == null) return null;
     final rawDay = match[2];
-    final today = DateTime(reference.year, reference.month, reference.day);
-    final DateTime day;
     if (rawDay == null || rawDay == 'today' || rawDay == 'اليوم') {
-      day = today;
+      return _MealReadTarget(type, dateSpecified: rawDay != null);
     } else if (const {'yesterday', 'أمس', 'امس'}.contains(rawDay)) {
-      day = DateTime(today.year, today.month, today.day - 1);
-    } else {
-      try {
-        day = parseHealthDay(
-          rawDay.replaceFirst(RegExp(r'^(?:on |بتاريخ )'), ''),
-        );
-      } on Object {
-        return null;
-      }
+      return _MealReadTarget(type, offset: -1);
     }
-    return CoachMealReadColumnRequest(day, type);
+    try {
+      return _MealReadTarget(
+        type,
+        explicitDay: parseHealthDay(
+          rawDay.replaceFirst(RegExp(r'^(?:on |بتاريخ )'), ''),
+        ),
+      );
+    } on ArgumentError {
+      return null;
+    }
   }
-
-  bool _hasDate(String input) => RegExp(
-    r'(?:today|yesterday|اليوم|أمس|امس|[0-9]{4}-[0-9]{2}-[0-9]{2})$',
-    unicode: true,
-  ).hasMatch(input.trim());
 
   String _digits(String text) {
     // Reuse/expose the existing health parser normalizer in final source if

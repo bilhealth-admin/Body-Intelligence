@@ -1,6 +1,20 @@
 /// Reviewed dashboard runtime copy for the five authored UI languages.
 abstract final class RuntimeCopyDashboard {
   static const values = <String, Map<String, String>>{
+    'Sleep & nutrition insights': {
+      'en': 'Sleep & nutrition insights',
+      'ar': 'رؤى النوم والتغذية',
+      'fr': 'Sommeil et nutrition',
+      'es': 'Sueño y nutrición',
+      'tr': 'Uyku ve beslenme',
+    },
+    '1,500 with nutrition': {
+      'en': '1,500 with nutrition',
+      'ar': '١٬٥٠٠ مع قيم غذائية',
+      'fr': '1 500 avec infos nutrition',
+      'es': '1.500 con datos nutritivos',
+      'tr': '1.500 + besin değerleri',
+    },
     'Body Twin is waiting for a trusted local weight': {
       'en': 'Body Twin is waiting for a trusted local weight',
       'ar': 'ينتظر التوأم الجسدي وزنًا محليًا موثوقًا',

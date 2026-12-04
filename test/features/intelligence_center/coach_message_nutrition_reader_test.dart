@@ -1,8 +1,12 @@
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/repositories/daily_log_repository.dart';
+import 'package:body_intelligence_log/data/repositories/food_repository.dart';
+import 'package:body_intelligence_log/data/repositories/meal_repository.dart';
 import 'package:body_intelligence_log/features/intelligence_center/app_commands/coach_message_nutrition_reader.dart';
 import 'package:body_intelligence_log/features/intelligence_center/app_commands/coach_meal_read_parser.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/coach_message_presentation.dart';
+import 'package:body_intelligence_log/features/nutrition/domain/confirmed_printed_label_nutrition.dart';
+import 'package:body_intelligence_log/features/nutrition/domain/product_label_basis.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +31,33 @@ void main() {
   ]);
   CoachVisualMetric metric(CoachMessagePresentation visual, String id) =>
       visual.columns.single.metrics.singleWhere((x) => x.id == id);
+  ConfirmedPrintedLabelNutrition printedLabel(double net) =>
+      ConfirmedPrintedLabelNutrition(
+        printedBasis: ProductLabelBasis.per100Grams,
+        netCarbohydratesGrams: net,
+      );
+  Future<MealItem> addPrintedFood(double net, {double? totalCarbs}) async {
+    final foodId = await FoodRepository(db).addFood(
+      name: 'Fixture packaged food',
+      category: 'custom',
+      calories: 100,
+      protein: 2,
+      carbs: totalCarbs ?? 0,
+      carbsKnown: totalCarbs != null,
+      fats: 1,
+      fiber: 2,
+      servingSize: 100,
+      servingUnit: 'g',
+      printedLabelNutrition: printedLabel(net),
+    );
+    return MealRepository(db).addReviewedFoodAtomically(
+      date: presentationFixtureDay,
+      mealType: 'lunch',
+      foodId: foodId,
+      quantity: 50,
+      quantityInGrams: true,
+    );
+  }
 
   test(
     'real SQLite meal read preserves all 19 nutrients plus defined net and no writes',
@@ -50,6 +81,121 @@ void main() {
       );
     },
   );
+  test(
+    'meal and open-day reads prefer the scaled printed net over subtraction',
+    () async {
+      await addPrintedFood(8, totalCarbs: 22);
+      for (final visual in [
+        (await reader.readMeals(request('lunch'), checkAccess: () {}))!,
+        await reader.readDay(presentationFixtureDay, checkAccess: () {}),
+      ]) {
+        expect(metric(visual, 'netCarbohydrates').completeValue, 4);
+        expect(metric(visual, 'netCarbohydrates').estimated, isFalse);
+        expect(metric(visual, 'carbohydrates').completeValue, 11);
+        expect(metric(visual, 'fiber').completeValue, 1);
+        expect(
+          visual.columns.single.sourceKinds,
+          contains('confirmed_printed_label'),
+        );
+      }
+    },
+  );
+  test(
+    'printed zero remains known and never supplies an unknown total',
+    () async {
+      await addPrintedFood(0);
+      final daily = DailyLogRepository(db);
+      await daily.startDay(presentationFixtureDay);
+      await daily.closeDay(presentationFixtureDay);
+      for (final visual in [
+        (await reader.readMeals(request('lunch'), checkAccess: () {}))!,
+        await reader.readDay(presentationFixtureDay, checkAccess: () {}),
+      ]) {
+        expect(metric(visual, 'netCarbohydrates').completeValue, 0);
+        expect(metric(visual, 'netCarbohydrates').knownItems, 1);
+        expect(metric(visual, 'carbohydrates').knownSubtotal, isNull);
+      }
+    },
+  );
+  test(
+    'closed printed net reads the saved value and fails closed on corruption',
+    () async {
+      final item = await addPrintedFood(8);
+      final daily = DailyLogRepository(db);
+      await daily.startDay(presentationFixtureDay);
+      await daily.closeDay(presentationFixtureDay);
+
+      // Simulate arriving item details after a day has already been closed.
+      await (db.update(db.mealItems)..where((x) => x.id.equals(item.id))).write(
+        MealItemsCompanion(
+          printedLabelNutritionJson: Value(printedLabel(18).encodeForStorage()),
+        ),
+      );
+      final live = (await reader.readMeals(
+        request('lunch'),
+        checkAccess: () {},
+      ))!;
+      expect(metric(live, 'netCarbohydrates').completeValue, 9);
+      final frozen = await reader.readDay(
+        presentationFixtureDay,
+        checkAccess: () {},
+      );
+      expect(metric(frozen, 'netCarbohydrates').completeValue, 4);
+      expect(
+        frozen.columns.single.sourceKinds,
+        contains('frozen_printed_label_day'),
+      );
+      expect(
+        frozen.columns.single.sourceKinds,
+        isNot(contains('confirmed_printed_label')),
+      );
+
+      await db
+          .update(db.dailyLogs)
+          .write(
+            const DailyLogsCompanion(finalPrintedLabelNetJson: Value('{}')),
+          );
+      final corrupt = await reader.readDay(
+        presentationFixtureDay,
+        checkAccess: () {},
+      );
+      expect(metric(corrupt, 'netCarbohydrates').knownSubtotal, isNull);
+    },
+  );
+  test('closed day does not borrow a newly added printed net', () async {
+    await seedMessageFood(db);
+    final daily = DailyLogRepository(db);
+    await daily.startDay(presentationFixtureDay);
+    await daily.closeDay(presentationFixtureDay);
+    final before = await reader.readDay(
+      presentationFixtureDay,
+      checkAccess: () {},
+    );
+    expect(metric(before, 'netCarbohydrates').completeValue, 12);
+
+    await db
+        .update(db.mealItems)
+        .write(
+          MealItemsCompanion(
+            printedLabelNutritionJson: Value(
+              printedLabel(8).encodeForStorage(),
+            ),
+          ),
+        );
+    final after = await reader.readDay(
+      presentationFixtureDay,
+      checkAccess: () {},
+    );
+    expect(metric(after, 'netCarbohydrates').knownSubtotal, isNull);
+    expect(
+      after.columns.single.sourceKinds,
+      isNot(contains('confirmed_printed_label')),
+    );
+    expect(
+      after.columns.single.sourceKinds,
+      isNot(contains('frozen_printed_label_day')),
+    );
+  });
   test(
     'meal and open day retain known subtotal with partial protein and calories',
     () async {

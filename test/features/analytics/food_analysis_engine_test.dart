@@ -1,6 +1,11 @@
+import 'package:body_intelligence_log/data/database/meal_food_evidence.dart';
 import 'package:body_intelligence_log/data/database/nutrient_evidence.dart';
 import 'package:body_intelligence_log/features/analytics/domain/food_analysis_engine.dart';
+import 'package:body_intelligence_log/features/intelligence_center/domain/food_v2/coach_food_v2.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
+
+import '../daily_log/daily_log_nutrition_fixtures.dart';
 
 void main() {
   FoodAnalysisItemSnapshot item({
@@ -91,5 +96,47 @@ void main() {
     expect(result.coverage, FoodAnalysisCoverage.none);
     expect(result.unknownEntryCount, 1);
     expect(result.contributors, isEmpty);
+  });
+
+  test('historical contributors validate snapshots and retain their names', () {
+    final owned = modernDiaryItem(
+      kind: CoachFoodSourceKind.userFixed,
+      ownerKey: 'owner-a',
+    );
+    final foreign = modernDiaryItem(
+      id: 2,
+      kind: CoachFoodSourceKind.userFixed,
+      ownerKey: 'owner-b',
+    );
+    final corrupt = modernDiaryItem(id: 3).copyWith(protein: 999);
+    final legacy = modernDiaryItem(id: 4).copyWith(
+      foodSourceSnapshot: 'catalog',
+      foodEvidenceJson: const Value(null),
+      foodVerifiedSnapshot: true,
+      protein: 5,
+    );
+    final result = FoodAnalysisEngine.analyze(
+      nutrient: TrackedNutrient.protein,
+      items: [
+        for (final entry in [owned, foreign, corrupt, legacy])
+          FoodAnalysisItemSnapshot.fromMealEvidence(
+            MealFoodEvidence.read(entry, ownerKey: 'owner-a'),
+            legacyFoodName: 'Current food ${entry.foodId}',
+          ),
+      ],
+    );
+
+    expect(result.coverage, FoodAnalysisCoverage.partial);
+    expect(result.knownEntryCount, 2);
+    expect(result.unknownEntryCount, 2);
+    expect(result.knownTotal, 15);
+    expect(result.contributors.map((row) => row.foodName), [
+      'Cooked food',
+      'Current food 4',
+    ]);
+    expect(result.contributors.map((row) => row.allSnapshotsVerified), [
+      false,
+      true,
+    ]);
   });
 }

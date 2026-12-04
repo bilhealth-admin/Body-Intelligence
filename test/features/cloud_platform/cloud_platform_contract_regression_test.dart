@@ -57,6 +57,16 @@ void main() {
       'lib/features/cloud_platform/services/supabase_cloud_authentication_provider.dart',
       'lib/features/cloud_platform/services/supabase_cloud_transport.dart',
       'lib/features/cloud_platform/services/supabase_startup_cloud_profile_reader.dart',
+      // The web diary composes the provider-neutral engine with scoped browser
+      // consent, account keys and the Supabase V2 transport.
+      'lib/features/cloud_platform/services/web_diary_sync.dart',
+      // Explicit consent, auth, and RPC adapters for the diary scopes.
+      // The event engine, ports, and journal do not import these adapters.
+      'lib/features/cloud_platform/providers/diary_event_sync_provider.dart',
+      'lib/features/cloud_platform/services/diary_event_sync_remote.dart',
+      'lib/features/cloud_platform/services/diary_event_sync_runtime.dart',
+      'lib/features/cloud_platform/services/supabase_diary_day_policy_backup.dart',
+      'lib/features/cloud_platform/services/web_diary_hydration_restore.dart',
     };
     for (final file in productionFiles) {
       final normalizedPath = file.path.replaceAll('\\', '/');

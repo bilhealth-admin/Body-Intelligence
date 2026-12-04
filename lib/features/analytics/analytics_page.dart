@@ -209,7 +209,11 @@ class _AnalyticsPageState extends ConsumerState<AnalyticsPage> {
         start == null || dayKeyFor(date).compareTo(dayKeyFor(start)) >= 0;
     final weights = allWeights.where((row) => included(row.date)).toList();
     final meals = allMeals.where((row) => included(row.meal.date)).toList();
-    final water = allWater.where((row) => included(row.occurredAt)).toList();
+    final water = allWater
+        .where(
+          (row) => start == null || row.dayKey.compareTo(dayKeyFor(start)) >= 0,
+        )
+        .toList();
     final contexts = allContexts
         .where((row) => included(row.occurredAt))
         .toList();

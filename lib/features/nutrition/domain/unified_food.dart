@@ -1,6 +1,11 @@
 import 'food_image.dart';
 import '../../../data/database/nutrient_evidence.dart';
 
+/// A shared QA result can only be offered again through a fresh server preview.
+const qaSharedFoodIdPrefix = 'qa-shared-food:';
+
+bool isQaSharedFoodId(String id) => id.startsWith(qaSharedFoodIdPrefix);
+
 enum FoodDataSource { foundation, legacy, branded, custom, unknown }
 
 enum FoodNutrient {

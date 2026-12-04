@@ -34,26 +34,48 @@ def main():
     parser.add_argument('--pwsh', required=True)
     parser.add_argument('--flutter', required=True)
     parser.add_argument('--label', required=True)
+    parser.add_argument('--pg-port', type=int, default=55432)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--nutrition-sidecars', action='store_true')
+    mode.add_argument('--diary-events', action='store_true')
+    parser.add_argument('--fixture-data-dir')
     args = parser.parse_args()
     # Stream the same complete protocol into the calling chat/CLI and logfile.
     # The owner explicitly cancelled the separate native-console requirement.
     if not args.label.replace('-', '').isalnum(): parser.error('plain label required')
+    if args.nutrition_sidecars and args.fixture_data_dir is None:
+        parser.error('--nutrition-sidecars requires --fixture-data-dir')
+    if args.diary_events and args.fixture_data_dir is None:
+        parser.error('--diary-events requires --fixture-data-dir')
     out = ROOT/'build/cloud-restore-v2'/args.label
     out.mkdir(parents=True, exist_ok=False)
     config = out/'server.json'
     inputs = focused.source_inputs()
     record = {'head':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
               'started':time.time(),'source_inputs':inputs,'source_fingerprint':focused.fingerprint(inputs)}
+    bridge_command = ['python','-X','utf8','tools/qa/bil_cloud_restore_v2_server.py',
+                      '--psql',args.psql,'--pg-port',str(args.pg_port),
+                      '--http-port','0','--config',str(config)]
+    case = 'cloud_restore_postgres_cycle_test.dart'
+    if args.nutrition_sidecars:
+        bridge_command += ['--nutrition-sidecars', '--fixture-data-dir', args.fixture_data_dir]
+        case = 'closed_day_sidecar_postgres_cycle_test.dart'
+    if args.diary_events:
+        bridge_command += ['--diary-events', '--fixture-data-dir', args.fixture_data_dir]
+        case = 'diary_event_postgres_cycle_test.dart'
+    owned_url = None
     with (out/'server.log').open('wb') as log:
-        bridge = subprocess.Popen(['python','-X','utf8','tools/qa/bil_cloud_restore_v2_server.py',
-            '--psql',args.psql,'--http-port','0','--config',str(config)],cwd=ROOT,stdout=log,stderr=subprocess.STDOUT)
+        bridge = subprocess.Popen(bridge_command,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT)
         try:
             for _ in range(100):
                 if config.exists(): break
                 if bridge.poll() is not None: raise RuntimeError('isolated bridge failed; inspect server.log')
                 time.sleep(0.1)
             server = json.loads(config.read_text(encoding='utf-8'))
-            loopback_base(server['url'])
+            if (server['pid'] != bridge.pid or server['nutrition_sidecars'] != args.nutrition_sidecars
+                    or server['diary_events'] != args.diary_events):
+                raise ValueError('loopback config must belong to the started fixture')
+            owned_url = loopback_base(server['url'])
             environment = os.environ.copy()
             environment['BIL_LOCAL_RESTORE_CONFIG'] = str(config)
             environment['BIL_TEST_PWSH'] = args.pwsh
@@ -61,7 +83,7 @@ def main():
             flutter_bin = Path(args.flutter).resolve().parent
             command = [str(flutter_bin/'cache/dart-sdk/bin/dart.exe'),
                        str(flutter_bin/'cache/flutter_tools.snapshot'),'test','--no-pub','--concurrency=1',
-                       '--timeout=5m','--reporter=json','tools/qa/flutter/cloud_restore_postgres_cycle_test.dart']
+                       '--timeout=5m','--reporter=json','tools/qa/flutter/'+case]
             record['command'] = command
             with (out/'flutter.log').open('w',encoding='utf-8') as result:
                 process = subprocess.Popen(command,cwd=ROOT,env=environment,
@@ -110,16 +132,24 @@ def main():
                 record['incomplete_tests'] or any(x != 'success' for x in outcomes)
             ): record['exit_code']=79
         finally:
-            if config.exists():
+            if owned_url is not None and bridge.poll() is None:
                 try:
-                    base=loopback_base(json.loads(config.read_text())['url'])
-                    request=urllib.request.Request(base+'/__test__/shutdown',data=b'',method='POST')
+                    request=urllib.request.Request(owned_url+'/__test__/shutdown',data=b'',method='POST')
                     with urllib.request.urlopen(request,timeout=10): pass
                 except OSError: pass
                 except ValueError:
                     record['unsafe_cleanup_url'] = True
             try: bridge.wait(timeout=15)
             except subprocess.TimeoutExpired: bridge.terminate();bridge.wait(timeout=5)
+    if args.diary_events:
+        final_config = json.loads(config.read_text(encoding='utf-8'))
+        record['postgres_database_removed'] = (
+            bridge.returncode == 0 and final_config['pid'] == bridge.pid
+            and final_config.get('database_removed') is True
+            and bool(final_config.get('stopped_at'))
+        )
+        if not record['postgres_database_removed'] and record.get('exit_code') == 0:
+            record['exit_code'] = 79
     record['finished']=time.time()
     record['end_fingerprint']=focused.fingerprint()
     record['stable_source']=record['end_fingerprint']==record['source_fingerprint']

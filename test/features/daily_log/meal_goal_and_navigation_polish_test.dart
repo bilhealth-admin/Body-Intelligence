@@ -2,8 +2,11 @@ import 'package:body_intelligence_log/app/theme/bil_flagship_theme.dart';
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/repositories/nutrition_goal_schedule_repository.dart';
 import 'package:body_intelligence_log/data/repositories/preferences_repository.dart';
+import 'package:body_intelligence_log/features/commerce/domain/commerce_plan.dart';
+import 'package:body_intelligence_log/features/commerce/domain/subscription_state.dart';
 import 'package:body_intelligence_log/features/daily_log/presentation/daily_log_summary_widgets.dart';
 import 'package:body_intelligence_log/features/profile/providers/user_profile_provider.dart';
+import 'package:body_intelligence_log/shared/widgets/bil_crystal_arrow.dart';
 import 'package:body_intelligence_log/features/settings/premium_meal_features_page.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/food_v2/coach_food_v2.dart';
 import 'package:drift/native.dart';
@@ -236,8 +239,135 @@ void main() {
         find.descendant(of: targets, matching: find.text('— kcal')),
         findsOneWidget,
       );
+      expect(
+        find.byKey(const Key('daily-meal-analysis-details')),
+        findsNothing,
+      );
     },
   );
+
+  group('Optional meal nutrition details', () {
+    final meal = diaryMeal([
+      modernDiaryItem(
+        values: const {
+          FoodNutrient.calories: 140,
+          FoodNutrient.sodium: 0,
+          FoodNutrient.potassium: 50,
+          FoodNutrient.magnesium: 12,
+        },
+      ),
+      modernDiaryItem(
+        id: 2,
+        values: const {
+          FoodNutrient.calories: 190,
+          FoodNutrient.sodium: 0,
+          FoodNutrient.magnesium: 18,
+        },
+      ),
+    ]);
+
+    for (final locale in ['en', 'ar']) {
+      testWidgets('paid meal evidence and saved targets in $locale', (
+        tester,
+      ) async {
+        await pumpDiaryEvidence(
+          tester,
+          DailyMealDetailSummary(meal: meal, mealGoal: initialGoal),
+          width: 320,
+          scale: 2,
+          language: locale,
+          theme: theme(locale, false),
+        );
+        final details = find.byKey(const Key('daily-meal-analysis-details'));
+        final sodium = find.byKey(const Key('daily-meal-mineral-sodium'));
+        expect(sodium, findsNothing);
+        await tester.ensureVisible(details);
+        await tester.tap(details);
+        await tester.pumpAndSettle();
+
+        final potassium = find.byKey(const Key('daily-meal-mineral-potassium'));
+        final magnesium = find.byKey(const Key('daily-meal-mineral-magnesium'));
+        expect(tester.widget<NutrientMetric>(sodium).value, 0);
+        expect(tester.widget<NutrientMetric>(potassium).value, isNull);
+        expect(
+          find.descendant(of: potassium, matching: find.text('—')),
+          findsOneWidget,
+        );
+        expect(tester.widget<NutrientMetric>(magnesium).value, 30);
+        expect(
+          find.descendant(of: magnesium, matching: find.text('30.0')),
+          findsOneWidget,
+        );
+        for (final (name, amount) in [
+          ('carbs', initialGoal.carbsGrams),
+          ('fat', initialGoal.fatGrams),
+          ('protein', initialGoal.proteinGrams),
+        ]) {
+          final metric = find.byKey(Key('daily-meal-target-$name'));
+          expect(tester.widget<NutrientMetric>(metric).value, amount);
+        }
+        expect(
+          find.descendant(
+            of: details,
+            matching: find.byIcon(Icons.lock_outline_rounded),
+          ),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('Free keeps known values masked and omits unsaved meal goals', (
+      tester,
+    ) async {
+      await pumpDiaryEvidence(
+        tester,
+        DailyMealDetailSummary(
+          meal: meal,
+          calorieGoal: 2000,
+          carbsGoal: 250,
+          fatGoal: 70,
+          proteinGoal: 100,
+        ),
+        subscription: AsyncData(
+          SubscriptionState(
+            plan: CommercePlan.free,
+            entitlements: const {},
+            authority: EntitlementAuthority.verifiedServer,
+            isPurchasable: false,
+            canRestorePurchases: false,
+          ),
+        ),
+      );
+      final details = find.byKey(const Key('daily-meal-analysis-details'));
+      await tester.ensureVisible(details);
+      await tester.tap(details);
+      await tester.pumpAndSettle();
+
+      final magnesium = find.byKey(const Key('daily-meal-mineral-magnesium'));
+      expect(
+        find.descendant(
+          of: magnesium,
+          matching: find.byIcon(Icons.lock_outline_rounded),
+        ),
+        findsOneWidget,
+      );
+      final maskedValue = find.descendant(
+        of: magnesium,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Opacity && widget.opacity == 0,
+        ),
+      );
+      expect(maskedValue, findsOneWidget);
+      expect(
+        find.descendant(of: maskedValue, matching: find.text('30.0')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('daily-meal-target-carbs')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('SQLite meal goal', () {
     late AppDatabase database;
     late NutritionGoalScheduleRepository repository;
@@ -368,13 +498,20 @@ void main() {
               : (br.left - rect.left).abs(),
           lessThan(1),
         );
-        expect(
-          (tester.getCenter(p).dx - tester.getCenter(n).dx).abs(),
-          greaterThanOrEqualTo(64),
-        );
+        final previousRect = tester.getRect(p);
+        final nextRect = tester.getRect(n);
+        final gap = language == 'ar'
+            ? previousRect.left - nextRect.right
+            : nextRect.left - previousRect.right;
+        // Compact glyphs keep their independent 48-point touch targets.
+        expect(gap, greaterThanOrEqualTo(8));
         for (final button in [b, p, n]) {
           expect(button.hitTestable(), findsOneWidget);
+          expect(tester.getSize(button).width, greaterThanOrEqualTo(48));
           expect(tester.getSize(button).height, greaterThanOrEqualTo(48));
+          final arrow =
+              tester.widget<IconButton>(button).icon as BilCrystalArrow;
+          expect(arrow.extent, button == b ? 40 : 32);
           await tester.tap(button);
           await tester.pump();
         }

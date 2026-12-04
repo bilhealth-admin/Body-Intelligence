@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:body_intelligence_log/shared/widgets/bil_compact_activity_indicator.dart';
 
+import 'package:body_intelligence_log/features/commerce/domain/commerce_entitlement.dart';
 import 'package:body_intelligence_log/features/commerce/domain/commerce_plan.dart';
 import 'package:body_intelligence_log/features/commerce/domain/entitlement_resolver.dart';
 import 'package:body_intelligence_log/features/commerce/domain/free_plan.dart';
@@ -12,11 +13,19 @@ import 'package:body_intelligence_log/features/commerce/domain/subscription_stat
 import 'package:body_intelligence_log/features/commerce/presentation/bil_dynamic_store_offers.dart';
 import 'package:body_intelligence_log/features/commerce/presentation/bil_store_plans_page.dart';
 import 'package:body_intelligence_log/features/commerce/providers/commerce_providers.dart';
+import 'package:body_intelligence_log/app/localization/app_localizations.dart';
+import 'package:body_intelligence_log/app/theme/bil_flagship_theme.dart';
+import 'package:body_intelligence_log/features/commerce/domain/subscription_provider.dart';
+import 'package:body_intelligence_log/features/commerce/presentation/bil_store_copy.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+
+import '../../visual_closure/closure_surface_capture.dart';
+import '../../visual_closure/visual_evidence_font.dart';
 
 final _now = DateTime.utc(2026, 11, 6);
 
@@ -79,6 +88,224 @@ Future<void> _disposeFixture(
 }
 
 void main() {
+  setUpAll(loadVisualEvidenceFont);
+
+  for (final (language, lifecycle, manageOnDevice) in const [
+    ('en', SubscriptionLifecycle.active, true),
+    ('ar', SubscriptionLifecycle.active, true),
+    ('ar', SubscriptionLifecycle.cancelled, true),
+    ('en', SubscriptionLifecycle.gracePeriod, true),
+    ('en', SubscriptionLifecycle.active, false),
+  ]) {
+    testWidgets(
+      'verified Plans $language ${lifecycle.name} explains the period; device=$manageOnDevice',
+      (tester) async {
+        final arabic = language == 'ar';
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(tester.view.reset);
+        final grace = lifecycle == SubscriptionLifecycle.gracePeriod;
+        final start = _now.subtract(const Duration(days: 10));
+        final periodEnd = grace
+            ? _now.subtract(const Duration(days: 1))
+            : _now.add(const Duration(days: 20));
+        final graceEnd = grace ? _now.add(const Duration(days: 2)) : null;
+        final container = _container(
+          () async => SubscriptionState(
+            plan: CommercePlan.premiumAiCoach,
+            entitlements: const {
+              CommerceEntitlement.adFree,
+              CommerceEntitlement.mealPlanning,
+            },
+            authority: EntitlementAuthority.verifiedServer,
+            lifecycle: lifecycle,
+            provider: arabic || !manageOnDevice
+                ? SubscriptionProvider.apple
+                : SubscriptionProvider.google,
+            startedAt: start,
+            currentPeriodEndsAt: periodEnd,
+            gracePeriodEndsAt: graceEnd,
+            isPurchasable: true,
+            canRestorePurchases: true,
+          ),
+        );
+        addTearDown(container.dispose);
+        final catalog = _Catalog(const [_aiAnnual]);
+        const frame = Key('verified-membership-evidence');
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              locale: Locale(language),
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                ...GlobalMaterialLocalizations.delegates,
+              ],
+              theme: visualEvidenceTheme(
+                BilFlagshipTheme.light(isArabic: arabic),
+                fontFamily: arabic ? 'NotoArabicEvidence' : 'RobotoEvidence',
+              ),
+              debugShowCheckedModeBanner: false,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  disableAnimations: true,
+                  textScaler: TextScaler.linear(arabic ? 1.7 : 1),
+                ),
+                child: RepaintBoundary(key: frame, child: child!),
+              ),
+              home: BilStorePlansPage(
+                catalog: catalog,
+                connectToDeviceStore: false,
+                productIds: const {'ai.annual'},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final card = find.byKey(const Key('store-membership-summary'));
+        final dateText = find.byKey(const Key('store-current-plan-period'));
+        final dates = MaterialLocalizations.of(tester.element(card));
+        final dateRange = tester.widget<Text>(dateText).data!;
+        expect(
+          dateRange,
+          contains(
+            dates.formatMediumDate((grace ? periodEnd : start).toLocal()),
+          ),
+        );
+        expect(
+          dateRange,
+          contains(dates.formatMediumDate((graceEnd ?? periodEnd).toLocal())),
+        );
+        final expectedStatus = switch (lifecycle) {
+          SubscriptionLifecycle.cancelled => 'التجديد التلقائي متوقف',
+          SubscriptionLifecycle.gracePeriod => 'Payment grace period',
+          _ => AppLocalizations(Locale(language)).text('Active'),
+        };
+        expect(
+          find.descendant(of: card, matching: find.text(expectedStatus)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: card,
+            matching: find.text(
+              BilStoreCopy.text(language, 'premium_benefit_3'),
+            ),
+          ),
+          findsOneWidget,
+        );
+        final inCardManage = find.byKey(const Key('store-current-plan-manage'));
+        expect(inCardManage, manageOnDevice ? findsOneWidget : findsNothing);
+        expect(
+          find.text(BilStoreCopy.text(language, 'manage')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('store-purchase-cta')), findsNothing);
+        expect(catalog.requested, isEmpty);
+        if (manageOnDevice) {
+          expect(inCardManage.hitTestable(), findsOneWidget);
+          await settleVisualAssetImages(tester);
+          await captureClosureSurface(
+            tester,
+            find.byKey(frame),
+            'membership-$language-${lifecycle.name}',
+          );
+          await tester.tap(inCardManage);
+          await tester.pumpAndSettle();
+          expect(catalog.manageRequests, 1);
+        }
+        expect(tester.takeException(), isNull);
+        await _disposeFixture(tester, container);
+      },
+      variant: TargetPlatformVariant({
+        language == 'ar' ? TargetPlatform.iOS : TargetPlatform.android,
+      }),
+    );
+  }
+
+  testWidgets(
+    'verified trial card displays only granted benefits at Arabic 200%',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final container = _container(
+        () async => SubscriptionState(
+          plan: CommercePlan.premiumAiCoach,
+          entitlements: const {CommerceEntitlement.mealPlanning},
+          authority: EntitlementAuthority.verifiedServer,
+          lifecycle: SubscriptionLifecycle.trial,
+          startedAt: _now.subtract(const Duration(days: 1)),
+          trialEndsAt: _now.add(const Duration(days: 1)),
+          isPurchasable: false,
+          canRestorePurchases: true,
+        ),
+      );
+      final catalog = _Catalog(const [], failRestore: true);
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: ThemeData.dark(),
+            locale: const Locale('ar'),
+            supportedLocales: const [Locale('ar')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
+            ),
+            home: BilStorePlansPage(
+              catalog: catalog,
+              connectToDeviceStore: false,
+              productIds: const {'ai.annual'},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final card = find.byKey(const Key('store-membership-summary'));
+      expect(card, findsOneWidget);
+      expect(Directionality.of(tester.element(card)), TextDirection.rtl);
+      expect(
+        find.ancestor(of: card, matching: find.byType(SingleChildScrollView)),
+        findsOneWidget,
+      );
+      Finder inCard(String text) =>
+          find.descendant(of: card, matching: find.text(text));
+      expect(inCard('تجربة مجانية'), findsOneWidget);
+      expect(inCard('مخطط وجبات شخصي'), findsOneWidget);
+      expect(inCard('بدون إعلانات'), findsNothing);
+      expect(inCard('ربط المصادر الصحية'), findsNothing);
+      expect(find.byKey(const Key('store-purchase-cta')), findsNothing);
+      expect(
+        find.byKey(const Key('store-current-plan-continue')).hitTestable(),
+        findsOneWidget,
+      );
+
+      final restore = find.widgetWithIcon(
+        OutlinedButton,
+        Icons.restore_rounded,
+      );
+      await tester.ensureVisible(restore);
+      await tester.tap(restore);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('store-purchase-status')),
+        findsOneWidget,
+      );
+      expect(find.byType(SnackBar), findsNothing);
+      expect(catalog.requested, isEmpty);
+      expect(tester.takeException(), isNull);
+      await _disposeFixture(tester, container);
+    },
+  );
+
   testWidgets('ready store cannot label unresolved account Free or sell again', (
     tester,
   ) async {
@@ -471,10 +698,13 @@ const _boost = BilStoreOfferMetadata(
 );
 
 final class _Catalog implements BilStoreCatalogGateway {
-  _Catalog(this.offers);
+  _Catalog(this.offers, {this.failRestore = false});
+
+  final bool failRestore;
 
   final List<BilStoreOfferMetadata> offers;
   final List<BilStoreOfferMetadata> requested = [];
+  int manageRequests = 0;
 
   @override
   Future<List<BilStoreOfferMetadata>> loadOffers(
@@ -487,8 +717,12 @@ final class _Catalog implements BilStoreCatalogGateway {
   }
 
   @override
-  Future<void> openManageSubscriptions() async {}
+  Future<void> openManageSubscriptions() async {
+    manageRequests++;
+  }
 
   @override
-  Future<void> restorePurchases() async {}
+  Future<void> restorePurchases() async {
+    if (failRestore) throw StateError('Fixture store restore failed');
+  }
 }

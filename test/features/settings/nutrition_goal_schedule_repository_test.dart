@@ -1,4 +1,5 @@
 import 'package:body_intelligence_log/data/database/app_database.dart';
+import 'package:body_intelligence_log/data/repositories/diary_meal_slots_repository.dart';
 import 'package:body_intelligence_log/data/repositories/nutrition_goal_schedule_repository.dart';
 import 'package:body_intelligence_log/data/repositories/preferences_repository.dart';
 import 'package:drift/native.dart';
@@ -68,6 +69,73 @@ void main() {
     expect(NutritionGoalSchedule.decode('{bad').dayTargets, isEmpty);
     expect(NutritionGoalSchedule.decode('[]').mealTargets, isEmpty);
   });
+
+  test(
+    'local custom targets use effective days and retain archived history',
+    () async {
+      final preferences = PreferencesRepository(database);
+      final slots = DiaryMealSlotsRepository(preferences);
+      await slots.add('After training', isCurrent: () => true);
+      final id = (await slots.get()).last.id;
+      await repository.saveDay(DateTime.monday, weekday);
+      await repository.saveMeal('breakfast', breakfast);
+      final legacy = await preferences.get(nutritionGoalSchedulePreferenceKey);
+      var entitled = true;
+      final custom = NutritionGoalScheduleRepository(
+        preferences,
+        canEditCustomMealTargets: () => entitled,
+      );
+      final first = DateTime(2026, 12, 3);
+      final later = DateTime(2026, 12, 9);
+      final retired = DateTime(2026, 12, 12);
+      await custom.saveCustomMeal(id, first, breakfast, isCurrent: () => true);
+      await custom.saveCustomMeal(id, later, weekday, isCurrent: () => true);
+      await custom.saveCustomMeal(id, retired, null, isCurrent: () => true);
+      await slots.rename(id, 'Recovery', isCurrent: () => true);
+      await slots.move(id, -1, isCurrent: () => true);
+      final reopened = NutritionGoalScheduleRepository(preferences);
+      final timeline = await reopened.watch().first;
+      expect(timeline.mealTargetFor(id, DateTime(2026, 12, 2)), isNull);
+      expect(timeline.mealTargetFor(id, DateTime(2026, 12, 8))?.calories, 500);
+      expect(timeline.mealTargetFor(id, later)?.calories, 2200);
+      expect(timeline.mealTargetFor(id, retired), isNull);
+      expect(timeline.mealTargetFor('breakfast', retired)?.calories, 500);
+      expect(await preferences.get(nutritionGoalSchedulePreferenceKey), legacy);
+      expect(timeline.toJson().toString(), isNot(contains(id)));
+
+      entitled = false;
+      await expectLater(
+        custom.saveCustomMeal(id, later, null, isCurrent: () => true),
+        throwsStateError,
+      );
+      entitled = true;
+      await expectLater(
+        custom.saveCustomMeal(id, later, null, isCurrent: () => false),
+        throwsStateError,
+      );
+      await slots.setArchived(id, true, isCurrent: () => true);
+      await expectLater(
+        custom.saveCustomMeal(id, later, null, isCurrent: () => true),
+        throwsStateError,
+      );
+      expect((await reopened.read()).mealTargetFor(id, later)?.calories, 2200);
+
+      final other = AppDatabase.forTesting(
+        NativeDatabase.memory(),
+        localOwnerId: 'different-custom-goal-owner',
+      );
+      addTearDown(other.close);
+      final otherGoals = NutritionGoalScheduleRepository(
+        PreferencesRepository(other),
+        canEditCustomMealTargets: () => true,
+      );
+      await expectLater(
+        otherGoals.saveCustomMeal(id, first, breakfast, isCurrent: () => true),
+        throwsStateError,
+      );
+      expect((await otherGoals.read()).mealTargetFor(id, later), isNull);
+    },
+  );
 
   test('fromGrams derives percentages only when energy agrees', () {
     final target = NutritionGoalTarget.fromGrams(

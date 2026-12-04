@@ -64,6 +64,30 @@ void main() {
   MealVoiceSession session(ControlledMealSpeech speech) =>
       MealVoiceSession(speech: speech, appLocale: 'ar', deviceLocale: 'ar-SA');
   testWidgets(
+    'empty continuation keeps reviewed words and ignores the old callback',
+    (tester) async {
+      final speech = ControlledMealSpeech();
+      final capture = session(speech);
+      addTearDown(capture.dispose);
+
+      await capture.start();
+      speech.emit('١٥٠ غرام دجاج');
+      final previous = speech.result!;
+      await capture.stop();
+      await capture.start(continueDraft: true);
+      previous(const SpeechRecognitionResult('كلام قديم', isFinal: true));
+      expect(capture.editor.text, '١٥٠ غرام دجاج');
+
+      speech.emit('', finalResult: true);
+      expect(capture.editor.text, '١٥٠ غرام دجاج');
+      expect(capture.recognizerTranscript, '١٥٠ غرام دجاج');
+      expect(capture.failure, MealVoiceFailure.noMatch);
+      expect(capture.canAccept, isTrue);
+      await capture.close();
+    },
+  );
+
+  testWidgets(
     'silence timeout stops the microphone; retry ignores an earlier final result',
     (tester) async {
       final speech = ControlledMealSpeech();

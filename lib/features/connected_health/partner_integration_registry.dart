@@ -65,7 +65,7 @@ abstract final class PartnerIntegrationRegistry {
           category: 'Partner account',
           state: PartnerIntegrationState.configurationRequired,
           dataTypes: {},
-          reasonCode: 'oauth_credentials_and_runtime_registration_missing',
+          reasonCode: 'garmin_partner_evaluation_required',
           officialSetupUrl: 'https://connect.garmin.com/start/',
         ),
         PartnerIntegrationCapability(
@@ -73,7 +73,7 @@ abstract final class PartnerIntegrationRegistry {
           category: 'Partner account',
           state: PartnerIntegrationState.configurationRequired,
           dataTypes: {},
-          reasonCode: 'oauth_credentials_and_runtime_registration_missing',
+          reasonCode: 'google_health_oauth_and_secure_runtime_required',
           officialSetupUrl:
               'https://support.google.com/googlehealth/answer/14236818?hl=en',
         ),

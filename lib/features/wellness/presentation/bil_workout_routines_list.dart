@@ -163,16 +163,13 @@ class _WorkoutCategorySection extends StatelessWidget {
           semanticLabel: premiumTier,
           onTap: onUpgrade,
         ),
-      TextButton(
-        onPressed: totalCount > 5 ? onToggleExpanded : null,
-        child: Text(
-          totalCount > 5
-              ? expanded
-                    ? _workoutHubCopy(context, 'Show less')
-                    : _workoutHubCopy(context, 'See all')
-              : _routineCount(context, totalCount),
+      if (totalCount > 5)
+        TextButton(
+          onPressed: onToggleExpanded,
+          child: Text(
+            _workoutHubCopy(context, expanded ? 'Show less' : 'See all'),
+          ),
         ),
-      ),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -181,8 +178,9 @@ class _WorkoutCategorySection extends StatelessWidget {
           padding: const EdgeInsetsDirectional.only(end: 20),
           child: LayoutBuilder(
             builder: (context, constraints) {
+              if (controls.isEmpty) return titleBlock;
               final scale = MediaQuery.textScalerOf(context).scale(1);
-              if (constraints.maxWidth < 460 || scale > 1.25) {
+              if (constraints.maxWidth < 320 || scale > 1.3) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -252,30 +250,80 @@ String _workoutPlanGroupTitle(BuildContext context, String groupId) =>
 
 String _workoutHubCopy(BuildContext context, String key) {
   const copy = <String, Map<String, String>>{
-    'Videos': {
-      'ar': 'الفيديوهات',
-      'en': 'Videos',
-      'fr': 'Vidéos',
-      'es': 'Vídeos',
-      'tr': 'Videolar',
-      'de': 'Videos',
-      'it': 'Video',
-      'pt': 'Vídeos',
-      'ur': 'ویڈیوز',
-      'fa': 'ویدیوها',
-      'hi': 'वीडियो',
-      'id': 'Video',
-      'ms': 'Video',
-      'ja': '動画',
-      'ko': '영상',
-      'zh': '视频',
-      'ru': 'Видео',
-      'bn': 'ভিডিও',
-      'vi': 'Video',
-      'th': 'วิดีโอ',
-      'pl': 'Filmy',
-      'nl': "Video's",
-      'uk': 'Відео',
+    'Workouts': {
+      'ar': 'التمارين',
+      'en': 'Workouts',
+      'fr': 'Entraînements',
+      'es': 'Entrenamientos',
+      'tr': 'Antrenmanlar',
+      'de': 'Training',
+      'it': 'Allenamenti',
+      'pt': 'Treinos',
+      'ur': 'ورزشیں',
+      'fa': 'تمرین‌ها',
+      'hi': 'व्यायाम',
+      'id': 'Latihan',
+      'ms': 'Senaman',
+      'ja': 'ワークアウト',
+      'ko': '운동',
+      'zh': '训练',
+      'ru': 'Тренировки',
+      'bn': 'ব্যায়াম',
+      'vi': 'Bài tập',
+      'th': 'การออกกำลังกาย',
+      'pl': 'Treningi',
+      'nl': 'Trainingen',
+      'uk': 'Тренування',
+    },
+    'All workouts': {
+      'ar': 'كل التمارين',
+      'en': 'All workouts',
+      'fr': 'Tous les entraînements',
+      'es': 'Todos los entrenamientos',
+      'tr': 'Tüm antrenmanlar',
+      'de': 'Alle Trainings',
+      'it': 'Tutti gli allenamenti',
+      'pt': 'Todos os treinos',
+      'ur': 'تمام ورزشیں',
+      'fa': 'همه تمرین‌ها',
+      'hi': 'सभी व्यायाम',
+      'id': 'Semua latihan',
+      'ms': 'Semua senaman',
+      'ja': 'すべてのワークアウト',
+      'ko': '모든 운동',
+      'zh': '所有训练',
+      'ru': 'Все тренировки',
+      'bn': 'সব ব্যায়াম',
+      'vi': 'Tất cả bài tập',
+      'th': 'การออกกำลังกายทั้งหมด',
+      'pl': 'Wszystkie treningi',
+      'nl': 'Alle trainingen',
+      'uk': 'Усі тренування',
+    },
+    'Filters': {
+      'ar': 'الفلاتر',
+      'en': 'Filters',
+      'fr': 'Filtres',
+      'es': 'Filtros',
+      'tr': 'Filtreler',
+      'de': 'Filter',
+      'it': 'Filtri',
+      'pt': 'Filtros',
+      'ur': 'فلٹرز',
+      'fa': 'فیلترها',
+      'hi': 'फ़िल्टर',
+      'id': 'Filter',
+      'ms': 'Penapis',
+      'ja': 'フィルター',
+      'ko': '필터',
+      'zh': '筛选',
+      'ru': 'Фильтры',
+      'bn': 'ফিল্টার',
+      'vi': 'Bộ lọc',
+      'th': 'ตัวกรอง',
+      'pl': 'Filtry',
+      'nl': 'Filters',
+      'uk': 'Фільтри',
     },
     'Gym': {
       'ar': 'النادي',
@@ -553,16 +601,11 @@ class _WorkoutRoutineCard extends StatelessWidget {
                               item.durationMinutes!,
                             ),
                           ),
-                        if (item.difficulty?.isNotEmpty == true)
+                        if (_hasGeneratedPreview(item))
                           _MetaLabel(
-                            icon: Icons.signal_cellular_alt_rounded,
-                            text: item.difficulty!,
+                            icon: Icons.auto_awesome_rounded,
+                            text: _generatedPreviewLabel(context),
                           ),
-                        for (final metadata in _workoutPresenterMetadata(
-                          context,
-                          item,
-                        ))
-                          _MetaLabel(icon: metadata.icon, text: metadata.text),
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -670,34 +713,6 @@ class _MetaLabel extends StatelessWidget {
           ),
         ),
       ],
-    ),
-  );
-}
-
-class _OfflineInstalledBanner extends StatelessWidget {
-  const _OfflineInstalledBanner();
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: Theme.of(context).colorScheme.secondaryContainer,
-    borderRadius: BorderRadius.circular(14),
-    child: Padding(
-      padding: const EdgeInsets.all(13),
-      child: Row(
-        children: [
-          const Icon(Icons.offline_bolt_outlined),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              _copy(
-                context,
-                'Offline — showing verified workouts installed on this device.',
-                'دون اتصال — تظهر التمارين الموثقة المثبتة على هذا الجهاز.',
-              ),
-            ),
-          ),
-        ],
-      ),
     ),
   );
 }

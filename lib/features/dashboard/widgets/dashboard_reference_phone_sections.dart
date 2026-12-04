@@ -9,7 +9,7 @@ class _ReferenceDiscoverGrid extends StatelessWidget {
     final textScale = MediaQuery.textScalerOf(context).scale(1);
     final tileHeight = 134 + (textScale - 1).clamp(0, 2) * 108;
     final wideTileHeight = 84 + (textScale - 1).clamp(0, 2) * 88;
-    final items = <(String, IconData, String, String, String, bool)>[
+    final items = <(String, IconData, String, String, String)>[
       (
         'assets/images/nutrition_plans/carb_cycling_lifestyle_v1.webp',
         Icons.calendar_view_week_rounded,
@@ -20,7 +20,6 @@ class _ReferenceDiscoverGrid extends StatelessWidget {
           'خطط مغذيات أسبوعية مجانية',
         ),
         '/nutrition-plans',
-        false,
       ),
       (
         'assets/images/flagship/bil_sleep_insights_v2.png',
@@ -28,35 +27,24 @@ class _ReferenceDiscoverGrid extends StatelessWidget {
         _referenceText(context, 'Sleep', 'النوم'),
         _referenceText(
           context,
-          'Sleep and nutrition insights',
+          'Sleep & nutrition insights',
           'رؤى النوم والتغذية',
         ),
         '/wellness/sleep',
-        true,
       ),
       (
         'assets/images/flagship/bil_meal_discovery_v1.png',
         Icons.menu_book_outlined,
         _referenceText(context, 'Recipes', 'الوصفات'),
-        _referenceText(
-          context,
-          '1,500 recipes with nutrition',
-          '1500 وصفة مع قيمها الغذائية',
-        ),
+        _referenceText(context, '1,500 with nutrition', '١٬٥٠٠ مع قيم غذائية'),
         '/wellness/recipes',
-        true,
       ),
       (
         'assets/images/flagship/bil_movement_v1.png',
         Icons.play_circle_outline_rounded,
         _referenceText(context, 'Workout videos', 'فيديوهات التمارين'),
-        _referenceText(
-          context,
-          'Videos & training routines',
-          'فيديوهات وروتينات تدريبية',
-        ),
+        _referenceText(context, 'Videos & routines', 'فيديوهات وروتينات'),
         '/wellness/workouts/routines',
-        true,
       ),
       if (AppEnvironment.communityConfigured) ...[
         (
@@ -69,7 +57,6 @@ class _ReferenceDiscoverGrid extends StatelessWidget {
             'إلهام غذائي ورياضي',
           ),
           '/community',
-          false,
         ),
       ],
     ];
@@ -149,117 +136,103 @@ class _DiscoverTile extends StatelessWidget {
   final String route;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: '$label. $subtitle',
-    child: Material(
-      color: const Color(0xFF071B2A),
-      borderRadius: BorderRadius.circular(16),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        key: ValueKey('dashboard-discover-tile-$route'),
-        // This is a navigation affordance, not an entitlement operation.
-        // Periodic commerce checks must not replace its arrow or disable the
-        // entry. The destination keeps its existing verified access gates.
-        onTap: () => context.push(route),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // Dashboard previews fill the tile without dark letterboxing.
-            // Use a per-photo focal crop on wide tiles; feature welcome
-            // screens continue to show the complete original photo.
-            Image.asset(
-              imageAsset,
-              key: Key('dashboard-discover-complete-$imageAsset'),
-              fit: BoxFit.cover,
-              alignment: switch (route) {
-                '/wellness/workouts/routines' => const Alignment(0, -.6),
-                '/community' => const Alignment(0, -.6),
-                _ => Alignment.center,
-              },
-              gaplessPlayback: true,
-              errorBuilder: (_, _, _) => Center(
-                child: BilNavigationFeedback(
-                  child: Icon(
-                    fallbackIcon,
-                    size: 40,
-                    color: const Color(0xFF69E5F5),
-                  ),
-                ),
-              ),
-            ),
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color(0x0007192A),
-                    Color(0x2807192A),
-                    Color(0xF007192A),
-                  ],
-                  stops: [0, .54, 1],
-                ),
-              ),
-            ),
-            PositionedDirectional(
-              start: 10,
-              end: 10,
-              bottom: 8,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 14,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    subtitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: Colors.white.withValues(alpha: .86),
-                      fontSize: 11,
-                      height: 1.25,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (route != '/community')
-              PositionedDirectional(
-                top: 8,
-                end: 8,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: const Color(0xB3071928),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: const Color(0x33FFFFFF)),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(5),
-                    child: const BilNavigationFeedback(
+  Widget build(BuildContext context) {
+    final enlargedText = MediaQuery.textScalerOf(context).scale(11) > 11;
+    void openDestination() => context.push(route);
+    return Semantics(
+      button: true,
+      label: '$label. $subtitle',
+      onTap: openDestination,
+      child: Material(
+        color: const Color(0xFF071B2A),
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: ValueKey('dashboard-discover-tile-$route'),
+          excludeFromSemantics: true,
+          // The destination owns access checks. Keep this entry tappable
+          // during periodic commerce rechecks.
+          onTap: openDestination,
+          child: ExcludeSemantics(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Dashboard previews fill the tile without dark letterboxing.
+                // Use a per-photo focal crop on wide tiles; feature welcome
+                // screens continue to show the complete original photo.
+                Image.asset(
+                  imageAsset,
+                  key: Key('dashboard-discover-complete-$imageAsset'),
+                  fit: BoxFit.cover,
+                  alignment: switch (route) {
+                    '/wellness/workouts/routines' => const Alignment(0, -.6),
+                    '/community' => const Alignment(0, -.6),
+                    _ => Alignment.center,
+                  },
+                  gaplessPlayback: true,
+                  errorBuilder: (_, _, _) => Center(
+                    child: BilNavigationFeedback(
                       child: Icon(
-                        Icons.arrow_forward_rounded,
-                        size: 15,
-                        color: Colors.white,
+                        fallbackIcon,
+                        size: 40,
+                        color: const Color(0xFF69E5F5),
                       ),
                     ),
                   ),
                 ),
-              ),
-          ],
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0x0007192A),
+                        Color(0x2807192A),
+                        Color(0xF007192A),
+                      ],
+                      stops: [0, .54, 1],
+                    ),
+                  ),
+                ),
+                PositionedDirectional(
+                  start: 10,
+                  end: 10,
+                  bottom: 8,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        maxLines: enlargedText ? 2 : 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 14,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitle,
+                        maxLines: enlargedText ? 3 : 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: Colors.white.withValues(alpha: .86),
+                          fontSize: 11,
+                          letterSpacing: 0,
+                          height: 1.25,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _ReferenceAiCoachCard extends StatelessWidget {

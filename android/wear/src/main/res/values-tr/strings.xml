@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_wear_name">BIL</string>
+    <string name="bil_wear_pair">BIL ile eşleştir</string>
+    <string name="bil_wear_refresh">Bugünü yenile</string>
+    <string name="bil_wear_retry">Yeniden dene</string>
+    <string name="bil_wear_log_amount">%1$s mL kaydet</string>
+    <string name="bil_wear_today_water">Bugünkü su: %1$s mL</string>
+    <string name="bil_wear_pair_prompt">Telefonundaki BIL uygulamasında eşleştirmeye izin ver.</string>
+    <string name="bil_wear_refresh_prompt">Bugünkü su verisini görmek için yenile.</string>
+    <string name="bil_wear_pending">Telefon onayı bekleniyor.</string>
+    <string name="bil_wear_stored">Su kaydedildi.</string>
+    <string name="bil_wear_rejected">Telefon isteği reddetti.</string>
+    <string name="bil_wear_reopen_diary">Telefonundaki BIL uygulamasında bu günü yeniden aç.</string>
+    <string name="bil_wear_check_clock">Saatin tarih ve saat ayarlarını kontrol et.</string>
+    <string name="bil_wear_waiting_connection">İstek saklandı. Telefonun yakınında yeniden dene.</string>
+    <string name="bil_wear_paired">BIL ile eşleştirildi.</string>
+    <string name="bil_wear_phone_unreachable">Telefonundaki BIL uygulamasına ulaşılamıyor.</string>
+    <string name="bil_wear_multiple_phones">Birden fazla BIL telefonu kullanılabilir.</string>
+    <string name="bil_wear_local_unavailable">İstek hazırlanamadı.</string>
+    <string name="bil_wear_remaining">Kalan %1$s kcal</string>
+    <string name="bil_wear_carbs">Karbonhidrat %1$s g</string>
+    <string name="bil_wear_protein">Protein %1$s g</string>
+    <string name="bil_wear_fat">Yağ %1$s g</string>
+    <string name="bil_wear_quick_calories">Kalori</string>
+    <string name="bil_wear_calorie_amount">Miktar</string>
+    <string name="bil_wear_meal_type">Öğün türü</string>
+    <string name="bil_wear_breakfast">Kahvaltı</string>
+    <string name="bil_wear_lunch">Öğle yemeği</string>
+    <string name="bil_wear_dinner">Akşam yemeği</string>
+    <string name="bil_wear_snack">Ara öğün</string>
+    <string name="bil_wear_confirm">Onayla</string>
+    <string name="bil_wear_cancel">İptal</string>
+    <string name="bil_wear_save">Kaydet</string>
+    <string name="bil_wear_calories_stored">Kaydedildi</string>
+    <string name="bil_wear_calorie_value">%1$s kcal</string>
+    <string name="bil_wear_open_diary">Günlüğü aç</string>
+    <string name="bil_wear_familiar_foods">Daha önce kaydedilen yiyecekler</string>
+    <string name="bil_wear_food_changed">Yiyecek bilgileri değişti. Bugünün verilerini yenileyin.</string>
+    <string name="bil_wear_food_portion">%1$s %2$s</string>
+</resources>

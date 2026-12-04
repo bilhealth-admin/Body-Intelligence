@@ -6,11 +6,13 @@ import 'package:body_intelligence_log/app/router/responsive_app_shell.dart';
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/database/database_provider.dart';
 import 'package:body_intelligence_log/data/repositories/daily_log_repository.dart';
+import 'package:body_intelligence_log/features/daily_log/presentation/diary_route_day_scope.dart';
 import 'package:body_intelligence_log/features/profile/providers/user_profile_provider.dart';
 import 'package:body_intelligence_log/features/notifications/services/bil_notification_service.dart';
 import 'package:body_intelligence_log/features/wellness/domain/sleep_schedule.dart';
 import 'package:body_intelligence_log/features/wellness/presentation/wellness_tools_pages.dart';
 import 'package:body_intelligence_log/features/daily_log/providers/daily_log_provider.dart';
+import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -99,7 +101,7 @@ void main() {
   testWidgets('insights stream error retries with a new subscription', (
     tester,
   ) async {
-    final database = AppDatabase.forTesting(NativeDatabase.memory());
+    final database = _sleepInsightsFixtureDatabase();
     addTearDown(database.close);
     final repository = _ControlledDailyLogRepository(database)
       ..failInsights = true;
@@ -118,10 +120,12 @@ void main() {
     expect(find.text('Sleep history unavailable'), findsNothing);
     expect(repository.insightsSubscriptions, subscriptionsBeforeRetry + 1);
     expect(repository.activeInsightsSubscriptions, 1);
+    await _unmountSleepFixture(tester);
+    expect(repository.activeInsightsSubscriptions, 0);
   });
 
   testWidgets('insights explicitly offer 7 and 30 day windows', (tester) async {
-    final database = AppDatabase.forTesting(NativeDatabase.memory());
+    final database = _sleepInsightsFixtureDatabase();
     addTearDown(database.close);
     final repository = _ControlledDailyLogRepository(database);
     await _pumpSleep(tester, database, repository);
@@ -138,6 +142,7 @@ void main() {
       find.byKey(const Key('sleep-insight-window')),
     );
     expect(selector.selected, <int>{30});
+    await _unmountSleepFixture(tester);
   });
 
   testWidgets('write failure keeps input and clears busy state', (
@@ -251,12 +256,14 @@ void main() {
   });
 
   testWidgets(
-    'sleep meal review enters the shell and dashboard remains navigable',
+    'sleep meal review keeps its own diary day and the dashboard remains navigable',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(430, 932));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final database = AppDatabase.forTesting(NativeDatabase.memory());
+      final database = _sleepInsightsFixtureDatabase();
       addTearDown(database.close);
+      final rootHistory = DateTime(2026, 10, 5);
+      final sleepDay = DateTime(2026, 10, 11);
       final router = GoRouter(
         initialLocation: '/sleep',
         routes: <RouteBase>[
@@ -271,8 +278,10 @@ void main() {
               ),
               GoRoute(
                 path: '/daily-log',
-                builder: (_, _) =>
-                    const Scaffold(body: Text('Daily Log destination')),
+                builder: (_, state) => DiaryRouteDay.wrap(
+                  state.extra,
+                  const Scaffold(body: Text('Daily Log destination')),
+                ),
               ),
               GoRoute(
                 path: '/settings',
@@ -289,6 +298,10 @@ void main() {
           overrides: [
             databaseProvider.overrideWithValue(database),
             userProfileProvider.overrideWith((ref) => const Stream.empty()),
+            selectedLogDateProvider.overrideWith((_) => rootHistory),
+            sleepNowProvider.overrideWithValue(
+              () => sleepDay.add(const Duration(hours: 13)),
+            ),
           ],
           child: MaterialApp.router(
             locale: const Locale('en'),
@@ -316,14 +329,27 @@ void main() {
       await tester.tap(reviewMeals);
       await tester.pumpAndSettle();
 
-      expect(find.text('Daily Log destination'), findsOneWidget);
+      final dayDestination = find.text('Daily Log destination');
+      expect(dayDestination, findsOneWidget);
+      final scoped = ProviderScope.containerOf(
+        tester.element(dayDestination),
+        listen: false,
+      );
+      final root = ProviderScope.containerOf(
+        tester.element(find.byType(MaterialApp)),
+        listen: false,
+      );
+      expect(scoped.read(selectedLogDateProvider), sleepDay);
+      expect(root.read(selectedLogDateProvider), rootHistory);
       expect(find.byKey(const Key('glass-bottom-navigation')), findsOneWidget);
       await tester.tap(find.byKey(const Key('shell-dashboard-destination')));
       await tester.pumpAndSettle();
 
       expect(find.text('Dashboard destination'), findsOneWidget);
-      expect(find.text('Daily Log destination'), findsNothing);
+      expect(dayDestination, findsNothing);
+      expect(root.read(selectedLogDateProvider), rootHistory);
       expect(tester.takeException(), isNull);
+      await _unmountSleepFixture(tester);
     },
   );
 
@@ -532,6 +558,16 @@ void main() {
   });
 }
 
+// Avoid deferring query-stream disposal to a timer owned by the widget clock.
+AppDatabase _sleepInsightsFixtureDatabase() => AppDatabase.forTesting(
+  DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true),
+);
+
+Future<void> _unmountSleepFixture(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpAndSettle();
+}
+
 Future<void> _pumpSleep(
   WidgetTester tester,
   AppDatabase database,
@@ -654,7 +690,8 @@ final class _ControlledDailyLogRepository extends DailyLogRepository {
       },
       onCancel: () {
         activeInsightsSubscriptions--;
-        return controller.close();
+        // The controller completes close only after onCancel returns.
+        unawaited(controller.close());
       },
     );
     return controller.stream;

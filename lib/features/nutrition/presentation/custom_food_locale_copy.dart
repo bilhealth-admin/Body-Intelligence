@@ -1,4 +1,4 @@
-part of '../food_page.dart';
+part of 'custom_food_dialog.dart';
 
 const _customFoodAuthored = <String, Map<String, String>>{
   'ar': {

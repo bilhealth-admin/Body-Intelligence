@@ -10,15 +10,35 @@ typedef IntelligenceCenterNavigationExecutor =
     Future<void> Function(BuildContext context, String path, bool push);
 
 final intelligenceCenterNavigationExecutorProvider =
-    Provider<IntelligenceCenterNavigationExecutor>(
-      (ref) => (context, path, push) async {
-        if (push) {
-          unawaited(context.push(path));
-        } else {
-          context.go(path);
-        }
-      },
+    Provider<IntelligenceCenterNavigationExecutor>((ref) => _navigateCoachPath);
+
+typedef IntelligenceCenterDiaryNavigationExecutor =
+    Future<void> Function(
+      BuildContext context,
+      String path,
+      bool push,
+      DiaryRouteDay day,
     );
+
+final intelligenceCenterDiaryNavigationExecutorProvider =
+    Provider<IntelligenceCenterDiaryNavigationExecutor>(
+      (ref) =>
+          (context, path, push, day) =>
+              _navigateCoachPath(context, path, push, day: day),
+    );
+
+Future<void> _navigateCoachPath(
+  BuildContext context,
+  String path,
+  bool push, {
+  DiaryRouteDay? day,
+}) async {
+  if (push) {
+    unawaited(context.push(path, extra: day));
+  } else {
+    context.go(path, extra: day);
+  }
+}
 
 enum _CoachActionExecutionPhase { idle, running, failed }
 

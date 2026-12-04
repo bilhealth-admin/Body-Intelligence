@@ -30,6 +30,94 @@ void main() {
 
   tearDown(() => database.close());
 
+  test(
+    'selected diary day preserves the event instant and existing stored assignments',
+    () async {
+      final repository = WaterRepository(database);
+      final occurredAt = DateTime(2026, 3, 29, 1, 30, 45);
+      final selected = DateTime(2026, 3, 28);
+      await database
+          .into(database.waterEntries)
+          .insert(
+            WaterEntriesCompanion.insert(
+              occurredAt: occurredAt,
+              dayKey: '2026-03-27',
+              amountMl: 100,
+            ),
+          );
+      final legacy = await database.select(database.waterEntries).getSingle();
+      final coordinator = WaterMutationCoordinator(onBusyChanged: (_) {});
+
+      expect(
+        await coordinator.add(
+          repository: repository,
+          occurredAt: occurredAt,
+          diaryDate: selected,
+          amountMl: 350,
+        ),
+        WaterMutationOutcome.success,
+      );
+      final reloaded = WaterRepository(database);
+      final row = (await reloaded.watchForDay(selected).first).single;
+      expect(row.occurredAt.isAtSameMomentAs(occurredAt), isTrue);
+      expect(row.dayKey, '2026-03-28');
+      expect(await reloaded.totalForDay(selected), 350);
+      expect(await reloaded.totalForDay(occurredAt), 0);
+      expect(
+        (await database.select(database.waterEntries).get()).singleWhere(
+          (entry) => entry.id == legacy.id,
+        ),
+        legacy,
+      );
+      await reloaded.delete(row.id);
+      expect(await reloaded.totalForDay(selected), 0);
+      expect(await reloaded.totalForDay(DateTime(2026, 3, 27)), 100);
+    },
+  );
+
+  test(
+    'water without an explicit diary day retains calendar assignment',
+    () async {
+      final repository = WaterRepository(database);
+      final occurredAt = DateTime(2026, 11, 1, 12, 14, 37);
+      await repository.add(occurredAt: occurredAt, amountMl: 250);
+      final row = await database.select(database.waterEntries).getSingle();
+      expect(row.dayKey, '2026-11-01');
+      expect(row.occurredAt.isAtSameMomentAs(occurredAt), isTrue);
+      expect(await repository.totalForDay(occurredAt), 250);
+    },
+  );
+
+  test(
+    'the visit check holds the mutation slot and a rejected visit writes nothing',
+    () async {
+      final repository = WaterRepository(database);
+      final date = DateTime(2026, 8, 14, 10);
+      final check = Completer<bool>();
+      final coordinator = WaterMutationCoordinator(onBusyChanged: (_) {});
+      final first = coordinator.add(
+        repository: repository,
+        occurredAt: date,
+        amountMl: 237,
+        canWrite: () => check.future,
+      );
+
+      expect(coordinator.busy, isTrue);
+      expect(
+        await coordinator.add(
+          repository: repository,
+          occurredAt: date,
+          amountMl: 237,
+        ),
+        WaterMutationOutcome.alreadyBusy,
+      );
+      check.complete(false);
+      expect(await first, WaterMutationOutcome.skipped);
+      expect(coordinator.busy, isFalse);
+      expect(await repository.totalForDay(date), 0);
+    },
+  );
+
   test('pending mutation is single-flight and unlocks after failure', () async {
     final repository = _ControlledWaterRepository(database);
     final busyStates = <bool>[];

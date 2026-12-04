@@ -13,6 +13,14 @@ import { loadProviderConfig } from "./providers/config.ts";
 import { classifyProviderHttpFailure, normalizeProviderResponse } from "./providers/normalize.ts";
 import { GeminiVisionCandidate, normalizeGeminiEstimateResponse } from "./providers/normalize_v2.ts";
 import {
+  buildPantryPhotoRequest,
+  normalizePantryPhotoResponse,
+  pantryPhotoCacheInput,
+  pantryPhotoMaxBytes,
+  pantryPhotoPolicyVersion,
+  pantryPhotoPurpose,
+} from "./providers/pantry_photo.ts";
+import {
   resolveVisionLocale,
   validateVisionResponseLocale,
   visionCacheInput,
@@ -59,7 +67,7 @@ const candidate = (value: unknown): VisionCandidate | null => {
 const maximumProviderResponseBytes = 256 * 1024;
 
 export async function readProviderResponseBody(
-  response: Response,
+  response: Pick<Response, "body">,
   maximumBytes = maximumProviderResponseBytes,
 ): Promise<string> {
   if (!response.body) return "";
@@ -94,7 +102,10 @@ deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") {
     return new Response("ok", { headers: cors });
   }
-  if (request.method !== "POST") {
+  const pantry = new URL(request.url).searchParams.get("purpose") ===
+    pantryPhotoPurpose;
+  const pantryCapability = pantry && request.method === "GET";
+  if (request.method !== "POST" && !pantryCapability) {
     return reply({ error: "method_not_allowed" }, 405);
   }
   const authorization = request.headers.get("authorization");
@@ -107,6 +118,11 @@ deno.serve(async (request: Request) => {
   const providerChoice =
     (deno.env.get("BIL_MEAL_VISION_PROVIDER") ?? "legacy_gateway").trim()
       .toLowerCase();
+  if (pantry &&
+    (deno.env.get("BIL_PANTRY_IMAGE_RECOGNITION_ENABLED") !== "true" ||
+      providerChoice !== "gemini")) {
+    return reply({ error: "pantry_photo_not_enabled" }, 503);
+  }
   if (!mealVisionProviderMatchesConsent(providerChoice)) {
     return reply({ error: "meal_vision_provider_mismatch" }, 503);
   }
@@ -132,7 +148,7 @@ deno.serve(async (request: Request) => {
   const modelRevision = directConfig?.model ??
     deno.env.get("BIL_MEAL_VISION_MODEL_REVISION") ?? "server-managed";
   if (!authorization) return reply({ error: "authentication_required" }, 401);
-  if (!/^[A-Za-z0-9_-]{16,128}$/.test(idempotencyKey)) {
+  if (!pantryCapability && !/^[A-Za-z0-9_-]{16,128}$/.test(idempotencyKey)) {
     return reply({ error: "idempotency_key_required" }, 400);
   }
   if (
@@ -147,6 +163,9 @@ deno.serve(async (request: Request) => {
   const admin = createClient(url, serviceKey);
   const { data, error } = await auth.auth.getUser();
   if (error || !data.user) return reply({ error: "invalid_session" }, 401);
+  if (pantry && data.user.is_anonymous === true) {
+    return reply({ error: "authentication_required" }, 401);
+  }
   const { data: consent, error: consentError } = await admin
     .from("bil_consent_receipts")
     .select("granted,policy_version")
@@ -159,16 +178,48 @@ deno.serve(async (request: Request) => {
   if (!mealVisionConsentIsCurrent(consent)) {
     return reply({ error: "meal_vision_ai_consent_required" }, 403);
   }
+  if (pantryCapability) {
+    return reply({
+      purpose: pantryPhotoPurpose,
+      schema_version: 1,
+      policy_version: pantryPhotoPolicyVersion,
+      available: true,
+      max_image_bytes: pantryPhotoMaxBytes,
+    });
+  }
+  const pantryBodyLimit = Math.ceil(pantryPhotoMaxBytes / 3) * 4 + 2048;
   const contentLength = Number(request.headers.get("content-length") ?? "0");
-  if (Number.isFinite(contentLength) && contentLength > 17 * 1024 * 1024) {
+  if (Number.isFinite(contentLength) &&
+    contentLength > (pantry ? pantryBodyLimit : 17 * 1024 * 1024)) {
     return reply({ error: "image_size_out_of_range" }, 413);
   }
-  const body = await request.json().catch(() => null);
+  let body;
+  if (pantry) {
+    const raw = await readProviderResponseBody(request, pantryBodyLimit)
+      .catch(() => null);
+    if (raw === null) return reply({ error: "image_size_out_of_range" }, 413);
+    try {
+      body = JSON.parse(raw);
+    } catch (_) {
+      body = null;
+    }
+  } else {
+    body = await request.json().catch(() => null);
+  }
   if (
     !body || ![1, 2].includes(body.schema_version) ||
     typeof body.image_base64 !== "string" ||
     typeof body.mime_type !== "string" || !allowedMimeTypes.has(body.mime_type)
   ) {
+    return reply({ error: "invalid_image_payload" }, 400);
+  }
+  if (pantry && (body.schema_version !== 1 ||
+    body.purpose !== pantryPhotoPurpose || body.consent !== true ||
+    body.policy_version !== pantryPhotoPolicyVersion ||
+    body.mime_type !== "image/jpeg" || !body.image_base64.startsWith("/9j/"))) {
+    return reply({ error: "invalid_pantry_photo_payload" }, 400);
+  }
+  if (!pantry && body.purpose === pantryPhotoPurpose) {
     return reply({ error: "invalid_image_payload" }, 400);
   }
   const schemaVersion: 1 | 2 = body.schema_version === 2 ? 2 : 1;
@@ -190,14 +241,24 @@ deno.serve(async (request: Request) => {
     return reply({ error: "invalid_image_payload" }, 400);
   }
   const estimatedBytes = Math.floor(body.image_base64.length * 0.75);
-  if (estimatedBytes < 1 || estimatedBytes > 12 * 1024 * 1024) {
+  const padding = body.image_base64.endsWith("==")
+    ? 2
+    : body.image_base64.endsWith("=")
+    ? 1
+    : 0;
+  if (estimatedBytes < 1 || (pantry
+    ? estimatedBytes - padding > pantryPhotoMaxBytes
+    : estimatedBytes > 12 * 1024 * 1024)) {
     return reply({ error: "image_size_out_of_range" }, 413);
   }
   const requestedLocale = resolveVisionLocale(body.requested_locale);
+  const cacheInput = visionCacheInput(
+    requestedLocale, body.mime_type, body.image_base64, schemaVersion,
+  );
   const digestBytes = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(
-      visionCacheInput(requestedLocale, body.mime_type, body.image_base64, schemaVersion),
+      pantry ? pantryPhotoCacheInput(cacheInput) : cacheInput,
     ),
   );
   const payloadDigest = Array.from(new Uint8Array(digestBytes))
@@ -241,6 +302,9 @@ deno.serve(async (request: Request) => {
     if (reservation.state === "succeeded" && reservation.response_body) {
       const cached = reservation.response_body as Record<string, unknown>;
       if (schemaVersion === 2 && cached.schema_version !== 2) {
+        return reply({ error: "idempotency_payload_mismatch" }, 409);
+      }
+      if (pantry !== (cached.purpose === pantryPhotoPurpose)) {
         return reply({ error: "idempotency_payload_mismatch" }, 409);
       }
       return reply({
@@ -293,7 +357,11 @@ deno.serve(async (request: Request) => {
     const timer = setTimeout(() => abort.abort(), providerAttemptTimeoutMs);
     try {
       if (directConfig) {
-        const providerRequest = buildProviderRequest(directConfig, {
+        const providerRequest = pantry
+          ? buildPantryPhotoRequest(
+            directConfig, body.image_base64, body.mime_type, requestedLocale,
+          )
+          : buildProviderRequest(directConfig, {
           imageBase64: body.image_base64,
           mimeType: body.mime_type,
           requestedLocale,
@@ -419,12 +487,23 @@ deno.serve(async (request: Request) => {
   };
   if (directConfig) {
     try {
-      const normalized = schemaVersion === 2
-        ? normalizeGeminiEstimateResponse(decoded, directConfig, requestedLocale)
-        : normalizeProviderResponse(decoded, directConfig, requestedLocale);
-      if (normalized.schema_version === 2) estimatedCandidates = normalized.candidates;
-      candidates = normalized.candidates;
-      providerUsage = normalized.usage;
+      if (pantry) {
+        const normalized = normalizePantryPhotoResponse(
+          decoded, directConfig, requestedLocale,
+        );
+        candidates = normalized.candidates.map((item) => ({
+          ...item, evidence: "", amount: null, unit: null, alternatives: [],
+          uncertainty: null, warnings: [],
+        }));
+        providerUsage = normalized.usage;
+      } else {
+        const normalized = schemaVersion === 2
+          ? normalizeGeminiEstimateResponse(decoded, directConfig, requestedLocale)
+          : normalizeProviderResponse(decoded, directConfig, requestedLocale);
+        if (normalized.schema_version === 2) estimatedCandidates = normalized.candidates;
+        candidates = normalized.candidates;
+        providerUsage = normalized.usage;
+      }
     } catch (error) {
       await settle(false, { latency_ms: Date.now() - startedAt });
       const providerFailure = error instanceof VisionProviderError &&
@@ -530,7 +609,14 @@ deno.serve(async (request: Request) => {
     },
     quota: reservation,
   };
-  const responseBody = schemaVersion === 2
+  const responseBody = pantry ? {
+    purpose: pantryPhotoPurpose,
+    schema_version: 1,
+    response_locale: requestedLocale,
+    request_id: idempotencyKey,
+    candidates: candidates.map(({ name, confidence }) => ({ name, confidence })),
+    provider_metrics: legacyResponseBody.provider_metrics,
+  } : schemaVersion === 2
     ? { ...legacyResponseBody, schema_version: 2,
       candidates: estimatedCandidates!, notice_key: "review_gemini_estimate" }
     : legacyResponseBody;

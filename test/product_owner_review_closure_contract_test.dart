@@ -13,9 +13,10 @@ void main() {
       'lib/features/daily_log/daily_log_capture_providers.dart',
       'lib/features/daily_log/daily_log_copy.dart',
     ].map((path) => File(path).readAsStringSync()).join('\n');
-    final foodPage = File(
+    final foodPage = [
       'lib/features/nutrition/food_page.dart',
-    ).readAsStringSync();
+      'lib/features/nutrition/presentation/manual_barcode_lookup_dialog.dart',
+    ].map((path) => File(path).readAsStringSync()).join('\n');
     final scanner = File(
       'lib/features/nutrition/presentation/food_barcode_scanner_page.dart',
     ).readAsStringSync();

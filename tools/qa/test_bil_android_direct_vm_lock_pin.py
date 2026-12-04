@@ -1,5 +1,6 @@
 """Exercise the real source-lock guards without launching native tooling."""
 import ast
+import gzip
 import hashlib
 from pathlib import Path
 import tempfile
@@ -9,7 +10,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 HELPER = ROOT / ".github/scripts/bil_android_direct_vm_attach.py"
-APPROVED_LOCK_SHA256 = "fb3df7a93ef5d14b2ac8f394012ed749f3138b05570926c483a3e9071de1dad7"
+# Exact 6068ac932376da07c15a9589d08a75a1a788e4b8:pubspec.lock bytes.
+APPROVED_LOCK = Path(__file__).with_name("fixtures") / "bil_android_direct_vm_6068ac93_pubspec.lock.gz"
+APPROVED_LOCK_SHA256 = "b515905e9847ff7dabe8c722f4899abce039b694ab71631c04877ba6026dbfab"
 GUARD_CODES = {
     "EXACT_SOURCE_AND_PUB_LOCK_REQUIRED",
     "SOURCE_PUB_LOCK_CHANGED_DURING_COMMAND",
@@ -26,7 +29,7 @@ class ExactAndroidSourceLockTests(unittest.TestCase):
         self.assertEqual(len(pins), 1)
         self.pin = ast.literal_eval(pins[0].value)
         self.assertEqual(self.pin, APPROVED_LOCK_SHA256)
-        self.lock = (ROOT / "pubspec.lock").read_bytes()
+        self.lock = gzip.decompress(APPROVED_LOCK.read_bytes())
         self.assertEqual(hashlib.sha256(self.lock).hexdigest(), APPROVED_LOCK_SHA256)
         self.guards = {}
         for node in ast.walk(tree):

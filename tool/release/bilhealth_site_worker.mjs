@@ -62,9 +62,35 @@ function failClosed(status, message) {
   });
 }
 
+function isPrivateRecipePath(pathname) {
+  let decoded = pathname;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    // A malformed tail must not let a literal reserved path bypass the check.
+  }
+  return /^\/+(?:recipe-?share|p)(?:\/|$)/i.test(decoded);
+}
+
+function privateRecipeUnavailable(method) {
+  return new Response(method === 'HEAD' ? null : 'Page not found. · الصفحة غير موجودة.\n', {
+    status: 404,
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'private, no-store, max-age=0',
+      'CDN-Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'X-Robots-Tag': 'noindex, nofollow, noarchive',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+    },
+  });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (isPrivateRecipePath(url.pathname)) return privateRecipeUnavailable(request.method);
     const policyPath = url.pathname.replace(/\/+$/, '');
     if (POLICY_PATHS.has(policyPath)) {
       if (request.method !== 'GET' && request.method !== 'HEAD') {

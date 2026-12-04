@@ -159,9 +159,13 @@ async function authenticatedUserId(
   return data.user.id;
 }
 
-async function recoverStaleClaims(client: AdminClient) {
+async function recoverStaleClaims(
+  client: AdminClient,
+  userId: string | null,
+  requestedId: string,
+) {
   const cutoff = new Date(Date.now() - staleAfterMs).toISOString();
-  const { error } = await client
+  let query = client
     .from("bil_account_deletion_requests")
     .update({
       status: "pending",
@@ -170,6 +174,11 @@ async function recoverStaleClaims(client: AdminClient) {
     })
     .eq("status", "processing")
     .lt("processing_started_at", cutoff);
+  if (userId) {
+    query = query.eq("user_id", userId);
+    if (requestedId) query = query.eq("id", requestedId);
+  }
+  const { error } = await query;
   if (error) throw new Error("stale_claim_recovery_failed");
 }
 
@@ -197,8 +206,11 @@ export async function handleAccountDeletion(request: Request) {
     // An internal batch request legitimately has no body.
   }
 
+  const requestedId = typeof body.request_id === "string"
+    ? body.request_id.trim()
+    : "";
   try {
-    await recoverStaleClaims(client);
+    await recoverStaleClaims(client, userId, requestedId);
   } catch (_error) {
     return json({ error: "request_recovery_failed" }, 503);
   }
@@ -209,9 +221,6 @@ export async function handleAccountDeletion(request: Request) {
       .select("id,user_id")
       .eq("user_id", userId!)
       .eq("status", "pending");
-    const requestedId = typeof body.request_id === "string"
-      ? body.request_id.trim()
-      : "";
     if (requestedId) query = query.eq("id", requestedId);
     const { data: item, error } = await query
       .order("requested_at", { ascending: true })

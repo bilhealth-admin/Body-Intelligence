@@ -7,7 +7,11 @@ extension _VerifiedStorePurchaseInitialization on VerifiedStorePurchaseService {
         _disposed ||
         products.isEmpty ||
         state != VerifiedStoreState.unavailable ||
-        messageCode != 'no_restorable_purchases' ||
+        !const {
+          'no_restorable_purchases',
+          'restore_expired',
+          'restore_inactive',
+        }.contains(messageCode) ||
         hasPendingVerifiedFinish ||
         settled.generation != _purchaseEventGeneration ||
         settled.benefitRevision != verifiedBenefitRevision ||

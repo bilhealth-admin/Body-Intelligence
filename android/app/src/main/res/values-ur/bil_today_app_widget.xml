@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_today_widget_day">آج</string>
+    <string name="bil_today_widget_water">پانی</string>
+    <string name="bil_today_widget_remaining">باقی %1$s کلو کیلوریز</string>
+    <string name="bil_today_widget_carbs">کاربوہائیڈریٹس %1$s گرام</string>
+    <string name="bil_today_widget_protein">پروٹین %1$s گرام</string>
+    <string name="bil_today_widget_fat">چکنائی %1$s گرام</string>
+    <string name="bil_today_widget_water_ml">پانی %1$s ملی لیٹر</string>
+    <string name="bil_today_widget_water_fl_oz">پانی %1$s سیال اونس</string>
+    <string name="bil_today_widget_updated">آخری اپ ڈیٹ %1$s</string>
+    <string name="bil_today_widget_details">آج کی قدروں کے لیے BIL کھولیں</string>
+</resources>

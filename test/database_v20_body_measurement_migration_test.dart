@@ -32,7 +32,7 @@ void main() {
 
     database = AppDatabase.forTesting(NativeDatabase(file));
     addTearDown(database.close);
-    expect(database.schemaVersion, 23);
+    expect(database.schemaVersion, 24);
     final tables = await database
         .customSelect(
           "SELECT name FROM sqlite_master WHERE type = 'table' "

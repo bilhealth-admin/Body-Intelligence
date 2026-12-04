@@ -43,6 +43,9 @@ class DailyLogs extends Table {
   /// Null historical rows keep their existing legacy ledger interpretation.
   TextColumn get finalVisionNutrientEvidenceJson => text().nullable()();
 
+  /// A closed-day net total when one or more meals use printed net carbs.
+  TextColumn get finalPrintedLabelNetJson => text().nullable()();
+
   IntColumn get finalNutrientEvidenceMask => integer().nullable()();
 
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();

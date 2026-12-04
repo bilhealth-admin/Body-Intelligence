@@ -34,7 +34,7 @@ extension _CoachFoodWrites on MealRepository {
     final date = DateTime.parse(day);
     final clock = args['occurredAt'] == null
         ? DateTime.now()
-        : DateTime.parse(args['occurredAt']! as String);
+        : DateTime.parse(args['occurredAt']! as String).toLocal();
     final meal = await _coachDestination(
       date: DateTime(date.year, date.month, date.day, clock.hour, clock.minute),
       type: args['mealType']! as String,

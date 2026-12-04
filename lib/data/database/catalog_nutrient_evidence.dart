@@ -132,6 +132,44 @@ class CatalogNutrientEvidence {
     'lb' => row.servingSize * 453.59237,
     _ => null,
   };
+  static final _usdaFdcId = RegExp(r'^usda:[1-9]\d*$');
+
+  static bool hasUsdaSugarDiscrepancy(Food row) =>
+      row.verified &&
+      !row.isCustom &&
+      (row.barcode?.trim().isEmpty ?? true) &&
+      _usdaFdcId.hasMatch(row.uuid) &&
+      const {
+        'USDA FoodData Central — foundation',
+        'USDA FoodData Central — sr_legacy',
+      }.contains(row.source) &&
+      row.servingSize == 100 &&
+      row.servingUnit == 'g' &&
+      row.sugar > row.carbs &&
+      NutrientEvidenceMask.contains(
+        row.nutrientEvidenceMask,
+        TrackedNutrient.sugar,
+      ) &&
+      NutrientEvidenceMask.contains(
+        row.nutrientEvidenceMask,
+        TrackedNutrient.carbohydrates,
+      );
+
+  CoachFoodNutrients get _snapshotNutrients {
+    final sugar = nutrients[FoodNutrient.sugar];
+    final carbohydrates = nutrients[FoodNutrient.carbohydrates];
+    if (sugar == null ||
+        carbohydrates == null ||
+        sugar <= carbohydrates ||
+        !hasUsdaSugarDiscrepancy(row)) {
+      return nutrients;
+    }
+    // USDA sugar and total carbohydrate may come from separate analytical
+    // bases. Preserve the catalog values and leave sugar unknown when a
+    // single-basis diary snapshot cannot represent both consistently.
+    return CoachFoodNutrients({...nutrients.values, FoodNutrient.sugar: null});
+  }
+
   CoachFoodSnapshot? get snapshot => basisGrams == null
       ? null
       : CoachFoodSnapshot(
@@ -139,7 +177,7 @@ class CatalogNutrientEvidence {
           name: row.name,
           preparedState: 'source-state-unspecified',
           basisGrams: basisGrams!,
-          nutrients: nutrients,
+          nutrients: _snapshotNutrients,
           source: CoachFoodSourceEvidence(
             kind: row.isCustom
                 ? CoachFoodSourceKind.userFixed

@@ -40,6 +40,7 @@ class MealTemplateItem {
   final double sugar;
   final int nutrientEvidenceMask;
   final String? foodEvidenceJson;
+  final String? printedLabelNutritionJson;
   final String foodSourceSnapshot;
   final bool foodVerifiedSnapshot;
   final double servingSizeSnapshot;
@@ -62,6 +63,7 @@ class MealTemplateItem {
     required this.sugar,
     required this.nutrientEvidenceMask,
     this.foodEvidenceJson,
+    this.printedLabelNutritionJson,
     this.foodSourceSnapshot = 'local',
     this.foodVerifiedSnapshot = false,
     this.servingSizeSnapshot = 100,

@@ -25,7 +25,7 @@ void main() {
         await db.close();
         db = AppDatabase.forTesting(NativeDatabase(file));
         final after = (await DailyLogRepository(db).getForDay(day))!;
-        expect(db.schemaVersion, 23);
+        expect(db.schemaVersion, 24);
         expect(after, before);
         expect(after.finalVisionNutrientEvidenceJson, isNull);
         expect(

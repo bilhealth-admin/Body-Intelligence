@@ -8,7 +8,6 @@ import 'package:body_intelligence_log/features/daily_log/daily_body_context_copy
 import 'package:body_intelligence_log/features/daily_log/domain/daily_body_context_codec.dart';
 import 'package:body_intelligence_log/features/daily_log/presentation/daily_log_today_sections.dart';
 import 'package:body_intelligence_log/features/daily_log/providers/daily_log_provider.dart';
-import 'package:body_intelligence_log/shared/widgets/bil_navigation_feedback.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -56,7 +55,7 @@ void main() {
 
   for (final locale in AppLocalizations.supportedLocales) {
     final tag = BilLocalePolicy.canonicalTag(locale);
-    testWidgets('persisted Today Body context is localized and icon-free $tag', (
+    testWidgets('persisted Today Body context uses a localized compact row $tag', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(320, 568);
@@ -141,25 +140,20 @@ void main() {
           ),
           findsNothing,
         );
-        // BIL39 deliberately replaces press-only navigation decoration. Keep
-        // the real route, localized/private text and hit-target checks below.
-        expect(tile.trailing, isA<BilNavigationFeedback>());
+        final forward = tile.trailing! as Icon;
+        expect(forward.icon, Icons.chevron_right_rounded);
+        expect(forward.icon!.matchTextDirection, isTrue);
+        expect(forward.size, 18);
         expect(
           find.descendant(
-            of: find.byWidget(tile.trailing!),
+            of: card,
             matching: find.byKey(const Key('bil-crystal-arrow-bubble')),
           ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: find.byWidget(tile.trailing!),
-            matching: find.byType(Icon),
-          ),
-          findsOneWidget,
+          findsNothing,
         );
         expect(tile.onTap, isNotNull);
         expect(tester.getSize(tileFinder).height, greaterThanOrEqualTo(48));
+        expect(tester.getSize(tileFinder).width, greaterThanOrEqualTo(48));
         for (final entry in dailyBodyContextEnglishCopy.entries) {
           expect(
             authoredLabels[entry.key],
@@ -192,7 +186,7 @@ void main() {
           'Excellent sleep\n${_excellentSleep[tag]} · ${authoredLabels['other']}\nTravel',
         );
         expect((await repository.getForDay(date))?.notes, privateText);
-        await tester.tap(tileFinder);
+        await tester.tap(find.byWidget(tile.trailing!));
         await tester.pumpAndSettle();
         expect(find.text('body-context-editor'), findsOneWidget);
         expect(tester.takeException(), isNull);

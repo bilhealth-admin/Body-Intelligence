@@ -10,7 +10,8 @@ extension _FoodRuntimeRanking on FoodRuntimeSearchAuthority {
   }) {
     return FoodRuntimeSearchAuthority._textMatcher.match(
       query: query,
-      queryVariants: FoodRuntimeSearchAuthority._searchAssistance.expand(query),
+      queryVariants: FoodRuntimeSearchAuthority._searchAssistance
+          .identityVariants(query),
       primaryName: primaryName,
       arabicName: arabicName,
       category: category,

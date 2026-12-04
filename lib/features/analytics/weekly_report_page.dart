@@ -1,27 +1,45 @@
 import '../../shared/widgets/bil_pearl_feature_welcome.dart';
 import 'package:body_intelligence_log/shared/widgets/calendar/bil_crystal_date_picker.dart';
-import 'package:body_intelligence_log/shared/widgets/bil_crystal_arrow.dart';
-import '../../shared/widgets/bil_pearl_material.dart';
+import 'package:body_intelligence_log/shared/widgets/bil_back_button.dart';
 import '../../shared/widgets/bil_striped_progress.dart';
 import '../../shared/widgets/bil_navigation_feedback.dart';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:intl/intl.dart' show NumberFormat;
+import 'package:share_plus/share_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/localization/app_localizations.dart';
+import '../../app/localization/bil_locale_policy.dart';
+import '../../app/localization/feature_strings.dart';
+import '../../app/theme/bil_flagship_theme.dart';
+import '../../core/units/measurement_units.dart';
+import '../../data/database/database_provider.dart';
+import '../../data/repositories/goal_history_repository.dart';
 import '../profile/providers/user_profile_provider.dart';
 import '../commerce/domain/commerce_entitlement.dart';
 import '../commerce/domain/subscription_state.dart';
 import '../commerce/providers/commerce_providers.dart';
+import '../connected_health/steps_goal_preference.dart';
+import '../nutrition/services/food_presentation_localizer.dart';
+import '../share_studio/share_studio_page.dart'
+    show shareStudioImageCaptureProvider, shareStudioShareClientProvider;
 import 'weekly_report_engine.dart';
 import 'weekly_report_provider.dart';
 import '../visual_2026/bil_calm_visual_scope.dart';
 
 part 'weekly_report_body.dart';
+part 'weekly_report_overview.dart';
 part 'weekly_report_food.dart';
 part 'weekly_report_components.dart';
+part 'weekly_report_breakdown_charts.dart';
 part 'weekly_report_message.dart';
 part 'weekly_report_locale_copy.dart';
+part 'calendar_report_summary.dart';
+part 'calendar_report_goal_history.dart';
 
 String _t(BuildContext context, String key) {
   final locale = Localizations.localeOf(context);
@@ -170,6 +188,62 @@ const _copy = <String, Map<String, String>>{
     'fr': 'g lipides',
     'es': 'g grasa',
     'tr': 'g yağ',
+  },
+  'macro_mix_unavailable': {
+    'bn': 'এই দিনের ম্যাক্রোনিউট্রিয়েন্টের শতকরা হিসাব পাওয়া যায় না',
+    'de': 'Makroanteile für diesen Tag nicht verfügbar',
+    'fa': 'درصد درشت‌مغذی‌ها برای این روز در دسترس نیست',
+    'hi': 'इस दिन के लिए मैक्रोन्यूट्रिएंट का प्रतिशत उपलब्ध नहीं है',
+    'id': 'Persentase makro untuk hari ini tidak tersedia',
+    'it': 'Percentuali dei macronutrienti non disponibili per questo giorno',
+    'ja': 'この日の三大栄養素の割合は利用できません',
+    'ko': '이 날짜의 다량 영양소 비율을 확인할 수 없습니다',
+    'ms': 'Peratusan makro untuk hari ini tidak tersedia',
+    'nl': 'Macropercentages voor deze dag niet beschikbaar',
+    'pl': 'Procentowy udział makroskładników dla tego dnia jest niedostępny',
+    'pt': 'Percentagens de macronutrientes indisponíveis para este dia',
+    'pt-BR': 'Percentuais de macronutrientes indisponíveis para este dia',
+    'ru': 'Доли макронутриентов за этот день недоступны',
+    'th': 'ไม่มีข้อมูลสัดส่วนสารอาหารหลักของวันนี้',
+    'uk': 'Частки макронутрієнтів за цей день недоступні',
+    'ur': 'اس دن کے لیے بڑے غذائی اجزا کے فیصد دستیاب نہیں ہیں',
+    'vi': 'Không có tỷ lệ các chất dinh dưỡng đa lượng cho ngày này',
+    'zh': '无法查看当天的宏量营养素占比',
+    'zh-Hans': '无法查看当天的宏量营养素占比',
+    'zh-Hant': '無法查看當天的巨量營養素比例',
+    'ar': 'نسب الماكروز غير متاحة لهذا اليوم',
+    'en': 'Macro percentages unavailable for this day',
+    'fr': 'Répartition des macronutriments indisponible pour cette journée',
+    'es': 'Porcentajes de macros no disponibles para este día',
+    'tr': 'Bu gün için makro yüzdeleri kullanılamıyor',
+  },
+  'macro_goal_unavailable': {
+    'bn': 'ম্যাক্রোনিউট্রিয়েন্টের লক্ষ্য নির্ধারণ করা হয়নি',
+    'de': 'Kein Makroziel festgelegt',
+    'fa': 'هدف درشت‌مغذی‌ها تنظیم نشده است',
+    'hi': 'मैक्रोन्यूट्रिएंट का लक्ष्य सेट नहीं है',
+    'id': 'Target makro belum ditetapkan',
+    'it': 'Obiettivo dei macronutrienti non impostato',
+    'ja': '三大栄養素の目標は未設定です',
+    'ko': '다량 영양소 목표가 설정되지 않았습니다',
+    'ms': 'Sasaran makro belum ditetapkan',
+    'nl': 'Geen macrodoel ingesteld',
+    'pl': 'Nie ustawiono celu dla makroskładników',
+    'pt': 'Meta de macronutrientes não definida',
+    'pt-BR': 'Meta de macronutrientes não definida',
+    'ru': 'Цель по макронутриентам не задана',
+    'th': 'ยังไม่ได้ตั้งเป้าหมายสารอาหารหลัก',
+    'uk': 'Ціль щодо макронутрієнтів не встановлено',
+    'ur': 'بڑے غذائی اجزا کا ہدف مقرر نہیں ہے',
+    'vi': 'Chưa đặt mục tiêu cho các chất dinh dưỡng đa lượng',
+    'zh': '尚未设置宏量营养素目标',
+    'zh-Hans': '尚未设置宏量营养素目标',
+    'zh-Hant': '尚未設定巨量營養素目標',
+    'ar': 'لم يُضبط هدف الماكروز',
+    'en': 'Macro goal not set',
+    'fr': 'Objectif de macronutriments non défini',
+    'es': 'Objetivo de macros sin definir',
+    'tr': 'Makro hedefi ayarlanmadı',
   },
   'no_macro_data': {
     'ar': 'لا توجد بيانات للعناصر الكبرى',
@@ -422,6 +496,13 @@ const _copy = <String, Map<String, String>>{
     'tr':
         'Rakamlar yalnızca kaydedilen verilerdir; eksik günler tahmin edilmez.',
   },
+  'daily_step_goal': {
+    'ar': 'هدف الخطوات اليومي',
+    'en': 'Daily step goal',
+    'fr': 'Objectif de pas quotidien',
+    'es': 'Objetivo diario de pasos',
+    'tr': 'Günlük adım hedefi',
+  },
   'weekly_goal': {
     'ar': 'هدف الأسبوع',
     'en': 'Weekly goal',
@@ -492,97 +573,81 @@ class WeeklyReportPage extends ConsumerWidget {
   const WeeklyReportPage({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return BilCalmVisualScope(
-      builder: (context) => Scaffold(
-        appBar: AppBar(
-          title: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerStart,
-            child: Text(_t(context, 'title')),
-          ),
-          leading: IconButton(
-            icon: const BilCrystalArrow(child: BackButtonIcon()),
-            onPressed: () =>
-                context.canPop() ? context.pop() : context.go('/settings'),
-          ),
-          actions: [
-            IconButton(
-              key: const Key('weekly-report-health-sources'),
-              constraints: const BoxConstraints.tightFor(width: 40, height: 48),
-              tooltip: _t(context, 'health_sources'),
-              onPressed: () => context.push('/health-information-sources'),
-              icon: const Icon(Icons.menu_book_outlined),
+    final reportState = ref.watch(weeklyReportProvider);
+    final theme = Theme.of(context);
+    final brand =
+        (theme.brightness == Brightness.dark
+                ? BilFlagshipTheme.dark()
+                : BilFlagshipTheme.light())
+            .colorScheme;
+    final page = BilCalmVisualScope(
+      builder: (context) {
+        final scheme = Theme.of(context).colorScheme;
+        return Scaffold(
+          backgroundColor: scheme.surfaceContainerLowest,
+          appBar: AppBar(
+            backgroundColor: scheme.surface,
+            title: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(_t(context, 'title')),
             ),
-            IconButton(
-              key: const Key('weekly-report-previous'),
-              constraints: const BoxConstraints.tightFor(width: 40, height: 48),
-              tooltip: _weekNavigationCopy(context, previous: true),
-              onPressed: () {
-                final selected = ref.read(selectedWeeklyReportDateProvider);
-                ref.read(selectedWeeklyReportDateProvider.notifier).state =
-                    selected.subtract(const Duration(days: 7));
-              },
-              icon: BilNavigationFeedback(
-                child: Icon(
-                  Directionality.of(context) == TextDirection.rtl
-                      ? Icons.chevron_right_rounded
-                      : Icons.chevron_left_rounded,
-                  textDirection: TextDirection.ltr,
-                ),
+            leading: bilBackButton(
+              context,
+              onPressed: () =>
+                  context.canPop() ? context.pop() : context.go('/settings'),
+            ),
+            actions: [
+              IconButton(
+                key: const Key('weekly-report-health-sources'),
+                tooltip: _t(context, 'health_sources'),
+                onPressed: () => context.push('/health-information-sources'),
+                icon: const Icon(Icons.menu_book_outlined, size: 21),
               ),
-            ),
-            IconButton(
-              key: const Key('weekly-report-next'),
-              constraints: const BoxConstraints.tightFor(width: 40, height: 48),
-              tooltip: _weekNavigationCopy(context, previous: false),
-              onPressed: _canSelectNextWeek(ref)
-                  ? () {
-                      final selected = ref.read(
-                        selectedWeeklyReportDateProvider,
-                      );
-                      final today = ref.read(weeklyReportClockProvider)();
-                      final candidate = selected.add(const Duration(days: 7));
-                      ref
-                          .read(selectedWeeklyReportDateProvider.notifier)
-                          .state = candidate.isAfter(today)
-                          ? today
-                          : candidate;
-                    }
-                  : null,
-              icon: BilNavigationFeedback(
-                child: Icon(
-                  Directionality.of(context) == TextDirection.rtl
-                      ? Icons.chevron_left_rounded
-                      : Icons.chevron_right_rounded,
-                  textDirection: TextDirection.ltr,
+            ],
+          ),
+          body: SafeArea(
+            top: false,
+            child: Column(
+              children: [
+                _WeeklyDateNavigation(
+                  report: reportState.hasError ? null : reportState.value,
                 ),
-              ),
+                Expanded(
+                  child: reportState.when(
+                    skipLoadingOnRefresh: true,
+                    skipLoadingOnReload: true,
+                    loading: () =>
+                        const Center(child: BilFeatureWelcomeStatus()),
+                    error: (_, _) => _Message(
+                      _t(context, 'read_error'),
+                      onRetry: () => ref.invalidate(weeklyReportProvider),
+                    ),
+                    data: (report) => _Body(report: report),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
+        );
+      },
+    );
+    return Theme(
+      data: theme.copyWith(
+        colorScheme: theme.colorScheme.copyWith(
+          primary: brand.primary,
+          onPrimary: brand.onPrimary,
+          primaryContainer: brand.primaryContainer,
+          onPrimaryContainer: brand.onPrimaryContainer,
+          secondary: brand.secondary,
+          onSecondary: brand.onSecondary,
+          secondaryContainer: brand.secondaryContainer,
+          onSecondaryContainer: brand.onSecondaryContainer,
         ),
-        body: ref
-            .watch(weeklyReportProvider)
-            .when(
-              skipLoadingOnRefresh: true,
-              skipLoadingOnReload: true,
-              loading: () => const Center(child: BilFeatureWelcomeStatus()),
-              error: (_, _) => _Message(
-                _t(context, 'read_error'),
-                onRetry: () => ref.invalidate(weeklyReportProvider),
-              ),
-              data: (report) => _Body(report: report),
-            ),
       ),
+      child: page,
     );
   }
-}
-
-bool _canSelectNextWeek(WidgetRef ref) {
-  final selected = ref.watch(selectedWeeklyReportDateProvider);
-  final today = ref.watch(weeklyReportClockProvider)();
-  final selectedDay = DateTime(selected.year, selected.month, selected.day);
-  final todayDay = DateTime(today.year, today.month, today.day);
-  return selectedDay.isBefore(todayDay);
 }
 
 String _weekNavigationCopy(BuildContext context, {required bool previous}) {
@@ -598,11 +663,11 @@ String _weekNavigationCopy(BuildContext context, {required bool previous}) {
   return values[language]?[index] ?? context.strings.text(values['en']![index]);
 }
 
-String _humanWeekRange(BuildContext context, String start, String end) {
-  DateTime? parse(String value) => DateTime.tryParse(value);
-  final from = parse(start);
-  final to = parse(end);
-  if (from == null || to == null) return '$start - $end';
+String _humanWeekRange(BuildContext context, DateTime from, DateTime to) {
   final localizations = MaterialLocalizations.of(context);
-  return '${localizations.formatMediumDate(from)} – ${localizations.formatMediumDate(to)}';
+  if (from.year != to.year) {
+    return '${localizations.formatShortDate(from)} – ${localizations.formatShortDate(to)}';
+  }
+  return '${localizations.formatShortMonthDay(from)} – ${localizations.formatShortMonthDay(to)}'
+      ' · ${localizations.formatYear(to)}';
 }

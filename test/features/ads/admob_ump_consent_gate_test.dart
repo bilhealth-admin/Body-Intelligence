@@ -20,7 +20,7 @@ void main() {
   setUp(() {
     nativeStatusMessenger.setMockMethodCallHandler(
       nativeStatusChannel,
-      (_) async => {'trackingAuthorizationStatus': 'notDetermined'},
+      (_) async => {'trackingAuthorizationStatus': 'authorized'},
     );
   });
   tearDown(
@@ -238,6 +238,40 @@ void main() {
     expect(platform.updateCalls, 1);
   });
 
+  test(
+    'account change during UMP update prevents the old consent form',
+    () async {
+      final pending = Completer<void>();
+      final platform = _FakeUmpPlatform(canRequest: true)
+        ..pendingUpdate = pending;
+      final gate = AdMobUmpConsentGate(platform: platform, isApplicable: true);
+      var currentOwner = 'first';
+
+      final oldAccount = gate.refresh(
+        stillEligible: () => currentOwner == 'first',
+      );
+      expect(platform.updateCalls, 1);
+
+      currentOwner = 'second';
+      final newAccount = gate.refresh(
+        stillEligible: () => currentOwner == 'second',
+      );
+      expect(platform.updateCalls, 1);
+
+      pending.complete();
+
+      final oldSnapshot = await oldAccount;
+      final newSnapshot = await newAccount;
+      expect(oldSnapshot.phase, UmpConsentPhase.blocked);
+      expect(oldSnapshot.canRequestAds, isFalse);
+      expect(newSnapshot.phase, UmpConsentPhase.ready);
+      expect(newSnapshot.canRequestAds, isTrue);
+      expect(platform.updateCalls, 2);
+      expect(platform.formCalls, 1);
+      expect(platform.canRequestCalls, 1);
+    },
+  );
+
   testWidgets(
     'launch ignores legacy BIL switches and starts UMP for adult Free',
     (tester) async {
@@ -272,6 +306,207 @@ void main() {
       expect(coordinator.lastForce, isTrue);
     },
   );
+
+  group('automatic foreground tracking authorization', () {
+    Widget app(_FakeCoordinator coordinator) => ProviderScope(
+      child: MaterialApp(
+        home: BilMobileUmpBootstrap(
+          enabled: true,
+          audienceEligible: true,
+          accountKey: 'free-a',
+          coordinator: coordinator,
+          child: const Text('BIL'),
+        ),
+      ),
+    );
+
+    testWidgets(
+      'iOS waits for an active launch before checking ATT',
+      (tester) async {
+        final coordinator = _FakeCoordinator(
+          const UmpConsentSnapshot.uninitialized(),
+        );
+        final calls = <String>[];
+        nativeStatusMessenger.setMockMethodCallHandler(nativeStatusChannel, (
+          call,
+        ) async {
+          calls.add(call.method);
+          return {
+            'trackingAuthorizationStatus':
+                call.method == 'iosAdPrivacyStatus' && calls.length == 1
+                ? 'notDetermined'
+                : 'authorized',
+          };
+        });
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        await tester.pumpWidget(app(coordinator));
+        await tester.pumpAndSettle();
+        expect(calls, isEmpty);
+        expect(coordinator.refreshCalls, 0);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+        expect(calls, [
+          'iosAdPrivacyStatus',
+          'requestIosAdTrackingAuthorization',
+          'iosAdPrivacyStatus',
+        ]);
+        expect(coordinator.refreshCalls, 1);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+
+    testWidgets(
+      'iOS foreground transitions during a pending ATT sheet preserve one request',
+      (tester) async {
+        final coordinator = _FakeCoordinator(
+          const UmpConsentSnapshot.uninitialized(),
+        );
+        final decision = Completer<String>();
+        var status = 'notDetermined';
+        var authorizationCalls = 0;
+        nativeStatusMessenger.setMockMethodCallHandler(nativeStatusChannel, (
+          call,
+        ) async {
+          if (call.method == 'requestIosAdTrackingAuthorization') {
+            authorizationCalls++;
+            status = await decision.future;
+          }
+          return {'trackingAuthorizationStatus': status};
+        });
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpWidget(app(coordinator));
+        await tester.pumpAndSettle();
+        expect(authorizationCalls, 1);
+        expect(coordinator.refreshCalls, 0);
+
+        for (final state in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+          await tester.pumpAndSettle();
+          expect(authorizationCalls, 1);
+          expect(coordinator.refreshCalls, 0);
+        }
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        decision.complete('authorized');
+        await tester.pumpAndSettle();
+        expect(coordinator.refreshCalls, 0);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+        expect(authorizationCalls, 1);
+        expect(coordinator.refreshCalls, 1);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+
+    testWidgets(
+      'iOS rereads unresolved ATT only after a real background visit',
+      (tester) async {
+        final coordinator = _FakeCoordinator(
+          const UmpConsentSnapshot.uninitialized(),
+        );
+        var status = 'notDetermined';
+        var authorizationCalls = 0;
+        nativeStatusMessenger.setMockMethodCallHandler(nativeStatusChannel, (
+          call,
+        ) async {
+          if (call.method == 'requestIosAdTrackingAuthorization') {
+            authorizationCalls++;
+          }
+          return {'trackingAuthorizationStatus': status};
+        });
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpWidget(app(coordinator));
+        await tester.pumpAndSettle();
+        expect(authorizationCalls, 1);
+        expect(coordinator.refreshCalls, 0);
+
+        for (final state in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+          await tester.pumpAndSettle();
+        }
+        expect(authorizationCalls, 1);
+        expect(coordinator.refreshCalls, 0);
+
+        for (final state in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await tester.pumpAndSettle();
+        expect(authorizationCalls, 2);
+        expect(coordinator.refreshCalls, 0);
+
+        status = 'authorized';
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+        expect(authorizationCalls, 2);
+        expect(coordinator.refreshCalls, 1);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+
+    testWidgets(
+      'Android inactive startup still enters UMP without checking ATT',
+      (tester) async {
+        final coordinator = _FakeCoordinator(
+          const UmpConsentSnapshot.uninitialized(),
+        );
+        final calls = <String>[];
+        nativeStatusMessenger.setMockMethodCallHandler(nativeStatusChannel, (
+          call,
+        ) async {
+          calls.add(call.method);
+          return {'trackingAuthorizationStatus': 'notDetermined'};
+        });
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        await tester.pumpWidget(app(coordinator));
+        await tester.pumpAndSettle();
+        expect(calls, isEmpty);
+        expect(coordinator.refreshCalls, 1);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+        expect(coordinator.refreshCalls, 1);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  });
 
   testWidgets('unknown age never starts UMP and remains fail closed', (
     tester,
@@ -483,14 +718,18 @@ final class _FakeUmpPlatform implements UmpPlatformBridge {
       privacyRequirement;
 
   @override
-  Future<void> loadAndShowConsentFormIfRequired() async {
+  Future<void> loadAndShowConsentFormIfRequired({
+    bool Function()? stillEligible,
+  }) async {
     formCalls++;
     final error = formFailure;
     if (error != null) throw error;
   }
 
   @override
-  Future<void> requestConsentInfoUpdate() async {
+  Future<void> requestConsentInfoUpdate({
+    bool Function()? stillEligible,
+  }) async {
     updateCalls++;
     final error = failure;
     if (error != null) throw error;
@@ -520,14 +759,19 @@ final class _FakeCoordinator implements UmpConsentCoordinator {
   UmpConsentSnapshot get snapshot => value;
 
   @override
-  Future<UmpConsentSnapshot> refresh({bool force = false}) async {
+  Future<UmpConsentSnapshot> refresh({
+    bool force = false,
+    bool Function()? stillEligible,
+  }) async {
     refreshCalls++;
     lastForce = force;
     return value;
   }
 
   @override
-  Future<UmpConsentSnapshot> verifyCanRequestAds() async {
+  Future<UmpConsentSnapshot> verifyCanRequestAds({
+    bool Function()? stillEligible,
+  }) async {
     verifyCalls++;
     onVerify?.call();
     return value;

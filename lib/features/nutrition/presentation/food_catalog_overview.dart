@@ -51,7 +51,8 @@ class _NutritionTaskBar extends StatelessWidget {
 }
 
 class _FoodAddActionSheet extends ConsumerWidget {
-  const _FoodAddActionSheet();
+  const _FoodAddActionSheet({this.labelAction});
+  final Widget? labelAction;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -141,6 +142,7 @@ class _FoodAddActionSheet extends ConsumerWidget {
                   onTap: () =>
                       Navigator.pop(context, _FoodAddMethod.customFood),
                 ),
+                ?labelAction,
               ],
             ),
           ),
@@ -437,6 +439,14 @@ class _RuntimeSearchStatus extends StatelessWidget {
           languageCode,
           'Catalog unavailable — showing device results.',
           'الكتالوج غير متاح الآن — تظهر نتائج الجهاز.',
+        ),
+      ),
+      _RuntimeSearchUiState.remoteUnavailable => (
+        Icons.cloud_off_outlined,
+        nutritionTextForLanguage(
+          languageCode,
+          'Some online food sources are unavailable.',
+          'بعض مصادر الطعام على الإنترنت غير متاحة.',
         ),
       ),
       _RuntimeSearchUiState.idle => (Icons.info_outline, ''),

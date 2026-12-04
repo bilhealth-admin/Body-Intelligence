@@ -29,6 +29,7 @@ import '../commerce/domain/commerce_entitlement.dart';
 import '../commerce/domain/subscription_state.dart';
 import '../commerce/providers/commerce_providers.dart';
 import 'data/diary_sharing_support_repository.dart';
+import 'diary_meal_slots_page.dart';
 import '../visual_2026/bil_calm_visual_scope.dart';
 
 part 'reference_preferences_controls.dart';
@@ -40,6 +41,8 @@ part 'reference_preferences_goal_sources.dart';
 part 'reference_preferences_goal_writes.dart';
 part 'reference_preferences_goal_editor_help.dart';
 part 'reference_preferences_email.dart';
+part 'reference_preferences_appearance.dart';
+part 'reference_preferences_diary_search_tab.dart';
 
 final _macroLockProvider = StreamProvider.family<bool, String>(
   (ref, key) => ref
@@ -82,6 +85,7 @@ class ReferenceDiarySettingsPage extends ConsumerWidget {
           'Always show water in diary',
           true,
         ),
+        _PreferenceRoute('Diary day', '/settings/diary/day-start'),
         _PreferenceRoute('Default search tab', '/settings/diary/search-tab'),
         _PreferenceRoute('Diary sharing', '/settings/diary/sharing'),
         _PreferenceRoute('Customize meal names', '/settings/diary/meal-names'),
@@ -155,165 +159,10 @@ class ReferenceUnitPreferencesPage extends ConsumerWidget {
   }
 }
 
-class ReferenceAppearancePage extends ConsumerWidget {
-  const ReferenceAppearancePage({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final mode = ref.watch(appSettingsProvider).themeMode;
-    return BilCalmVisualScope(
-      builder: (context) => Scaffold(
-        appBar: AppBar(
-          centerTitle: true,
-          title: Text(_diaryText(context, 'App appearance')),
-        ),
-        body: ListView(
-          padding: const EdgeInsets.only(top: 8, bottom: 24),
-          children: [
-            const _SectionLabel('Select theme'),
-            const Divider(height: 1),
-            RadioGroup<String>(
-              groupValue: mode,
-              onChanged: (value) {
-                if (value != null) {
-                  ref.read(appSettingsProvider.notifier).setThemeMode(value);
-                }
-              },
-              child: Column(
-                children: [
-                  for (final entry in const [
-                    ('system', 'System default'),
-                    ('light', 'Light theme'),
-                    ('dark', 'Dark theme'),
-                  ]) ...[
-                    RadioListTile<String>(
-                      value: entry.$1,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                      ),
-                      title: Text(
-                        _diaryText(context, entry.$2),
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      activeColor: const Color(0xFF0A6FF5),
-                      controlAffinity: ListTileControlAffinity.trailing,
-                    ),
-                    const Divider(height: 1, indent: 18),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class ReferenceDiarySearchTabPage extends ConsumerStatefulWidget {
-  const ReferenceDiarySearchTabPage({super.key});
-  @override
-  ConsumerState<ReferenceDiarySearchTabPage> createState() =>
-      _DiarySearchTabState();
-}
-
-class _DiarySearchTabState extends ConsumerState<ReferenceDiarySearchTabPage> {
-  String selected = 'my_foods';
-  bool loading = true;
-  bool saving = false;
-  Object? error;
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      loading = true;
-      error = null;
-    });
-    try {
-      final value = await ref
-          .read(preferencesRepositoryProvider)
-          .get('diary.defaultSearchTab');
-      if (!mounted) return;
-      setState(() {
-        if (const {'my_foods', 'meals', 'recipes'}.contains(value)) {
-          selected = value!;
-        }
-        loading = false;
-      });
-    } catch (caught) {
-      if (mounted) {
-        setState(() {
-          loading = false;
-          error = caught;
-        });
-      }
-    }
-  }
-
-  Future<void> _select(String value) async {
-    if (saving || loading || error != null || value == selected) return;
-    final previous = selected;
-    setState(() {
-      selected = value;
-      saving = true;
-    });
-    try {
-      await ref
-          .read(preferencesRepositoryProvider)
-          .set('diary.defaultSearchTab', value);
-    } catch (_) {
-      if (mounted) {
-        setState(() => selected = previous);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(context.strings.text('Could not save changes.')),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !saving,
-    child: loading
-        ? Scaffold(
-            appBar: AppBar(
-              title: Text(_diaryText(context, 'Default search tab')),
-            ),
-            body: const Center(child: BilFeatureWelcomeStatus()),
-          )
-        : error != null
-        ? Scaffold(
-            appBar: AppBar(
-              title: Text(_diaryText(context, 'Default search tab')),
-            ),
-            body: Center(
-              child: FilledButton.icon(
-                onPressed: _load,
-                icon: const BilNavigationFeedback(
-                  child: Icon(Icons.refresh_rounded),
-                ),
-                label: Text(context.strings.text('Retry')),
-              ),
-            ),
-          )
-        : _ChoiceScaffold(
-            title: _diaryText(context, 'Default search tab'),
-            options: const ['my_foods', 'meals', 'recipes'],
-            selected: selected,
-            enabled: !saving,
-            label: (value) => _diaryText(context, value),
-            onSelected: _select,
-          ),
-  );
-}
+final diarySharingClientProvider = Provider<SupabaseClient?>(
+  (ref) =>
+      AppEnvironment.supabaseRuntimeReady ? Supabase.instance.client : null,
+);
 
 class ReferenceDiarySharingPage extends ConsumerStatefulWidget {
   const ReferenceDiarySharingPage({super.key});
@@ -323,14 +172,25 @@ class ReferenceDiarySharingPage extends ConsumerStatefulWidget {
 }
 
 class _DiarySharingState extends ConsumerState<ReferenceDiarySharingPage> {
+  static const _sharingImpact =
+      'If you share your diary, your weight and eating habits may be visible to the people you choose.';
+
+  String _sharingImpactText(BuildContext context) =>
+      _diaryCopy[Localizations.localeOf(
+        context,
+      ).languageCode]?['sharing_warning'] ??
+      context.strings.text(_sharingImpact);
+
   String selected = 'private';
   String? _accessKeyHash;
   bool loading = true;
   bool saving = false;
+  bool _prompting = false;
   Object? error;
   @override
   void initState() {
     super.initState();
+    ref.listenManual(preferencesRepositoryProvider, (_, _) => _loadSharing());
     _loadSharing();
   }
 
@@ -339,23 +199,27 @@ class _DiarySharingState extends ConsumerState<ReferenceDiarySharingPage> {
       loading = true;
       error = null;
     });
+    final repository = ref.read(preferencesRepositoryProvider);
+    bool isCurrent() =>
+        mounted &&
+        identical(ref.read(preferencesRepositoryProvider), repository);
     try {
-      final repository = ref.read(preferencesRepositoryProvider);
       final values = await Future.wait([
         repository.get('diary.sharing'),
         repository.get('diary.sharingKeySha256'),
       ]);
-      if (!mounted) return;
+      if (!isCurrent()) return;
       setState(() {
         final value = values.first;
-        if (const {'private', 'public', 'friends', 'locked'}.contains(value)) {
-          selected = value!;
-        }
+        selected =
+            const {'private', 'public', 'friends', 'locked'}.contains(value)
+            ? value!
+            : 'private';
         _accessKeyHash = values.last;
         loading = false;
       });
     } catch (caught) {
-      if (mounted) {
+      if (isCurrent()) {
         setState(() {
           loading = false;
           error = caught;
@@ -365,14 +229,70 @@ class _DiarySharingState extends ConsumerState<ReferenceDiarySharingPage> {
   }
 
   Future<void> _select(String value) async {
-    if (saving ||
+    if (_prompting ||
+        saving ||
         loading ||
         error != null ||
         (value == selected && value != 'locked')) {
       return;
     }
+    final preferences = ref.read(preferencesRepositoryProvider);
+    final client = ref.read(diarySharingClientProvider);
+    final session = client?.auth.currentSession;
+    if (preferences.localOwnerId != session?.user.id) return;
+    bool isCurrent() =>
+        mounted &&
+        identical(ref.read(preferencesRepositoryProvider), preferences) &&
+        identical(ref.read(diarySharingClientProvider), client) &&
+        identical(client?.auth.currentSession, session);
+
+    if (value != 'private' && session == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(context.strings.text('Sign in to manage cloud sync.')),
+        ),
+      );
+      return;
+    }
+
     String? accessKeyHash;
+    if (value == 'public' || value == 'friends') {
+      _prompting = true;
+      try {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => BilPearlAlertDialog(
+            title: Text(_diaryText(dialogContext, 'Diary sharing')),
+            content: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(_diaryText(dialogContext, value)),
+                const SizedBox(height: 8),
+                Text(_sharingImpactText(dialogContext)),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: Text(_diaryText(dialogContext, 'Cancel')),
+              ),
+              FilledButton(
+                key: const Key('diary-sharing-confirm'),
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: Text(_diaryText(dialogContext, 'Save')),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true || !isCurrent()) return;
+      } finally {
+        _prompting = false;
+      }
+    }
+
     if (value == 'locked') {
+      if (!mounted) return;
+      _prompting = true;
       final controller = TextEditingController();
       final key = await showDialog<String>(
         context: context,
@@ -402,6 +322,8 @@ class _DiarySharingState extends ConsumerState<ReferenceDiarySharingPage> {
         ),
       );
       controller.dispose();
+      _prompting = false;
+      if (!isCurrent()) return;
       if (key == null || !diarySharingAccessKeyLengthIsValid(key)) {
         if (mounted && key != null) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -417,46 +339,30 @@ class _DiarySharingState extends ConsumerState<ReferenceDiarySharingPage> {
       accessKeyHash = sha256.convert(utf8.encode(key)).toString();
     }
 
-    DiarySharingSupportRepository? cloudRepository;
-    if (AppEnvironment.supabaseRuntimeReady) {
-      final client = Supabase.instance.client;
-      if (client.auth.currentUser != null) {
-        cloudRepository = DiarySharingSupportRepository(client);
-      }
-    }
-    if (value != 'private' && cloudRepository == null) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              context.strings.text('Sign in to manage cloud sync.'),
-            ),
-          ),
-        );
-      }
-      return;
-    }
-
+    final cloudRepository = client == null || session == null
+        ? null
+        : DiarySharingSupportRepository(client);
     final previous = selected;
     final previousAccessKeyHash = _accessKeyHash;
     setState(() => saving = true);
     try {
-      await cloudRepository?.setDiarySharing(
-        visibility: value,
-        accessKeySha256: accessKeyHash,
+      if (session != null) {
+        await cloudRepository?.setDiarySharing(
+          session: session,
+          visibility: value,
+          accessKeySha256: accessKeyHash,
+        );
+      }
+      if (!isCurrent()) return;
+      await preferences.mutateIfUnchanged(
+        expected: const {},
+        isCurrent: isCurrent,
+        set: {'diary.sharing': value, 'diary.sharingKeySha256': ?accessKeyHash},
+        remove: accessKeyHash == null
+            ? const ['diary.sharingKeySha256']
+            : const [],
       );
-      await ref
-          .read(preferencesRepositoryProvider)
-          .mutate(
-            set: {
-              'diary.sharing': value,
-              'diary.sharingKeySha256': ?accessKeyHash,
-            },
-            remove: accessKeyHash == null
-                ? const ['diary.sharingKeySha256']
-                : const [],
-          );
-      if (mounted) {
+      if (mounted && isCurrent()) {
         setState(() {
           selected = value;
           _accessKeyHash = accessKeyHash;
@@ -470,15 +376,20 @@ class _DiarySharingState extends ConsumerState<ReferenceDiarySharingPage> {
       // restore the previous server policy so the UI never reports a stale
       // privacy choice. A failed rollback is intentionally swallowed; the
       // original failure remains the actionable result for the user.
-      try {
-        await cloudRepository?.setDiarySharing(
-          visibility: previous,
-          accessKeySha256: previous == 'locked' ? previousAccessKeyHash : null,
-        );
-      } on Object {
-        // Best-effort consistency rollback.
+      if (isCurrent() && session != null) {
+        try {
+          await cloudRepository?.setDiarySharing(
+            session: session,
+            visibility: previous,
+            accessKeySha256: previous == 'locked'
+                ? previousAccessKeyHash
+                : null,
+          );
+        } on Object {
+          // Best-effort consistency rollback.
+        }
       }
-      if (mounted) {
+      if (mounted && isCurrent()) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(context.strings.text('Could not save changes.')),
@@ -511,11 +422,7 @@ class _DiarySharingState extends ConsumerState<ReferenceDiarySharingPage> {
               children: [
                 Padding(
                   padding: const EdgeInsets.all(18),
-                  child: Text(
-                    context.strings.text(
-                      'If you share your diary, your weight and eating habits may be visible to the people you choose.',
-                    ),
-                  ),
+                  child: Text(_sharingImpactText(context)),
                 ),
                 for (final option in const [
                   'private',
@@ -544,22 +451,67 @@ class _DiarySharingState extends ConsumerState<ReferenceDiarySharingPage> {
   );
 }
 
-class ReferenceMealNamesPage extends ConsumerStatefulWidget {
+class ReferenceMealNamesPage extends ConsumerWidget {
   const ReferenceMealNamesPage({super.key});
+
   @override
-  ConsumerState<ReferenceMealNamesPage> createState() => _MealNamesState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final repository = ref.watch(preferencesRepositoryProvider);
+    return _MealNamesEditor(key: ObjectKey(repository), repository: repository);
+  }
 }
 
-class _MealNamesState extends ConsumerState<ReferenceMealNamesPage> {
+class _MealNamesEditor extends ConsumerStatefulWidget {
+  const _MealNamesEditor({super.key, required this.repository});
+
+  final PreferencesRepository repository;
+
+  @override
+  ConsumerState<_MealNamesEditor> createState() => _MealNamesState();
+}
+
+class _MealNamesState extends ConsumerState<_MealNamesEditor> {
   static const _defaults = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
   final controllers = List.generate(4, (_) => TextEditingController());
+
+  // A missing entry is untouched. An entry with null restores localization.
+  // An entry with an empty string deliberately hides the meal slot.
+  final _draftNames = <int, String?>{};
+  List<String?>? _storedNames;
   bool loading = true;
   bool saving = false;
   Object? loadError;
+
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_storedNames != null) _showStoredAndDefaultNames();
+  }
+
+  String _keyFor(int index) => 'diary.mealName.$index';
+
+  String _defaultName(int index) => _diaryText(context, _defaults[index]);
+
+  Future<List<String?>> _readNames() => Future.wait([
+    for (var i = 0; i < controllers.length; i++)
+      widget.repository.get(_keyFor(i)),
+  ]);
+
+  void _showStoredAndDefaultNames() {
+    final saved = _storedNames!;
+    for (var i = 0; i < controllers.length; i++) {
+      if (_draftNames[i] != null) continue;
+      final display = _draftNames.containsKey(i)
+          ? _defaultName(i)
+          : saved[i] ?? _defaultName(i);
+      if (controllers[i].text != display) controllers[i].text = display;
+    }
   }
 
   Future<void> _load() async {
@@ -568,25 +520,27 @@ class _MealNamesState extends ConsumerState<ReferenceMealNamesPage> {
       loadError = null;
     });
     try {
-      final values = await Future.wait([
-        for (var i = 0; i < 4; i++)
-          ref.read(preferencesRepositoryProvider).get('diary.mealName.$i'),
-      ]);
-      if (!mounted) {
-        return;
-      }
-      for (var i = 0; i < 4; i++) {
-        controllers[i].text = values[i] ?? _diaryText(context, _defaults[i]);
-      }
-      setState(() => loading = false);
+      final values = await _readNames();
+      if (!mounted) return;
+      setState(() {
+        _storedNames = values;
+        _showStoredAndDefaultNames();
+        loading = false;
+      });
     } catch (error) {
-      if (mounted) {
-        setState(() {
-          loading = false;
-          loadError = error;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        loading = false;
+        loadError = error;
+      });
     }
+  }
+
+  void _restoreDefault(int index) {
+    setState(() {
+      _draftNames[index] = null;
+      controllers[index].text = _defaultName(index);
+    });
   }
 
   @override
@@ -598,33 +552,61 @@ class _MealNamesState extends ConsumerState<ReferenceMealNamesPage> {
   }
 
   Future<void> _save() async {
-    if (saving) return;
-    setState(() => saving = true);
-    try {
-      final set = <String, String>{};
-      for (var i = 0; i < 4; i++) {
-        final value = controllers[i].text.trim();
-        final key = 'diary.mealName.$i';
-        // An explicit empty value hides the supported meal slot. A missing
-        // preference means "use the localized default" and is not equivalent.
+    final saved = _storedNames;
+    if (saving || saved == null || _draftNames.isEmpty) return;
+    final set = <String, String>{};
+    final remove = <String>[];
+    final expected = <String, String?>{};
+    final nextNames = List<String?>.of(saved);
+    for (final entry in _draftNames.entries) {
+      final value = entry.value?.trim();
+      final key = _keyFor(entry.key);
+      if (value == saved[entry.key]) continue;
+      if (value == null) {
+        remove.add(key);
+      } else {
         set[key] = value;
       }
-      await ref.read(preferencesRepositoryProvider).mutate(set: set);
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(_diaryText(context, 'Saved'))));
-      }
+      expected[key] = saved[entry.key];
+      nextNames[entry.key] = value;
+    }
+    setState(() => saving = true);
+    var committed = false;
+    try {
+      committed = await widget.repository.mutateIfUnchanged(
+        expected: expected,
+        set: set,
+        remove: remove,
+        isCurrent: () =>
+            mounted &&
+            identical(
+              ref.read(preferencesRepositoryProvider),
+              widget.repository,
+            ),
+      );
+      if (!mounted) return;
+      final current = committed ? nextNames : await _readNames();
+      if (!mounted) return;
+      setState(() {
+        _storedNames = current;
+        if (committed) _draftNames.clear();
+        _showStoredAndDefaultNames();
+      });
     } catch (_) {
+      committed = false;
+    } finally {
       if (mounted) {
+        setState(() => saving = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(context.strings.text('Could not save changes.')),
+            content: Text(
+              committed
+                  ? _diaryText(context, 'Saved')
+                  : context.strings.text('Could not save changes.'),
+            ),
           ),
         );
       }
-    } finally {
-      if (mounted) setState(() => saving = false);
     }
   }
 
@@ -636,7 +618,7 @@ class _MealNamesState extends ConsumerState<ReferenceMealNamesPage> {
         title: Text(_diaryText(context, 'Customize meal names')),
         actions: [
           TextButton(
-            onPressed: loading || saving ? null : _save,
+            onPressed: loading || saving || _draftNames.isEmpty ? null : _save,
             child: Text(_diaryText(context, 'Save')),
           ),
         ],
@@ -663,18 +645,54 @@ class _MealNamesState extends ConsumerState<ReferenceMealNamesPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                for (var i = 0; i < 4; i++)
+                for (var i = 0; i < controllers.length; i++)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
                     child: TextField(
+                      key: ValueKey('meal-name-field-$i'),
                       controller: controllers[i],
                       enabled: !saving,
                       maxLength: 40,
+                      onChanged: (value) =>
+                          setState(() => _draftNames[i] = value),
                       decoration: InputDecoration(
                         labelText: '${_diaryText(context, 'Meal')} ${i + 1}',
+                        suffixIcon:
+                            (_draftNames.containsKey(i)
+                                    ? _draftNames[i]
+                                    : _storedNames![i]) !=
+                                null
+                            ? IconButton(
+                                key: ValueKey('meal-name-reset-$i'),
+                                tooltip: _diaryText(
+                                  context,
+                                  'Restore default meal name',
+                                ),
+                                onPressed: saving
+                                    ? null
+                                    : () => _restoreDefault(i),
+                                icon: const Icon(Icons.restart_alt_rounded),
+                              )
+                            : null,
                       ),
                     ),
                   ),
+                ListTile(
+                  key: const Key('open-diary-meal-slots'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(diaryMealSlotsLabel(context)),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: saving || _draftNames.isNotEmpty
+                      ? null
+                      : () async {
+                          await Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                              builder: (_) => const DiaryMealSlotsPage(),
+                            ),
+                          );
+                          if (mounted) await _load();
+                        },
+                ),
               ],
             ),
     ),

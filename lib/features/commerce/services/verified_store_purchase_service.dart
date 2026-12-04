@@ -36,6 +36,7 @@ import '../repositories/server_entitlement_repository.dart'
 
 part 'verified_store_purchase_support.dart';
 part 'verified_store_purchase_processing.dart';
+part 'verified_store_transaction_records.dart';
 part 'verified_store_receipt_verification.dart';
 part 'verified_store_purchase_checkout.dart';
 part 'verified_store_purchase_restore.dart';
@@ -78,6 +79,7 @@ class VerifiedStorePurchaseService extends ChangeNotifier {
   String? _failedSubscriptionProductId;
   final Map<String, PurchaseDetails> _unresolvedVerificationReceipts = {};
   final Map<String, StoreAccountSnapshot> _ownershipRejectedReceipts = {};
+  ({StoreAccountSnapshot visit, String authorityKey})? _reportedMarketMismatch;
   bool _unresolvedReceiptOverflow = false;
   final Duration pendingTimeout;
   final bool handlesBoost;
@@ -173,6 +175,9 @@ class VerifiedStorePurchaseService extends ChangeNotifier {
   DateTime? _serverVerifiedInactiveFallbackExpiresAt;
   final Set<String> _queuedTransactionKeys = <String>{};
   final Set<String> _explicitRestoreTransactionKeys = <String>{};
+  // Exact callback fingerprints with server proof in the current BIL visit.
+  // They only prevent an older pending event from changing checkout state.
+  final Set<String> _verifiedPendingReplayKeys = <String>{};
   final Map<String, PurchaseDetails> _pendingVerifiedFinishes = {};
   Future<void>? _verifiedFinishRetry;
 
@@ -236,11 +241,13 @@ class VerifiedStorePurchaseService extends ChangeNotifier {
     if (_disposed || busy) return Future<void>.value();
     _storeVisit.capture();
     if (const {
+      'restore_timeout',
       'purchase_status_unknown',
       'store_finish_pending',
       'verification_failed',
       'restore_verification_failed',
       'reconciliation_verification_failed',
+      'market_plan_mismatch',
       'purchase_owned_by_another_account',
     }.contains(messageCode)) {
       return Future<void>.value();

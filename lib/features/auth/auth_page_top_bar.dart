@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../shared/widgets/bil_navigation_feedback.dart';
+import '../../shared/widgets/bil_back_button.dart';
 import '../../shared/widgets/bil_page_heading.dart';
 import 'auth_entry_locale_copy.dart';
 
@@ -43,25 +43,11 @@ class AuthPageTopBar extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Row(
             children: [
-              Material(
-                color: dark ? scheme.surfaceContainerHighest : Colors.white,
-                shape: const CircleBorder(),
-                elevation: 4,
-                shadowColor: const Color(0x1F000000),
-                child: IconButton(
-                  key: backKey,
-                  tooltip: authEntryText(context, AuthEntryCopyKey.back),
-                  onPressed: onBack,
-                  icon: BilNavigationFeedback(
-                    child: Icon(
-                      Directionality.of(context) == TextDirection.rtl
-                          ? Icons.arrow_forward_ios_rounded
-                          : Icons.arrow_back_ios_new_rounded,
-                      size: 19,
-                    ),
-                  ),
-                  color: scheme.onSurface,
-                ),
+              bilBackButton(
+                context,
+                key: backKey,
+                tooltip: authEntryText(context, AuthEntryCopyKey.back),
+                onPressed: onBack,
               ),
               const SizedBox(width: 12),
               Expanded(

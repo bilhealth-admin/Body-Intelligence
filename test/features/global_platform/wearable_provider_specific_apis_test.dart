@@ -26,90 +26,62 @@ final class _Transport implements WearableHttpTransport {
 }
 
 void main() {
-  test(
-    'implemented provider APIs preserve cursors, deletes and rate limits',
-    () async {
-      final cases = <(WearableRemoteApi, WearableVendor, String)>[
-        (
-          GarminWearableApi(
-            const _Transport(
-              200,
-              <String, String>{'x-ratelimit-remaining': '9'},
-              <String, Object?>{
-                'activities': <Object?>[],
-                'deletedIds': <String>['g-deleted'],
-                'next': 'g',
-              },
-            ),
-          ),
-          WearableVendor.garmin,
-          'g',
+  test('native provider APIs preserve cursors and deletes', () async {
+    final cases = <(WearableRemoteApi, WearableVendor, String)>[
+      (
+        AppleWatchWearableApi(
+          const _Transport(200, <String, String>{}, <String, Object?>{
+            'records': <Object?>[],
+            'deletedIds': <String>['a-deleted'],
+            'anchor': 'a',
+          }),
         ),
-        (
-          FitbitWearableApi(
-            const _Transport(
-              200,
-              <String, String>{'fitbit-rate-limit-remaining': '8'},
-              <String, Object?>{
-                'activities': <Object?>[],
-                'deletedIds': <String>['f-deleted'],
-                'pagination': <String, Object?>{'next': 'f'},
-              },
-            ),
-          ),
-          WearableVendor.fitbit,
-          'f',
+        WearableVendor.appleWatch,
+        'a',
+      ),
+      (
+        WearOsWearableApi(
+          const _Transport(200, <String, String>{}, <String, Object?>{
+            'records': <Object?>[],
+            'deletedIds': <String>['w-deleted'],
+            'changeToken': 'w',
+          }),
         ),
-        (
-          AppleWatchWearableApi(
-            const _Transport(200, <String, String>{}, <String, Object?>{
-              'records': <Object?>[],
-              'deletedIds': <String>['a-deleted'],
-              'anchor': 'a',
-            }),
-          ),
-          WearableVendor.appleWatch,
-          'a',
-        ),
-        (
-          WearOsWearableApi(
-            const _Transport(200, <String, String>{}, <String, Object?>{
-              'records': <Object?>[],
-              'deletedIds': <String>['w-deleted'],
-              'changeToken': 'w',
-            }),
-          ),
-          WearableVendor.wearOs,
-          'w',
-        ),
-      ];
+        WearableVendor.wearOs,
+        'w',
+      ),
+    ];
 
-      for (final (api, vendor, expectedCursor) in cases) {
-        final result = await api.fetch(
-          vendor: vendor,
-          accessTokenRef: 'token',
-          cursor: null,
-          asOf: DateTime.utc(2026),
-        );
-        expect(result['nextCursor'], expectedCursor);
-        expect(result['deletedIds'], isNotEmpty);
-      }
-    },
-  );
+    for (final (api, vendor, expectedCursor) in cases) {
+      final result = await api.fetch(
+        vendor: vendor,
+        accessTokenRef: 'token',
+        cursor: null,
+        asOf: DateTime.utc(2026),
+      );
+      expect(result['nextCursor'], expectedCursor);
+      expect(result['deletedIds'], isNotEmpty);
+    }
+  });
 
-  test('Samsung is not represented by an unverified production API', () {
-    expect(WearableProviderCatalog.production, isA<Function>());
+  test('native credentials cannot be reused by cloud partners', () async {
+    const broker = NativeWearableCredentialBroker();
+    expect(await broker.session(WearableVendor.appleWatch.name), isNotNull);
+    expect(await broker.session(WearableVendor.wearOs.name), isNotNull);
+    expect(await broker.session(WearableVendor.garmin.name), isNull);
+    expect(await broker.session(WearableVendor.fitbit.name), isNull);
+    expect(await broker.session(WearableVendor.samsung.name), isNull);
   });
 
   test('provider errors are mapped', () async {
     expect(
       () =>
-          GarminWearableApi(
+          WearOsWearableApi(
             const _Transport(429, <String, String>{
               'retry-after': '30',
             }, <String, Object?>{}),
           ).fetch(
-            vendor: WearableVendor.garmin,
+            vendor: WearableVendor.wearOs,
             accessTokenRef: 'x',
             cursor: null,
             asOf: DateTime.utc(2026),

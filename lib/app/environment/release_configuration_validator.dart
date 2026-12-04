@@ -27,6 +27,7 @@ class ReleaseConfiguration {
     this.unresolvedReviewCount,
     this.manifestReleaseVersion = '',
     this.manifestReleaseBuildNumber,
+    this.expectedReleaseVersion,
     this.expectedReleaseBuildNumber,
   });
 
@@ -57,6 +58,7 @@ class ReleaseConfiguration {
   final int? unresolvedReviewCount;
   final String manifestReleaseVersion;
   final int? manifestReleaseBuildNumber;
+  final String? expectedReleaseVersion;
   final int? expectedReleaseBuildNumber;
 }
 
@@ -277,6 +279,8 @@ class ReleaseConfigurationValidator {
       );
     }
 
+    final expectedVersion =
+        configuration.expectedReleaseVersion ?? approvedReleaseVersion;
     final expectedManifestBuildNumber =
         configuration.expectedReleaseBuildNumber ??
         switch (platform) {
@@ -285,7 +289,16 @@ class ReleaseConfigurationValidator {
           _ => null,
         };
     if (configuration.production &&
-        (configuration.manifestReleaseVersion != approvedReleaseVersion ||
+        !_isCanonicalReleaseVersion(expectedVersion)) {
+      issues.add(
+        const ReleaseConfigurationIssue(
+          'invalid_expected_release_version',
+          'The expected release version must be a canonical numeric '
+              'major.minor.patch version.',
+        ),
+      );
+    } else if (configuration.production &&
+        (configuration.manifestReleaseVersion != expectedVersion ||
             configuration.manifestReleaseBuildNumber !=
                 expectedManifestBuildNumber)) {
       issues.add(
@@ -294,13 +307,20 @@ class ReleaseConfigurationValidator {
           expectedManifestBuildNumber == null
               ? 'The accepted manifest must bind an approved platform build.'
               : 'The accepted manifest must bind exactly version '
-                    '$approvedReleaseVersion build $expectedManifestBuildNumber '
+                    '$expectedVersion build $expectedManifestBuildNumber '
                     'for $platform.',
         ),
       );
     }
 
     return List.unmodifiable(issues);
+  }
+
+  static bool _isCanonicalReleaseVersion(String value) {
+    final match = RegExp(
+      r'^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$',
+    ).firstMatch(value);
+    return match?.end == value.length;
   }
 
   static bool _isHttps(String value) {

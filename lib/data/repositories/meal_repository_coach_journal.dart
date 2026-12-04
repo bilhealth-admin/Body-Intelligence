@@ -11,6 +11,7 @@ final class _CoachMealJournal {
     required this.before,
     required this.after,
     required this.createdMeals,
+    this.eventInstant,
     this.undoneAt,
     this.undoAfter = const [],
   });
@@ -33,6 +34,9 @@ final class _CoachMealJournal {
         ownerScope: data['ownerScope'] as String,
         kind: CoachMealCommandKind.values.byName(data['kind'] as String),
         committedAt: DateTime.parse(data['committedAt'] as String),
+        eventInstant: data['eventInstant'] == null
+            ? null
+            : DateTime.parse(data['eventInstant'] as String).toUtc(),
         before: snapshots('before'),
         after: snapshots('after'),
         createdMeals: (data['createdMeals'] as List)
@@ -64,6 +68,7 @@ final class _CoachMealJournal {
   final String ownerScope;
   final CoachMealCommandKind kind;
   final DateTime committedAt;
+  final DateTime? eventInstant;
   final List<CoachMealSnapshot> before;
   final List<CoachMealSnapshot> after;
   final List<Meal> createdMeals;
@@ -80,6 +85,7 @@ final class _CoachMealJournal {
     ownerScope: ownerScope,
     kind: kind,
     committedAt: committedAt,
+    eventInstant: eventInstant,
     before: before,
     after: after,
     createdMeals: createdMeals,
@@ -95,6 +101,7 @@ final class _CoachMealJournal {
     'ownerScope': ownerScope,
     'kind': kind.name,
     'committedAt': committedAt.toIso8601String(),
+    if (eventInstant != null) 'eventInstant': eventInstant!.toIso8601String(),
     'before': before.map((row) => row.toJson()).toList(growable: false),
     'after': after.map((row) => row.toJson()).toList(growable: false),
     'createdMeals': createdMeals
@@ -300,6 +307,7 @@ extension _CoachMealJournalStorage on MealRepository {
       ownerScope: journal.ownerScope,
       kind: journal.kind,
       committedAt: journal.committedAt,
+      eventInstant: journal.eventInstant,
       before: journal.before,
       after: journal.after,
       current: current,

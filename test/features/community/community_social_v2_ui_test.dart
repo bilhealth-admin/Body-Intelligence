@@ -13,6 +13,7 @@ import 'package:body_intelligence_log/features/community/domain/community_models
 import 'package:body_intelligence_log/features/community/presentation/community_hub_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import '../../support/community_interaction_test_support.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -55,6 +56,7 @@ final class _SocialV2Repository extends CommunityRepository {
   int commentReports = 0;
   int blocks = 0;
   int friendRequests = 0;
+  String? postLocation;
   final List<String> submittedClientIds = [];
   final List<String> submittedBodies = [];
   final List<String?> submittedParentIds = [];
@@ -71,6 +73,7 @@ final class _SocialV2Repository extends CommunityRepository {
     commentCount: commentCount,
     saved: saved,
     authorHandle: 'training_partner',
+    locationLabel: postLocation,
     authorRelationship: CommunityRelationshipStatus.none,
     authorCanRequest: true,
   );
@@ -446,24 +449,16 @@ void main() {
       await tester.pump();
       expect(tester.element(media), same(imageElement));
       final retry = find.byKey(const Key('community-post-detail-retry'));
-      await tester.scrollUntilVisible(
-        retry,
-        180,
-        scrollable: find.byElementPredicate(
-          (e) => identical(e, scroll.context),
-        ),
-        maxScrolls: 15,
-      );
-      expect(retry, findsOneWidget);
+      expect(retry.hitTestable(), findsOneWidget);
+      expect(scroll.position.pixels, scrollOffset);
       repository.nextComments = null;
-      await tester.ensureVisible(retry);
       await tester.tap(retry);
       await tester.pumpAndSettle();
       expect(retry, findsNothing);
       expect(list, findsOneWidget);
-      scroll.position.jumpTo(scrollOffset);
-      await tester.pump();
-      expect(media, findsOneWidget);
+      expect(tester.element(media), same(imageElement));
+      expect(tester.getRect(media), mediaRect);
+      expect(scroll.position.pixels, scrollOffset);
       repository.visible = false;
       final denied = repository.nextComments =
           Completer<List<CommunityCommentThread>>();
@@ -485,7 +480,7 @@ void main() {
       denied.complete(const []);
       await rejected;
       await tester.pumpAndSettle();
-      expect(retry, findsOneWidget);
+      expect(retry.hitTestable(), findsOneWidget);
     },
   );
   group('comment Unicode retention', () {
@@ -792,6 +787,59 @@ void main() {
     });
   }
 
+  testWidgets('feed author name and avatar open the correct profile', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repository = _SocialV2Repository()..postLocation = 'Jordan';
+    final router = GoRouter(
+      initialLocation: '/community',
+      routes: [
+        GoRoute(
+          path: '/community',
+          builder: (context, state) => CommunityHubPage(repository: repository),
+        ),
+        GoRoute(
+          path: '/community/profile/:userId',
+          builder: (context, state) => Scaffold(
+            body: Text('Profile: ${state.pathParameters['userId']}'),
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+
+    expect(find.text('@training_partner'), findsNothing);
+    final age = find.byKey(
+      const Key('community-post-age-${_SocialV2Repository.postId}'),
+    );
+    expect(age, findsOneWidget);
+    final country = find.byKey(
+      const Key('community-post-location-${_SocialV2Repository.postId}'),
+    );
+    expect(tester.widget<Text>(country).data, 'Jordan');
+    expect(tester.getCenter(age).dx, lessThan(tester.getCenter(country).dx));
+    for (final element in ['name', 'avatar']) {
+      final target = find.byKey(
+        Key('community-post-author-$element-${_SocialV2Repository.postId}'),
+      );
+      expect(tester.getSize(target).height, greaterThanOrEqualTo(44));
+      await tapCommunityControl(tester, target);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Profile: ${_SocialV2Repository.authorId}'),
+        findsOneWidget,
+      );
+      router.pop();
+      await tester.pumpAndSettle();
+    }
+    expect(repository.friendRequests, 0);
+  });
+
   testWidgets('save action is authoritative and saved collection is private', (
     tester,
   ) async {
@@ -799,16 +847,7 @@ void main() {
     await tester.pumpWidget(_app(repository));
     await tester.pumpAndSettle();
 
-    expect(find.text('@training_partner'), findsOneWidget);
-    await tapCommunityControl(
-      tester,
-      find.byKey(
-        const Key('community-post-add-friend-${_SocialV2Repository.postId}'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(repository.friendRequests, 1);
-    expect(find.text('Request pending'), findsOneWidget);
+    expect(find.text('@training_partner'), findsNothing);
 
     await tapCommunityControl(
       tester,
@@ -1114,6 +1153,8 @@ void main() {
           find.byKey(const Key('community-report-submit')),
         );
         await tester.pumpAndSettle();
+        expect(find.text('Your report is on file.'), findsWidgets);
+        expect(find.text('Report sent for human review.'), findsNothing);
       }
       expect(repository.reportedCommentIds, [
         _SocialV2Repository.rootId,

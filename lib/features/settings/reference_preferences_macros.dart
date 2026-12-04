@@ -133,6 +133,12 @@ String _diaryText(BuildContext context, String key) {
 }
 
 const _diarySupplementalCopy = <String, Map<String, String>>{
+  'Diary day': {
+    'ar': 'يوم السجل',
+    'fr': 'Journée du journal',
+    'es': 'Día del diario',
+    'tr': 'Günlük günü',
+  },
   'Choose an option': {
     'ar': 'اختر خيارًا',
     'fr': 'Choisissez une option',

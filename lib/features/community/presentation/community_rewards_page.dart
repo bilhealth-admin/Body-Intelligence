@@ -15,7 +15,8 @@ import '../data/community_repository.dart';
 import '../domain/community_rewards.dart';
 import 'bil_gold_coin.dart';
 import 'community_copy.dart';
-import 'community_ai_reward_notice.dart';
+
+import 'community_attention_scope.dart';
 import 'community_return_button.dart';
 import '../services/community_owner_operation.dart';
 
@@ -46,8 +47,11 @@ class _CommunityRewardsPageState extends State<CommunityRewardsPage>
   bool _historyLoadingMore = false;
   int _loadGeneration = 0;
   bool _refreshing = false;
-  bool _openingEarnComposer = false;
+  int? _rewardRevision;
+  bool _rewardReloadScheduled = false;
+
   String? _claimingQuest;
+  bool _openingQuestAction = false;
   CommunityQuestCadence? _cadenceFilter;
   _HistoryFilter _historyFilter = _HistoryFilter.all;
 
@@ -64,6 +68,35 @@ class _CommunityRewardsPageState extends State<CommunityRewardsPage>
       );
     }
     _snapshot = _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final attention = CommunityAttentionScope.controllerOf(context);
+    final next = attention?.owner == _visit?.ownerId
+        ? attention?.rewardRevision
+        : null;
+    final previous = _rewardRevision;
+    _rewardRevision = next;
+    if (previous == null || next == null || previous == next) return;
+    if (!_current || _rewardReloadScheduled) return;
+    _rewardReloadScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_refreshAfterRewardSignal());
+    });
+  }
+
+  Future<void> _refreshAfterRewardSignal() async {
+    if (_current && _refreshing) {
+      try {
+        await _snapshot;
+      } on Object {
+        // Re-read the same owner's balance even after a failed earlier read.
+      }
+    }
+    _rewardReloadScheduled = false;
+    if (_current) await _reloadAfterMutation();
   }
 
   @override
@@ -96,7 +129,7 @@ class _CommunityRewardsPageState extends State<CommunityRewardsPage>
     _historyLoadingMore = false;
     _refreshing = false;
     _claimingQuest = null;
-    _openingEarnComposer = false;
+
     // Repository replacement may arrive during build. Cancel immediately;
     // schedule only the visual invalidation, never the authorization check.
     if (!mounted) return;
@@ -258,31 +291,23 @@ class _CommunityRewardsPageState extends State<CommunityRewardsPage>
   }
 
   Future<void> _openQuestAction(CommunityQuest quest) async {
-    if (!_current) return;
+    if (!_current || _openingQuestAction) return;
     final route = _routeForAction(quest.actionKind);
     if (route == null) return;
-    if (route == '/community/compose?origin=earn') {
-      await _openEarnComposer();
-      return;
-    }
-    await context.push(route);
-    if (_current) await _reloadAfterMutation();
-  }
 
-  Future<void> _openEarnComposer() async {
-    if (!_current || _openingEarnComposer) return;
-    setState(() => _openingEarnComposer = true);
+    _openingQuestAction = true;
     try {
-      await context.push('/community/compose?origin=earn');
-      // No automatic quest claim or balance refresh: a draft/publication is
-      // not moderator approval. The server remains the reward authority.
+      await context.push(route);
+      if (_current) await _reloadAfterMutation();
     } finally {
-      if (_current) setState(() => _openingEarnComposer = false);
+      _openingQuestAction = false;
     }
   }
 
   String? _routeForAction(String actionKind) => switch (actionKind) {
-    'invite_friend' || 'friend_request' => '/community/people',
+    'invite_friend' ||
+    'invite_friend_qualified' ||
+    'friend_request' => '/community/people',
     'complete_profile' || 'community_profile' => '/community/profile',
     'valuable_post' ||
     'create_post' ||
@@ -449,11 +474,13 @@ class _CommunityRewardsPageState extends State<CommunityRewardsPage>
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: TextButton.icon(
-              key: const Key('community-gold-open-ai-tokens'),
-              onPressed: () => context.push('/settings/ai-coach'),
-              icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+              key: const Key('community-wallet-buy-ai-boost'),
+              onPressed: () {
+                if (_current) context.push('/plans?focus=boost');
+              },
+              icon: const Icon(Icons.bolt_rounded, size: 18),
               label: Text(
-                communityText(context, 'AI token reward', 'مكافأة توكنات AI'),
+                communityText(context, 'Buy AI Boost', 'شراء AI Boost'),
               ),
             ),
           ),
@@ -518,11 +545,6 @@ class _CommunityRewardsPageState extends State<CommunityRewardsPage>
               ),
               const SizedBox(height: 12),
             ],
-          const SizedBox(height: 12),
-          CommunityAiRewardNotice(
-            showCreateAction: true,
-            onCreate: _openingEarnComposer ? null : _openEarnComposer,
-          ),
         ],
       ),
     );
@@ -561,7 +583,7 @@ class _CommunityRewardsPageState extends State<CommunityRewardsPage>
                     setState(() => _historyFilter = _HistoryFilter.earned),
               ),
               ChoiceChip(
-                label: Text(communityText(context, 'Used', 'المستخدم')),
+                label: Text(communityText(context, 'Debits', 'الخصومات')),
                 selected: _historyFilter == _HistoryFilter.used,
                 onSelected: (_) =>
                     setState(() => _historyFilter = _HistoryFilter.used),

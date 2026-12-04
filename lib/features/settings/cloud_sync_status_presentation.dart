@@ -5,6 +5,7 @@ import '../../app/localization/runtime_copy_cloud_sync.dart';
 
 import '../cloud_platform/providers/cloud_manual_sync_status_provider.dart';
 import '../cloud_platform/services/cloud_manual_sync_service.dart';
+import '../cloud_platform/services/cloud_restore_v2_engine.dart';
 import '../connected_health/connected_health_copy.dart';
 
 class CloudSyncStatusLine extends StatelessWidget {
@@ -19,6 +20,8 @@ class CloudSyncStatusLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final latest = _tr(context, 'Last sync', 'آخر مزامنة');
     final last = status.lastSuccessfulSyncAt;
+    final localDiaryDays =
+        status.reason == CloudRestoreV2Report.closedDayServerUnsupported;
     final phaseText = switch (status.phase) {
       CloudManualSyncPhase.loading => latest,
       CloudManualSyncPhase.never => _tr(
@@ -50,6 +53,10 @@ class CloudSyncStatusLine extends StatelessWidget {
           Text(
             status.reason == 'consentMissing'
                 ? context.strings.text(CloudSyncConsentCopy.localAction)
+                : localDiaryDays
+                ? context.strings.text(
+                    CloudSyncConsentCopy.localDiaryDayChanges,
+                  )
                 : _tr(
                     context,
                     status.reason == 'progress_conflict_unresolved'
@@ -70,7 +77,7 @@ class CloudSyncStatusLine extends StatelessWidget {
                         : 'بعض البيانات ما زالت معلقة. أعد محاولة المزامنة.',
                   ),
             key: const Key('cloud-sync-partial-reason'),
-            maxLines: 1,
+            maxLines: localDiaryDays ? 2 : 1,
             overflow: TextOverflow.ellipsis,
             style: style,
           ),
@@ -131,6 +138,111 @@ class CloudSyncStatusLine extends StatelessWidget {
   }
 }
 
+/// Status for the compact More row and its last confirmed sync.
+Widget cloudManualSyncInlineStatus(
+  BuildContext context,
+  CloudManualSyncStatus status, {
+  required bool recentlyCompleted,
+}) {
+  String tr(String en, String ar) => connectedHealthText(context, en, ar);
+  final latest = status.lastSuccessfulSyncAt;
+  final lastSync = latest == null
+      ? null
+      : '${tr('Last synced', 'آخر مزامنة')}: ${TimeOfDay.fromDateTime(latest.toLocal()).format(context)}';
+  final style = Theme.of(context).textTheme.bodySmall?.copyWith(
+    color: Theme.of(context).colorScheme.onSurface,
+  );
+  if (status.reason == CloudRestoreV2Report.closedDayServerUnsupported &&
+      !status.isSyncing &&
+      status.phase != CloudManualSyncPhase.loading) {
+    return Semantics(
+      liveRegion: true,
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          if (lastSync != null)
+            Text(
+              lastSync,
+              key: const Key('cloud-last-successful-sync-value'),
+              style: style,
+            ),
+          Text(
+            context.strings.text(CloudSyncConsentCopy.localDiaryDayChanges),
+            key: const Key('more-inline-cloud-sync-status'),
+            style: style,
+          ),
+        ],
+      ),
+    );
+  }
+  final (String? text, Key? key) = switch (status) {
+    CloudManualSyncStatus(phase: CloudManualSyncPhase.syncing) => (
+      tr('Syncing…', 'تتم المزامنة…'),
+      null,
+    ),
+    CloudManualSyncStatus(phase: CloudManualSyncPhase.loading) => (
+      tr('Checking…', 'جارٍ التحقق…'),
+      null,
+    ),
+    CloudManualSyncStatus(reason: 'consentMissing') => (
+      tr('Enable cloud sync', 'فعّل المزامنة السحابية'),
+      null,
+    ),
+    CloudManualSyncStatus(reason: 'offline') => (
+      tr('Offline', 'غير متصل'),
+      null,
+    ),
+    CloudManualSyncStatus(reason: 'notAuthenticated') => (
+      tr('Sign in again', 'سجّل الدخول مجددًا'),
+      null,
+    ),
+    CloudManualSyncStatus(reason: 'localOwnerMismatch') => (
+      tr('Check account', 'تحقّق من الحساب'),
+      null,
+    ),
+    CloudManualSyncStatus(reason: 'entitlementMissing') => (
+      tr('Subscription required', 'الاشتراك مطلوب'),
+      null,
+    ),
+    CloudManualSyncStatus(reason: 'conflict_review_required') => (
+      tr('Review conflicts', 'راجع التعارضات'),
+      null,
+    ),
+    CloudManualSyncStatus(reason: 'progress_conflict_unresolved') => (
+      tr('Verification needed', 'يلزم التحقق'),
+      null,
+    ),
+    CloudManualSyncStatus(
+      reason: 'server_unsupported' || 'server_or_consent_unavailable',
+    ) =>
+      (tr('Restore unavailable', 'الاستعادة غير متاحة'), null),
+    CloudManualSyncStatus(phase: CloudManualSyncPhase.unavailable) => (
+      context.strings.text('Unavailable'),
+      null,
+    ),
+    _ when status.reason != null => (
+      tr('Partial sync · Retry', 'مزامنة جزئية · أعد المحاولة'),
+      null,
+    ),
+    _ when recentlyCompleted => (tr('Synced', 'تمت المزامنة'), null),
+    _ when lastSync != null => (
+      lastSync,
+      const Key('cloud-last-successful-sync-value'),
+    ),
+    _ => (null, null),
+  };
+  if (text == null) return const SizedBox.shrink();
+  return Semantics(
+    liveRegion: true,
+    child: Text(
+      text,
+      key: key ?? const Key('more-inline-cloud-sync-status'),
+      style: style,
+    ),
+  );
+}
+
 /// Same truthful result message across More and Sharing & Privacy.
 /// This maps known *outcome categories*, never echoes a server exception or
 /// a health record. A failed/partial run never claims completed backup.
@@ -184,6 +296,9 @@ String cloudManualSyncOutcomeText(
         'المزامنة السحابية غير متاحة مؤقتًا؛ تبقى بياناتك المحلية على هذا الجهاز.',
       );
     case CloudManualSyncDisposition.partial:
+      if (result.reason == CloudRestoreV2Report.closedDayServerUnsupported) {
+        return context.strings.text(CloudSyncConsentCopy.localDiaryDayChanges);
+      }
       if (result.reason == 'progress_conflict_unresolved') {
         return tr(
           'Sync status needs verification. Try again.',

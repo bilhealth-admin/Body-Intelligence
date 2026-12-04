@@ -8,18 +8,16 @@ class _FoodNutrientValue {
   });
 
   final FoodNutrient nutrient;
-  final double value;
+  final double? value;
   final String unit;
 }
 
-class _FoodNutrientSummary extends StatelessWidget {
-  const _FoodNutrientSummary({required this.food, this.expanded = false});
+class _FoodNutrientDetails extends StatelessWidget {
+  const _FoodNutrientDetails({required this.food});
   final Food food;
-  final bool expanded;
 
   @override
   Widget build(BuildContext context) {
-    if (!expanded) return _CompactFoodNutrientSummary(food: food);
     return Column(
       key: const Key('food-catalog-nutrition-facts-glass'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -31,8 +29,7 @@ class _FoodNutrientSummary extends StatelessWidget {
           children: [
             for (final value in _allFoodNutrients(food))
               _NutrientValuePill(
-                food: food,
-                nutrientValue: value,
+                nutrientValue: _presentedFoodValue(food, value),
                 expanded: true,
               ),
           ],
@@ -43,13 +40,12 @@ class _FoodNutrientSummary extends StatelessWidget {
 }
 
 class _CompactFoodNutrientSummary extends StatelessWidget {
-  const _CompactFoodNutrientSummary({required this.food});
-  final Food food;
+  const _CompactFoodNutrientSummary({required this.values});
+  final List<_FoodNutrientValue> values;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final summary = _summaryNutrients(food);
       final wideText = MediaQuery.textScalerOf(context).scale(1) >= 1.4;
       return Column(
         key: const Key('food-catalog-macros-glass'),
@@ -61,12 +57,12 @@ class _CompactFoodNutrientSummary extends StatelessWidget {
               spacing: 8,
               runSpacing: 8,
               children: [
-                for (final value in summary)
+                for (final value in values)
                   SizedBox(
                     width: (constraints.maxWidth - 8) / 2,
-                    child: _CompactNutrientMetric(
-                      food: food,
+                    child: _NutrientValuePill(
                       nutrientValue: value,
+                      expanded: false,
                     ),
                   ),
               ],
@@ -75,11 +71,11 @@ class _CompactFoodNutrientSummary extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final value in summary)
+                for (final value in values)
                   Expanded(
-                    child: _CompactNutrientMetric(
-                      food: food,
+                    child: _NutrientValuePill(
                       nutrientValue: value,
+                      expanded: false,
                     ),
                   ),
               ],
@@ -90,44 +86,27 @@ class _CompactFoodNutrientSummary extends StatelessWidget {
   );
 }
 
-class _CompactNutrientMetric extends StatelessWidget {
-  const _CompactNutrientMetric({
-    required this.food,
-    required this.nutrientValue,
-  });
-  final Food food;
-  final _FoodNutrientValue nutrientValue;
-
-  @override
-  Widget build(BuildContext context) => _NutrientValuePill(
-    food: food,
-    nutrientValue: nutrientValue,
-    expanded: false,
-  );
-}
-
 class _NutrientValuePill extends StatelessWidget {
   const _NutrientValuePill({
-    required this.food,
     required this.nutrientValue,
     required this.expanded,
   });
-  final Food food;
   final _FoodNutrientValue nutrientValue;
   final bool expanded;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final known = _foodNutrientKnown(food, nutrientValue.nutrient);
+    final measured = nutrientValue.value;
     final label = _foodNutrientLabel(context, nutrientValue.nutrient);
-    final value = known
-        ? _localizedNutrientNumber(context, nutrientValue.value)
-        : _foodValueCopy(context, 'Not available');
-    final paid = known && nutrientValue.nutrient != FoodNutrient.calories;
+    final value = measured == null
+        ? _foodValueCopy(context, 'Not available')
+        : _localizedNutrientNumber(context, measured);
+    final paid =
+        measured != null && nutrientValue.nutrient != FoodNutrient.calories;
     final valueText = Text(
       value,
-      textDirection: known ? TextDirection.ltr : null,
+      textDirection: measured == null ? null : TextDirection.ltr,
       style: Theme.of(context).textTheme.labelMedium?.copyWith(
         color: scheme.onSurface,
         fontWeight: FontWeight.w700,
@@ -178,27 +157,44 @@ class _NutrientValuePill extends StatelessWidget {
   }
 }
 
-List<_FoodNutrientValue> _summaryNutrients(Food food) => [
-  _FoodNutrientValue(
-    nutrient: FoodNutrient.calories,
-    value: food.calories,
-    unit: 'kcal',
-  ),
-  _FoodNutrientValue(
-    nutrient: FoodNutrient.protein,
-    value: food.protein,
-    unit: 'g',
-  ),
-  _FoodNutrientValue(
-    nutrient: FoodNutrient.carbohydrates,
-    value: food.carbs,
-    unit: 'g',
-  ),
-  _FoodNutrientValue(nutrient: FoodNutrient.fat, value: food.fats, unit: 'g'),
+List<_FoodNutrientValue> _compactCatalogNutrients(
+  NutritionPickerSearchRow row,
+) => [
+  for (final nutrient in const [
+    FoodNutrient.calories,
+    FoodNutrient.protein,
+    FoodNutrient.carbohydrates,
+    FoodNutrient.fat,
+  ])
+    _FoodNutrientValue(
+      nutrient: nutrient,
+      value: switch (row) {
+        SavedNutritionPickerRow(:final food) =>
+          _foodNutrientKnown(food, nutrient)
+              ? switch (nutrient) {
+                  FoodNutrient.calories => food.calories,
+                  FoodNutrient.protein => food.protein,
+                  FoodNutrient.carbohydrates => food.carbs,
+                  _ => food.fats,
+                }
+              : null,
+        _ => row.knownValue(nutrient),
+      },
+      unit: nutrient == FoodNutrient.calories ? 'kcal' : 'g',
+    ),
 ];
 
+_FoodNutrientValue _presentedFoodValue(Food food, _FoodNutrientValue value) =>
+    _foodNutrientKnown(food, value.nutrient)
+    ? value
+    : _FoodNutrientValue(
+        nutrient: value.nutrient,
+        value: null,
+        unit: value.unit,
+      );
+
 List<_FoodNutrientValue> _allFoodNutrients(Food food) => [
-  ..._summaryNutrients(food),
+  ..._compactCatalogNutrients(SavedNutritionPickerRow(food)),
   _FoodNutrientValue(
     nutrient: FoodNutrient.sodium,
     value: food.sodium,

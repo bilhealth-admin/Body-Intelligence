@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 import '../../../data/database/app_database.dart';
 import '../domain/cloud_sync_models.dart';
+import 'diary_water_evidence_inbox.dart';
 import 'local_data_account_boundary.dart';
 
 final class CloudInboxApplyReport {
@@ -346,7 +347,10 @@ final class AppDatabaseCloudInboxApplier {
             .getSingleOrNull();
 
     if (existing == null) {
-      if (record.isTombstone) return _InboxOutcome.acknowledged;
+      if (record.isTombstone) {
+        await _retireHydrationEvidence(record);
+        return _InboxOutcome.acknowledged;
+      }
       final payload = record.payload;
       await _database
           .into(_database.waterEntries)
@@ -378,6 +382,7 @@ final class AppDatabaseCloudInboxApplier {
           'amountMl': existing.amountMl,
           'createdAt': existing.createdAt,
         })) {
+      if (record.isTombstone) await _retireHydrationEvidence(record);
       return _InboxOutcome.acknowledged;
     }
 
@@ -404,6 +409,7 @@ final class AppDatabaseCloudInboxApplier {
           syncStatus: const Value('synced'),
         ),
       );
+      await _retireHydrationEvidence(record);
       return decision;
     }
 
@@ -422,6 +428,13 @@ final class AppDatabaseCloudInboxApplier {
       ),
     );
     return decision;
+  }
+
+  Future<void> _retireHydrationEvidence(CloudRecordEnvelope tombstone) async {
+    if (tombstone.payload.isNotEmpty) return;
+    await DiaryWaterEvidenceInbox(
+      _database,
+    ).recordLegacyTombstoneInCurrentTransaction(tombstone.recordId);
   }
 
   Future<void> _restoreProfilePreferences(Map<String, Object?> payload) async {

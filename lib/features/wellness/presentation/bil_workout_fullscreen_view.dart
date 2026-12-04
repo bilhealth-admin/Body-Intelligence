@@ -181,8 +181,8 @@ extension _FullscreenWorkoutVideoView on _FullscreenWorkoutVideoPageState {
                 start: 8,
                 child: SizedBox.square(
                   dimension: 48,
-                  child: IconButton.filledTonal(
-                    style: BilNavigationPressStyle.neutralBubble(context),
+                  child: IconButton.filled(
+                    style: BilNavigationPressStyle.crystalButton(context),
                     key: const ValueKey('workout-video-fullscreen-back'),
                     tooltip: MaterialLocalizations.of(
                       context,

@@ -20,7 +20,7 @@ void main() {
   setUp(() {
     messenger.setMockMethodCallHandler(
       const MethodChannel('bil/ads_privacy'),
-      (_) async => {'trackingAuthorizationStatus': 'notDetermined'},
+      (_) async => {'trackingAuthorizationStatus': 'authorized'},
     );
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     instanceManager = AdInstanceManager('plugins.flutter.io/google_mobile_ads');
@@ -140,11 +140,16 @@ final class _ReadyConsent implements UmpConsentCoordinator {
   );
 
   @override
-  Future<UmpConsentSnapshot> refresh({bool force = false}) async => snapshot;
+  Future<UmpConsentSnapshot> refresh({
+    bool force = false,
+    bool Function()? stillEligible,
+  }) async => snapshot;
 
   @override
   Future<UmpConsentSnapshot> showPrivacyOptions() async => snapshot;
 
   @override
-  Future<UmpConsentSnapshot> verifyCanRequestAds() async => snapshot;
+  Future<UmpConsentSnapshot> verifyCanRequestAds({
+    bool Function()? stillEligible,
+  }) async => snapshot;
 }

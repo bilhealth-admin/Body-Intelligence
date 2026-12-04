@@ -8,12 +8,55 @@ import 'package:body_intelligence_log/data/repositories/water_repository.dart';
 import 'package:body_intelligence_log/data/repositories/weight_repository.dart';
 import 'package:body_intelligence_log/engine/one_best_action_engine.dart';
 import 'package:body_intelligence_log/features/ai_platform/domain/bil_intelligence_integration.dart';
+import 'package:body_intelligence_log/features/ai_platform/adapters/local_intelligence_repository_adapter.dart';
 import 'package:body_intelligence_log/features/ai_platform/services/local_intelligence_composition_root.dart';
 import 'package:body_intelligence_log/features/ai_platform/services/local_intelligence_reality_runtime.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'hydration timeline uses diary-day range and retains its as-of event fence',
+    () async {
+      final database = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(database.close);
+      await _seedProfile(database);
+      final water = WaterRepository(database);
+      final occurredAt = DateTime.utc(2026, 11, 1, 23, 30);
+      await water.add(
+        occurredAt: occurredAt,
+        diaryDate: DateTime(2026, 11, 2),
+        amountMl: 350,
+      );
+      await water.add(
+        occurredAt: DateTime.utc(2026, 11, 15, 12),
+        diaryDate: DateTime(2026, 10, 1),
+        amountMl: 1000,
+      );
+      await water.add(
+        occurredAt: DateTime.utc(2026, 11, 16),
+        diaryDate: DateTime(2026, 11, 2),
+        amountMl: 700,
+      );
+      final deleted = await water.add(
+        occurredAt: DateTime.utc(2026, 11, 3),
+        diaryDate: DateTime(2026, 11, 3),
+        amountMl: 500,
+      );
+      await water.delete(deleted);
+      final timeline = await LocalIntelligenceRepositoryAdapter(
+        database,
+      ).load(asOf: DateTime.utc(2026, 11, 15, 12), lookbackDays: 14);
+      expect(
+        timeline.days
+            .singleWhere((day) => day.day == DateTime.utc(2026, 11, 2))
+            .waterMl,
+        350,
+      );
+      expect(timeline.days.fold<int>(0, (sum, day) => sum + day.waterMl), 350);
+    },
+  );
+
   test(
     'database to canonical Reality Runtime produces 7 and 14 day product forecast',
     () async {

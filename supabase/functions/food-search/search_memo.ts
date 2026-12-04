@@ -57,25 +57,36 @@ export class FoodSearchMemo {
   }
 }
 
-export async function searchMemoKey(
+export function searchMemoKey(
   owner: string,
   query: string,
   locale: string,
   country: string,
   limit: number,
   hint: string,
+  preview = false,
 ): Promise<string> {
-  const input = new TextEncoder().encode(
-    JSON.stringify([
-      "usda-search-v2",
-      owner,
-      query,
-      locale,
-      country,
-      limit,
-      hint,
-    ]),
-  );
+  return memoKey([
+    preview ? "usda-preview-v1" : "usda-search-v2",
+    owner,
+    query,
+    locale,
+    country,
+    limit,
+    hint,
+  ]);
+}
+
+export function detailsMemoKey(
+  owner: string,
+  fdcId: string,
+  locale: string,
+): Promise<string> {
+  return memoKey(["usda-details-v1", owner, fdcId, locale]);
+}
+
+async function memoKey(parts: (string | number)[]): Promise<string> {
+  const input = new TextEncoder().encode(JSON.stringify(parts));
   const digest = await crypto.subtle.digest("SHA-256", input);
   return Array.from(
     new Uint8Array(digest),

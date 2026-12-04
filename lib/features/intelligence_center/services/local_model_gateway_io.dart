@@ -9,6 +9,7 @@ import '../../community/services/community_owner_operation.dart';
 import '../domain/coach_context_snapshot.dart';
 import '../app_commands/coach_health_tools.dart' show coachHealthToolProtocol;
 import 'coach_cloud_privacy_boundary.dart';
+import 'coach_legacy_starter_recovery.dart';
 import 'local_model_gateway.dart';
 import 'remote_ai_consent_coordinator.dart';
 
@@ -75,28 +76,51 @@ class _SupabaseCoachCloudAccess
       client.auth.currentUser?.id == _ownerId;
 
   @override
-  Future<Object?> readCoachUsageEvent(String requestId) =>
-      CommunityOwnerOperation.run(
-        client: client,
-        ownerId: _ownerId,
-        isCurrentOwner: () => hasAuthenticatedSession,
-        action: (operation) async {
-          await _refreshIfExpired();
-          operation.check();
-          final receipt = await client
-              .from('bil_ai_usage_events')
-              .select(
-                'request_id,capability,state,credit_actual,'
-                'credit_included_actual,credit_paid_actual,completed_at',
-              )
-              .eq('owner_id', _ownerId!)
-              .eq('request_id', requestId)
-              .eq('capability', 'text')
-              .maybeSingle();
-          operation.check();
-          return receipt;
-        },
-      );
+  Future<Object?> readCoachUsageEvent(
+    String requestId,
+  ) => CommunityOwnerOperation.run(
+    client: client,
+    ownerId: _ownerId,
+    isCurrentOwner: () => hasAuthenticatedSession,
+    action: (operation) async {
+      await _refreshIfExpired();
+      operation.check();
+      const columns =
+          'request_id,capability,state,credit_actual,'
+          'credit_included_actual,credit_paid_actual,completed_at';
+
+      Future<Object?> read(String selection) async {
+        // The SDK's maybeSingle path can discard PostgreSQL error codes.
+        final rows = await client
+            .from('bil_ai_usage_events')
+            .select(selection)
+            .eq('owner_id', _ownerId!)
+            .eq('request_id', requestId)
+            .eq('capability', 'text')
+            .limit(2);
+        operation.check();
+        return rows.length == 1 ? rows.single : null;
+      }
+
+      try {
+        return await read('$columns,coach_gold_funding_v1,credit_gold_actual');
+      } on PostgrestException catch (error) {
+        operation.check();
+        // Compatibility applies only to a pre-Gold event schema, and
+        // the fallback remains in this same authenticated owner visit.
+        if (error.code != '42703' ||
+            !const {
+              'column bil_ai_usage_events.coach_gold_funding_v1 does not exist',
+              'column bil_ai_usage_events.credit_gold_actual does not exist',
+              'column public.bil_ai_usage_events.coach_gold_funding_v1 does not exist',
+              'column public.bil_ai_usage_events.credit_gold_actual does not exist',
+            }.contains(error.message)) {
+          rethrow;
+        }
+        return read(columns);
+      }
+    },
+  );
 
   @override
   Future<Object?> readRemoteAiConsent() async {
@@ -400,11 +424,13 @@ class LlamaCppLocalGateway
           diagnosticCode: 'request_reconciliation_required',
         );
       }
+      final usesEarnedGold = cloudRequest?.usesEarnedGold == true;
       final response = await access
           .invokeCoach(<String, Object?>{
             'request_id': requestId,
             'health_citation_catalog_version': 2,
             'smart_plan_tools_version': 1,
+            if (usesEarnedGold) 'coach_gold_funding_version': 1,
             'locale': locale,
             if (languageDetected) 'language_hint': locale,
             'messages': cloudMessages,
@@ -416,9 +442,23 @@ class LlamaCppLocalGateway
           .timeout(const Duration(seconds: 28));
       final data = response.data;
       if (response.status != 200 || data is! Map) {
+        final code = functionErrorCodeFromDetails(data);
+        final status = coachServiceStatusForFunctionError(
+          response.status,
+          code,
+        );
+        if (status == CoachServiceStatus.providerTimedOut) {
+          return LocalModelResult(status: status, diagnosticCode: code);
+        }
         return const LocalModelResult(
           status: CoachServiceStatus.temporarilyUnavailable,
           diagnosticCode: 'invalid_cloud_response',
+        );
+      }
+      if (usesEarnedGold && data['coach_gold_funding_version'] != 1) {
+        return const LocalModelResult(
+          status: CoachServiceStatus.temporarilyUnavailable,
+          diagnosticCode: 'unconfirmed_coach_funding',
         );
       }
       final reply = data['reply']?.toString().trim() ?? '';
@@ -442,15 +482,22 @@ class LlamaCppLocalGateway
           };
         }
       }
+      final recovery = recoverLegacyCoachStarter(
+        response: data,
+        latestUserText: cloudMessages.last['content']!,
+        projection: projection,
+        canUseProjection: () =>
+            access.hasAuthenticatedSession && cloudRequest?.isCurrent != false,
+      );
       return LocalModelResult.answer(
         LocalModelAnswer(
-          text: reply,
+          text: recovery?.text ?? reply,
           action: action,
-          spokenText: data['spoken_reply']?.toString().trim(),
+          spokenText: recovery?.text ?? data['spoken_reply']?.toString().trim(),
           processedOnDevice: false,
           reason: data['reason']?.toString().trim(),
           confidence: (data['confidence'] as num?)?.toDouble(),
-          evidence: _stringList(data['evidence']),
+          evidence: recovery?.evidence ?? _stringList(data['evidence']),
           citationIds: HealthEvidenceCatalog.validateIds(
             data['citations'] is List
                 ? data['citations'] as List

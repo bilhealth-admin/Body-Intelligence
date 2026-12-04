@@ -70,6 +70,7 @@ class CoachNutritionDay {
 class CoachContextSnapshot {
   const CoachContextSnapshot({
     required this.generatedAt,
+    this.diaryDayKey,
     required this.profile,
     required this.weights,
     this.weightReadStatus = CoachWeightReadStatus.verified,
@@ -87,6 +88,9 @@ class CoachContextSnapshot {
 
   final Map<String, Object?> smartPlan;
   final DateTime generatedAt;
+
+  /// Local presentation identity. The transmitted context schema is unchanged.
+  final String? diaryDayKey;
   final Map<String, Object?> profile;
   final List<CoachWeightPoint> weights;
   final CoachWeightReadStatus weightReadStatus;
@@ -129,11 +133,22 @@ class CoachContextSnapshot {
     };
   }
 
+  Map<String, num>? nutritionRemainingForDiaryDay(DateTime fallbackLocal) {
+    final day = diaryDayKey;
+    return day == null
+        ? nutritionRemainingFor(fallbackLocal)
+        : _nutritionRemainingForDayKey(day);
+  }
+
   Map<String, num>? nutritionRemainingFor(DateTime localDay) {
     final day =
         '${localDay.year.toString().padLeft(4, '0')}-'
         '${localDay.month.toString().padLeft(2, '0')}-'
         '${localDay.day.toString().padLeft(2, '0')}';
+    return _nutritionRemainingForDayKey(day);
+  }
+
+  Map<String, num>? _nutritionRemainingForDayKey(String day) {
     CoachNutritionDay? consumed;
     for (final value in nutritionDays) {
       if (value.day == day) {

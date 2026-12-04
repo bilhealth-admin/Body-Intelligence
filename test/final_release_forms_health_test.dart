@@ -24,7 +24,10 @@ Widget form({
     GlobalCupertinoLocalizations.delegate,
   ],
   home: Scaffold(
-    body: RecipeDraftForm(initial: initial, onReview: onReview),
+    body: RecipeDraftForm(
+      initial: initial,
+      onReview: (draft, {required pastedLines}) => onReview(draft),
+    ),
   ),
 );
 

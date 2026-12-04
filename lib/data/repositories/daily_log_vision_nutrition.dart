@@ -21,9 +21,9 @@ extension _DailyLogVisionNutrition on DailyLogRepository {
 
   Future<void> _freezeVisionNutrition(
     DateTime date, {
+    required List<MealFoodEvidence> rows,
     String? previousRaw,
   }) async {
-    final rows = await _visionDayRows(dayKeyFor(date));
     final previous = previousRaw == null
         ? null
         : FinalVisionNutrition.decode(previousRaw);

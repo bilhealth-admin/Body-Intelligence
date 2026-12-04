@@ -3,7 +3,9 @@ import 'package:body_intelligence_log/app/localization/bil_locale_policy.dart';
 import 'package:body_intelligence_log/app/localization/runtime_copy_nutrition_goal_schedule.dart';
 import 'package:body_intelligence_log/data/repositories/nutrition_goal_schedule_repository.dart';
 import 'package:body_intelligence_log/features/profile/providers/user_profile_provider.dart';
+import 'package:body_intelligence_log/features/daily_log/domain/diary_meal_slot.dart';
 import 'package:body_intelligence_log/features/daily_log/providers/daily_log_provider.dart';
+import 'package:body_intelligence_log/features/daily_log/providers/diary_meal_slots_provider.dart';
 import 'package:body_intelligence_log/features/settings/nutrition_goal_schedule_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -82,6 +84,9 @@ void main() {
       tester.view.physicalSize = const Size(430, 932);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
+      final legacySlots = [
+        for (final id in legacyDiaryMealSlotIds) DiaryMealSlot(id: id),
+      ];
 
       Future<void> pump(
         Locale locale,
@@ -90,6 +95,10 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              diaryMealSlotsProvider.overrideWithValue(AsyncData(legacySlots)),
+              selectedLogDateProvider.overrideWith(
+                (_) => DateTime(2026, 12, 7),
+              ),
               nutritionGoalScheduleProvider.overrideWithValue(value),
               defaultNutritionGoalTargetProvider.overrideWithValue(target),
             ],

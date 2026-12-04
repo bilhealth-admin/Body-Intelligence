@@ -14,6 +14,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 const _owner = '11111111-1111-4111-8111-111111111111';
 const _other = '22222222-2222-4222-8222-222222222222';
 const _id = 'coach-reconciliation-fixture-0001';
+const _legacySelection =
+    'request_id,capability,state,credit_actual,'
+    'credit_included_actual,credit_paid_actual,completed_at';
+const _goldSelection =
+    '$_legacySelection,coach_gold_funding_v1,credit_gold_actual';
 
 Map<String, Object?> _receipt(String state, {String requestId = _id}) => {
   'request_id': requestId,
@@ -23,6 +28,21 @@ Map<String, Object?> _receipt(String state, {String requestId = _id}) => {
   'credit_included_actual': state == 'succeeded' ? 3 : 0,
   'credit_paid_actual': 0,
   'completed_at': state == 'reserved' ? null : '2026-10-20T12:00:00Z',
+};
+
+Map<String, Object?> _goldReceipt(
+  String state, {
+  required Object? gold,
+  Object? actual = 0,
+  Object? included = 0,
+  Object? paid = 0,
+}) => {
+  ..._receipt(state),
+  'coach_gold_funding_v1': true,
+  'credit_gold_actual': gold,
+  'credit_actual': actual,
+  'credit_included_actual': included,
+  'credit_paid_actual': paid,
 };
 
 void main() {
@@ -50,6 +70,56 @@ void main() {
       expect(fixture.charges, 1);
       expect(fixture.statusReads, 1);
       expect(fixture.requestIds, [_id]);
+    },
+  );
+
+  test('only the opted-in Coach turn requests Gold funding', () async {
+    final fixture = await _HttpFixture.open();
+    addTearDown(fixture.dispose);
+    fixture.cloudResponse = {'reply': 'A balanced meal has varied foods.'};
+    final legacy = fixture.operation(_id);
+    expect(
+      (await _answer(bindCoachCloudRequest(fixture.gateway, legacy))).answer,
+      isNotNull,
+    );
+    expect(
+      fixture.requestBodies.single.containsKey('coach_gold_funding_version'),
+      isFalse,
+    );
+
+    fixture.cloudResponse = {
+      'reply': 'A balanced meal has varied foods.',
+      'coach_gold_funding_version': 1,
+    };
+    final gold = fixture.operation(
+      'coach-gold-dispatch-confirmed',
+      usesEarnedGold: true,
+    );
+    expect(
+      (await _answer(bindCoachCloudRequest(fixture.gateway, gold))).answer,
+      isNotNull,
+    );
+    expect(fixture.requestBodies.last['coach_gold_funding_version'], 1);
+  });
+
+  test(
+    'ambiguous successful Gold response reconciles without another turn',
+    () async {
+      final fixture = await _HttpFixture.open();
+      addTearDown(fixture.dispose);
+      fixture.cloudResponse = {'reply': 'A balanced meal has varied foods.'};
+      final request = fixture.operation(_id, usesEarnedGold: true);
+      final bound = bindCoachCloudRequest(fixture.gateway, request);
+      expect(
+        (await _answer(bound)).diagnosticCode,
+        'unconfirmed_coach_funding',
+      );
+      expect(await request.reconcile(), CoachCloudRequestState.settled);
+      expect(
+        (await _answer(bound)).diagnosticCode,
+        'request_reconciliation_required',
+      );
+      expect(fixture.providerCalls, 1);
     },
   );
 
@@ -147,6 +217,131 @@ void main() {
     },
   );
 
+  test(
+    'Gold-only and mixed receipts settle through the same owner GET',
+    () async {
+      final fixture = await _HttpFixture.open();
+      addTearDown(fixture.dispose);
+      final operation = fixture.operation(_id);
+      final bound = bindCoachCloudRequest(fixture.gateway, operation);
+      await _answer(bound);
+      for (final receipt in [
+        _goldReceipt('succeeded', actual: 5, gold: 5),
+        _goldReceipt('succeeded', actual: 10, included: 2, paid: 3, gold: 5),
+      ]) {
+        fixture.receipts[_id] = receipt;
+        expect(await operation.reconcile(), CoachCloudRequestState.settled);
+      }
+      expect(fixture.statusSelections, [_goldSelection, _goldSelection]);
+      expect(
+        (await _answer(bound)).diagnosticCode,
+        'request_reconciliation_required',
+      );
+      expect(fixture.providerCalls, 1);
+    },
+  );
+
+  test('Gold reservation and zero-cost refund use the same request', () async {
+    final fixture = await _HttpFixture.open(states: ['reserved']);
+    addTearDown(fixture.dispose);
+    final operation = fixture.operation(_id);
+    final bound = bindCoachCloudRequest(fixture.gateway, operation);
+    await _answer(bound);
+    fixture.receipts[_id] = _goldReceipt('reserved', gold: null);
+    expect(await operation.reconcile(), CoachCloudRequestState.pending);
+    fixture.receipts[_id] = _goldReceipt(
+      'refunded',
+      gold: 0,
+      included: null,
+      paid: null,
+    );
+    expect(await operation.reconcile(), CoachCloudRequestState.refunded);
+    expect(fixture.statusSelections, [_goldSelection, _goldSelection]);
+    expect(fixture.providerCalls, 1);
+  });
+
+  for (final field in ['coach_gold_funding_v1', 'credit_gold_actual']) {
+    test(
+      'old schema lacking $field falls back within the same owner',
+      () async {
+        final fixture = await _HttpFixture.open();
+        addTearDown(fixture.dispose);
+        final operation = fixture.operation(_id);
+        await _answer(bindCoachCloudRequest(fixture.gateway, operation));
+        fixture.statusError = (
+          code: '42703',
+          message: 'column bil_ai_usage_events.$field does not exist',
+          status: 400,
+        );
+        expect(await operation.reconcile(), CoachCloudRequestState.settled);
+        expect(fixture.statusSelections, [_goldSelection, _legacySelection]);
+        expect(fixture.providerCalls, 1);
+      },
+    );
+  }
+
+  test('two matching rows do not prove a terminal receipt', () async {
+    final fixture = await _HttpFixture.open();
+    addTearDown(fixture.dispose);
+    final operation = fixture.operation(_id);
+    await _answer(bindCoachCloudRequest(fixture.gateway, operation));
+    fixture.duplicateStatusRows = true;
+    expect(await operation.reconcile(), CoachCloudRequestState.unknown);
+    expect(fixture.statusSelections, [_goldSelection]);
+    expect(fixture.providerCalls, 1);
+  });
+
+  test('unrelated schema errors or auth failures do not fall back', () async {
+    final fixture = await _HttpFixture.open();
+    addTearDown(fixture.dispose);
+    final operation = fixture.operation(_id);
+    await _answer(bindCoachCloudRequest(fixture.gateway, operation));
+    for (final error in [
+      (
+        code: '42703',
+        message: 'column bil_ai_usage_events.credit_actual does not exist',
+        status: 400,
+      ),
+      (
+        code: '42703',
+        message: 'column another_table.credit_gold_actual does not exist',
+        status: 400,
+      ),
+      (
+        code: '42501',
+        message: 'column bil_ai_usage_events.credit_gold_actual does not exist',
+        status: 403,
+      ),
+      (code: 'PGRST301', message: 'JWT expired', status: 401),
+    ]) {
+      fixture.statusError = error;
+      expect(await operation.reconcile(), CoachCloudRequestState.unknown);
+    }
+    expect(fixture.statusSelections, List.filled(4, _goldSelection));
+    expect(fixture.providerCalls, 1);
+  });
+
+  test('a schema error after an A-B-A switch cannot retry', () async {
+    final fixture = await _HttpFixture.open();
+    addTearDown(fixture.dispose);
+    final operation = fixture.operation(_id);
+    await _answer(bindCoachCloudRequest(fixture.gateway, operation));
+    fixture.holdStatus = true;
+    fixture.statusError = (
+      code: '42703',
+      message: 'column bil_ai_usage_events.credit_gold_actual does not exist',
+      status: 400,
+    );
+    final checking = operation.reconcile();
+    await fixture.statusEntered.future;
+    await fixture.switchOwner(_other);
+    await fixture.switchOwner(_owner);
+    fixture.statusRelease.complete();
+    expect(await checking, CoachCloudRequestState.unknown);
+    expect(fixture.statusSelections, [_goldSelection]);
+    expect(fixture.providerCalls, 1);
+  });
+
   test('malformed or inconsistent terminal receipts remain unknown', () async {
     for (final raw in <Object?>[
       null,
@@ -160,6 +355,21 @@ void main() {
       {..._receipt('succeeded'), 'credit_paid_actual': 1},
       {..._receipt('refunded'), 'completed_at': null},
       {..._receipt('refunded'), 'state': 'cancelled'},
+      {..._receipt('refunded'), 'coach_gold_funding_v1': 'true'},
+      {..._receipt('refunded'), 'credit_gold_actual': 0},
+      {
+        ..._receipt('refunded'),
+        'coach_gold_funding_v1': false,
+        'credit_gold_actual': 0,
+      },
+      {..._receipt('refunded'), 'coach_gold_funding_v1': true},
+      _goldReceipt('refunded', gold: null),
+      _goldReceipt('refunded', gold: 0.0),
+      _goldReceipt('refunded', gold: 1),
+      _goldReceipt('succeeded', gold: -1),
+      _goldReceipt('succeeded', actual: 2, gold: 2.5),
+      _goldReceipt('succeeded', actual: 5, included: 2, paid: 1, gold: 3),
+      _goldReceipt('reserved', gold: 0),
     ]) {
       final operation = CoachCloudRequest(requestId: _id);
       expect(operation.beginSubmission(readReceipt: () async => raw), isTrue);
@@ -176,6 +386,8 @@ void main() {
           ..._receipt('refunded'),
           'credit_included_actual': null,
           'credit_paid_actual': null,
+          'coach_gold_funding_v1': false,
+          'credit_gold_actual': null,
         },
       );
       expect(await operation.reconcile(), CoachCloudRequestState.refunded);
@@ -262,9 +474,15 @@ class _HttpFixture {
   bool visitCurrent = true,
       absent = false,
       queryFailure = false,
-      holdStatus = false;
-  int providerCalls = 0, settlements = 0, charges = 0, statusReads = 0;
+      holdStatus = false,
+      duplicateStatusRows = false;
+  int providerCalls = 0, settlements = 0, charges = 0;
+  int get statusReads => statusSelections.length;
+  final statusSelections = <String>[];
+  ({String code, String message, int status})? statusError;
   final requestIds = <String>[];
+  final requestBodies = <Map<String, Object?>>[];
+  Map<String, Object?>? cloudResponse;
   final receipts = <String, Map<String, Object?>>{};
   final statusEntered = Completer<void>(), statusRelease = Completer<void>();
 
@@ -273,10 +491,12 @@ class _HttpFixture {
       integrityRequired: () => false,
     ),
   );
-  CoachCloudRequest operation(String id) => CoachCloudRequest(
-    requestId: id,
-    isCurrent: () => visitCurrent && client.auth.currentUser?.id == _owner,
-  );
+  CoachCloudRequest operation(String id, {bool usesEarnedGold = false}) =>
+      CoachCloudRequest(
+        requestId: id,
+        usesEarnedGold: usesEarnedGold,
+        isCurrent: () => visitCurrent && client.auth.currentUser?.id == _owner,
+      );
 
   static Future<_HttpFixture> open({
     List<String> states = const ['succeeded'],
@@ -316,7 +536,8 @@ class _HttpFixture {
     if (path == '/rest/v1/rpc/bil_get_remote_ai_consent') {
       response = {'granted': true, 'policy_version': '3'};
     } else if (path == '/functions/v1/ai-coach') {
-      final body = jsonDecode(request.body) as Map;
+      final body = Map<String, Object?>.from(jsonDecode(request.body) as Map);
+      requestBodies.add(body);
       final id = body['request_id'] as String;
       requestIds.add(id);
       providerCalls++;
@@ -324,26 +545,59 @@ class _HttpFixture {
       receipts[id] = _receipt(state, requestId: id);
       if (state != 'reserved') settlements++;
       if (state == 'succeeded') charges++;
+      if (cloudResponse != null) {
+        return http.Response(
+          jsonEncode(cloudResponse),
+          200,
+          headers: {'content-type': 'application/json'},
+          request: request,
+        );
+      }
       // The provider/ledger succeeded, then the HTTP response was lost.
       throw http.ClientException('synthetic lost response', request.url);
     } else if (path == '/rest/v1/bil_ai_usage_events') {
       expect(request.method, 'GET');
       expect(request.url.queryParameters['owner_id'], 'eq.$_owner');
       expect(request.url.queryParameters['capability'], 'eq.text');
+      expect(request.url.queryParameters['limit'], '2');
       expect(
-        request.url.queryParameters['select'],
-        'request_id,capability,state,credit_actual,credit_included_actual,credit_paid_actual,completed_at',
+        request.headers['authorization'],
+        'Bearer ${_session(_owner)['access_token']}',
       );
-      statusReads++;
-      if (holdStatus) {
+      final selection = request.url.queryParameters['select']!;
+      expect(selection, isIn([_goldSelection, _legacySelection]));
+      statusSelections.add(selection);
+      if (holdStatus && statusReads == 1) {
         statusEntered.complete();
         await statusRelease.future;
       }
       if (queryFailure) {
         return http.Response('{"message":"synthetic unavailable"}', 503);
       }
+      final error = statusError;
+      if (error != null && selection == _goldSelection) {
+        return http.Response(
+          jsonEncode({'code': error.code, 'message': error.message}),
+          error.status,
+          headers: {'content-type': 'application/json'},
+          request: request,
+        );
+      }
       final id = request.url.queryParameters['request_id']!.substring(3);
-      response = absent || !receipts.containsKey(id) ? [] : [receipts[id]];
+      expect(request.url.queryParameters['request_id'], 'eq.$id');
+      expect(requestIds, contains(id));
+      final receipt = receipts[id];
+      if (absent || receipt == null) {
+        response = [];
+      } else if (selection == _legacySelection) {
+        response = [
+          Map.of(receipt)
+            ..remove('coach_gold_funding_v1')
+            ..remove('credit_gold_actual'),
+        ];
+      } else {
+        response = duplicateStatusRows ? [receipt, receipt] : [receipt];
+      }
     } else {
       throw StateError('Unexpected fixture route: $path');
     }

@@ -43,6 +43,12 @@ extension _FoodLogActionTilePresentation on _FoodLogPageState {
       Navigator.of(context).pop();
       return;
     }
-    context.go(widget.returnPath ?? '/dashboard');
+    final target = widget.returnPath ?? '/dashboard';
+    context.go(
+      target,
+      extra: target == '/daily-log'
+          ? DiaryRouteDay.fromSelection(context, ref)
+          : null,
+    );
   }
 }

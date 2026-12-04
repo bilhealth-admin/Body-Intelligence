@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.text.method.LinkMovementMethod
 import android.view.Gravity
@@ -49,7 +50,7 @@ class PermissionsRationaleActivity : Activity() {
         val isDark =
             resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
                 Configuration.UI_MODE_NIGHT_YES
-        val pageBackground = Color.parseColor(if (isDark) "#030405" else "#F6F8FC")
+        val pageBackground = ContextCompat.getColor(this, R.color.bil_health_rationale_background)
         val surface = Color.parseColor(if (isDark) "#0B0D10" else "#FFFFFF")
         val primaryText = Color.parseColor(if (isDark) "#F7F9FC" else "#101828")
         val secondaryText = Color.parseColor(if (isDark) "#AEB7C4" else "#536170")
@@ -57,9 +58,6 @@ class PermissionsRationaleActivity : Activity() {
         val accent = Color.parseColor("#0A84FF")
         val accentEnd = Color.parseColor("#6D4AE8")
         val padding = dp(24)
-
-        window.statusBarColor = pageBackground
-        window.navigationBarColor = pageBackground
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -154,12 +152,19 @@ class PermissionsRationaleActivity : Activity() {
             isFillViewport = true
             addView(content)
         }
-        ViewCompat.setOnApplyWindowInsetsListener(scrollView) { view, insets ->
-            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            view.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
-            insets
+        // With targetSdk 36, Android 15+ lays this activity behind the system
+        // bars and cutouts. On earlier releases the decor already fits them.
+        val usesSystemEdgeToEdge = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+        if (usesSystemEdgeToEdge) {
+            ViewCompat.setOnApplyWindowInsetsListener(scrollView) { view, insets ->
+                val safeArea = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+                )
+                view.setPadding(safeArea.left, safeArea.top, safeArea.right, safeArea.bottom)
+                insets
+            }
         }
         setContentView(scrollView)
-        ViewCompat.requestApplyInsets(scrollView)
+        if (usesSystemEdgeToEdge) ViewCompat.requestApplyInsets(scrollView)
     }
 }

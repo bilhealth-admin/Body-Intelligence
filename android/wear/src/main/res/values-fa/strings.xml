@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_wear_name">BIL</string>
+    <string name="bil_wear_pair">جفت‌سازی با BIL</string>
+    <string name="bil_wear_refresh">به‌روزرسانی امروز</string>
+    <string name="bil_wear_retry">تلاش دوباره</string>
+    <string name="bil_wear_log_amount">ثبت %1$s میلی‌لیتر</string>
+    <string name="bil_wear_today_water">آب امروز: %1$s میلی‌لیتر</string>
+    <string name="bil_wear_pair_prompt">در BIL روی تلفن، جفت‌سازی را مجاز کنید.</string>
+    <string name="bil_wear_refresh_prompt">برای مشاهده آب امروز، داده‌ها را به‌روز کنید.</string>
+    <string name="bil_wear_pending">در انتظار تأیید تلفن.</string>
+    <string name="bil_wear_stored">آب ثبت شد.</string>
+    <string name="bil_wear_rejected">تلفن درخواست را رد کرد.</string>
+    <string name="bil_wear_reopen_diary">این روز را در BIL روی تلفن دوباره باز کنید.</string>
+    <string name="bil_wear_check_clock">تاریخ و ساعت ساعت هوشمند را بررسی کنید.</string>
+    <string name="bil_wear_waiting_connection">درخواست نگه داشته شد. نزدیک تلفن دوباره تلاش کنید.</string>
+    <string name="bil_wear_paired">با BIL جفت شد.</string>
+    <string name="bil_wear_phone_unreachable">BIL در تلفن در دسترس نیست.</string>
+    <string name="bil_wear_multiple_phones">بیش از یک تلفن با BIL در دسترس است.</string>
+    <string name="bil_wear_local_unavailable">آماده‌سازی درخواست ممکن نبود.</string>
+    <string name="bil_wear_remaining">%1$s کیلوکالری باقی‌مانده</string>
+    <string name="bil_wear_carbs">کربوهیدرات %1$s گرم</string>
+    <string name="bil_wear_protein">پروتئین %1$s گرم</string>
+    <string name="bil_wear_fat">چربی %1$s گرم</string>
+    <string name="bil_wear_quick_calories">کالری</string>
+    <string name="bil_wear_calorie_amount">مقدار</string>
+    <string name="bil_wear_meal_type">نوع غذا</string>
+    <string name="bil_wear_breakfast">صبحانه</string>
+    <string name="bil_wear_lunch">ناهار</string>
+    <string name="bil_wear_dinner">شام</string>
+    <string name="bil_wear_snack">میان وعده</string>
+    <string name="bil_wear_confirm">تایید کنید</string>
+    <string name="bil_wear_cancel">لغو کنید</string>
+    <string name="bil_wear_save">ذخیره کنید</string>
+    <string name="bil_wear_calories_stored">ذخیره شد</string>
+    <string name="bil_wear_calorie_value">%1$s کیلو کالری</string>
+    <string name="bil_wear_open_diary">دفتر خاطرات را باز کنید</string>
+    <string name="bil_wear_familiar_foods">خوراکی‌های قبلی</string>
+    <string name="bil_wear_food_changed">خوراکی تغییر کرد. اطلاعات امروز را تازه کنید.</string>
+    <string name="bil_wear_food_portion">%1$s %2$s</string>
+</resources>

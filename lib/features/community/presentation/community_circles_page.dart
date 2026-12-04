@@ -6,6 +6,9 @@ class CommunityCirclesPage extends StatefulWidget {
     this.onComposeCircle,
     this.managementGatewayFactory,
     this.circleImagePicker,
+    this.ownerIsCurrent,
+    this.ownerChanges,
+    this.ownerVisitEpoch,
     this.embedded = false,
     super.key,
   });
@@ -14,6 +17,9 @@ class CommunityCirclesPage extends StatefulWidget {
   final Future<void> Function(String slug)? onComposeCircle;
   final CircleManagementGatewayFactory? managementGatewayFactory;
   final CommunityPostImagePickerContract? circleImagePicker;
+  final ValueGetter<bool>? ownerIsCurrent;
+  final Listenable? ownerChanges;
+  final int? ownerVisitEpoch;
   final bool embedded;
 
   @override
@@ -45,24 +51,42 @@ class _CommunityCirclesPageState extends State<CommunityCirclesPage> {
   void didUpdateWidget(covariant CommunityCirclesPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.repository, widget.repository) ||
+        !identical(oldWidget.ownerChanges, widget.ownerChanges) ||
+        oldWidget.ownerVisitEpoch != widget.ownerVisitEpoch ||
         !identical(
           oldWidget.managementGatewayFactory,
           widget.managementGatewayFactory,
         )) {
-      _disposeManagement();
-      _owner.dispose();
-      _busy.clear();
-      _search.clear();
-      _myCircles = false;
-      _metadataSlugs.clear();
-      _serverSearch = false;
-      _searchStarting = false;
-      _searchUnavailable = false;
-      _openingManagement = false;
-      _loadGeneration++;
-      _bindOwner();
-      _circles = _loadCircles();
+      _restartVisit();
     }
+  }
+
+  bool get _canStartVisit =>
+      _communityDraftOwnerId(widget.repository) != null &&
+      (widget.ownerIsCurrent?.call() ?? true);
+
+  void _discardVisitState() {
+    _disposeManagement();
+    _busy.clear();
+    _search.clear();
+    _myCircles = false;
+    _metadataSlugs.clear();
+    _serverSearch = false;
+    _searchStarting = false;
+    _searchUnavailable = false;
+    _openingManagement = false;
+    _loadGeneration++;
+  }
+
+  void _restartVisit() {
+    _owner.dispose();
+    _discardVisitState();
+    _bindOwner();
+    _circles = _loadCircles();
+  }
+
+  void _reloadVisit() {
+    if (_canStartVisit && !_owner.isCurrent) setState(_restartVisit);
   }
 
   @override
@@ -161,10 +185,18 @@ class _CommunityCirclesPageState extends State<CommunityCirclesPage> {
       repository: widget.repository,
       target: 'circles',
       currentVisit: () => mounted && identical(_owner, owner),
+      parentIsCurrent: widget.ownerIsCurrent,
+      parentChanges: widget.ownerChanges,
       onInvalidated: () {
-        _loadGeneration++;
-        _busy.clear();
-        setState(() {});
+        if (owner.ownerId == null && _canStartVisit) {
+          // The original list had no owner's data to carry forward.
+          setState(_restartVisit);
+        } else {
+          setState(() {
+            _discardVisitState();
+            _circles = Future.value(const <CommunityCircle>[]);
+          });
+        }
       },
     );
     _owner = owner;
@@ -396,7 +428,12 @@ class _CommunityCirclesPageState extends State<CommunityCirclesPage> {
     final visit = _owner.capture();
     final compose = widget.onComposeCircle;
     final body = visit == null
-        ? const _CommunityProfileOwnerChangedBody()
+        ? _CommunityCircleUnavailableVisit(
+            accountChanged:
+                _owner.ownerId != null ||
+                widget.ownerIsCurrent?.call() == false,
+            onReload: _canStartVisit ? _reloadVisit : null,
+          )
         : _CommunityCircleReferenceBody(
             circles: _circles,
             search: _search,
@@ -447,7 +484,9 @@ class _CommunityCirclesPageState extends State<CommunityCirclesPage> {
         : Scaffold(
             backgroundColor: CommunitySapphire.paper(context),
             appBar: AppBar(
-              leading: const CommunityReturnButton(),
+              leading: const CommunityReturnButton(
+                fallbackLocation: '/community',
+              ),
               centerTitle: true,
               backgroundColor: CommunitySapphire.paper(context),
               title: Text(communityText(context, 'Circles', 'الدوائر')),
@@ -482,24 +521,6 @@ class _CommunityCircleCover extends StatelessWidget {
       ),
     );
   }
-}
-
-class _CircleMetric extends StatelessWidget {
-  const _CircleMetric({
-    required this.icon,
-    required this.value,
-    required this.label,
-  });
-
-  final IconData icon;
-  final int value;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => Chip(
-    avatar: BilNavigationFeedback(child: Icon(icon, size: 16)),
-    label: Text('$value $label'),
-  );
 }
 
 String _circleTitle(BuildContext context, String slug) => switch (slug) {

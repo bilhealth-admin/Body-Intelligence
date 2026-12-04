@@ -46,7 +46,7 @@ extension _NotificationCategoryControls on _NotificationSettingsPageState {
           !(_saving && _savingCategory == category),
       value:
           supported &&
-          _communityDeliveryActive &&
+          _communityDeliveryReady &&
           _communityCategoriesVerified &&
           (_pushPreferences!.deliveryCategories!.desired!.contains(category)),
       label: _referenceLabel(label),

@@ -40,8 +40,8 @@ void main() {
       await tester.tap(find.text('Insights'));
       await tester.pumpAndSettle();
       expect(find.text('6h 0m'), findsOneWidget);
-      expect(find.text('1 recorded nights · 6.0 h average'), findsOneWidget);
       expect(find.byKey(const Key('sleep-connect-health')), findsNothing);
+      await fixture.summary('1 recorded nights · 6.0 h average');
       expect(fixture.calls, contains('readChanges'));
       expect(fixture.calls, isNot(contains('requestPermissions')));
       expect(
@@ -118,7 +118,7 @@ void main() {
       await f.mount();
       await f.insights();
       await f.summary('1 recorded nights · 6.0 h average');
-      await tester.ensureVisible(find.text('30 days'));
+      await f.showInsightText('30 days', delta: -200);
       await tester.tap(find.text('30 days'));
       await tester.pumpAndSettle();
       await f.summary('2 recorded nights · 7.0 h average');
@@ -207,7 +207,7 @@ void main() {
           isTrue,
         );
         expect(find.byKey(const Key('sleep-connect-health')), findsNothing);
-        expect(find.text('No sleep trend yet'), findsOneWidget);
+        await f.emptyTrend();
       } finally {
         await tester.pumpWidget(const SizedBox());
         await tester.pump(Duration.zero);
@@ -316,7 +316,9 @@ void main() {
         expect(find.text('5h 0m'), findsNothing);
         expect(find.text('6h 0m'), findsNothing);
         await tester.pumpAndSettle();
-        expect(find.text('No sleep trend yet'), findsOneWidget);
+        await f.emptyTrend();
+        expect(find.text('5h 0m'), findsNothing);
+        expect(find.text('6h 0m'), findsNothing);
         f.calls.clear();
         await f.synchronize();
         expect(f.calls, isNot(contains('readLatestSignals')));
@@ -414,8 +416,8 @@ void main() {
           if (hours <= 24) {
             expect(find.text('${hours.toInt()}h 0m'), findsOneWidget);
           } else {
+            await f.emptyTrend();
             expect(find.text('25h 0m'), findsNothing);
-            expect(find.text('No sleep trend yet'), findsOneWidget);
           }
         } finally {
           await tester.pumpWidget(const SizedBox());
@@ -574,6 +576,7 @@ final class _NativeSleepFixture {
       host.productFlows!,
       ownerId: currentOwner,
       currentOwnerId: () => currentOwner,
+      foregroundNow: () => now,
     );
     container = ProviderContainer(
       overrides: [
@@ -620,10 +623,17 @@ final class _NativeSleepFixture {
     await tester.pumpAndSettle();
   }
 
-  Future<void> summary(String text) async {
+  Future<void> summary(String text) => showInsightText(text);
+
+  Future<void> emptyTrend() async {
+    await showInsightText('No sleep trend yet');
+    await showInsightText('N/A', delta: -200);
+  }
+
+  Future<void> showInsightText(String text, {double delta = 200}) async {
     await tester.scrollUntilVisible(
       find.text(text),
-      200,
+      delta,
       scrollable: find
           .descendant(
             of: find.byKey(const Key('sleep-insights-tab')),
@@ -645,6 +655,7 @@ final class _NativeSleepFixture {
           host.productFlows!,
           ownerId: next,
           currentOwnerId: () => currentOwner,
+          foregroundNow: () => now,
         ),
       ),
       if (deadline != null)

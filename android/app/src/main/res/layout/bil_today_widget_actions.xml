@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="8dp"
+    android:paddingEnd="8dp">
+
+    <Button
+        android:id="@+id/bil_widget_open_today"
+        style="@style/BILTodayWidgetAction"
+        android:layout_weight="1"
+        android:text="@string/bil_today_widget_day" />
+
+    <LinearLayout
+        android:layout_width="1dp"
+        android:layout_height="24dp"
+        android:background="@color/bil_today_widget_divider"
+        android:importantForAccessibility="no" />
+
+    <Button
+        android:id="@+id/bil_widget_open_water"
+        style="@style/BILTodayWidgetAction"
+        android:layout_weight="1"
+        android:text="@string/bil_today_widget_water" />
+</LinearLayout>

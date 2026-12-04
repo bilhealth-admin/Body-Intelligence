@@ -35,6 +35,76 @@ void main() {
     tearDown(() => database.close());
 
     test(
+      'water event instant and selected diary day survive cloud replay and deletion',
+      () async {
+        final occurredAt = DateTime.utc(2026, 11, 2, 1, 30, 45);
+        final selected = DateTime(2026, 11, 1);
+        final water = WaterRepository(database);
+        final id = await water.add(
+          occurredAt: occurredAt,
+          diaryDate: selected,
+          amountMl: 350,
+        );
+        await boundary.bindAuthenticatedOwner('owner-a');
+        final producer = AppDatabaseCloudOutboxProducer(
+          database: database,
+          accountBoundary: boundary,
+          sink: sink,
+        );
+        await producer.produce();
+        final envelope = sink.records.single;
+        expect(envelope.payload['dayKey'], '2026-11-01');
+        expect(envelope.payload['occurredAt'], occurredAt.toIso8601String());
+
+        final restored = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(restored.close);
+        final restoredBoundary = LocalDataAccountBoundary(restored);
+        await restoredBoundary.bindAuthenticatedOwner('owner-a');
+        final inbox = AppDatabaseCloudInboxApplier(
+          database: restored,
+          accountBoundary: restoredBoundary,
+        );
+        final applied = await inbox.apply(
+          ownerId: 'owner-a',
+          localDeviceId: 'device-b',
+          records: [envelope],
+        );
+        expect(applied.applied, 1);
+        final repository = WaterRepository(restored);
+        final row = (await repository.watchForDay(selected).first).single;
+        expect(row.occurredAt.isAtSameMomentAs(occurredAt), isTrue);
+        expect(row.uuid, envelope.recordId);
+        expect(await repository.totalForDay(selected), 350);
+        expect(await repository.totalForDay(DateTime(2026, 11, 2)), 0);
+        final replayed = await inbox.apply(
+          ownerId: 'owner-a',
+          localDeviceId: 'device-b',
+          records: [envelope],
+        );
+        expect(replayed.applied, 0);
+        expect(replayed.acknowledged, 1);
+        expect(await restored.select(restored.waterEntries).getSingle(), row);
+
+        await water.delete(id);
+        await producer.produce();
+        final tombstone = sink.records.last;
+        expect(tombstone.isTombstone, isTrue);
+        await inbox.apply(
+          ownerId: 'owner-a',
+          localDeviceId: 'device-b',
+          records: [tombstone],
+        );
+        expect(await repository.totalForDay(selected), 0);
+        final deleted = await restored
+            .select(restored.waterEntries)
+            .getSingle();
+        expect(deleted.dayKey, row.dayKey);
+        expect(deleted.occurredAt, row.occurredAt);
+        expect(deleted.deletedAt, isNotNull);
+      },
+    );
+
+    test(
       'nutrition envelope retains all nineteen fields and immutable evidence without expanding live consent',
       () async {
         final food = await FoodRepository(database).materializeUnifiedFood(

@@ -18,7 +18,10 @@ extension _CoachGeminiVisionConfirmation on _IntelligenceCenterPageState {
         !request.owner.scope.isCurrent) {
       return;
     }
-    var day = ref.read(selectedLogDateProvider);
+    final selectedDay = request.diaryDay;
+    final occurredAt = request.occurredAt;
+    if (selectedDay == null || occurredAt == null) return;
+    var day = selectedDay;
     var meal = 'snack';
     var busy = false;
     var attempted = false;
@@ -164,6 +167,7 @@ extension _CoachGeminiVisionConfirmation on _IntelligenceCenterPageState {
                               final id = await request.owner.repository
                                   .addGeminiVisionMealAtomically(
                                     date: day,
+                                    occurredAt: occurredAt,
                                     mealType: meal,
                                     ownerId:
                                         request.owner.database.localOwnerId!,

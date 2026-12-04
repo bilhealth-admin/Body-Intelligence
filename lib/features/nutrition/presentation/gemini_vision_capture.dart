@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../../data/database/app_database.dart';
 import '../../../data/repositories/meal_repository.dart';
+import '../domain/gemini_vision_estimate.dart';
 import '../services/meal_image_gateway_contract.dart';
 import '../services/meal_vision_estimate_visit.dart';
 import 'gemini_vision_estimate_review.dart';
@@ -20,11 +22,19 @@ Future<bool> reviewGeminiVisionForDiary(
   required MealVisionEstimateVisit visit,
   required DateTime day,
   required String mealType,
+  DateTime? occurredAt,
   String? imagePath,
   Future<bool> Function()? beforeSave,
+  void Function(
+    List<ReviewedGeminiVisionEstimate> items,
+    List<MealItem> committedRows,
+  )?
+  onSaved,
 }) async {
   if (!visit.current || !context.mounted) return false;
-  var saved = false;
+  final repository = MealRepository(visit.database);
+  int? committedMealId;
+  List<ReviewedGeminiVisionEstimate>? committedItems;
   await showGeminiVisionEstimateReview(
     context,
     analysis: analysis,
@@ -45,8 +55,9 @@ Future<bool> reviewGeminiVisionForDiary(
         return const MealVisionReviewDecision.cancelled();
       }
       if (!visit.current) return const MealVisionReviewDecision.retired();
-      await MealRepository(visit.database).addGeminiVisionMealAtomically(
+      committedMealId = await repository.addGeminiVisionMealAtomically(
         date: day,
+        occurredAt: occurredAt,
         mealType: mealType,
         ownerId: visit.ownerId,
         requestId: analysis.requestId,
@@ -54,9 +65,27 @@ Future<bool> reviewGeminiVisionForDiary(
         isCurrentOwner: () => visit.current,
       );
       if (!visit.current) return const MealVisionReviewDecision.retired();
-      saved = true;
+      committedItems = List<ReviewedGeminiVisionEstimate>.unmodifiable(items);
       return const MealVisionReviewDecision.accepted();
     },
   );
-  return saved && visit.current;
+  final mealId = committedMealId;
+  final items = committedItems;
+  if (mealId == null || items == null || !visit.current) return false;
+  if (onSaved != null) {
+    var rows = const <MealItem>[];
+    try {
+      rows = await repository.getMealItems(mealId);
+    } on Object {
+      // A read-back problem cannot make the committed meal a failure.
+    }
+    if (visit.current) {
+      try {
+        onSaved(items, rows);
+      } on Object {
+        // A receipt is presentation-only; it cannot change a committed meal.
+      }
+    }
+  }
+  return visit.current;
 }

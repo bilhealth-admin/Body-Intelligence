@@ -27,11 +27,16 @@ final class _RaceFoodSearchAuthority extends FoodRuntimeSearchAuthority {
 
   // The live diary consumes the progressive port, not the legacy Future port.
   @override
-  Stream<List<Food>> searchProgressively(
+  Stream<FoodRuntimeSearchResult> searchResultsProgressively(
     String query, {
     int limit = 50,
     Duration remoteDebounce = const Duration(milliseconds: 180),
-  }) => Stream.fromFuture(search(query, limit: limit));
+  }) => Stream.fromFuture(search(query, limit: limit)).map(
+    (foods) => FoodRuntimeSearchResult(
+      foods: foods,
+      source: FoodRuntimeSearchSource.localOnly,
+    ),
+  );
 
   @override
   Future<List<Food>> search(String query, {int limit = 50}) => query.isEmpty

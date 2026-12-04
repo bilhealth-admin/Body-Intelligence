@@ -19,13 +19,33 @@ extension _NativeCommandWrites on CoachNativeCommandRepository {
           scope,
         );
       case CoachNativeCommandKind.water:
-        waterId = await _awaitOwner(
-          () => water.add(
-            occurredAt: DateTime.parse(args['occurredAt']! as String),
-            amountMl: args['amountMl']! as int,
-          ),
-          scope,
-        );
+        final occurredAt = DateTime.parse(args['occurredAt']! as String);
+        final amountMl = args['amountMl']! as int;
+        final diaryDate = switch (args['diaryDate']) {
+          final String date => DateTime.parse(date),
+          _ => null,
+        };
+        final raw = args['diaryDayEvidence'];
+        waterId = await _awaitOwner(() async {
+          if (raw case final String value) {
+            final evidence = DiaryDayEvidence.decode(value);
+            if (occurredAt.millisecondsSinceEpoch ~/ 1000 !=
+                evidence.eventInstant.millisecondsSinceEpoch ~/ 1000) {
+              throw StateError('Coach water time does not match its receipt');
+            }
+            return water.addRecorded(
+              occurredAt: evidence.eventInstant,
+              amountMl: amountMl,
+              diaryDate: diaryDate,
+              evidence: evidence,
+            );
+          }
+          return water.add(
+            occurredAt: occurredAt,
+            amountMl: amountMl,
+            diaryDate: diaryDate,
+          );
+        }, scope);
       case CoachNativeCommandKind.weight:
         final prior = before.weight;
         final date = command.arguments['date'] == null
@@ -171,11 +191,14 @@ bool _matchesNativeWrite(
       // receipt is then reread in the enclosing transaction and after commit.
       return after.health?['receipt'] is Map;
     case CoachNativeCommandKind.water:
-      return after.water != null &&
-          after.water!.deletedAt == null &&
-          after.water!.amountMl == args['amountMl'] &&
-          after.water!.occurredAt ==
-              DateTime.parse(args['occurredAt']! as String);
+      final row = after.water;
+      final event = DateTime.parse(args['occurredAt']! as String);
+      final day = args['diaryDate'] ?? args['date'] ?? dayKeyFor(event);
+      return row != null &&
+          row.deletedAt == null &&
+          row.amountMl == args['amountMl'] &&
+          row.dayKey == day &&
+          row.occurredAt.isAtSameMomentAs(event);
     case CoachNativeCommandKind.weight:
       final row = after.weight;
       final prior = before.weight;

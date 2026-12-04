@@ -2,34 +2,45 @@ part of '../presentation/intelligence_center_page.dart';
 
 extension _CoachMessageReadFlow on _IntelligenceCenterPageState {
   Future<bool> _tryCoachMealRead(String text, {required String locale}) async {
-    final intent = const CoachMealReadParser().parse(
-      text,
-      referenceLocal: ref.read(intelligenceConversationClockProvider)(),
-    );
-    if (intent.state == CoachMealReadIntentState.ignored) return false;
-    if (intent.state == CoachMealReadIntentState.clarification) {
-      _appendToolReceipt(
-        intelligenceTextFor(
-          locale,
-          'Choose one meal and date, or two meals to compare. For example: “show lunch today” or “compare lunch today with dinner yesterday”. Nothing was changed.',
-          'حدد وجبة وتاريخًا، أو وجبتين للمقارنة. مثال: «اعرض الغداء اليوم» أو «قارن الغداء اليوم مع العشاء أمس». لم يتغير شيء.',
-        ),
-        verifiedResult: false,
-      );
+    final plan = const CoachMealReadParser().recognize(text);
+    if (plan.state == CoachMealReadIntentState.ignored) return false;
+    if (plan.state == CoachMealReadIntentState.clarification) {
+      _appendMealReadClarification(locale);
       return true;
     }
-    final owner = _captureRecoveredCoachNativeOwner();
+    final askedAt = ref.read(intelligenceConversationClockProvider)();
+    _RecoveredCoachNativeOwner? owner;
     CoachHealthReadGuard? guard;
     try {
+      final visit = owner = _captureRecoveredCoachNativeOwner();
       guard = await CoachHealthReadGuard.capture(
-        preferences: owner.repository.preferences,
+        preferences: visit.repository.preferences,
         focus: CoachContextFocus.nutrition,
-        checkOwner: () => owner.scope.check(owner.database.localOwnerId),
+        checkOwner: () => visit.scope.check(visit.database.localOwnerId),
       );
+      var diaryDay = askedAt;
+      if (plan.needsDiaryDay) {
+        if (!mounted || !visit.scope.isCurrent) return true;
+        final assigned = await resolveDiaryCaptureDay(
+          container: ProviderScope.containerOf(context, listen: false),
+          database: visit.database,
+          isCurrent: () => visit.scope.isCurrent,
+          enteredAt: askedAt,
+        );
+        await guard.verify();
+        if (assigned == null) throw const CoachHealthContextUnavailable();
+        diaryDay = assigned.localDisplayDate;
+      }
+      final request = plan.resolve(diaryDay).request;
+      if (request == null) {
+        guard.check();
+        if (mounted) _appendMealReadClarification(locale);
+        return true;
+      }
       final presentation = await CoachMessageNutritionReader(
-        owner.database,
+        visit.database,
         clock: ref.read(intelligenceConversationClockProvider),
-      ).readMeals(intent.request!, checkAccess: guard.check);
+      ).readMeals(request, checkAccess: guard.check);
       await guard.verify();
       guard.check();
       if (presentation == null) return true;
@@ -44,9 +55,9 @@ extension _CoachMessageReadFlow on _IntelligenceCenterPageState {
             fallback: '',
             presentation: presentation,
             expectedOwnerKey: LocalDatabaseScope.keyForOwner(
-              owner.database.localOwnerId,
+              visit.database.localOwnerId,
             ),
-            ownerVisitIsCurrent: () => owner.scope.isCurrent,
+            ownerVisitIsCurrent: () => visit.scope.isCurrent,
           );
       guard.check();
       if (plain == null) return true;
@@ -69,8 +80,11 @@ extension _CoachMessageReadFlow on _IntelligenceCenterPageState {
       _scrollToLatest();
       unawaited(_saveConversation());
       return true;
+    } on CoachNativeConflict catch (error) {
+      if (error.reason == CoachNativeConflictReason.ownerChanged) return true;
+      rethrow;
     } on CoachHealthContextUnavailable catch (error) {
-      if (mounted && owner.scope.isCurrent) {
+      if (mounted && owner?.scope.isCurrent == true) {
         if (error.disabledFocus case final focus?) {
           _offerCoachSettingsGuidance(focus: focus);
         } else {
@@ -85,7 +99,7 @@ extension _CoachMessageReadFlow on _IntelligenceCenterPageState {
       }
       return true;
     } on FormatException {
-      if (mounted && owner.scope.isCurrent) {
+      if (mounted && owner?.scope.isCurrent == true) {
         _appendToolReceipt(
           tr(
             'The saved nutrition details could not be read. Nothing was changed.',
@@ -97,8 +111,17 @@ extension _CoachMessageReadFlow on _IntelligenceCenterPageState {
       return true;
     } finally {
       final closing = guard?.close();
-      owner.dispose();
+      owner?.dispose();
       if (closing != null) unawaited(closing.catchError((Object _) {}));
     }
   }
+
+  void _appendMealReadClarification(String locale) => _appendToolReceipt(
+    intelligenceTextFor(
+      locale,
+      'Choose one meal and date, or two meals to compare. For example: “show lunch today” or “compare lunch today with dinner yesterday”. Nothing was changed.',
+      'حدد وجبة وتاريخًا، أو وجبتين للمقارنة. مثال: «اعرض الغداء اليوم» أو «قارن الغداء اليوم مع العشاء أمس». لم يتغير شيء.',
+    ),
+    verifiedResult: false,
+  );
 }

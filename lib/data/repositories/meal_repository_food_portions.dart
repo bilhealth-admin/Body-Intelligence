@@ -1,14 +1,132 @@
 part of 'meal_repository.dart';
 
+extension ServingNutritionPreview on MealRepository {
+  /// The saved portion calculation applied to the food being reviewed.
+  /// Missing evidence stays absent, including for a food with numeric zeros.
+  Map<TrackedNutrient, double> previewServingNutrition({
+    required Food food,
+    required double quantity,
+    required bool quantityInGrams,
+    DocumentedFoodCountSelection? documentedCount,
+  }) {
+    _validateQuantity(quantity);
+    final portion = _mealFoodPortionValues(
+      food,
+      quantity,
+      quantityInGrams: quantityInGrams,
+      documentedCount: documentedCount,
+    );
+    final quantities = {
+      TrackedNutrient.calories: portion.calories.value,
+      TrackedNutrient.carbohydrates: portion.carbs.value,
+      TrackedNutrient.fat: portion.fats.value,
+      TrackedNutrient.protein: portion.protein.value,
+      TrackedNutrient.fiber: portion.fiber.value,
+      TrackedNutrient.sugar: portion.sugar.value,
+      TrackedNutrient.sodium: portion.sodium.value,
+      TrackedNutrient.potassium: portion.potassium.value,
+      TrackedNutrient.calcium: portion.calcium.value,
+      TrackedNutrient.magnesium: portion.magnesium.value,
+      TrackedNutrient.phosphorus: portion.phosphorus.value,
+    };
+    final mask = portion.nutrientEvidenceMask.value;
+    final hasExplicitEvidence = portion.foodEvidenceJson.value != null;
+    return Map.unmodifiable({
+      for (final MapEntry(key: nutrient, value: amount) in quantities.entries)
+        if (amount.isFinite &&
+            amount >= 0 &&
+            (hasExplicitEvidence
+                ? NutrientEvidenceMask.contains(mask, nutrient)
+                : NutrientEvidenceMask.isKnown(
+                    mask: mask,
+                    source: portion.foodSourceSnapshot.value,
+                    nutrient: nutrient,
+                    value: amount,
+                  )))
+          nutrient: amount,
+    });
+  }
+}
+
 extension _MealFoodPortionWrites on MealRepository {
   MealItemsCompanion _mealFoodPortionValues(
     Food food,
     double quantity, {
     required bool quantityInGrams,
+    DocumentedFoodCountSelection? documentedCount,
   }) {
     final basis = FoodBasisEvidence.read(food, ownerKey: _coachOwnerKey);
     if (!basis.isValid) {
       throw const CoachMealConflict(CoachMealConflictReason.invalidEvidence);
+    }
+    final printedLabel = StoredPrintedLabelNutrition.readFood(food);
+    if (documentedCount case final reviewed?) {
+      final serving = reviewed.serving;
+      final measure = serving.measure;
+      final documentedCup =
+          measure.unit == 'cup' &&
+          food.servingSize == 100 &&
+          isDocumentedUsdaCupReference(measure.id) &&
+          measure.id.startsWith('${food.uuid}:cup:');
+      final documentedPiece =
+          measure.unit == 'item' &&
+          measure.id.startsWith('${food.uuid}:portion:');
+      final documentedCatalogServing =
+          measure.unit == 'serving' &&
+          food.servingSize == 100 &&
+          food.source == mobileCatalogFoodSource &&
+          isDocumentedMobileServingReference(measure.id) &&
+          measure.id.startsWith('mobile:${food.uuid}:portion:');
+      if (!quantityInGrams ||
+          food.isCustom ||
+          food.uuid != serving.foodId ||
+          food.name != serving.foodName ||
+          food.source != serving.foodSource ||
+          food.servingUnit != 'g' ||
+          measure.amount != 1 ||
+          !(documentedCup || documentedPiece || documentedCatalogServing)) {
+        throw const CoachMealConflict(CoachMealConflictReason.invalidEvidence);
+      }
+      final conversion = CoachFoodQuantityConversion(
+        inputAmount: reviewed.count,
+        // Keep the existing count wire format. The source reference
+        // identifies the exact cup or piece so older clients can read grams.
+        inputUnit: 'item',
+        gramsPerUnit: measure.grams,
+        source: CoachFoodSourceEvidence(
+          kind: CoachFoodSourceKind.reference,
+          ref: measure.id,
+          revision: serving.catalogVersion,
+        ),
+      );
+      final snapshot =
+          basis.snapshot ??
+          CatalogNutrientEvidence(
+            food,
+            CoachFoodNutrients({
+              for (final n in FoodNutrient.values) n: basis.value(n),
+            }),
+            null,
+          ).snapshot!;
+      final description = documentedCup
+          ? 'User confirmed a cup with its documented catalog weight.'
+          : 'User selected a count with a documented catalog serving weight.';
+      return _coachFoodValues(
+        CoachFoodPortion(
+          food: snapshot,
+          quantity: CoachFoodQuantity(
+            grams: quantity,
+            evidence: CoachFoodQuantityEvidence(
+              kind: CoachFoodQuantityKind.userDeclared,
+              description: CatalogNutrientEvidence.hasUsdaSugarDiscrepancy(food)
+                  ? '$description USDA reports sugar above total carbohydrate, '
+                        'so sugar is unknown for this meal.'
+                  : description,
+              conversion: conversion,
+            ),
+          ),
+        ),
+      );
     }
     if (basis.vision case final vision?) {
       if (quantityInGrams != (vision.basisUnit == 'g')) {
@@ -82,12 +200,13 @@ extension _MealFoodPortionWrites on MealRepository {
         servingSizeSnapshot: Value(unit.basisQuantity),
         servingUnitSnapshot: Value(unit.unit),
         foodEvidenceJson: Value(unit.encodeForStorage()),
+        printedLabelNutritionJson: Value(printedLabel?.encodeForStorage()),
       );
     }
     if (basis.snapshot case final snapshot?) {
       // A validated modern Food has an explicit gram basis. Keep its full
       // immutable provenance even when it is selected outside AI Coach.
-      return _coachFoodValues(
+      final portion = _coachFoodValues(
         CoachFoodPortion(
           food: snapshot,
           quantity: CoachFoodQuantity(
@@ -100,6 +219,9 @@ extension _MealFoodPortionWrites on MealRepository {
             ),
           ),
         ),
+      );
+      return portion.copyWith(
+        printedLabelNutritionJson: Value(printedLabel?.encodeForStorage()),
       );
     }
     final adapted = _foodAdapter.adapt(food);

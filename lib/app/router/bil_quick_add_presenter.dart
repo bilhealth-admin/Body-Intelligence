@@ -1,12 +1,20 @@
-import '../../features/dashboard/widgets/first_use_context_coachmark.dart';
-import '../../shared/widgets/first_use_target_guide.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../data/database/database_provider.dart';
+import '../../features/daily_log/domain/diary_day_policy.dart';
+import '../../features/daily_log/presentation/diary_route_day_scope.dart';
+import '../../features/daily_log/providers/daily_log_provider.dart';
+import '../../features/daily_log/providers/diary_capture_day.dart';
+import '../../features/dashboard/widgets/first_use_context_coachmark.dart';
 import '../../shared/widgets/bil_modal_bottom_sheet.dart';
+import '../../shared/widgets/first_use_target_guide.dart';
+import '../localization/app_localizations.dart';
 import '../theme/premium_motion_tokens.dart';
-import 'bil_quick_add_sheet.dart';
+import 'bil_quick_add_diary_day.dart';
 import 'bil_quick_add_photo_flow.dart';
+import 'bil_quick_add_sheet.dart';
 
 /// Exact internal destinations only. These are return destinations, not the
 /// shell's navigation indices, and must never accept a URL or a path prefix.
@@ -35,6 +43,33 @@ Future<void> showBilQuickAdd(
 }) async {
   var showFoodGuide = startFoodGuide != null;
   final currentPath = GoRouterState.of(context).uri.path;
+  final router = GoRouter.of(context);
+  final source = router.state;
+  final container = ProviderScope.containerOf(context, listen: false);
+  final database = container.read(databaseProvider);
+
+  bool sameVisit() =>
+      context.mounted &&
+      identical(container, ProviderScope.containerOf(context, listen: false)) &&
+      identical(database, container.read(databaseProvider)) &&
+      source.uri == router.state.uri &&
+      identical(source.extra, router.state.extra);
+
+  ({
+    DateTime enteredAt,
+    DateTime? explicitDate,
+    DiaryDayAssignment? admittedDay,
+  })?
+  diaryAdmission;
+  void recordDiaryAdmission() {
+    if (!sameVisit()) return;
+    diaryAdmission = (
+      enteredAt: container.read(dailyLogCalendarClockProvider)(),
+      explicitDate: quickAddExplicitDiaryDate(source, container, database),
+      admittedDay: quickAddAdmittedDiaryDay(source, container, database),
+    );
+  }
+
   final action = await showBilModalBottomSheet<String>(
     context: context,
     // Keep the sheet dismissible from the dimmed area and draggable from
@@ -94,12 +129,15 @@ Future<void> showBilQuickAdd(
           photoAsset:
               'assets/images/onboarding_2026/bil_onboarding_meal_quick_add_photo_v1.webp',
           onFood: () {
+            if (!showFoodGuide) recordDiaryAdmission();
             Navigator.of(sheetContext).pop('food');
           },
           onBarcode: () {
+            recordDiaryAdmission();
             Navigator.of(sheetContext).pop('barcode');
           },
           onVoice: () {
+            recordDiaryAdmission();
             Navigator.of(sheetContext).pop('voice');
           },
           onPhoto: () {
@@ -109,6 +147,7 @@ Future<void> showBilQuickAdd(
             Navigator.of(sheetContext).pop('exercise');
           },
           onNotes: () {
+            recordDiaryAdmission();
             Navigator.of(sheetContext).pop('notes');
           },
           onSearch: () {
@@ -128,12 +167,43 @@ Future<void> showBilQuickAdd(
     safeBilQuickAddReturnPath(originPath) ?? '/dashboard',
   );
   final cancelledTaskReturn = Uri.encodeComponent('/dashboard');
+  if (!sameVisit()) return;
+  if (action == 'food' && showFoodGuide && startFoodGuide != null) {
+    startFoodGuide();
+    return;
+  }
+  DiaryRouteDay? day;
+  if (diaryAdmission case final admission?) {
+    try {
+      final assignment = await resolveDiaryCaptureDay(
+        container: container,
+        database: database,
+        isCurrent: sameVisit,
+        enteredAt: admission.enteredAt,
+        explicitDate: admission.explicitDate,
+        admittedDay: admission.admittedDay,
+      );
+      if (!context.mounted || !sameVisit() || assignment == null) return;
+      day = DiaryRouteDay(
+        date: assignment.localDisplayDate,
+        database: database,
+        assignment: assignment,
+      );
+    } on Object {
+      if (context.mounted && sameVisit()) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(
+              context.strings.text('Could not open your local data'),
+            ),
+          ),
+        );
+      }
+      return;
+    }
+  }
   switch (action) {
     case 'food':
-      if (showFoodGuide && startFoodGuide != null) {
-        startFoodGuide();
-        break;
-      }
       // Quick Add's Log food action owns a separate entry surface. The
       // legacy Daily Log and its breakfast/lunch/dinner pages stay on
       // their original route and are not rebuilt or altered here.
@@ -141,16 +211,18 @@ Future<void> showBilQuickAdd(
       // A push gives the shell a distinct child route and avoids the
       // transient blank child that can occur when replacing the sheet's
       // route with `go` on iOS.
-      context.push('/daily-log?foodLog=1&from=$origin');
+      context.push('/daily-log?foodLog=1&from=$origin', extra: day);
       break;
     case 'barcode':
       context.push(
         '/daily-log?foodLog=1&action=barcode&from=$cancelledTaskReturn',
+        extra: day,
       );
       break;
     case 'voice':
       context.push(
         '/daily-log?foodLog=1&action=voice&from=$cancelledTaskReturn',
+        extra: day,
       );
       break;
     case 'photo':
@@ -163,7 +235,7 @@ Future<void> showBilQuickAdd(
       context.push('/wellness/workouts');
       break;
     case 'notes':
-      context.go('/daily-log/body-context?from=$origin');
+      context.go('/daily-log/body-context?from=$origin', extra: day);
       break;
     case 'search':
       if (currentPath != '/nutrition') context.push('/nutrition');

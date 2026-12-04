@@ -154,6 +154,8 @@ class _DatePickerDialogState extends State<BilCrystalDatePickerDialog>
             child: OverflowBar(
               spacing: 8,
               children: <Widget>[
+                if (widget.additionalActionBuilder case final action?)
+                  action(context),
                 TextButton(
                   style:
                       datePickerTheme.cancelButtonStyle ??

@@ -22,17 +22,41 @@ class ActiveMobileCatalogResolver {
     this._installer = const BundledCoreCatalogInstaller(),
   }) : _rootResolver = rootResolver ?? getProtectedApplicationSupportDirectory;
 
+  /// Prepare the shipped index while the search landing screen is visible.
+  Future<void> prepareBundledCore() async {
+    try {
+      await _installer.ensureInstalled(await _rootResolver());
+    } on Object {
+      // Lookup independently reports the existing local fallback if needed.
+    }
+  }
+
+  /// Open the shipped, verified index without consulting optional pack receipts.
+  /// The caller owns this short-lived read-only handle.
+  Future<UnifiedFoodRepository?> openBundledCore() async {
+    try {
+      final catalog = await _installer.ensureInstalled(await _rootResolver());
+      return _openCompatibleCatalog(catalog.path);
+    } on FileSystemException {
+      return null;
+    } on StateError {
+      return null;
+    }
+  }
+
   Future<UnifiedFoodRepository?> openIfAvailable() async {
     try {
       final root = await _rootResolver();
       await _installer.ensureInstalled(root);
       final catalog = await ActiveCatalogRegistry(root).resolveActiveCatalog();
-      final repositories = <UnifiedFoodRepository>[
-        _openCompatibleCatalog(catalog.path),
-      ];
       final packs = await CatalogPackManager(
         rootResolver: () async => root,
       ).installed();
+      // Optional verification can retire with the typed query. Open SQLite
+      // only after that await so cancellation cannot strand the core handle.
+      final repositories = <UnifiedFoodRepository>[
+        _openCompatibleCatalog(catalog.path),
+      ];
       for (final pack in packs) {
         if (pack.path == catalog.path) continue;
         try {

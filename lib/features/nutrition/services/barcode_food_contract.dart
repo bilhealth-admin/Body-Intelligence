@@ -42,16 +42,9 @@ class BarcodeFoodContract {
   ) {
     final byEvidence = <String, Food>{};
     for (final food in foods.where((food) => acceptsLocal(food, identity))) {
-      final key = <String>[
-        FoodSearchNormalizer.normalizeBarcode(food.barcode ?? ''),
-        FoodSearchNormalizer.normalize(food.name),
-        food.servingSize.toStringAsFixed(4),
-        food.servingUnit.trim().toLowerCase(),
-        food.source.trim().toLowerCase(),
-      ].join('|');
-      final current = byEvidence[key];
+      final current = byEvidence[food.uuid];
       if (current == null || (!current.verified && food.verified)) {
-        byEvidence[key] = food;
+        byEvidence[food.uuid] = food;
       }
     }
     final result = byEvidence.values.toList(growable: false)

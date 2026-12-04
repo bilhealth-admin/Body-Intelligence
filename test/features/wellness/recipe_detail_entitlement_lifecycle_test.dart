@@ -69,26 +69,29 @@ void main() {
       await tester.tap(find.text(recipe.resolveTitle('en').text).first);
       // Repository futures were created outside the widget's fake clock while
       // verifying the real asset shard. Let that async work finish before
-      // waiting for sheet animations; pumping fake time cannot drive it.
+      // waiting for the route transition; pumping fake time cannot drive it.
       await tester.pump();
       await tester.runAsync(() => repository.loadDetail(recipe));
       await tester.pumpAndSettle();
-      final sheet = find.byKey(const ValueKey('recipe-detail-access-gate'));
-      expect(sheet, findsOneWidget);
+      final detailGate = find.byKey(
+        const ValueKey('recipe-detail-access-gate'),
+      );
+      expect(detailGate, findsOneWidget);
+      expect(find.byKey(const Key('recipe-detail-page')), findsOneWidget);
       expect(
         find.descendant(
-          of: sheet,
+          of: detailGate,
           matching: find.text(recipe.resolveTitle('en').text),
         ),
         findsOneWidget,
       );
       expect(
-        find.descendant(of: sheet, matching: find.byType(ListView)),
+        find.descendant(of: detailGate, matching: find.byType(ListView)),
         findsOneWidget,
       );
       expect(
         find.descendant(
-          of: sheet,
+          of: detailGate,
           matching: find.byKey(
             const ValueKey('premium-route-protected-content'),
           ),
@@ -108,31 +111,26 @@ void main() {
         await tester.pump(const Duration(seconds: 10));
         await tester.pump();
       }
-      expect(sheet, findsOneWidget);
+      expect(detailGate, findsOneWidget);
       expect(
         find.descendant(
-          of: sheet,
+          of: detailGate,
           matching: find.text(recipe.resolveTitle('en').text),
         ),
         findsNothing,
       );
-      // Revoked content is unmounted, rather than keeping ingredients, source
-      // facts or focusable controls behind a visual-only mask.
+      // Revocation removes the detail page and its focusable controls.
+      expect(find.byKey(const Key('recipe-detail-page')), findsNothing);
       expect(
-        find.descendant(
-          of: sheet,
-          matching: find.byType(DraggableScrollableSheet),
-        ),
+        find.descendant(of: detailGate, matching: find.text('Ingredients')),
         findsNothing,
       );
-      expect(
-        find.descendant(of: sheet, matching: find.text('Ingredients')),
-        findsNothing,
-      );
+      // Verify removal immediately, then allow the access panel to slide in.
+      await tester.pumpAndSettle();
       expect(
         find
             .descendant(
-              of: sheet,
+              of: detailGate,
               matching: find.byKey(const ValueKey('premium-route-upgrade-cta')),
             )
             .hitTestable(),

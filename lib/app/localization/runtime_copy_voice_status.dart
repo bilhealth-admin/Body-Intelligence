@@ -7,6 +7,7 @@ enum VoiceStatusCopyKey {
   retry,
   stop,
   weightReview,
+  continueSpeaking,
 }
 
 /// Native capture status is explicit in every supported interface language.
@@ -19,6 +20,7 @@ abstract final class VoiceStatusRuntimeCopy {
       'Try again',
       'Stop listening',
       'Review the weight before applying it.',
+      'Continue speaking',
     ],
     'ar': [
       'جارٍ تهيئة الميكروفون…',
@@ -27,6 +29,7 @@ abstract final class VoiceStatusRuntimeCopy {
       'إعادة المحاولة',
       'إيقاف الاستماع',
       'راجع الوزن قبل تطبيقه.',
+      'تابع الكلام',
     ],
     'fr': [
       'Préparation du micro…',
@@ -35,6 +38,7 @@ abstract final class VoiceStatusRuntimeCopy {
       'Réessayer',
       'Arrêter l’écoute',
       'Vérifiez le poids avant de l’appliquer.',
+      'Continuer à parler',
     ],
     'es': [
       'Preparando micrófono…',
@@ -43,6 +47,7 @@ abstract final class VoiceStatusRuntimeCopy {
       'Reintentar',
       'Dejar de escuchar',
       'Revisa el peso antes de aplicarlo.',
+      'Seguir hablando',
     ],
     'tr': [
       'Mikrofon hazırlanıyor…',
@@ -51,6 +56,7 @@ abstract final class VoiceStatusRuntimeCopy {
       'Yeniden dene',
       'Dinlemeyi durdur',
       'Uygulamadan önce ağırlığı kontrol edin.',
+      'Konuşmaya devam et',
     ],
     'de': [
       'Mikrofon wird vorbereitet…',
@@ -59,6 +65,7 @@ abstract final class VoiceStatusRuntimeCopy {
       'Erneut versuchen',
       'Zuhören beenden',
       'Prüfe das Gewicht vor dem Übernehmen.',
+      'Weitersprechen',
     ],
     'it': [
       'Preparazione microfono…',
@@ -67,6 +74,7 @@ abstract final class VoiceStatusRuntimeCopy {
       'Riprova',
       'Interrompi ascolto',
       'Controlla il peso prima di applicarlo.',
+      'Continua a parlare',
     ],
     'pt-BR': [
       'Preparando microfone…',
@@ -75,6 +83,7 @@ abstract final class VoiceStatusRuntimeCopy {
       'Tentar novamente',
       'Parar de ouvir',
       'Revise o peso antes de aplicar.',
+      'Continuar falando',
     ],
     'pt-PT': [
       'A preparar o microfone…',
@@ -83,6 +92,7 @@ abstract final class VoiceStatusRuntimeCopy {
       'Tentar novamente',
       'Parar de ouvir',
       'Reveja o peso antes de o aplicar.',
+      'Continuar a falar',
     ],
     'ur': [
       'مائیکروفون تیار ہو رہا ہے…',
@@ -91,6 +101,7 @@ abstract final class VoiceStatusRuntimeCopy {
       'دوبارہ کوشش',
       'سننا بند کریں',
       'وزن لاگو کرنے سے پہلے جائزہ لیں۔',
+      'بولنا جاری رکھیں',
     ],
     'fa': [
       'آماده‌سازی میکروفون…',
@@ -99,6 +110,7 @@ abstract final class VoiceStatusRuntimeCopy {
       'تلاش دوباره',
       'توقف گوش دادن',
       'پیش از اعمال، وزن را بررسی کنید.',
+      'به صحبت ادامه دهید',
     ],
     'hi': [
       'माइक्रोफ़ोन तैयार हो रहा है…',
@@ -107,6 +119,7 @@ abstract final class VoiceStatusRuntimeCopy {
       'फिर कोशिश करें',
       'सुनना बंद करें',
       'लागू करने से पहले वजन की समीक्षा करें।',
+      'बोलना जारी रखें',
     ],
     'id': [
       'Menyiapkan mikrofon…',
@@ -115,6 +128,7 @@ abstract final class VoiceStatusRuntimeCopy {
       'Coba lagi',
       'Berhenti mendengarkan',
       'Tinjau berat sebelum menerapkannya.',
+      'Lanjutkan berbicara',
     ],
     'ms': [
       'Menyediakan mikrofon…',
@@ -123,6 +137,7 @@ abstract final class VoiceStatusRuntimeCopy {
       'Cuba lagi',
       'Berhenti mendengar',
       'Semak berat sebelum menerapkannya.',
+      'Teruskan bercakap',
     ],
     'ja': [
       'マイクを準備中…',
@@ -131,6 +146,7 @@ abstract final class VoiceStatusRuntimeCopy {
       '再試行',
       '聞き取りを停止',
       '適用する前に体重を確認してください。',
+      '話し続ける',
     ],
     'ko': [
       '마이크 준비 중…',
@@ -139,9 +155,26 @@ abstract final class VoiceStatusRuntimeCopy {
       '다시 시도',
       '듣기 중지',
       '적용하기 전에 체중을 확인하세요.',
+      '계속 말하기',
     ],
-    'zh-Hans': ['正在准备麦克风…', '正在聆听…', '麦克风已停止', '重试', '停止聆听', '应用前请检查体重。'],
-    'zh-Hant': ['正在準備麥克風…', '正在聆聽…', '麥克風已停止', '重試', '停止聆聽', '套用前請檢查體重。'],
+    'zh-Hans': [
+      '正在准备麦克风…',
+      '正在聆听…',
+      '麦克风已停止',
+      '重试',
+      '停止聆听',
+      '应用前请检查体重。',
+      '继续说话',
+    ],
+    'zh-Hant': [
+      '正在準備麥克風…',
+      '正在聆聽…',
+      '麥克風已停止',
+      '重試',
+      '停止聆聽',
+      '套用前請檢查體重。',
+      '繼續說話',
+    ],
     'ru': [
       'Подготовка микрофона…',
       'Прослушивание…',
@@ -149,6 +182,7 @@ abstract final class VoiceStatusRuntimeCopy {
       'Повторить',
       'Остановить прослушивание',
       'Проверьте вес перед применением.',
+      'Продолжить говорить',
     ],
     'bn': [
       'মাইক্রোফোন প্রস্তুত হচ্ছে…',
@@ -157,6 +191,7 @@ abstract final class VoiceStatusRuntimeCopy {
       'আবার চেষ্টা করুন',
       'শোনা বন্ধ করুন',
       'প্রয়োগ করার আগে ওজন পর্যালোচনা করুন।',
+      'কথা বলা চালিয়ে যান',
     ],
     'vi': [
       'Đang chuẩn bị micrô…',
@@ -165,6 +200,7 @@ abstract final class VoiceStatusRuntimeCopy {
       'Thử lại',
       'Dừng nghe',
       'Kiểm tra cân nặng trước khi áp dụng.',
+      'Tiếp tục nói',
     ],
     'th': [
       'กำลังเตรียมไมโครโฟน…',
@@ -173,6 +209,7 @@ abstract final class VoiceStatusRuntimeCopy {
       'ลองอีกครั้ง',
       'หยุดฟัง',
       'ตรวจสอบน้ำหนักก่อนใช้',
+      'พูดต่อ',
     ],
     'pl': [
       'Przygotowywanie mikrofonu…',
@@ -181,6 +218,7 @@ abstract final class VoiceStatusRuntimeCopy {
       'Spróbuj ponownie',
       'Zatrzymaj słuchanie',
       'Sprawdź wagę przed zastosowaniem.',
+      'Mów dalej',
     ],
     'nl': [
       'Microfoon voorbereiden…',
@@ -189,6 +227,7 @@ abstract final class VoiceStatusRuntimeCopy {
       'Opnieuw proberen',
       'Stop met luisteren',
       'Controleer het gewicht voordat je het toepast.',
+      'Verder spreken',
     ],
     'uk': [
       'Підготовка мікрофона…',
@@ -197,6 +236,7 @@ abstract final class VoiceStatusRuntimeCopy {
       'Спробувати ще',
       'Зупинити прослуховування',
       'Перевірте вагу перед застосуванням.',
+      'Продовжити говорити',
     ],
   };
   static String resolve(VoiceStatusCopyKey key, String localeTag) =>

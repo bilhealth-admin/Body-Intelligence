@@ -42,6 +42,8 @@ Map<String, Object?> _session(String owner) {
 
 class _Scenario {
   final receipts = <String, bool>{};
+  final labelReceipts = <String, bool>{};
+  final labelWithdrawals = <String>[];
   final paths = <String>[];
   final transportErrors = <Object>[];
   final writes = <({String owner, bool granted})>[];
@@ -80,6 +82,16 @@ class _Scenario {
     }
     if (request.url.path == '/auth/v1/logout') return response({});
     if (request.url.path == '/rest/v1/bil_consent_receipts') {
+      if (request.url.queryParameters['purpose'] == 'eq.nutrition_label_ocr') {
+        final value = labelReceipts[_owner(request)];
+        return response(
+          value == null
+              ? []
+              : [
+                  {'granted': value},
+                ],
+        );
+      }
       if (holdRead) {
         holdRead = false;
         pendingRead = Completer<http.Response>();
@@ -93,6 +105,15 @@ class _Scenario {
                 {'granted': value, 'policy_version': '1'},
               ],
       );
+    }
+    if (request.url.path ==
+        '/rest/v1/rpc/bil_record_nutrition_label_consent_v1') {
+      final body = jsonDecode(request.body) as Map;
+      expectSync(body, {'p_allowed': false, 'p_policy_version': '1'});
+      final owner = _owner(request);
+      labelWithdrawals.add(owner);
+      if (persistWrites) labelReceipts[owner] = false;
+      return response(persistWrites);
     }
     if (request.url.path == '/rest/v1/rpc/bil_record_consent') {
       final body = jsonDecode(request.body) as Map;
@@ -217,6 +238,40 @@ class _Scenario {
 }
 
 void main() {
+  testWidgets(
+    'withdrawing label photo consent leaves meal photo consent and another owner unchanged',
+    (tester) async {
+      final s = _Scenario()
+        ..receipts[_a] = true
+        ..labelReceipts[_a] = true;
+      await s.initialize(tester, open: false);
+      await s.showPrivacy(tester);
+      final tile = find.byKey(const Key('nutrition-label-withdraw-consent'));
+      await tester.scrollUntilVisible(
+        tile,
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Nutrition label photo consent withdrawn'),
+        findsOneWidget,
+      );
+      expect(tester.widget<ListTile>(tile).onTap, isNull);
+      expect(s.labelWithdrawals, [_a]);
+      expect(s.labelReceipts[_a], isFalse);
+      expect(s.receipts[_a], isTrue);
+      expect(s.writes, isEmpty);
+      await s.switchTo(tester, _b);
+      await tester.pumpAndSettle();
+      expect(tile, findsNothing);
+      expect(s.labelReceipts[_b], isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+  );
+
   testWidgets('privacy setting does not retain the previous account consent', (
     tester,
   ) async {

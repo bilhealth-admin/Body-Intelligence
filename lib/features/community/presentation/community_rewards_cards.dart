@@ -45,8 +45,8 @@ class _GoldBalanceCard extends StatelessWidget {
                 Text(
                   communityText(
                     context,
-                    'Spendable Community currency',
-                    'عملة المجتمع القابلة للاستخدام',
+                    'Community rewards balance',
+                    'رصيد مكافآت المجتمع',
                   ),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: const Color(0xFF6B470B),
@@ -132,6 +132,7 @@ class _QuestCard extends StatelessWidget {
               alignment: AlignmentDirectional.centerEnd,
               child: switch (quest.state) {
                 CommunityQuestState.go => FilledButton(
+                  key: Key('community-quest-go-${quest.questKey}'),
                   onPressed: actionAvailable ? onGo : null,
                   child: Text(communityText(context, 'Go', 'ابدأ')),
                 ),
@@ -274,7 +275,22 @@ class _GoldHistoryTile extends StatelessWidget {
       'Community quest reward',
       'مكافأة مهمة المجتمع',
     ),
-    'ai_coach_spend' => communityText(
+    'community_post_reward' => communityText(
+      context,
+      'Approved post reward',
+      'مكافأة منشور معتمد',
+    ),
+    'coach_gold_hold' => communityText(
+      context,
+      'Gold reserved for AI Coach',
+      'ذهب محجوز لطلب المدرب',
+    ),
+    'coach_gold_release' => communityText(
+      context,
+      'Gold returned from AI Coach',
+      'ذهب مُعاد من حجز المدرب',
+    ),
+    'ai_coach_spend' || 'coach_gold_capture' => communityText(
       context,
       'AI Coach usage',
       'استخدام مدرب الذكاء الاصطناعي',

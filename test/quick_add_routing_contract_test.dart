@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/dart_library_source.dart';
+
 void main() {
   test(
     'quick add keeps the approved seven actions without diary duplicates',
@@ -13,10 +15,9 @@ void main() {
       final sheet = File(
         'lib/app/router/bil_quick_add_sheet.dart',
       ).readAsStringSync();
-      final diary = [
+      final diary = readDartLibrarySource(
         'lib/features/daily_log/daily_log_page.dart',
-        'lib/features/daily_log/daily_log_navigation_actions.dart',
-      ].map((path) => File(path).readAsStringSync()).join('\n');
+      );
 
       expect(
         shell,
@@ -38,12 +39,19 @@ void main() {
         ),
       );
       expect(RegExp(r'from=\$cancelledTaskReturn').allMatches(shell).length, 2);
-      final foodLog = [
+      final foodLog = readDartLibrarySource(
         'lib/features/daily_log/food_log_page.dart',
-        'lib/features/daily_log/food_log_actions.dart',
-      ].map((path) => File(path).readAsStringSync()).join('\n');
+      );
       expect(foodLog, contains("'barcode' => await _scanBarcode()"));
-      expect(foodLog, contains("'voice' => await _voiceSearch()"));
+      expect(foodLog, contains("'voice' => await _captureMealPhrase()"));
+      expect(
+        foodLog,
+        contains('await MealVoiceInputService(SpeechToText()).capture('),
+      );
+      expect(
+        foodLog,
+        contains('review(MealVoiceCandidate result) => showVoiceMealReview('),
+      );
       expect(foodLog, contains('if (mounted && !completed) _close(context);'));
       // Photo Quick Add opens the meal-vision camera directly. It must never
       // route through the AI Coach conversation.
@@ -58,21 +66,43 @@ void main() {
 
       // Log food is pushed after dismissing Quick Add so the shell does not
       // briefly rebuild with a blank child while the standalone page mounts.
-      expect(shell, contains("context.push('/daily-log?foodLog=1&from="));
+      expect(
+        shell,
+        contains(
+          "context.push('/daily-log?foodLog=1&from=\$origin', extra: day)",
+        ),
+      );
       // Quick Add's Log food action is a standalone surface. It exposes the
       // meal selector there while leaving the legacy Daily Log pages intact.
       expect(shell, isNot(contains("focus=meal&meal=dinner")));
-      final router = [
-        File('lib/app/router/app_router.dart').readAsStringSync(),
-        File('lib/app/router/app_community_routes.dart').readAsStringSync(),
-      ].join('\n');
+      final router = readDartLibrarySource('lib/app/router/app_router.dart');
       expect(
         router,
         contains(
           "final foodLogMode = state.uri.queryParameters['foodLog'] == '1';",
         ),
       );
-      expect(router, contains('return FoodLogPage('));
+      expect(
+        router,
+        matches(
+          RegExp(
+            r'if \(foodLogMode\) \{\s*'
+            r'final photo = state\.extra is DiaryMealPhotoRoute\s*'
+            r'\? state\.extra! as DiaryMealPhotoRoute\s*: null;\s*'
+            r'return DiaryRouteDay\.wrap\(\s*state\.extra,\s*FoodLogPage\(',
+          ),
+        ),
+      );
+      expect(
+        router,
+        matches(
+          RegExp(
+            r'initialImage:\s*state\.extra is XFile\s*'
+            r'\? state\.extra! as XFile\s*: null,\s*'
+            r'initialCapturedPhoto:\s*photo,',
+          ),
+        ),
+      );
       final nutritionAnalytics = File(
         'lib/features/analytics/nutrition_analytics_page.dart',
       ).readAsStringSync();
@@ -81,6 +111,7 @@ void main() {
         contains('FoodLogPage(preferNavigatorPop: true)'),
       );
       expect(nutritionAnalytics, contains('Navigator.of(context).push<void>('));
+      expect(nutritionAnalytics, contains('DiaryRouteDay.inheritForOverlay('));
       expect(
         router,
         contains('initialAction: state.uri.queryParameters[\'action\']'),

@@ -13,6 +13,9 @@ import '../../../data/repositories/preferences_repository.dart';
 import '../../../data/repositories/user_profile_repository.dart';
 import '../../../data/repositories/water_repository.dart';
 import '../../../data/repositories/weight_repository.dart';
+import '../../daily_log/domain/diary_day_evidence.dart';
+import '../../daily_log/domain/diary_day_observation.dart';
+import '../../daily_log/domain/diary_day_policy.dart';
 import '../domain/bil_tool_registry.dart';
 import '../domain/coach_action_admission.dart';
 import '../app_commands/coach_health_adapter.dart';
@@ -63,6 +66,7 @@ final class CoachNativeCommandRepository {
     required Map<String, Object?> arguments,
     required CoachNativeOwnerScope scope,
     required DateTime now,
+    Future<DiaryDayAssignment>? diaryAssignment,
   }) async {
     final kind = _nativeKind(toolId);
     if (!CoachActionAdmission.validOperationId(operationId)) {
@@ -105,6 +109,26 @@ final class CoachNativeCommandRepository {
                     : now)
                 .toIso8601String(),
       };
+      if (kind == CoachNativeCommandKind.water &&
+          validated['date'] == null &&
+          diaryAssignment != null) {
+        final assignment = await _awaitOwner(() => diaryAssignment, scope);
+        if (!assignment.eventInstant.isAtSameMomentAs(now)) {
+          throw ArgumentError(
+            'Diary assignment must use the captured event instant',
+          );
+        }
+        resolved['diaryDate'] = assignment.dayKey;
+        final evidence = await _awaitOwner(
+          () => captureLocalDiaryDayEvidence(assignment, occurredAt: now),
+          scope,
+        );
+        resolved['diaryDayEvidence'] = evidence.encode();
+        resolved['occurredAt'] = DateTime.fromMillisecondsSinceEpoch(
+          now.millisecondsSinceEpoch ~/ 1000 * 1000,
+          isUtc: true,
+        ).toIso8601String();
+      }
       if (kind == CoachNativeCommandKind.health) {
         resolved = await _awaitOwner(
           () => _healthCommands.resolve(

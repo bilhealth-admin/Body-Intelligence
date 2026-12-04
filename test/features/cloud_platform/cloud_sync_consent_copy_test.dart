@@ -302,14 +302,14 @@ void main() {
     },
   );
 
-  test('all twelve consent messages resolve natively across 25 locales', () {
+  test('all thirteen consent messages resolve natively across 25 locales', () {
     final shipped = AppLocalizations.supportedLocales
         .map(BilLocalePolicy.canonicalTag)
         .toSet();
     expect(shipped, hasLength(25));
     expect(CloudSyncConsentCopy.supported, shipped);
     expect(CloudSyncConsentCopy.balanced, isTrue);
-    expect(CloudSyncConsentCopy.sources, hasLength(12));
+    expect(CloudSyncConsentCopy.sources, hasLength(13));
 
     for (final locale in shipped) {
       for (final source in CloudSyncConsentCopy.sources) {

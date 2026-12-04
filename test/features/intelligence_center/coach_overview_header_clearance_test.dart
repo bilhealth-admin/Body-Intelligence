@@ -8,7 +8,6 @@ import 'package:body_intelligence_log/features/intelligence_center/domain/coach_
 import 'package:body_intelligence_log/features/intelligence_center/presentation/workspace/coach_overview_paid_label_provider.dart';
 import 'package:body_intelligence_log/features/intelligence_center/presentation/workspace/coach_reference_workspace.dart';
 import 'package:body_intelligence_log/shared/widgets/bil_crystal_arrow.dart';
-import 'package:body_intelligence_log/shared/widgets/bil_navigation_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -160,13 +159,7 @@ void main() {
                 ),
                 isTrue,
               );
-              expect(
-                find.descendant(
-                  of: back,
-                  matching: find.byType(BilNavigationFeedback),
-                ),
-                findsOneWidget,
-              );
+              expect(bubbleRect.size, const Size.square(40));
               expect(
                 find.descendant(
                   of: back,
@@ -177,10 +170,7 @@ void main() {
               final greeting = find.byKey(
                 const Key('coach-workspace-greeting'),
               );
-              expect(
-                bubbleRect.top,
-                closeTo(tester.getRect(greeting).top, .01),
-              );
+              expect(hitRect.top, closeTo(tester.getRect(greeting).top, .01));
               final detail = find.byKey(
                 const Key('coach-workspace-greeting-detail'),
               );

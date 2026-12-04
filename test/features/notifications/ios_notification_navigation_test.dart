@@ -219,12 +219,20 @@ void main() {
     );
     expect(appDelegate, contains('case "takeInitialPayload"'));
     expect(appDelegate, contains('channel.invokeMethod("notificationTap"'));
-    expect(appDelegate, contains('pendingRemotePushDeepLinks: [String] = []'));
+    expect(
+      appDelegate,
+      contains('pendingRemotePushDeepLinks: [RemotePushTap] = []'),
+    );
     expect(appDelegate, contains('pendingRemotePushDeepLinks.first'));
     expect(appDelegate, contains('launchOptions?[.remoteNotification]'));
     expect(appDelegate, contains('pendingRemotePushDeepLinks.count < 32'));
     expect(appDelegate, contains('result as? Bool == true'));
-    expect(appDelegate, contains('url.scheme?.lowercased() == "bil"'));
+    expect(
+      appDelegate,
+      contains('URL(string: hint)?.scheme?.lowercased() == "bil"'),
+    );
+    expect(appDelegate, contains('nested?["outbox_id"]'));
+    expect(appDelegate, contains('arguments: payload.channelPayload'));
     expect(info, isNot(contains('<string>remote-notification</string>')));
   });
 }

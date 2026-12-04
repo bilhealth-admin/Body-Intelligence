@@ -4,15 +4,24 @@ import '../../../data/database/nutrient_evidence.dart';
 import '../../nutrition/domain/unified_food.dart';
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 
 import '../../../data/database/app_database.dart';
 import '../../../data/database/database_scope.dart';
 import '../../../data/database/food_basis_evidence.dart';
 import '../../../data/database/meal_food_evidence.dart';
+import '../../../data/database/stored_printed_label_nutrition.dart';
+import '../../../data/repositories/diary_day_evidence_store.dart';
+import '../../../data/repositories/diary_meal_slots_repository.dart';
 import '../../../data/repositories/first_meal_milestone.dart';
 import '../../../data/repositories/nutrition_goal_schedule_repository.dart';
 import '../../../data/repositories/preferences_repository.dart';
+import '../../daily_log/domain/diary_day_evidence.dart';
+import '../../daily_log/domain/diary_meal_slot.dart';
+import '../../intelligence_center/domain/food_v2/coach_food_v2.dart'
+    show CoachFoodQuantityKind;
+import '../../nutrition/domain/confirmed_printed_label_nutrition.dart';
 import '../../nutrition/domain/nutrition_goal_snapshot.dart';
 import '../../recipe_import/domain/trusted_recipe.dart';
 import '../../recipe_import/repositories/trusted_recipe_repository.dart';
@@ -20,8 +29,13 @@ import '../../recipe_import/services/trusted_recipe_parser.dart';
 import 'local_data_account_boundary.dart';
 
 part 'cloud_nutrition_snapshot_rows.dart';
+part 'cloud_nutrition_custom_diary_meal.dart';
 part 'cloud_nutrition_snapshot_collections.dart';
 part 'cloud_nutrition_vision_day.dart';
+part 'cloud_nutrition_printed_label_attachment.dart';
+part 'cloud_nutrition_printed_label_attachment_rows.dart';
+
+const _sharedNutritionMealTypes = [...legacyDiaryMealSlotIds, 'other'];
 
 /// A logical cloud identity never contains a device-local SQLite row number.
 final class CloudNutritionSnapshot {
@@ -120,10 +134,26 @@ final class CloudNutritionSnapshotCodec {
     required Set<String> scopes,
     String? recordType,
     String? recordId,
+    Set<String>? mealDayKeys,
+  }) => _capture(
+    scopes: scopes,
+    recordType: recordType,
+    recordId: recordId,
+    mealDayKeys: mealDayKeys,
+  );
+
+  Future<List<CloudNutritionSnapshot>> _capture({
+    required Set<String> scopes,
+    String? recordType,
+    String? recordId,
+    Set<String>? mealDayKeys,
+    List<String>? customSlotIds,
   }) async {
     if ((recordType == null) != (recordId == null) ||
         (recordType != null &&
-            !const {'meal', 'food', 'recipe', 'goals'}.contains(recordType))) {
+            !const {'meal', 'food', 'recipe', 'goals'}.contains(recordType)) ||
+        (mealDayKeys != null &&
+            (recordType != null || !scopes.contains('nutrition')))) {
       throw const FormatException('Invalid nutrition snapshot selector.');
     }
     await _checkOwner();
@@ -131,22 +161,69 @@ final class CloudNutritionSnapshotCodec {
       await _checkOwner();
       final output = <CloudNutritionSnapshot>[];
       if (scopes.contains('nutrition')) {
-        final meals = recordType == null
-            ? await database.select(database.meals).get()
-            : recordType == 'meal'
+        final capturedMealTypes = customSlotIds ?? _sharedNutritionMealTypes;
+        final legacyMealIds = database.selectOnly(database.meals)
+          ..addColumns([database.meals.id])
+          ..where(database.meals.type.isIn(capturedMealTypes));
+        final localOnlyMealIds = database.selectOnly(database.meals)
+          ..addColumns([database.meals.id])
+          ..where(database.meals.type.isNotIn(_sharedNutritionMealTypes));
+        final legacyItemFoods = database.selectOnly(database.mealItems)
+          ..addColumns([database.mealItems.foodId])
+          ..where(database.mealItems.mealId.isInQuery(legacyMealIds));
+        final localOnlyItemFoods = database.selectOnly(database.mealItems)
+          ..addColumns([database.mealItems.foodId])
+          ..where(database.mealItems.mealId.isInQuery(localOnlyMealIds));
+        final dayMealIds = mealDayKeys == null
+            ? null
+            : (database.selectOnly(database.meals)
+                ..addColumns([database.meals.id])
+                ..where(
+                  database.meals.dayKey.isIn(mealDayKeys) &
+                      database.meals.type.isIn(capturedMealTypes) &
+                      database.meals.deletedAt.isNull(),
+                ));
+        final dayItems = dayMealIds == null
+            ? null
+            : (database.selectOnly(database.mealItems)
+                ..addColumns([database.mealItems.foodId])
+                ..where(database.mealItems.mealId.isInQuery(dayMealIds)));
+        final meals = mealDayKeys != null
+            ? await (database.select(database.meals)..where(
+                    (row) =>
+                        row.dayKey.isIn(mealDayKeys) &
+                        row.type.isIn(capturedMealTypes) &
+                        row.deletedAt.isNull(),
+                  ))
+                  .get()
+            : recordType == null
             ? await (database.select(
                 database.meals,
-              )..where((row) => row.uuid.equals(recordId!))).get()
+              )..where((row) => row.type.isIn(capturedMealTypes))).get()
+            : recordType == 'meal'
+            ? await (database.select(database.meals)..where(
+                    (row) =>
+                        row.uuid.equals(recordId!) &
+                        row.type.isIn(capturedMealTypes),
+                  ))
+                  .get()
             : const <Meal>[];
-        final items = recordType == null
-            ? await database.select(database.mealItems).get()
+        final items = dayMealIds != null
+            ? await (database.select(
+                database.mealItems,
+              )..where((row) => row.mealId.isInQuery(dayMealIds))).get()
+            : recordType == null
+            ? await (database.select(
+                database.mealItems,
+              )..where((row) => row.mealId.isInQuery(legacyMealIds))).get()
             : recordType == 'meal'
             ? await (database.select(database.mealItems)..where(
                     (row) => row.mealId.isIn(meals.map((meal) => meal.id)),
                   ))
                   .get()
             : const <MealItem>[];
-        final allRecipes = recordType == 'meal'
+        final allRecipes =
+            recordType == 'meal' || mealDayKeys != null || customSlotIds != null
             ? const <SavedTrustedRecipe>[]
             : await TrustedRecipeRepository(
                 PreferencesRepository(database),
@@ -169,16 +246,20 @@ final class CloudNutritionSnapshotCodec {
         // The installed search catalog may contain hundreds of thousands of
         // foods. Backup reads only user foods and actual diary dependencies.
         final foodQuery = database.select(database.foods);
-        if (recordType == null) {
+        final candidateFood = database.foods;
+        final legacyVisionFood =
+            candidateFood.source.equals(VisionFoodEvidence.source) &
+            candidateFood.foodEvidenceJson.isNotNull() &
+            (candidateFood.id.isNotInQuery(localOnlyItemFoods) |
+                candidateFood.id.isInQuery(legacyItemFoods));
+        if (dayItems != null) {
+          foodQuery.where((food) => food.id.isInQuery(dayItems));
+        } else if (recordType == null) {
           foodQuery.where(
             (food) =>
                 food.isCustom.equals(true) |
-                (food.source.equals(VisionFoodEvidence.source) &
-                    food.foodEvidenceJson.isNotNull()) |
-                food.id.isInQuery(
-                  database.selectOnly(database.mealItems)
-                    ..addColumns([database.mealItems.foodId]),
-                ),
+                legacyVisionFood |
+                food.id.isInQuery(legacyItemFoods),
           );
         } else if (recordType == 'meal') {
           foodQuery.where(
@@ -189,12 +270,8 @@ final class CloudNutritionSnapshotCodec {
             (food) =>
                 food.uuid.equals(recordId!) &
                 (food.isCustom.equals(true) |
-                    (food.source.equals(VisionFoodEvidence.source) &
-                        food.foodEvidenceJson.isNotNull()) |
-                    food.id.isInQuery(
-                      database.selectOnly(database.mealItems)
-                        ..addColumns([database.mealItems.foodId]),
-                    ) |
+                    legacyVisionFood |
+                    food.id.isInQuery(legacyItemFoods) |
                     food.uuid.isIn(recipeFoodIds)),
           );
         } else {
@@ -224,6 +301,19 @@ final class CloudNutritionSnapshotCodec {
         for (final item in items) {
           (byMeal[item.mealId] ??= <MealItem>[]).add(item);
         }
+        final liveMealIds = {
+          for (final meal in meals)
+            if (meal.deletedAt == null) meal.id,
+        };
+        final dayEvidence = await DiaryDayEvidenceStore(database).readForEvents(
+          DiaryDayEvidenceKind.food,
+          items
+              .where(
+                (item) =>
+                    item.deletedAt == null && liveMealIds.contains(item.mealId),
+              )
+              .map((item) => item.uuid),
+        );
         final retainedVisionFoodIds = <int>{
           for (final food in foods)
             if (food.source == VisionFoodEvidence.source &&
@@ -239,9 +329,10 @@ final class CloudNutritionSnapshotCodec {
             ? await (database.selectOnly(database.mealItems)
                     ..addColumns([database.mealItems.foodId])
                     ..where(
-                      database.mealItems.foodId.isIn(
-                        foods.map((food) => food.id),
-                      ),
+                      database.mealItems.mealId.isInQuery(legacyMealIds) &
+                          database.mealItems.foodId.isIn(
+                            foods.map((food) => food.id),
+                          ),
                     )
                     ..limit(1))
                   .get()
@@ -259,6 +350,11 @@ final class CloudNutritionSnapshotCodec {
                   recipeFoodIds.contains(food.uuid))
                 food.uuid,
         };
+        final localOnlyDays = customSlotIds == null
+            ? await daysWithLocalOnlyMeals(
+                meals.map((meal) => meal.dayKey).toSet(),
+              )
+            : const <String>{};
         for (final meal in meals) {
           final children = [...?byMeal[meal.id]]
             ..sort((a, b) => a.uuid.compareTo(b.uuid));
@@ -271,7 +367,16 @@ final class CloudNutritionSnapshotCodec {
             dependencies[food.uuid] = food;
             includedFoods.add(food.uuid);
           }
-          final lifecycle = await _captureVisionDayLifecycle(meal.dayKey);
+          final lifecycle =
+              customSlotIds != null || localOnlyDays.contains(meal.dayKey)
+              ? null
+              : await _captureVisionDayLifecycle(meal.dayKey);
+          final eventDays = {
+            for (final item in children)
+              if (item.deletedAt == null &&
+                  dayEvidence[item.uuid]?.dayKey == meal.dayKey)
+                item.uuid: dayEvidence[item.uuid]!.encode(),
+          };
           output.add(
             CloudNutritionSnapshot(
               scope: 'nutrition',
@@ -282,6 +387,8 @@ final class CloudNutritionSnapshotCodec {
                   ? {
                       ..._header,
                       'deletedAt': meal.deletedAt!.toUtc().toIso8601String(),
+                      if (customSlotIds != null)
+                        'meal': _wireRow(meal.toJson()),
                       if (lifecycle != null) ...{
                         'meal': _wireRow(meal.toJson()),
                         'visionDayLifecycle': lifecycle,
@@ -299,9 +406,15 @@ final class CloudNutritionSnapshotCodec {
                           },
                       ],
                       'foods': _foodDefinitions(dependencies.values),
+                      // Keep the exact v1 item rows readable by old clients.
+                      if (eventDays.isNotEmpty) _eventDayKey: eventDays,
                     },
             ),
           );
+        }
+        if (mealDayKeys != null || customSlotIds != null) {
+          await _checkOwner();
+          return output;
         }
         for (final recipe in recipes) {
           final dependencies = <Food>[];
@@ -411,6 +524,47 @@ final class CloudNutritionSnapshotCodec {
     });
   }
 
+  /// Mixed-day totals cannot describe a synced subset as the entire day.
+  Future<Set<String>> daysWithLocalOnlyMeals(Set<String> days) async {
+    if (days.isEmpty) return const {};
+    await _checkOwner();
+    final meal = database.meals;
+    final item = database.mealItems;
+    // Retained item tombstones can still contribute to a previous frozen
+    // snapshot kept after reopening. Do not publish that day retrospectively.
+    final recorded = database.selectOnly(item)
+      ..addColumns([item.id])
+      ..where(item.mealId.equalsExp(meal.id));
+    final found = <String>{};
+    final keys = days.toList();
+    for (var offset = 0; offset < keys.length; offset += 200) {
+      final query = database.selectOnly(meal, distinct: true)
+        ..addColumns([meal.dayKey])
+        ..where(
+          meal.dayKey.isIn(keys.skip(offset).take(200)) &
+              meal.type.isNotIn(_sharedNutritionMealTypes) &
+              existsQuery(recorded),
+        );
+      for (final row in await query.get()) {
+        found.add(row.read(meal.dayKey)!);
+      }
+    }
+    await _checkOwner();
+    return found;
+  }
+
+  /// A still-present local-only row is not a deletion to stage on the wire.
+  Future<Set<String>> localOnlyMealUuids() async {
+    await _checkOwner();
+    final meal = database.meals;
+    final query = database.selectOnly(meal)
+      ..addColumns([meal.uuid])
+      ..where(meal.type.isNotIn(_sharedNutritionMealTypes));
+    final rows = await query.get();
+    await _checkOwner();
+    return {for (final row in rows) row.read(meal.uuid)!};
+  }
+
   Future<void> apply(CloudNutritionSnapshot snapshot) async {
     await _checkOwner();
     validateIncomingSnapshot(snapshot);
@@ -436,6 +590,7 @@ final class CloudNutritionSnapshotCodec {
   /// This performs no local reads/writes and grants no conflict authority.
   void validateIncomingSnapshot(CloudNutritionSnapshot snapshot) {
     _validateSnapshot(snapshot);
+    _snapshotEventDays(snapshot);
     if (snapshot.scope == 'nutrition' &&
         snapshot.type == 'meal' &&
         snapshot.deleted &&

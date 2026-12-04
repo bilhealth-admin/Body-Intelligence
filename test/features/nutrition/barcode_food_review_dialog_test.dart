@@ -3,6 +3,7 @@ import 'package:body_intelligence_log/app/localization/bil_locale_policy.dart';
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/database/nutrient_evidence.dart';
 import 'package:body_intelligence_log/features/nutrition/presentation/barcode_food_review_dialog.dart';
+import 'package:body_intelligence_log/features/nutrition/services/food_runtime_search_models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -93,6 +94,64 @@ void main() {
         expect(accepted?.servingSize, 45);
         expect(accepted?.servingUnit, 'ml');
         expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final (locale, expected) in const [
+    ('en', 'Showing results available on this device.'),
+    ('ar', 'تظهر النتائج المتاحة على هذا الجهاز.'),
+  ]) {
+    testWidgets(
+      'QA 79 diary review shows cached result with provider in $locale',
+      (tester) async {
+        final food = _food().copyWith(
+          source: 'Open Food Facts',
+          servingSize: 45,
+          servingUnit: 'g',
+        );
+        Food? selected;
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: Locale(locale),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => FilledButton(
+                  key: const Key('open-cached-barcode-review'),
+                  onPressed: () async {
+                    selected = await showDiaryBarcodeLookupReview(
+                      context,
+                      outcome: FoodRuntimeBarcodeResult(
+                        status: FoodRuntimeBarcodeStatus.found,
+                        foods: [food],
+                        source: FoodRuntimeSearchSource.localOnly,
+                        normalizedBarcode: food.barcode!,
+                      ),
+                      isCurrent: () => true,
+                    );
+                  },
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('open-cached-barcode-review')));
+        await tester.pumpAndSettle();
+        expect(find.text(expected), findsOneWidget);
+        expect(find.textContaining(food.barcode!), findsOneWidget);
+        expect(find.textContaining('Open Food Facts'), findsOneWidget);
+        expect(find.textContaining('45 g'), findsOneWidget);
+        expect(selected, isNull);
+        await tester.tap(find.byKey(const Key('barcode-food-review-confirm')));
+        await tester.pumpAndSettle();
+        expect(selected, same(food));
       },
     );
   }

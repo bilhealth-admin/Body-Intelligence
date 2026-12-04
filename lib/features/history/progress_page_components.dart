@@ -6,6 +6,26 @@ class _Point {
   final double value;
 }
 
+String _progressDateRange(BuildContext context, DateTime start, DateTime end) {
+  final formatter = MaterialLocalizations.of(context);
+  return '${formatter.formatShortDate(start)} – ${formatter.formatShortDate(end)}';
+}
+
+String _progressCoverage(
+  BuildContext context,
+  _ProgressCopy copy,
+  List<_Point> points,
+  DateTime start,
+  DateTime end,
+) {
+  final formatter = MaterialLocalizations.of(context);
+  final count = formatter.formatDecimal(_progressRecordedDays(points));
+  final total = formatter.formatDecimal(
+    progressCalendarDayDistance(start, end) + 1,
+  );
+  return '${copy.t('records')} · $count / $total';
+}
+
 class _ProgressSelector extends StatelessWidget {
   const _ProgressSelector({
     required this.eyebrow,
@@ -79,8 +99,12 @@ class _ProgressChartCard extends StatelessWidget {
     required this.latestValue,
     required this.unit,
     required this.dateLabel,
+    required this.rangeLabel,
+    required this.coverageLabel,
     required this.semanticsLabel,
     required this.points,
+    required this.start,
+    required this.end,
     required this.summaries,
   });
 
@@ -89,8 +113,12 @@ class _ProgressChartCard extends StatelessWidget {
   final String latestValue;
   final String unit;
   final String dateLabel;
+  final String rangeLabel;
+  final String coverageLabel;
   final String semanticsLabel;
   final List<_Point> points;
+  final DateTime start;
+  final DateTime end;
   final List<_ProgressSummaryData> summaries;
 
   @override
@@ -166,11 +194,25 @@ class _ProgressChartCard extends StatelessWidget {
                     key: const Key('progress-real-series-chart'),
                     painter: _ProgressPainter(
                       points,
+                      start: start,
+                      end: end,
                       lineColor: colors.primary,
                       gridColor: colors.outlineVariant.withValues(alpha: .42),
                     ),
                   ),
                 ),
+              ),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 12,
+                runSpacing: 4,
+                children: [
+                  Text(rangeLabel, key: const Key('progress-series-window')),
+                  Text(
+                    coverageLabel,
+                    key: const Key('progress-series-coverage'),
+                  ),
+                ],
               ),
               const SizedBox(height: 15),
               Container(
@@ -379,10 +421,14 @@ class _ProgressSkeleton extends StatelessWidget {
 class _ProgressPainter extends CustomPainter {
   const _ProgressPainter(
     this.points, {
+    required this.start,
+    required this.end,
     required this.lineColor,
     required this.gridColor,
   });
   final List<_Point> points;
+  final DateTime start;
+  final DateTime end;
   final Color lineColor;
   final Color gridColor;
 
@@ -405,50 +451,75 @@ class _ProgressPainter extends CustomPainter {
     final low = values.reduce(math.min);
     final high = values.reduce(math.max);
     final spread = math.max(high - low, 1);
+    final calendarSpan = progressCalendarDayDistance(start, end);
     final path = Path();
-    for (var index = 0; index < points.length; index++) {
-      final x = points.length == 1
+    final dots = <Offset>[];
+    int? previousDay;
+    for (final point in points) {
+      final day = progressCalendarDayDistance(start, point.date);
+      final x = calendarSpan == 0
           ? chart.center.dx
-          : chart.left + chart.width * index / (points.length - 1);
-      final y =
-          chart.bottom - ((points[index].value - low) / spread * chart.height);
-      if (index == 0) {
+          : chart.left + chart.width * day / calendarSpan;
+      final y = chart.bottom - (point.value - low) / spread * chart.height;
+      dots.add(Offset(x, y));
+      if (previousDay == null || day > previousDay + 1) {
         path.moveTo(x, y);
       } else {
         path.lineTo(x, y);
       }
+      previousDay = day;
     }
-    final fillPath = Path.from(path)
-      ..lineTo(points.length == 1 ? chart.center.dx : chart.right, chart.bottom)
-      ..lineTo(points.length == 1 ? chart.center.dx : chart.left, chart.bottom)
-      ..close();
-    canvas.drawPath(
-      fillPath,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            lineColor.withValues(alpha: .26),
-            lineColor.withValues(alpha: .01),
-          ],
-        ).createShader(chart),
-    );
     canvas.drawPath(path, paint);
-    final latestX = points.length == 1 ? chart.center.dx : chart.right;
-    final latestY =
-        chart.bottom - ((points.last.value - low) / spread * chart.height);
+    final dotPaint = Paint()..color = lineColor;
+    for (final dot in dots) {
+      canvas.drawCircle(dot, 2.5, dotPaint);
+    }
     canvas.drawCircle(
-      Offset(latestX, latestY),
+      dots.last,
       7,
       Paint()..color = lineColor.withValues(alpha: .2),
     );
-    canvas.drawCircle(Offset(latestX, latestY), 4, Paint()..color = lineColor);
+    canvas.drawCircle(dots.last, 4, dotPaint);
   }
 
   @override
   bool shouldRepaint(covariant _ProgressPainter oldDelegate) =>
       oldDelegate.points != points ||
+      oldDelegate.start != start ||
+      oldDelegate.end != end ||
       oldDelegate.lineColor != lineColor ||
       oldDelegate.gridColor != gridColor;
 }
+
+IconData _metricIcon(ProgressMetric metric) => switch (metric) {
+  ProgressMetric.steps => Icons.directions_walk_rounded,
+  ProgressMetric.weight => Icons.monitor_weight_outlined,
+  ProgressMetric.neck => Icons.accessibility_new_rounded,
+  ProgressMetric.waist => Icons.straighten_rounded,
+  ProgressMetric.hips => Icons.accessibility_rounded,
+  ProgressMetric.chest => Icons.favorite_border_rounded,
+  ProgressMetric.arm => Icons.fitness_center_rounded,
+  ProgressMetric.thigh => Icons.directions_run_rounded,
+};
+
+IconData _metricAppleIcon(ProgressMetric metric) => switch (metric) {
+  ProgressMetric.steps => Icons.directions_walk_rounded,
+  ProgressMetric.weight => Icons.monitor_weight_outlined,
+  ProgressMetric.neck => Icons.accessibility_new_rounded,
+  ProgressMetric.waist => Icons.straighten_rounded,
+  ProgressMetric.hips => Icons.accessibility_rounded,
+  ProgressMetric.chest => CupertinoIcons.heart,
+  ProgressMetric.arm => Icons.fitness_center_rounded,
+  ProgressMetric.thigh => Icons.directions_run_rounded,
+};
+
+BilSemanticIconKind _metricKind(ProgressMetric metric) => switch (metric) {
+  ProgressMetric.steps => BilSemanticIconKind.steps,
+  ProgressMetric.weight => BilSemanticIconKind.weight,
+  ProgressMetric.neck ||
+  ProgressMetric.waist ||
+  ProgressMetric.hips ||
+  ProgressMetric.chest ||
+  ProgressMetric.arm ||
+  ProgressMetric.thigh => BilSemanticIconKind.measurements,
+};

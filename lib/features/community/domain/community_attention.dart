@@ -243,6 +243,15 @@ class CommunityAttentionController extends ChangeNotifier {
   bool get stale => _stale;
   bool _hasSnapshot = false;
   bool get hasSnapshot => _hasSnapshot;
+  int _rewardRevision = 0;
+  int get rewardRevision => _rewardRevision;
+
+  /// Signals that wallets should read again. It carries no balance data.
+  void invalidateRewards(String owner) {
+    if (_disposed || _owner != owner) return;
+    _rewardRevision++;
+    notifyListeners();
+  }
 
   void setOwner(String? owner) {
     if (_disposed || _owner == owner) return;

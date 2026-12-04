@@ -14,6 +14,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../support/quick_add_diary_fixture.dart';
+
 class _NavigationRepository extends CommunityRepository {
   _NavigationRepository(super.client);
 
@@ -131,6 +133,7 @@ void main() {
           'Community Quick Add opens the shared sheet then diary: $language $brightness $section',
           (tester) async {
             final repository = _NavigationRepository(client);
+            final diary = QuickAddDiaryFixture();
             final router = GoRouter(
               initialLocation: '/community',
               routes: [
@@ -153,6 +156,7 @@ void main() {
             try {
               await tester.pumpWidget(
                 ProviderScope(
+                  overrides: diary.overrides,
                   child: MaterialApp.router(
                     routerConfig: router,
                     locale: Locale(language),
@@ -203,12 +207,13 @@ void main() {
               // displayed page's state rather than the root browser URL value.
               final displayed = GoRouterState.of(
                 tester.element(find.byKey(const Key('diary-target'))),
-              ).uri;
-              expect(displayed.path, BilReferenceBottomBar.routes[2]);
-              expect(displayed.queryParameters, {
+              );
+              expect(displayed.uri.path, BilReferenceBottomBar.routes[2]);
+              expect(displayed.uri.queryParameters, {
                 'foodLog': '1',
                 'from': '/community',
               });
+              diary.expectAdmission(displayed.extra);
               expect(repository.policyReads, readsBeforeTap);
               expect(tester.takeException(), isNull);
             } finally {

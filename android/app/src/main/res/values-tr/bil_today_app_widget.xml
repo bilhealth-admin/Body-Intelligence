@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_today_widget_day">Bugün</string>
+    <string name="bil_today_widget_water">Su</string>
+    <string name="bil_today_widget_remaining">Kalan %1$s kcal</string>
+    <string name="bil_today_widget_carbs">Karbonhidrat %1$s g</string>
+    <string name="bil_today_widget_protein">Protein %1$s g</string>
+    <string name="bil_today_widget_fat">Yağ %1$s g</string>
+    <string name="bil_today_widget_water_ml">Su %1$s mL</string>
+    <string name="bil_today_widget_water_fl_oz">Su %1$s fl oz</string>
+    <string name="bil_today_widget_updated">Güncellendi %1$s</string>
+    <string name="bil_today_widget_details">Bugünün değerleri için BIL’i aç</string>
+</resources>

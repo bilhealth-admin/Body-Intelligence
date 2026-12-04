@@ -68,6 +68,7 @@ jobs:
       - name: Build un-signed local-only Android debug APK
         shell: bash
         run: >-
+          bash .github/scripts/bil_android_offline_debug.sh
           python3 tool/release/retry_android_maven429_build.py --
           flutter build apk --debug --no-pub --build-number 33
           --dart-define=BIL_ENVIRONMENT=testing
@@ -87,7 +88,8 @@ jobs:
           set -euo pipefail
           (
             cd android
-            ./gradlew :app:testDebugUnitTest --tests com.bilhealth.bodyintelligencelog.BILIntegrityTokenLeaseTest --no-daemon --console=plain
+            bash ../.github/scripts/bil_android_offline_debug.sh \
+              ./gradlew :app:testDebugUnitTest --tests com.bilhealth.bodyintelligencelog.BILIntegrityTokenLeaseTest --no-daemon --console=plain
           )
           python3 - <<'PY_INTEGRITY_LEASE_RESULTS'
           from pathlib import Path

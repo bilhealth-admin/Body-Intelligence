@@ -10,7 +10,9 @@ final class MethodChannelHealthBridge
         NativeHealthAuthorizationReviewBridge,
         NativeHealthDailyTotalsBridge,
         NativeHealthLatestSignalsBridge,
-        NativeHealthCancellableReadBridge {
+        NativeHealthCancellableReadBridge,
+        NativeOwnedWeightBridge,
+        NativeOwnedWaterBridge {
   MethodChannelHealthBridge({required String channelName})
     : _channel = MethodChannel(channelName);
 
@@ -167,6 +169,62 @@ final class MethodChannelHealthBridge
       'recordIds': recordIds,
     });
   }
+
+  @override
+  Future<bool> ownedWeightWriteAuthorized() async =>
+      await _channel.invokeMethod<bool>('ownedWeightWriteAuthorized') == true;
+
+  @override
+  Future<bool> writeOwnedWeight({
+    required String recordId,
+    required int version,
+    required double kilograms,
+    required DateTime observedAt,
+  }) async =>
+      await _channel.invokeMethod<bool>('writeOwnedWeight', {
+        'recordId': recordId,
+        'version': version,
+        'kilograms': kilograms,
+        'observedAtMs': observedAt.millisecondsSinceEpoch,
+      }) ==
+      true;
+
+  @override
+  Future<bool> deleteOwnedWeight(String recordId) async =>
+      await _channel.invokeMethod<bool>('deleteOwnedWeight', {
+        'recordId': recordId,
+      }) ==
+      true;
+
+  @override
+  Future<bool> requestOwnedWaterWrite() async =>
+      await _channel.invokeMethod<bool>('requestOwnedWaterWrite') == true;
+
+  @override
+  Future<bool> ownedWaterWriteAuthorized() async =>
+      await _channel.invokeMethod<bool>('ownedWaterWriteAuthorized') == true;
+
+  @override
+  Future<bool> writeOwnedWater({
+    required String recordId,
+    required int version,
+    required int amountMl,
+    required DateTime observedAt,
+  }) async =>
+      await _channel.invokeMethod<bool>('writeOwnedWater', {
+        'recordId': recordId,
+        'version': version,
+        'amountMl': amountMl,
+        'observedAtMs': observedAt.millisecondsSinceEpoch,
+      }) ==
+      true;
+
+  @override
+  Future<bool> deleteOwnedWater(String recordId) async =>
+      await _channel.invokeMethod<bool>('deleteOwnedWater', {
+        'recordId': recordId,
+      }) ==
+      true;
 }
 
 final class MethodChannelWearableBridge {

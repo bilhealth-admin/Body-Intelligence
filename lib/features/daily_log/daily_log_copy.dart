@@ -12,6 +12,29 @@ extension _DailyLogCopyAccess on _DailyLogPageState {
 }
 
 const _dailyLogCopy = <String, Map<String, String>>{
+  'Previous day': {
+    'fr': 'Jour précédent',
+    'es': 'Día anterior',
+    'tr': 'Önceki gün',
+  },
+  'Diary completed': {
+    'fr': 'Journal terminé',
+    'es': 'Diario completado',
+    'tr': 'Günlük tamamlandı',
+  },
+  'This day is frozen as a reviewed nutrition snapshot. Reopen it before making changes.': {
+    'fr':
+        'Ce jour est verrouillé et son bilan nutritionnel a été vérifié. Rouvrez-le avant de le modifier.',
+    'es':
+        'Este día está bloqueado y su resumen nutricional se ha revisado. Vuelve a abrirlo antes de hacer cambios.',
+    'tr':
+        'Bu günün beslenme özeti gözden geçirildi ve gün kilitlendi. Değişiklik yapmadan önce günü yeniden açın.',
+  },
+  'Reopen diary': {
+    'fr': 'Rouvrir le journal',
+    'es': 'Volver a abrir el diario',
+    'tr': 'Günlüğü yeniden aç',
+  },
   'There were no meals to copy.': {
     'fr': 'Il n’y avait aucun repas à copier.',
     'es': 'No había comidas para copiar.',
@@ -21,6 +44,13 @@ const _dailyLogCopy = <String, Map<String, String>>{
     'fr': 'Rouvrez le journal terminé avant de copier les repas.',
     'es': 'Vuelve a abrir el diario completado antes de copiar las comidas.',
     'tr': 'Öğünleri kopyalamadan önce tamamlanan günlüğü yeniden açın.',
+  },
+  'Restore the unavailable meal slot before copying this diary.': {
+    'fr':
+        'Restaurez le créneau de repas indisponible avant de copier ce journal.',
+    'es':
+        'Restaura la franja de comida no disponible antes de copiar este diario.',
+    'tr': 'Bu günlüğü kopyalamadan önce kullanılamayan öğünü geri yükleyin.',
   },
   'Meals could not be copied. Nothing was changed.': {
     'fr': 'Les repas n’ont pas pu être copiés. Rien n’a été modifié.',

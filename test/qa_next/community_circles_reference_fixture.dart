@@ -218,9 +218,9 @@ Future<_CircleCaptureHost> _mountCircles(
         ),
       ),
       GoRoute(
-        path: '/dashboard',
+        path: '/community',
         builder: (_, _) =>
-            const Scaffold(body: Text('Dashboard route boundary')),
+            const Scaffold(body: Text('Community route boundary')),
       ),
     ],
   );

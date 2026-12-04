@@ -307,6 +307,29 @@ void main() {
           );
           expect(find.byKey(const ValueKey('log-workout-cta')), findsNothing);
           await tester.tap(find.byKey(const ValueKey('unlock-workout-cta')));
+          final preview = find.byKey(
+            const ValueKey('premium-feature-upgrade-preview-sheet'),
+          );
+          await _waitUntil(
+            tester,
+            () => preview.evaluate().isNotEmpty,
+            'verified Free workout upgrade preview',
+          );
+          expect(plansVisits, 0);
+          expect(find.byType(BilStorePlansPage), findsNothing);
+          expect(find.byKey(const ValueKey('log-workout-cta')), findsNothing);
+          expect(
+            find.byKey(const ValueKey('details-save-routine')),
+            findsNothing,
+          );
+          final viewPlans = find.descendant(
+            of: preview,
+            matching: find.byKey(const ValueKey('premium-route-upgrade-cta')),
+          );
+          await tester.ensureVisible(viewPlans);
+          await tester.pump(const Duration(milliseconds: 350));
+          expect(viewPlans.hitTestable(), findsOneWidget);
+          await tester.tap(viewPlans);
           await _waitUntil(
             tester,
             () =>
@@ -314,6 +337,7 @@ void main() {
                 find.byType(BilStorePlansPage).evaluate().isNotEmpty,
             'member-selected subscription plans',
           );
+          expect(plansVisits, 1);
           expect(plansFocus, 'subscription');
         } else {
           expect(plansVisits, 0);

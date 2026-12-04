@@ -86,21 +86,25 @@ final class ConnectedHealthSnapshot {
     this.isBusy = false,
     this.stepHistory = const <ConnectedHealthSignalView>[],
     this.signalHistory = const <ConnectedHealthSignalView>[],
+    this.bilReadRequestRecorded,
+    this.androidReadPermissionGranted,
   });
 
-  const ConnectedHealthSnapshot.unavailable()
-    : status = ConnectedHealthStatus.unavailable,
-      platformSource = null,
-      availableSources = const <String>[],
-      signals = const <ConnectedHealthSignalView>[],
-      importedCount = 0,
-      lastSyncAt = null,
-      failureCode = null,
-      availabilityStatus = null,
-      deviceVerified = false,
-      isBusy = false,
-      stepHistory = const <ConnectedHealthSignalView>[],
-      signalHistory = const <ConnectedHealthSignalView>[];
+  const ConnectedHealthSnapshot.unavailable({
+    this.bilReadRequestRecorded,
+    this.androidReadPermissionGranted,
+  }) : status = ConnectedHealthStatus.unavailable,
+       platformSource = null,
+       availableSources = const <String>[],
+       signals = const <ConnectedHealthSignalView>[],
+       importedCount = 0,
+       lastSyncAt = null,
+       failureCode = null,
+       availabilityStatus = null,
+       deviceVerified = false,
+       isBusy = false,
+       stepHistory = const <ConnectedHealthSignalView>[],
+       signalHistory = const <ConnectedHealthSignalView>[];
 
   final ConnectedHealthStatus status;
   final String? platformSource;
@@ -130,6 +134,15 @@ final class ConnectedHealthSnapshot {
   /// contains only the latest representative value for the live watch.
   final List<ConnectedHealthSignalView> signalHistory;
 
+  /// Whether BIL recorded an explicit read request in its existing consent
+  /// store. This is app-side state only and does not confirm operating-system
+  /// authorization, especially on iOS where read grants are not observable.
+  final bool? bilReadRequestRecorded;
+
+  /// Current Android Health Connect read authorization, when its native
+  /// permission query succeeded. Null means unknown or not applicable.
+  final bool? androidReadPermissionGranted;
+
   ConnectedHealthSnapshot copyWith({
     ConnectedHealthStatus? status,
     String? platformSource,
@@ -144,6 +157,8 @@ final class ConnectedHealthSnapshot {
     bool? isBusy,
     List<ConnectedHealthSignalView>? stepHistory,
     List<ConnectedHealthSignalView>? signalHistory,
+    bool? bilReadRequestRecorded,
+    bool? androidReadPermissionGranted,
   }) => ConnectedHealthSnapshot(
     status: status ?? this.status,
     platformSource: platformSource ?? this.platformSource,
@@ -157,6 +172,10 @@ final class ConnectedHealthSnapshot {
     isBusy: isBusy ?? this.isBusy,
     stepHistory: stepHistory ?? this.stepHistory,
     signalHistory: signalHistory ?? this.signalHistory,
+    bilReadRequestRecorded:
+        bilReadRequestRecorded ?? this.bilReadRequestRecorded,
+    androidReadPermissionGranted:
+        androidReadPermissionGranted ?? this.androidReadPermissionGranted,
   );
 }
 

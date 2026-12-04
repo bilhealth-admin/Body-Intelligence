@@ -1,5 +1,12 @@
 part of 'nutrition_analytics_page.dart';
 
+typedef RecordedLabelCarbohydrates = ({
+  EvidencedNutrientValue net,
+  bool netIsClosedDayTotal,
+  EvidencedNutrientValue withoutFiber,
+  EvidencedNutrientValue polyols,
+});
+
 class NutritionAnalyticsTotals {
   const NutritionAnalyticsTotals({
     required this.values,
@@ -8,6 +15,7 @@ class NutritionAnalyticsTotals {
     this.fullValues = const {},
     this.fullKnownCounts = const {},
     this.fullUnknownCounts = const {},
+    this.labelCarbohydrates,
   });
   final Map<FoodNutrient, double> fullValues;
   final Map<FoodNutrient, int> fullKnownCounts, fullUnknownCounts;
@@ -18,6 +26,7 @@ class NutritionAnalyticsTotals {
   final Map<TrackedNutrient, double> values;
   final Map<TrackedNutrient, int> knownCounts;
   final Map<TrackedNutrient, int> unknownCounts;
+  final RecordedLabelCarbohydrates? labelCarbohydrates;
 
   double value(TrackedNutrient nutrient) => values[nutrient] ?? 0;
   bool isKnown(TrackedNutrient nutrient) => (knownCounts[nutrient] ?? 0) > 0;
@@ -36,7 +45,10 @@ class NutritionAnalyticsTotals {
   double get magnesium => value(TrackedNutrient.magnesium);
   double get phosphorus => value(TrackedNutrient.phosphorus);
 
-  factory NutritionAnalyticsTotals.fromMeals(List<MealWithItems> meals) {
+  factory NutritionAnalyticsTotals.fromMeals(
+    List<MealWithItems> meals, {
+    EvidencedNutrientValue? closedPrintedDayNet,
+  }) {
     final items = [
       for (final meal in meals)
         for (final item in meal.items)
@@ -80,6 +92,27 @@ class NutritionAnalyticsTotals {
       fullKnown[nutrient] = known;
       fullUnknown[nutrient] = unknown;
     }
+    EvidencedNutrientValue labelTotal(double? Function(MealFoodEvidence) read) {
+      var total = 0.0;
+      var known = 0;
+      for (final item in items) {
+        final amount = read(item);
+        if (amount != null) {
+          total += amount;
+          known++;
+        }
+      }
+      return total.isFinite && known > 0
+          ? EvidencedNutrientValue(
+              value: total,
+              complete: known == items.length,
+            )
+          : const EvidencedNutrientValue(value: null, complete: false);
+    }
+
+    final hasLabelFacts = items.any(
+      (item) => item.hasPrintedCarbohydrateDeclaration,
+    );
     return NutritionAnalyticsTotals(
       values: Map.unmodifiable(values),
       knownCounts: Map.unmodifiable(known),
@@ -87,6 +120,18 @@ class NutritionAnalyticsTotals {
       fullValues: Map.unmodifiable(fullValues),
       fullKnownCounts: Map.unmodifiable(fullKnown),
       fullUnknownCounts: Map.unmodifiable(fullUnknown),
+      labelCarbohydrates: hasLabelFacts || closedPrintedDayNet != null
+          ? (
+              net:
+                  closedPrintedDayNet ??
+                  labelTotal((item) => item.netCarbohydrates),
+              netIsClosedDayTotal: closedPrintedDayNet != null,
+              withoutFiber: labelTotal(
+                (item) => item.carbohydratesExcludingFiber,
+              ),
+              polyols: labelTotal((item) => item.printedPolyolsGrams),
+            )
+          : null,
     );
   }
 }

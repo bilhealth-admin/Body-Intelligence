@@ -99,14 +99,13 @@ class SpeechToText {
       throw PlatformException(code: 'speech_recognizer_busy');
     }
     _onError = onError;
-    await _subscription?.cancel();
-    // One native EventChannel subscription, with independent Dart consumers.
-    // Disposing an old voice surface must not detach another surface's sink.
+    // Repeated attempts within this capture keep their event subscription.
+    // Other capture owners still subscribe independently to the same stream.
     final stream = _eventStreams.putIfAbsent(
       _events.name,
       () => _events.receiveBroadcastStream(),
     );
-    _subscription = stream.listen(
+    _subscription ??= stream.listen(
       _handleEvent,
       onError: (Object error) {
         if (_cancelRequested ||

@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:body_intelligence_log/app/router/bil_community_notification_startup_gate.dart';
 import 'package:body_intelligence_log/app/router/bil_external_route_navigator.dart';
 import 'package:body_intelligence_log/app/router/bil_safe_return_button.dart';
 import 'package:body_intelligence_log/features/community/presentation/community_return_button.dart';
@@ -34,6 +36,16 @@ Future<GoRouter> _mount(WidgetTester tester, String initial) async {
         builder: (_, _) =>
             const Scaffold(body: Text('Sign in', key: Key('login'))),
       ),
+      for (final path in <String>[
+        '/account-gateway',
+        '/account-data-conflict',
+        '/onboarding',
+        '/profile-settings',
+      ])
+        GoRoute(
+          path: path,
+          builder: (_, _) => Scaffold(body: Text(path, key: Key(path))),
+        ),
       GoRoute(
         path: '/connected-health',
         builder: (_, _) => const Scaffold(
@@ -85,7 +97,174 @@ Future<GoRouter> _mount(WidgetTester tester, String initial) async {
   return router;
 }
 
+class _NotificationVisit {
+  _NotificationVisit(GoRouter router, {String? initialOwner})
+    : owner = initialOwner {
+    gate = BilCommunityNotificationStartupGate(
+      router: router,
+      readOwner: () => owner,
+      ownerEvents: () => events.stream,
+      navigate: (route, owner, {required coldHome}) {
+        opened.add((route, owner));
+        BilExternalRouteNavigator(
+          router,
+        ).open(route, coldCommunityTap: coldHome);
+      },
+    );
+    addTearDown(() async {
+      gate.cancel();
+      await events.close();
+    });
+  }
+
+  late final BilCommunityNotificationStartupGate gate;
+  final events = StreamController<BilNotificationOwnerEvent>.broadcast();
+  final opened = <(String, String)>[];
+  String? owner;
+
+  void changeOwner(String? next, {bool initial = false}) {
+    owner = next;
+    events.add((owner: next, initial: initial));
+  }
+}
+
 void main() {
+  testWidgets(
+    'cold Community tap waits for the original startup and restores Inbox Back',
+    (tester) async {
+      final router = await _mount(tester, '/startup');
+      final visit = _NotificationVisit(router);
+      const route = '/community/chat/$_peer';
+      visit.gate.open(route);
+      await tester.pump();
+      expect(find.byKey(const Key('startup')), findsOneWidget);
+      expect(visit.opened, isEmpty);
+
+      visit.changeOwner('account-a', initial: true);
+      await tester.pump();
+      expect(find.byKey(const Key('startup')), findsOneWidget);
+      expect(visit.opened, isEmpty);
+      visit.gate.approveStartupDestination('/dashboard', 'account-a');
+      router.go('/dashboard');
+      await tester.pumpAndSettle();
+      expect(visit.opened, [(route, 'account-a')]);
+      expect(find.text(route), findsOneWidget);
+      await tester.tap(find.byKey(const Key('community-safe-return')));
+      await tester.pumpAndSettle();
+      expect(
+        router.routeInformationProvider.value.uri.path,
+        '/community/messages',
+      );
+    },
+  );
+
+  for (final startupDestination in <String>[
+    '/onboarding',
+    '/account-gateway',
+    '/account-data-conflict',
+    '/profile-settings',
+  ]) {
+    testWidgets('cold Community tap yields to $startupDestination', (
+      tester,
+    ) async {
+      final router = await _mount(tester, '/startup');
+      final visit = _NotificationVisit(router, initialOwner: 'account-a');
+      visit.gate.open('/community/connections');
+      visit.gate.approveStartupDestination(startupDestination, 'account-a');
+      router.go(startupDestination);
+      await tester.pumpAndSettle();
+      expect(visit.opened, isEmpty);
+      expect(find.byKey(Key(startupDestination)), findsOneWidget);
+      router.go('/dashboard');
+      await tester.pumpAndSettle();
+      expect(visit.opened, isEmpty);
+    });
+  }
+
+  testWidgets('account changes A to B to A retire a pending cold tap', (
+    tester,
+  ) async {
+    final router = await _mount(tester, '/startup');
+    final visit = _NotificationVisit(router, initialOwner: 'account-a');
+    visit.gate.open('/community/chat/$_peer');
+    visit.changeOwner('account-b');
+    visit.changeOwner('account-a');
+    await tester.pump();
+    visit.gate.approveStartupDestination('/dashboard', 'account-a');
+    router.go('/dashboard');
+    await tester.pumpAndSettle();
+    expect(visit.opened, isEmpty);
+    expect(find.byKey(const Key('home')), findsOneWidget);
+  });
+
+  testWidgets(
+    'a different notification opening Home cannot release a startup tap',
+    (tester) async {
+      final router = await _mount(tester, '/startup');
+      final visit = _NotificationVisit(router, initialOwner: 'account-a');
+      visit.gate.open('/community/chat/$_peer');
+      BilExternalRouteNavigator(router).open('/dashboard');
+      await tester.pumpAndSettle();
+      expect(visit.opened, isEmpty);
+      expect(find.byKey(const Key('home')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a pending tap without a restored owner cannot follow a later sign-in',
+    (tester) async {
+      final router = await _mount(tester, '/startup');
+      final visit = _NotificationVisit(router);
+      visit.gate.open('/community/chat/$_peer');
+      visit.changeOwner(null, initial: true);
+      visit.changeOwner('account-b');
+      await tester.pump();
+      visit.gate.approveStartupDestination('/dashboard', 'account-b');
+      router.go('/dashboard');
+      await tester.pumpAndSettle();
+      expect(visit.opened, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'warm signed-in notification still returns to the preceding page',
+    (tester) async {
+      final router = await _mount(tester, '/settings');
+      final visit = _NotificationVisit(router, initialOwner: 'account-a');
+      const route = '/community/connections';
+      visit.gate.open(route);
+      await tester.pumpAndSettle();
+      expect(visit.opened, [(route, 'account-a')]);
+      await tester.tap(find.byKey(const Key('community-safe-return')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('settings')), findsOneWidget);
+      router.go('/login');
+      await tester.pumpAndSettle();
+      visit.gate.open(route);
+      await tester.pumpAndSettle();
+      expect(visit.opened, [(route, 'account-a')]);
+      expect(find.byKey(const Key('login')), findsOneWidget);
+    },
+  );
+
+  test(
+    'public invites and local health actions keep their existing pathway',
+    () {
+      expect(
+        BilCommunityNotificationStartupGate.handles('/community/invite/token'),
+        isFalse,
+      );
+      expect(
+        BilCommunityNotificationStartupGate.handles('/daily-log?focus=meal'),
+        isFalse,
+      );
+      expect(
+        BilCommunityNotificationStartupGate.handles('/intelligence-center'),
+        isFalse,
+      );
+    },
+  );
+
   testWidgets('cold private message notification goes Back to Inbox', (
     tester,
   ) async {

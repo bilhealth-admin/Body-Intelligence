@@ -29,7 +29,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../app/environment/app_environment.dart';
+import '../../../app/localization/bil_locale_formatter.dart';
+import '../../../app/localization/bil_locale_policy.dart';
 import '../../../app/localization/bil_written_language_resolver.dart';
+import '../../../app/localization/runtime_copy_community_circle_metrics.dart';
 import '../../../app/theme/bil_semantic_icons.dart';
 import '../../../app/theme/bil_flat_icon.dart';
 import '../../../shared/widgets/bil_account_avatar.dart';
@@ -51,6 +54,7 @@ import '../domain/community_composer_persistence.dart';
 import '../domain/community_circles.dart';
 import '../domain/community_feed_modes.dart';
 import '../domain/community_models.dart';
+import '../domain/community_post_age.dart';
 import '../domain/community_reference_parity.dart';
 import '../domain/community_polls.dart';
 import '../domain/community_rewards.dart';
@@ -97,6 +101,8 @@ part 'community_inline_topic_feed.dart';
 part 'community_feed_mode_control.dart';
 
 part 'community_post_card.dart';
+part 'community_post_author_header.dart';
+part 'community_post_author_follow.dart';
 part 'community_post_owner_scope.dart';
 part 'community_poll_panel.dart';
 part 'community_feed_pagination.dart';
@@ -277,19 +283,8 @@ class _CommunityHubPageState extends State<CommunityHubPage> {
     final back = Navigator.of(context).canPop();
     final title = communityText(context, 'BIL Community', 'مجتمع BIL');
     final titleStyle = bilPageHeadingStyle(context)!;
-    final titleMeasure = TextPainter(
-      text: TextSpan(text: title, style: titleStyle),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    )..layout(maxWidth: (width - 32 - (back ? 56 : 0) - 144).clamp(1, width));
-    final stackedTitle = titleMeasure.computeLineMetrics().length > 1;
-    if (stackedTitle) {
-      titleMeasure.layout(
-        maxWidth: (width - 32 - (back ? 56 : 0)).clamp(1, width),
-      );
-    }
-    final titleHeight = titleMeasure.height;
-    titleMeasure.dispose();
+    final (stacked: stackedTitle, height: titleHeight) =
+        _communityHubTitleLayout(context, title, titleStyle, width, back);
     final actions = <Widget>[
       IconButton(
         key: const Key('community-search'),
@@ -516,6 +511,9 @@ class _CommunityHubPageState extends State<CommunityHubPage> {
                 _CommunityHubSection.circles => CommunityCirclesPage(
                   repository: repository,
                   embedded: true,
+                  ownerIsCurrent: visit.isCurrent,
+                  ownerChanges: visit.changes,
+                  ownerVisitEpoch: visit.epoch,
                   onComposeCircle: (slug) async {
                     if (!visit.isCurrent()) return;
                     await _composeCircleFromHub(slug);
@@ -666,11 +664,14 @@ class _CommunityHubPageState extends State<CommunityHubPage> {
             context,
             CommunityCirclesPage(
               repository: repository,
+              ownerIsCurrent: visit.isCurrent,
+              ownerChanges: visit.changes,
+              ownerVisitEpoch: visit.epoch,
               onComposeCircle: (slug) async {
                 if (!visit.isCurrent()) return;
                 if (context.mounted) Navigator.of(context).pop();
                 if (!context.mounted || !visit.isCurrent()) return;
-                await _feedKey.currentState?._openComposer(circle: slug);
+                await _composeCircleFromHub(slug);
               },
             ),
           );

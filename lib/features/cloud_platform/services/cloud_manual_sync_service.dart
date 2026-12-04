@@ -18,6 +18,8 @@ import 'cloud_runtime_access_gate.dart';
 import 'cloud_restore_consent_local_store.dart';
 import 'cloud_restore_consent_repository.dart';
 import 'cloud_restore_v2_engine.dart';
+import 'diary_event_sync_codec.dart';
+import 'diary_event_sync_ports.dart';
 import 'supabase_cloud_restore_v2_transport.dart';
 import 'cloud_session_sync_coordinator.dart';
 import 'local_data_account_boundary.dart';
@@ -77,6 +79,7 @@ final class CloudManualSyncResult {
     required CloudSyncReport sync,
     required CloudInboxApplyReport apply,
     CloudRestoreV2Report? restore,
+    CloudRestoreV2Report? diaryEvents,
   }) {
     // Transport completion does not prove that local relational restoration
     // finished. Keep unsupported records/conflicts visible as partial work.
@@ -88,7 +91,15 @@ final class CloudManualSyncResult {
         sync.unresolvedConflicts == 0 &&
         apply.unsupported == 0 &&
         apply.conflicts == 0 &&
-        (restore?.completed ?? true);
+        (restore?.completed ?? true) &&
+        (diaryEvents?.completed ?? true);
+    final restoreReason = restore?.reason;
+    final closedDaysLocal =
+        restoreReason == CloudRestoreV2Report.closedDayServerUnsupported;
+    final otherWorkPending =
+        sync.pending > 0 ||
+        produce.eligibleRemaining > 0 ||
+        (diaryEvents?.pending ?? 0) > 0;
     return CloudManualSyncResult(
       disposition: complete
           ? CloudManualSyncDisposition.completed
@@ -98,8 +109,8 @@ final class CloudManualSyncResult {
           : null,
       ownerId: ownerId,
       enqueued: produce.enqueued,
-      pushed: sync.pushed + (restore?.pushed ?? 0),
-      pulled: sync.pulled + (restore?.pulled ?? 0),
+      pushed: sync.pushed + (restore?.pushed ?? 0) + (diaryEvents?.pushed ?? 0),
+      pulled: sync.pulled + (restore?.pulled ?? 0) + (diaryEvents?.pulled ?? 0),
       applied: apply.applied + apply.acknowledged + (restore?.applied ?? 0),
       conflicts:
           sync.unresolvedConflicts +
@@ -107,17 +118,23 @@ final class CloudManualSyncResult {
           (restore?.conflicts ?? 0),
       autoResolvedConflicts: sync.conflicts - sync.unresolvedConflicts,
       pending:
-          sync.pending + produce.eligibleRemaining + (restore?.pending ?? 0),
+          sync.pending +
+          produce.eligibleRemaining +
+          (restore?.pending ?? 0) +
+          (diaryEvents?.pending ?? 0),
       unsupported: apply.unsupported,
       reason:
           sync.failureCode ??
-          restore?.reason ??
+          (closedDaysLocal ? null : restoreReason) ??
+          diaryEvents?.reason ??
           ((restore?.conflicts ?? 0) > 0
               ? 'conflict_review_required'
               : sync.unresolvedConflicts + apply.conflicts > 0
               ? 'progress_conflict_unresolved'
               : apply.unsupported > 0
               ? 'record_unsupported'
+              : closedDaysLocal && !otherWorkPending
+              ? restoreReason
               : !complete
               ? 'pending_local_changes'
               : null),
@@ -140,12 +157,14 @@ final class CloudManualSyncService {
     required this._database,
     required this._accountBoundary,
     this._restoreConsent,
+    this._diaryEvents,
   });
 
   final SupabaseClient _client;
   final AppDatabase _database;
   final LocalDataAccountBoundary _accountBoundary;
   final CloudRestoreConsentRepository? _restoreConsent;
+  final DiaryEventSyncRuntime? _diaryEvents;
   Future<CloudManualSyncResult>? _inFlight;
 
   static const int _maximumPagesPerRun = 20;
@@ -177,6 +196,13 @@ final class CloudManualSyncService {
       accountBoundary: _accountBoundary,
     ).evaluate();
     if (!access.isReady) {
+      // Exercise history has its own authenticated consent. A person may
+      // use it while declining the older profile/weight/hydration backup.
+      if (access.disposition == CloudRuntimeAccessDisposition.consentMissing) {
+        await _runDiaryEvents(const {
+          DiaryEventSyncScope.exerciseHistory,
+        }, isCurrent);
+      }
       return CloudManualSyncResult(
         disposition: _mapAccess(access.disposition),
         ownerId: access.ownerId,
@@ -288,6 +314,13 @@ final class CloudManualSyncService {
             records: consumed,
           );
 
+      // Process water chronology only after the original hydration parents.
+      // Exercise runs before any optional nutrition closed-day snapshots.
+      final diaryEvents = await _runDiaryEvents(
+        DiaryEventSyncScope.values,
+        isCurrent,
+      );
+
       stage = 'restore_v2';
       final consentRepository =
           _restoreConsent ??
@@ -313,6 +346,7 @@ final class CloudManualSyncService {
             keyId: sha256.convert(key).toString(),
             allowedScopes: scopes.map((scope) => scope.name).toSet(),
             cipher: AesGcmCloudPayloadCipher(key),
+            nutritionSidecarKey: key,
             transport: SupabaseCloudRestoreV2Transport(
               _client,
               ownerId: ownerId,
@@ -339,6 +373,7 @@ final class CloudManualSyncService {
         sync: sync,
         apply: apply,
         restore: restore,
+        diaryEvents: diaryEvents,
       );
     } on Object {
       return CloudManualSyncResult(
@@ -349,6 +384,35 @@ final class CloudManualSyncService {
     } finally {
       await runtime?.store.close();
     }
+  }
+
+  Future<CloudRestoreV2Report?> _runDiaryEvents(
+    Iterable<DiaryEventSyncScope> scopes,
+    bool Function() isCurrent,
+  ) async {
+    final runtime = _diaryEvents;
+    if (runtime == null || !isCurrent()) return null;
+    var pushed = 0, pulled = 0, pending = 0;
+    String? reason;
+    for (final scope in scopes) {
+      if (!isCurrent()) return null;
+      try {
+        final report = await runtime.syncScope(scope);
+        if (report == null || !report.consented) continue;
+        pushed += report.uploaded;
+        pulled += report.downloaded;
+        if (!report.caughtUp) pending++;
+      } on Object {
+        reason = 'diary_event_sync_failed';
+      }
+    }
+    if (!isCurrent()) return null;
+    return CloudRestoreV2Report(
+      pushed: pushed,
+      pulled: pulled,
+      pending: pending,
+      reason: reason,
+    );
   }
 
   static CloudManualSyncDisposition _mapAccess(

@@ -2,12 +2,15 @@ part of '../food_page.dart';
 
 class _FoodTile extends ConsumerStatefulWidget {
   const _FoodTile({
-    required this.food,
+    super.key,
+    required this.row,
     required this.onChanged,
+    required this.isCurrent,
     this.displayLocaleTag,
   });
-  final Food food;
+  final NutritionPickerSearchRow row;
   final Future<void> Function() onChanged;
+  final bool Function() isCurrent;
   final String? displayLocaleTag;
 
   @override
@@ -15,74 +18,23 @@ class _FoodTile extends ConsumerStatefulWidget {
 }
 
 class _FoodTileState extends ConsumerState<_FoodTile> {
-  bool favorite = false;
+  bool _resolving = false;
 
-  @override
-  void initState() {
-    super.initState();
-    // Resolve the dependency while this ConsumerState is mounted. The async
-    // lookup may finish after a route transition; consulting `ref` from that
-    // deferred callback would then access an already-unmounted State.
-    final repository = ref.read(foodRepositoryProvider);
-    Future<void>(() async {
-      final rows = await repository.watchFavorites().first;
-      if (mounted) {
-        setState(
-          () => favorite = rows.any((food) => food.id == widget.food.id),
-        );
-      }
-    });
-  }
-
-  Future<void> _edit() async {
+  Future<void> _edit(Food food) async {
     final repository = ref.read(foodRepositoryProvider);
     bool current() =>
         mounted && identical(repository, ref.read(foodRepositoryProvider));
-    final draft = await showDialog<_FoodDraft>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _CustomFoodDialog(
-        food: widget.food,
-        onSave: (draft) async {
-          if (!current()) throw StateError('Food edit owner changed.');
-          await repository.updateCustomFood(
-            id: widget.food.id,
-            name: draft.name,
-            arabicName: draft.arabicName,
-            barcode: draft.barcode,
-            category: 'custom',
-            servingSize: draft.servingSize,
-            servingUnit: draft.servingUnit,
-            calories: draft.calories,
-            protein: draft.protein,
-            carbs: draft.carbs,
-            fats: draft.fats,
-            caloriesKnown: draft.caloriesKnown,
-            proteinKnown: draft.proteinKnown,
-            carbsKnown: draft.carbsKnown,
-            fatsKnown: draft.fatsKnown,
-            fiber: draft.fiber,
-            sodium: draft.sodium,
-            potassium: draft.potassium,
-            calcium: draft.calcium,
-            magnesium: draft.magnesium,
-            sugar: draft.sugar,
-            source: draft.source,
-            phosphorus: draft.phosphorus,
-            iron: draft.iron,
-            vitaminC: draft.vitaminC,
-            additionalNutrients: draft.additionalNutrients,
-            isCurrent: current,
-          );
-          if (!current()) throw StateError('Food edit owner changed.');
-        },
-      ),
+    final saved = await showEditCustomFoodDialog(
+      context,
+      repository: repository,
+      food: food,
+      isCurrent: current,
     );
-    if (draft == null) return;
+    if (!saved || !current()) return;
     await widget.onChanged();
   }
 
-  Future<void> _delete() async {
+  Future<void> _delete(Food food) async {
     var busy = false;
     String? error;
     final deleted = await showDialog<bool>(
@@ -129,10 +81,10 @@ class _FoodTileState extends ConsumerState<_FoodTile> {
                             error = null;
                           });
                           try {
-                            final localFoodUuid = widget.food.uuid;
+                            final localFoodUuid = food.uuid;
                             await ref
                                 .read(foodRepositoryProvider)
-                                .deleteCustomFood(widget.food.id);
+                                .deleteCustomFood(food.id);
                             await ref
                                 .read(communityFoodSyncServiceProvider)
                                 .withdrawFood(localFoodUuid);
@@ -168,157 +120,281 @@ class _FoodTileState extends ConsumerState<_FoodTile> {
     }
   }
 
+  Future<void> _withFood(Future<void> Function(Food food) action) async {
+    final row = widget.row;
+    final isCurrent = widget.isCurrent;
+    final authority = ref.read(foodRuntimeSearchAuthorityProvider);
+    bool current() =>
+        mounted &&
+        widget.row.id == row.id &&
+        isCurrent() &&
+        identical(authority, ref.read(foodRuntimeSearchAuthorityProvider)) &&
+        (ModalRoute.of(context)?.isCurrent ?? true);
+
+    if (_resolving || !current()) return;
+    if (row case SavedNutritionPickerRow(:final food)) {
+      if (food.deletedAt == null) await action(food);
+      return;
+    }
+
+    setState(() => _resolving = true);
+    final food = await authority.resolvePickerRow(row, isCurrent: current);
+    if (!mounted) return;
+    setState(() => _resolving = false);
+    if (!current()) return;
+    if (food == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            nutritionText(
+              context,
+              'Food details are unavailable. Try again.',
+              'تعذّر تحميل تفاصيل هذا الطعام. حاول مجددًا.',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    await action(food);
+  }
+
+  Future<void> _openDetails(Food food, String localeTag) async {
+    final labelValueScope = ProviderScope.containerOf(context);
+    final t = context.strings.text;
+    final barcode = BarcodeIdentity.parse(food.barcode ?? '');
+    final canSuggestCorrection =
+        food.verified && !food.isCustom && barcode.isValid;
+    final displayName = _catalogDisplayName(
+      SavedNutritionPickerRow(food),
+      localeTag,
+    );
+    final arabic = localeTag == 'ar';
+    final servingText = _catalogServingText(
+      food.servingSize,
+      food.servingUnit,
+      localeTag,
+    );
+    await showBilPearlBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 720),
+      builder: (context) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          8,
+          20,
+          24 + MediaQuery.viewPaddingOf(context).bottom,
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height - 96,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                GoogleFoodNameText(
+                  name: food.name,
+                  arabicName: food.arabicName,
+                  localeTag: localeTag,
+                  isCustom: food.isCustom,
+                  source: food.source,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                if (displayName != food.name && !arabic) Text(food.name),
+                const SizedBox(height: 12),
+                // Provenance labels are authoritative identifiers, not UI
+                // copy. Translating them can alter the cited dataset and
+                // also routes arbitrary catalog data through RuntimeCopy.
+                Text('${t('Source')}: ${food.source}'),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.menu_book_outlined),
+                    label: Text(t('Sources')),
+                    onPressed: () async {
+                      final source = Uri.tryParse(food.source.trim());
+                      final link =
+                          source?.scheme == 'https' && source!.host.isNotEmpty
+                          ? source
+                          : food.source.contains('USDA')
+                          ? Uri.parse('https://fdc.nal.usda.gov/')
+                          : null;
+                      if (link != null) {
+                        final opened = await launchUrl(
+                          link,
+                          mode: LaunchMode.externalApplication,
+                        );
+                        if (opened || !context.mounted) return;
+                      }
+                      if (!context.mounted) return;
+                      await showDialog<void>(
+                        context: context,
+                        builder: (context) => BilPearlMaterialAlertDialog(
+                          title: Text(t('Source')),
+                          content: SelectableText(food.source),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: Text(t('OK')),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                Text(
+                  food.verified
+                      ? t('Verified catalog record')
+                      : t('Not independently verified'),
+                ),
+                Text(
+                  '${t('Normalized serving')}: ${servingText ?? food.servingSize.toStringAsFixed(0)}',
+                ),
+                Text('${t('Updated locally')}: ${food.updatedAt.toLocal()}'),
+                const SizedBox(height: 12),
+                _FoodNutrientDetails(food: food),
+                UncontrolledProviderScope(
+                  container: labelValueScope,
+                  child: ConfirmedPrintedLabelFacts(
+                    food: food,
+                    quantity: food.servingSize,
+                    unit: food.servingUnit,
+                    displayedName: food.name,
+                  ),
+                ),
+                if (canSuggestCorrection)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: () async {
+                        final submitted =
+                            await showProductReviewSubmissionDialog(
+                              context,
+                              barcode: barcode.digits,
+                              suggestedProduct: ProductIdentity(
+                                barcode: barcode.digits,
+                                kind: ProductKind.food,
+                                name: food.name,
+                                arabicName: food.arabicName,
+                                source: food.source,
+                                confidence: ProductIdentityConfidence.high,
+                              ),
+                              isLabelBackedCorrection: true,
+                            );
+                        if (!submitted || !context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              nutritionText(
+                                context,
+                                'Find the correction in your submissions.',
+                                'ستجد التصحيح في مساهماتك.',
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.fact_check_outlined),
+                      label: Text(
+                        nutritionText(
+                          context,
+                          'Suggest a product correction',
+                          'اقتراح تصحيح للمنتج',
+                        ),
+                      ),
+                    ),
+                  ),
+                if (food.isCustom) ...[
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(context);
+                            _edit(food);
+                          },
+                          icon: const Icon(Icons.edit_outlined),
+                          label: Text(t('Edit custom food')),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(context);
+                            _delete(food);
+                          },
+                          icon: const Icon(Icons.delete_outline),
+                          label: Text(t('Delete')),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _catalogDisplayName(NutritionPickerSearchRow row, String localeTag) =>
+      FoodPresentationLocalizer.foodName(
+        name: row.name,
+        arabicName: row.arabicName,
+        localeTag: localeTag,
+        isCustom: row.isCustom,
+        source: row.sourceLabel,
+        allowCloudTranslation: true,
+      );
+
+  String? _catalogServingText(double amount, String unit, String localeTag) =>
+      FoodPresentationLocalizer.browseServingText(
+        amount: amount.toStringAsFixed(0),
+        unit: unit,
+        localeTag: localeTag,
+      );
+
   @override
   Widget build(BuildContext context) {
     final t = context.strings.text;
-    final food = widget.food;
+    final row = widget.row;
+    final favorite = ref.watch(
+      favoriteFoodsProvider.select(
+        (state) =>
+            state.asData?.value.any((food) => food.uuid == row.id) ?? false,
+      ),
+    );
     final localeTag =
         widget.displayLocaleTag ??
         Localizations.localeOf(context).toLanguageTag();
-    final displayName = FoodPresentationLocalizer.foodName(
-      name: food.name,
-      arabicName: food.arabicName,
-      localeTag: localeTag,
-      isCustom: food.isCustom,
-      source: food.source,
-      allowCloudTranslation: true,
-    );
+    final displayName = _catalogDisplayName(row, localeTag);
     final arabic = localeTag == 'ar';
-    final servingText = FoodPresentationLocalizer.browseServingText(
-      amount: food.servingSize.toStringAsFixed(0),
-      unit: food.servingUnit,
-      localeTag: localeTag,
+    final servingText = _catalogServingText(
+      row.servingSize,
+      row.servingUnit,
+      localeTag,
     );
     return BilPearlMaterialCard(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: ListTile(
-        onTap: () => showBilPearlBottomSheet<void>(
-          context: context,
-          isScrollControlled: true,
-          useSafeArea: true,
-          showDragHandle: true,
-          constraints: const BoxConstraints(maxWidth: 720),
-          builder: (context) => Padding(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              8,
-              20,
-              24 + MediaQuery.viewPaddingOf(context).bottom,
-            ),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height - 96,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    GoogleFoodNameText(
-                      name: food.name,
-                      arabicName: food.arabicName,
-                      localeTag: localeTag,
-                      isCustom: food.isCustom,
-                      source: food.source,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    if (displayName != food.name && !arabic) Text(food.name),
-                    const SizedBox(height: 12),
-                    // Provenance labels are authoritative identifiers, not UI
-                    // copy. Translating them can alter the cited dataset and
-                    // also routes arbitrary catalog data through RuntimeCopy.
-                    Text('${t('Source')}: ${food.source}'),
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: TextButton.icon(
-                        icon: const Icon(Icons.menu_book_outlined),
-                        label: Text(t('Sources')),
-                        onPressed: () async {
-                          final source = Uri.tryParse(food.source.trim());
-                          final link =
-                              source?.scheme == 'https' &&
-                                  source!.host.isNotEmpty
-                              ? source
-                              : food.source.contains('USDA')
-                              ? Uri.parse('https://fdc.nal.usda.gov/')
-                              : null;
-                          if (link != null) {
-                            final opened = await launchUrl(
-                              link,
-                              mode: LaunchMode.externalApplication,
-                            );
-                            if (opened || !context.mounted) return;
-                          }
-                          if (!context.mounted) return;
-                          await showDialog<void>(
-                            context: context,
-                            builder: (context) => BilPearlMaterialAlertDialog(
-                              title: Text(t('Source')),
-                              content: SelectableText(food.source),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(context),
-                                  child: Text(t('OK')),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    Text(
-                      food.verified
-                          ? t('Verified catalog record')
-                          : t('Not independently verified'),
-                    ),
-                    Text(
-                      '${t('Normalized serving')}: ${servingText ?? food.servingSize.toStringAsFixed(0)}',
-                    ),
-                    Text(
-                      '${t('Updated locally')}: ${food.updatedAt.toLocal()}',
-                    ),
-                    const SizedBox(height: 12),
-                    _FoodNutrientSummary(food: food, expanded: true),
-                    if (food.isCustom) ...[
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () {
-                                Navigator.pop(context);
-                                _edit();
-                              },
-                              icon: const Icon(Icons.edit_outlined),
-                              label: Text(t('Edit custom food')),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () {
-                                Navigator.pop(context);
-                                _delete();
-                              },
-                              icon: const Icon(Icons.delete_outline),
-                              label: Text(t('Delete')),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
+        onTap: _resolving
+            ? null
+            : () => _withFood((food) => _openDetails(food, localeTag)),
         title: GoogleFoodNameText(
-          name: food.name,
-          arabicName: food.arabicName,
+          name: row.name,
+          arabicName: row.arabicName,
           localeTag: localeTag,
-          isCustom: food.isCustom,
-          source: food.source,
+          isCustom: row.isCustom,
+          source: row.sourceLabel,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontWeight: FontWeight.w700),
@@ -326,20 +402,20 @@ class _FoodTileState extends ConsumerState<_FoodTile> {
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (displayName != food.name && !arabic)
+            if (displayName != row.name && !arabic)
               Directionality(
                 textDirection: TextDirection.ltr,
-                child: Text(food.name),
+                child: Text(row.name),
               ),
             const SizedBox(height: 8),
-            _FoodNutrientSummary(food: food),
+            _CompactFoodNutrientSummary(values: _compactCatalogNutrients(row)),
             const SizedBox(height: 6),
             Directionality(
               textDirection: TextDirection.ltr,
               child: Text(
-                '${servingText ?? '${food.servingSize.toStringAsFixed(0)} ${food.servingUnit}'} · '
-                '${food.source} · '
-                '${t(food.verified ? 'verified' : 'unverified')}',
+                '${servingText ?? '${row.servingSize.toStringAsFixed(0)} ${row.servingUnit}'} · '
+                '${row.sourceLabel} · '
+                '${t(row.verified ? 'verified' : 'unverified')}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -351,12 +427,19 @@ class _FoodTileState extends ConsumerState<_FoodTile> {
         minVerticalPadding: 6,
         trailing: IconButton(
           tooltip: t(favorite ? 'Remove favorite' : 'Add favorite'),
-          icon: Icon(favorite ? Icons.favorite : Icons.favorite_border),
-          onPressed: () async {
-            final next = !favorite;
-            await ref.read(foodRepositoryProvider).setFavorite(food.id, next);
-            if (mounted) setState(() => favorite = next);
-          },
+          icon: _resolving
+              ? const SizedBox.square(
+                  dimension: 20,
+                  child: BilFeatureWelcomeStatus(),
+                )
+              : Icon(favorite ? Icons.favorite : Icons.favorite_border),
+          onPressed: _resolving
+              ? null
+              : () => _withFood(
+                  (food) => ref
+                      .read(foodRepositoryProvider)
+                      .setFavorite(food.id, !favorite),
+                ),
         ),
       ),
     );

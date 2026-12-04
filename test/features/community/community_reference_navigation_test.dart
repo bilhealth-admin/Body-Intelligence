@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 
 import 'package:body_intelligence_log/app/localization/app_localizations.dart';
 import 'package:body_intelligence_log/app/router/bil_quick_add_sheet.dart';
+import 'package:body_intelligence_log/data/database/app_database.dart';
+import 'package:body_intelligence_log/data/database/database_provider.dart';
 import 'package:body_intelligence_log/features/community/data/community_repository.dart';
 import 'package:body_intelligence_log/features/community/domain/community_attention.dart';
 import 'package:body_intelligence_log/features/community/domain/community_circles.dart';
@@ -17,6 +19,11 @@ import 'package:body_intelligence_log/features/community/presentation/community_
 import 'package:body_intelligence_log/features/community/presentation/community_surface.dart';
 import 'package:body_intelligence_log/features/commerce/domain/free_plan.dart';
 import 'package:body_intelligence_log/features/commerce/providers/commerce_providers.dart';
+import 'package:body_intelligence_log/features/daily_log/domain/diary_day_policy.dart';
+import 'package:body_intelligence_log/features/daily_log/presentation/diary_route_day_scope.dart';
+import 'package:body_intelligence_log/features/daily_log/providers/daily_log_provider.dart';
+import 'package:body_intelligence_log/features/daily_log/providers/diary_day_policy_provider.dart';
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:body_intelligence_log/shared/widgets/bil_pearl_feature_welcome.dart';
 import 'package:flutter/rendering.dart';
@@ -260,6 +267,7 @@ Future<GoRouter> _mount(
   double scale = 1,
   GlobalKey? captureKey,
   bool nestedNavigator = false,
+  ({AppDatabase database, DateTime enteredAt})? diary,
 }) async {
   tester.view.physicalSize = const Size(414, 896);
   tester.view.devicePixelRatio = 1;
@@ -275,6 +283,11 @@ Future<GoRouter> _mount(
       builder: (_, _) => CommunitySurface(
         child: CommunityNotificationsPage(repository: repository),
       ),
+    ),
+    GoRoute(
+      path: '/community/profile/:userId',
+      builder: (_, state) =>
+          Scaffold(body: Text(state.uri.path, key: const Key('destination'))),
     ),
     for (final route in [
       '/dashboard',
@@ -303,6 +316,15 @@ Future<GoRouter> _mount(
         verifiedSubscriptionStateProvider.overrideWithValue(
           AsyncData(FreePlan.createState()),
         ),
+        if (diary case final fixture?) ...[
+          databaseProvider.overrideWithValue(fixture.database),
+          dailyLogCalendarClockProvider.overrideWithValue(
+            () => fixture.enteredAt,
+          ),
+          diaryDayPolicyProvider.overrideWithValue(
+            const AsyncData(DiaryDayPolicy.calendar()),
+          ),
+        ],
       ],
       child: MaterialApp.router(
         routerConfig: router,
@@ -744,7 +766,7 @@ void main() {
         ..cachedAuthorName = 'Old member name'
         ..cachedAuthorHandle = 'member_old'
         ..authorIdentity = identity;
-      await _mount(tester, repository);
+      final router = await _mount(tester, repository);
       await tester.pump(const Duration(milliseconds: 200));
       repository.failCachedRefresh!();
       await tester.pumpAndSettle();
@@ -765,10 +787,8 @@ void main() {
       expect(find.text('Old member name'), findsNothing);
       expect(find.text('@member_old'), findsNothing);
       expect(find.text('Updated public name'), findsWidgets);
-      expect(find.text('@updated_handle'), findsWidgets);
-      final post = find.byKey(
-        ValueKey(repository.page(CommunityFeedMode.explore).posts.first.id),
-      );
+      final postId = repository.page(CommunityFeedMode.explore).posts.first.id;
+      final post = find.byKey(ValueKey(postId));
       expect(post, findsOneWidget);
       expect(
         find.descendant(of: post, matching: find.text('Updated public name')),
@@ -776,7 +796,7 @@ void main() {
       );
       expect(
         find.descendant(of: post, matching: find.text('@updated_handle')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.byKey(
@@ -791,6 +811,21 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('explore server item 0'), findsOneWidget);
+      for (final key in [
+        'community-post-author-name',
+        'community-post-author-avatar',
+      ]) {
+        final authorAction = find.byKey(ValueKey('$key-$postId'));
+        await tester.ensureVisible(authorAction);
+        await tester.tap(authorAction);
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<Text>(find.byKey(const Key('destination'))).data,
+          '/community/profile/$author',
+        );
+        router.pop();
+        await tester.pumpAndSettle();
+      }
       expect(tester.takeException(), isNull);
     },
   );
@@ -926,11 +961,18 @@ void main() {
     testWidgets(
       '$initial opens actual Quick Add, keeps its page on dismiss and sends food to Food Log',
       (tester) async {
+        final database = AppDatabase.forTesting(
+          NativeDatabase.memory(),
+          localOwnerId: 'community-quick-add-owner',
+        );
+        addTearDown(database.close);
+        final enteredAt = DateTime(2026, 12, 3, 12);
         final router = await _mount(
           tester,
           repository,
           initial: initial,
           brightness: Brightness.dark,
+          diary: (database: database, enteredAt: enteredAt),
         );
         await tester.pumpAndSettle();
         final box = tester.widget<DecoratedBox>(
@@ -951,11 +993,17 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('quick-add-primary-0')));
         await tester.pumpAndSettle();
-        final uri = GoRouterState.of(
-          tester.element(find.byKey(const Key('destination'))),
-        ).uri;
-        expect(uri.path, '/daily-log');
-        expect(uri.queryParameters, {'foodLog': '1', 'from': initial});
+        final destination = find.byKey(const Key('destination'));
+        expect(destination, findsOneWidget);
+        final route = GoRouterState.of(tester.element(destination));
+        expect(route.uri.path, '/daily-log');
+        expect(route.uri.queryParameters, {'foodLog': '1', 'from': initial});
+        final day = DiaryRouteDay.fromExtra(route.extra);
+        expect(day?.selectedDateFor(database), enteredAt);
+        expect(
+          day?.selectedAssignmentFor(database)?.source,
+          DiaryDaySource.deviceCalendar,
+        );
         expect(tester.takeException(), isNull);
       },
     );

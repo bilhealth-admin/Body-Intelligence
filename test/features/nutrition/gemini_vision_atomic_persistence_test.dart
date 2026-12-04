@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/database/database_scope.dart';
@@ -57,8 +58,10 @@ Future<int> commit(
   List<ReviewedGeminiVisionEstimate> items, {
   bool Function()? current,
   String selectedOwner = owner,
+  DateTime? occurredAt,
 }) => MealRepository(db).addGeminiVisionMealAtomically(
   date: DateTime(2026, 11, 18),
+  occurredAt: occurredAt,
   mealType: 'lunch',
   ownerId: selectedOwner,
   requestId: 'photo-persist-one',
@@ -67,6 +70,30 @@ Future<int> commit(
 );
 
 void main() {
+  test('Gemini replay preserves explicit day and actual UTC capture', () async {
+    final db = AppDatabase.forTesting(
+      NativeDatabase.memory(),
+      localOwnerId: owner,
+    );
+    addTearDown(db.close);
+    final captured = DateTime.utc(2026, 11, 19, 1, 30);
+    final first = await commit(db, [reviewed()], occurredAt: captured);
+    expect(
+      await commit(db, [reviewed()], occurredAt: captured.toLocal()),
+      first,
+    );
+    final row = (await db.select(db.meals).get()).single;
+    expect(row.dayKey, '2026-11-18');
+    expect(row.date.toUtc(), captured);
+    final receipt = (await db.select(db.preferences).get()).singleWhere(
+      (row) => row.key.startsWith('visionMealCommitV2.'),
+    );
+    expect(
+      jsonDecode(receipt.value)['eventInstant'],
+      captured.toIso8601String(),
+    );
+  });
+
   test(
     'existing separately-consented cloud codec round trips full estimate evidence without dropping micros',
     () async {

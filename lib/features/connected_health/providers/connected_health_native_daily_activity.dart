@@ -21,6 +21,10 @@ Future<ConnectedHealthSnapshot> _loadNativeDailyActivity(
       ? cached
       : const ConnectedHealthSnapshot.unavailable();
   if (!current()) return abandoned();
+  if (gateway._isAndroid && !gateway._canReadAndroidSnapshot(cached)) {
+    return cached;
+  }
+  final initialAndroidReadTypes = gateway._androidReadTypes;
   final source = gateway._source;
   final bridge = gateway._bridge;
   if (source == null ||
@@ -71,7 +75,10 @@ Future<ConnectedHealthSnapshot> _loadNativeDailyActivity(
     // Neither snapshot waits for the historical importer or changes its anchor.
     final reads = await Future.wait([activityRead(), latestRead()]);
     if (!current()) return abandoned();
-    final activity = nativeDailyActivitySignals(reads[0], now);
+    final activity = nativeDailyActivitySignals(
+      reads[0],
+      now,
+    ).where((signal) => gateway._mayProjectType(signal.key)).toList();
     final tombstones = await gateway._loadTombstones();
     final sleepWindowStart = _connectedNoonAtOrBefore(
       now.subtract(const Duration(hours: 72)),
@@ -222,6 +229,10 @@ Future<ConnectedHealthSnapshot> _loadNativeDailyActivity(
     final signalHistory = energyHistory
         .map(ConnectedHealthSignalView.fromSignal)
         .toList(growable: false);
+    if (gateway._isAndroid &&
+        await gateway._androidPermissionsChanged(initialAndroidReadTypes)) {
+      return gateway.load();
+    }
     final stored = await gateway._store.get('connected_health_ui', 'snapshot');
     final storedSignals = [
       for (final raw in stored?['signals'] as List<Object?>? ?? const [])

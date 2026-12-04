@@ -117,14 +117,7 @@ class PluginOverlayTest(unittest.TestCase):
 
     def test_jni_cmake_output_is_excluded_from_source_and_survives_recheck(self):
         name = "jni"
-        source = Path(self.temporary.name) / "minimal-jni-source"
-        source.mkdir()
-        shutil.copy2(self.sources[name] / "pubspec.yaml", source / "pubspec.yaml")
-        anchor = overlay.SPECS[name][1]
-        for relative in anchor:
-            target = source / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(self.sources[name] / relative, target)
+        source = self.clone_source(name)
 
         generated_source = source / "android" / ".cxx" / "Debug" / "generated.cmake"
         generated_source.parent.mkdir(parents=True)
@@ -152,11 +145,44 @@ class PluginOverlayTest(unittest.TestCase):
         self.assert_discovery_unchanged_on_failure()
         self.assertFalse((self.project / overlay.OVERLAY).exists())
 
+    def test_camerax_rejects_unreviewed_package_delta_with_intact_kotlin(self):
+        name = "camera_android_camerax"
+        source = self.clone_source(name)
+        self.write_fixture({name: source})
+        readme = source / "README.md"
+        original = readme.read_bytes()
+        for change in ("modified", "missing", "added"):
+            with self.subTest(change=change):
+                if change == "modified":
+                    readme.write_bytes(original + b"unreviewed")
+                elif change == "missing":
+                    readme.unlink()
+                else:
+                    readme.write_bytes(original)
+                    (source / "unexpected.txt").write_text("unreviewed", encoding="utf-8")
+                self.assert_discovery_unchanged_on_failure()
+                self.assertFalse((self.project / overlay.OVERLAY).exists())
+
+    def test_rejects_new_android_manifest_permissions_before_any_overlay(self):
+        name = "mobile_scanner"
+        source = self.clone_source(name)
+        manifest = source / "android/src/main/AndroidManifest.xml"
+        raw = manifest.read_bytes()
+        modified = raw.replace(b"</manifest>", b'<uses-permission android:name="android.permission.RECORD_AUDIO" /></manifest>')
+        self.assertNotEqual(raw, modified)
+        manifest.write_bytes(modified)
+        self.write_fixture({name: source})
+        self.assert_discovery_unchanged_on_failure()
+        self.assertFalse((self.project / overlay.OVERLAY).exists())
+
     def test_rejects_unpinned_version_even_when_java_anchors_match(self):
         name = "mobile_scanner"
         source = self.clone_source(name)
         pubspec = source / "pubspec.yaml"
-        pubspec.write_bytes(pubspec.read_bytes().replace(b"version: 7.4.0", b"version: 7.4.1"))
+        version = f"version: {overlay.SPECS[name][0]}".encode()
+        original = pubspec.read_bytes()
+        self.assertEqual(original.count(version), 1)
+        pubspec.write_bytes(original.replace(version, b"version: 99.0.0", 1))
         self.write_fixture({name: source})
         self.assert_discovery_unchanged_on_failure()
 

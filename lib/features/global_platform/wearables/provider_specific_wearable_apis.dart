@@ -66,66 +66,6 @@ abstract base class ProviderHttpWearableApi implements WearableRemoteApi {
   }
 }
 
-final class GarminWearableApi extends ProviderHttpWearableApi {
-  GarminWearableApi(
-    super.transport, {
-    this.base = 'https://apis.garmin.com/wellness-api/rest',
-  });
-  final String base;
-  @override
-  Uri endpoint(String? cursor, DateTime asOf) =>
-      Uri.parse('$base/activities').replace(
-        queryParameters: <String, String>{
-          'cursor': ?cursor,
-          'until': asOf.toUtc().toIso8601String(),
-        },
-      );
-  @override
-  Map<String, Object?> mapPayload(
-    Map<String, Object?> p,
-    WearableHttpResponse r,
-  ) => <String, Object?>{
-    'records': p['activities'] ?? const [],
-    'deletedIds': p['deletedIds'] ?? const [],
-    'nextCursor': p['next'] as String?,
-    'hasMore': p['next'] != null,
-    'rateLimitRemaining': int.tryParse(
-      r.headers['x-ratelimit-remaining'] ?? '',
-    ),
-  };
-}
-
-final class FitbitWearableApi extends ProviderHttpWearableApi {
-  FitbitWearableApi(
-    super.transport, {
-    this.base = 'https://api.fitbit.com/1/user/-',
-  });
-  final String base;
-  @override
-  Uri endpoint(String? cursor, DateTime asOf) =>
-      Uri.parse('$base/activities/list.json').replace(
-        queryParameters: <String, String>{
-          'beforeDate': asOf.toUtc().toIso8601String(),
-          'offset': ?cursor,
-          'limit': '100',
-          'sort': 'desc',
-        },
-      );
-  @override
-  Map<String, Object?> mapPayload(
-    Map<String, Object?> p,
-    WearableHttpResponse r,
-  ) => <String, Object?>{
-    'records': p['activities'] ?? const [],
-    'deletedIds': p['deletedIds'] ?? const [],
-    'nextCursor': (p['pagination'] as Map?)?['next'] as String?,
-    'hasMore': (p['pagination'] as Map?)?['next'] != null,
-    'rateLimitRemaining': int.tryParse(
-      r.headers['fitbit-rate-limit-remaining'] ?? '',
-    ),
-  };
-}
-
 final class AppleWatchWearableApi extends ProviderHttpWearableApi {
   AppleWatchWearableApi(super.transport, {this.base = 'bil://healthkit'});
   final String base;

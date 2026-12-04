@@ -1,9 +1,14 @@
 import 'package:body_intelligence_log/data/database/app_database.dart';
+import 'package:body_intelligence_log/data/repositories/diary_day_evidence_store.dart';
 import 'package:body_intelligence_log/data/repositories/water_repository.dart';
 import 'package:body_intelligence_log/data/repositories/weight_repository.dart';
 import 'package:body_intelligence_log/features/cloud_platform/domain/cloud_sync_models.dart';
 import 'package:body_intelligence_log/features/cloud_platform/services/app_database_cloud_inbox_applier.dart';
+import 'package:body_intelligence_log/features/cloud_platform/services/diary_event_sync_journal.dart';
+import 'package:body_intelligence_log/features/cloud_platform/services/diary_water_evidence_inbox.dart';
 import 'package:body_intelligence_log/features/cloud_platform/services/local_data_account_boundary.dart';
+import 'package:body_intelligence_log/features/daily_log/domain/diary_day_evidence.dart';
+import 'package:body_intelligence_log/features/daily_log/domain/diary_day_policy.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -733,6 +738,145 @@ void main() {
         expect(row.syncStatus, 'synced');
       },
     );
+
+    group('encrypted evidence after the ordinary hydration feed', () {
+      const waterUuid = '11111111-1111-4111-8111-111111111111';
+      final event = DateTime.utc(2026, 10, 7, 1, 25, 3, 416, 712);
+      final diaryDate = DateTime(2026, 10, 6);
+      final evidence = DiaryDayEvidence.capture(
+        const DiaryDayPolicy.calendar().resolve(
+          occurredAt: event,
+          selectedDate: diaryDate,
+        ),
+        observedOffset: const Duration(hours: 3),
+      );
+
+      DiaryEventLocalChange sidecar(DiaryDayEvidence proof) => (
+        recordKey: 'opaque',
+        eventUuid: waterUuid,
+        revision: 1,
+        sequence: 1,
+        tombstone: false,
+        opened: (
+          eventUuid: waterUuid,
+          operationId: '22222222-2222-4222-8222-222222222222',
+          evidence: proof,
+          exerciseLine: null,
+        ),
+      );
+
+      CloudRecordEnvelope hydration({
+        required int revision,
+        DateTime? deletedAt,
+      }) => CloudRecordEnvelope(
+        entityKind: CloudEntityKind.hydration,
+        recordId: waterUuid,
+        ownerId: 'owner-a',
+        revision: CloudRevision(deviceId: 'device-b', sequence: revision),
+        updatedAt: event.add(Duration(minutes: revision)),
+        deletedAt: deletedAt,
+        payload: deletedAt == null
+            ? {
+                'occurredAt': event.toIso8601String(),
+                'dayKey': '2026-10-06',
+                'amountMl': 300,
+                'createdAt': event.toIso8601String(),
+              }
+            : const {},
+      );
+
+      Future<CloudInboxApplyReport> receive(CloudRecordEnvelope row) => applier
+          .apply(ownerId: 'owner-a', localDeviceId: 'device-a', records: [row]);
+
+      test(
+        'waits for parent, binds full instant, and never changes water',
+        () async {
+          final inbox = DiaryWaterEvidenceInbox(database);
+          final store = DiaryDayEvidenceStore(database);
+          final water = WaterRepository(database);
+          Future<DiaryEventApplyOutcome> apply(DiaryDayEvidence proof) =>
+              database.transaction(
+                () => inbox.applyInCurrentTransaction(sidecar(proof)),
+              );
+
+          expect(await apply(evidence), DiaryEventApplyOutcome.deferred);
+          expect(await water.totalForDay(diaryDate), 0);
+          expect((await receive(hydration(revision: 1))).applied, 1);
+          final mismatched = DiaryDayEvidence.capture(
+            const DiaryDayPolicy.calendar().resolve(
+              occurredAt: event,
+              selectedDate: DateTime(2026, 10, 7),
+            ),
+          );
+          expect(await apply(mismatched), DiaryEventApplyOutcome.review);
+          expect(
+            await store.read(DiaryDayEvidenceKind.water, waterUuid),
+            isNull,
+          );
+          expect(await apply(evidence), DiaryEventApplyOutcome.applied);
+          expect(await apply(evidence), DiaryEventApplyOutcome.applied);
+          expect(
+            (await store.read(DiaryDayEvidenceKind.water, waterUuid))?.encode(),
+            evidence.encode(),
+          );
+          expect(await water.totalForDay(diaryDate), 300);
+
+          final deleted = hydration(
+            revision: 2,
+            deletedAt: event.add(const Duration(minutes: 2)),
+          );
+          expect((await receive(deleted)).applied, 1);
+          expect((await receive(deleted)).acknowledged, 1);
+          expect(await water.totalForDay(diaryDate), 0);
+          expect(
+            await store.read(DiaryDayEvidenceKind.water, waterUuid),
+            isNull,
+          );
+          expect(await apply(evidence), DiaryEventApplyOutcome.applied);
+          expect(
+            await store.read(DiaryDayEvidenceKind.water, waterUuid),
+            isNull,
+          );
+        },
+      );
+
+      test(
+        'remembers a legacy deletion received before any local parent',
+        () async {
+          final inbox = DiaryWaterEvidenceInbox(database);
+          final store = DiaryDayEvidenceStore(database);
+          final deleted = hydration(
+            revision: 2,
+            deletedAt: event.add(const Duration(minutes: 2)),
+          );
+          expect((await receive(deleted)).acknowledged, 1);
+          expect(await database.select(database.waterEntries).get(), isEmpty);
+          expect(
+            await database.transaction(
+              () => inbox.applyInCurrentTransaction(sidecar(evidence)),
+            ),
+            DiaryEventApplyOutcome.applied,
+          );
+          expect(
+            await store.read(DiaryDayEvidenceKind.water, waterUuid),
+            isNull,
+          );
+          // Legacy records can still follow the historical hydration path.
+          expect((await receive(hydration(revision: 3))).applied, 1);
+          expect(
+            await database.transaction(
+              () => inbox.applyInCurrentTransaction(sidecar(evidence)),
+            ),
+            DiaryEventApplyOutcome.applied,
+          );
+          expect(
+            await store.read(DiaryDayEvidenceKind.water, waterUuid),
+            isNull,
+          );
+          expect(await WaterRepository(database).totalForDay(diaryDate), 300);
+        },
+      );
+    });
 
     test('cross-account inbox is rejected before local mutation', () async {
       final record = CloudRecordEnvelope(

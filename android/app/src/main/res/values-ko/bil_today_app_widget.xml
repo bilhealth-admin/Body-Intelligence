@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_today_widget_day">오늘</string>
+    <string name="bil_today_widget_water">물</string>
+    <string name="bil_today_widget_remaining">남은 열량 %1$s kcal</string>
+    <string name="bil_today_widget_carbs">탄수화물 %1$s g</string>
+    <string name="bil_today_widget_protein">단백질 %1$s g</string>
+    <string name="bil_today_widget_fat">지방 %1$s g</string>
+    <string name="bil_today_widget_water_ml">물 %1$s mL</string>
+    <string name="bil_today_widget_water_fl_oz">물 %1$s 액량 온스</string>
+    <string name="bil_today_widget_updated">업데이트 %1$s</string>
+    <string name="bil_today_widget_details">BIL에서 오늘 수치 보기</string>
+</resources>

@@ -1,13 +1,16 @@
 import 'dart:async';
 
 import 'package:body_intelligence_log/data/database/app_database.dart';
+import 'package:body_intelligence_log/data/repositories/diary_day_evidence_store.dart';
 import 'package:body_intelligence_log/data/repositories/water_repository.dart';
+import 'package:body_intelligence_log/features/daily_log/domain/diary_day_policy.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/bil_tool_registry.dart';
 import 'package:body_intelligence_log/features/intelligence_center/services/coach_native_command_repository.dart';
 import 'package:body_intelligence_log/features/intelligence_center/services/local_coach_command_parser.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 void main() {
   late AppDatabase database;
@@ -39,12 +42,14 @@ void main() {
     },
     CoachNativeCommandRepository? through,
     DateTime? at,
+    Future<DiaryDayAssignment>? diaryAssignment,
   }) => (through ?? repository).prepare(
     toolId: 'log_water',
     operationId: operationId,
     arguments: arguments,
     scope: scope,
     now: at ?? now,
+    diaryAssignment: diaryAssignment,
   );
 
   Future<CoachNativeCommit> undo(CoachNativeCommit result) => repository.undo(
@@ -59,7 +64,9 @@ void main() {
     () async {
       final water = WaterRepository(database);
       await water.add(occurredAt: now, amountMl: 700);
-      final command = await prepare();
+      final command = await prepare(
+        diaryAssignment: Completer<DiaryDayAssignment>().future,
+      );
       final result = await repository.commit(command: command, scope: scope);
       expect(await water.totalForDay(earlier), 250);
       expect(await water.totalForDay(now), 700);
@@ -120,6 +127,56 @@ void main() {
       expect(await WaterRepository(database).totalForDay(now), 250);
     },
   );
+
+  test('cutoff water binds diary day and UTC instant before review', () async {
+    final event = DateTime.utc(2026, 1, 1, 2, 15, 37, 248);
+    final cutoff = DiaryDayPolicy.custom(
+      zoneId: 'Etc/UTC',
+      cutoffMinutes: 240,
+      locationForId: (_) => tz.UTC,
+    );
+    final command = await prepare(
+      operationId: 'water-with-cutoff',
+      arguments: const {'amountMl': 250},
+      at: event,
+      diaryAssignment: Future.value(cutoff.resolve(occurredAt: event)),
+    );
+    expect(command.arguments, {'amountMl': 250});
+    expect(command.resolved['diaryDate'], '2025-12-31');
+    expect(command.resolved['occurredAt'], '2026-01-01T02:15:37.000Z');
+
+    final committed = await repository.commit(command: command, scope: scope);
+    expect(committed.current.water!.dayKey, '2025-12-31');
+    final uuid = committed.current.water!.uuid;
+    final store = DiaryDayEvidenceStore(database);
+    final receipt = await store.read(DiaryDayEvidenceKind.water, uuid);
+    expect(receipt?.dayKey, '2025-12-31');
+    expect(receipt?.eventInstant, event);
+    expect(receipt?.policyCutoffMinutes, 240);
+    expect(
+      committed.current.water!.occurredAt.toUtc(),
+      DateTime.utc(2026, 1, 1, 2, 15, 37),
+    );
+    final openedAgain = CoachNativeCommandRepository(database);
+    final restored = await prepare(
+      through: openedAgain,
+      operationId: 'water-with-cutoff',
+      arguments: const {'amountMl': 250},
+      at: event.add(const Duration(days: 2)),
+      diaryAssignment: Completer<DiaryDayAssignment>().future,
+    );
+    expect(restored.resolved, command.resolved);
+    expect(restored.argumentsDigest, command.argumentsDigest);
+    final replay = await openedAgain.commit(command: restored, scope: scope);
+    expect(replay.replayed, isTrue);
+    expect(await database.select(database.waterEntries).get(), hasLength(1));
+    await undo(committed);
+    expect(await store.read(DiaryDayEvidenceKind.water, uuid), isNull);
+    expect(
+      await WaterRepository(database).totalForDay(DateTime(2025, 12, 31)),
+      0,
+    );
+  });
 
   test(
     'concurrent replay and repository recreation preserve the original dated operation',
@@ -277,9 +334,17 @@ class _PausedWaterRepository extends WaterRepository {
   final release = Completer<void>();
 
   @override
-  Future<int> add({required DateTime occurredAt, required int amountMl}) async {
+  Future<int> add({
+    required DateTime occurredAt,
+    required int amountMl,
+    DateTime? diaryDate,
+  }) async {
     entered.complete();
     await release.future;
-    return super.add(occurredAt: occurredAt, amountMl: amountMl);
+    return super.add(
+      occurredAt: occurredAt,
+      amountMl: amountMl,
+      diaryDate: diaryDate,
+    );
   }
 }

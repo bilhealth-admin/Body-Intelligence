@@ -1,63 +1,48 @@
 part of 'food_barcode_scanner_page.dart';
 
 class _ScanFramePainter extends CustomPainter {
-  _ScanFramePainter({required this.color, required this.progress})
-    : super(repaint: progress);
-
-  final Color color;
-  final Animation<double> progress;
+  const _ScanFramePainter();
 
   @override
   void paint(Canvas canvas, Size size) {
-    final shortest = size.shortestSide;
-    final frameWidth = (shortest * .78).clamp(220.0, 420.0);
-    final frameHeight = frameWidth * .55;
+    if (size.isEmpty) return;
+    final width = (size.width * .8).clamp(0.0, 414.0);
+    final height = (width * .47).clamp(0.0, size.height * .68);
     final rect = Rect.fromCenter(
-      center: Offset(size.width / 2, size.height / 2 - 24),
-      width: frameWidth,
-      height: frameHeight,
+      center: size.center(Offset.zero),
+      width: width,
+      height: height,
     );
-
-    final overlay = Paint()..color = const Color(0x88000000);
-    final cutout = Path()
-      ..addRect(Offset.zero & size)
-      ..addRRect(RRect.fromRectAndRadius(rect, const Radius.circular(20)))
-      ..fillType = PathFillType.evenOdd;
-
-    canvas.drawPath(cutout, overlay);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(rect, const Radius.circular(20)),
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4,
-    );
-
-    final beamY = rect.top + 14 + (rect.height - 28) * progress.value;
-    final beamRect = Rect.fromLTRB(
-      rect.left + 16,
-      beamY - 1.5,
-      rect.right - 16,
-      beamY + 1.5,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(beamRect, const Radius.circular(999)),
-      Paint()
-        ..shader = LinearGradient(
-          colors: [
-            color.withValues(alpha: 0),
-            color.withValues(alpha: .95),
-            Colors.white,
-            color.withValues(alpha: .95),
-            color.withValues(alpha: 0),
-          ],
-          stops: const [0, .22, .5, .78, 1],
-        ).createShader(beamRect)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+    final length = (height * .24).clamp(0.0, 23.0);
+    final corners = Path()
+      ..moveTo(rect.left, rect.top + length)
+      ..lineTo(rect.left, rect.top)
+      ..lineTo(rect.left + length, rect.top)
+      ..moveTo(rect.right - length, rect.top)
+      ..lineTo(rect.right, rect.top)
+      ..lineTo(rect.right, rect.top + length)
+      ..moveTo(rect.right, rect.bottom - length)
+      ..lineTo(rect.right, rect.bottom)
+      ..lineTo(rect.right - length, rect.bottom)
+      ..moveTo(rect.left + length, rect.bottom)
+      ..lineTo(rect.left, rect.bottom)
+      ..lineTo(rect.left, rect.bottom - length);
+    // An opaque outline keeps the guide legible against light and dark labels.
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0xff101820)
+      ..strokeWidth = 6;
+    canvas.drawPath(corners, stroke);
+    canvas.drawPath(
+      corners,
+      stroke
+        ..color = Colors.white
+        ..strokeWidth = 2.5,
     );
   }
 
   @override
-  bool shouldRepaint(covariant _ScanFramePainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.progress != progress;
+  bool shouldRepaint(covariant _ScanFramePainter oldDelegate) => false;
 }

@@ -3,8 +3,66 @@ import 'package:body_intelligence_log/core/health_evidence/health_evidence_catal
 import 'package:body_intelligence_log/features/intelligence_center/services/local_model_gateway.dart';
 import 'package:body_intelligence_log/features/intelligence_center/services/local_model_gateway_io.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show FunctionException;
 
 void main() {
+  test(
+    'Supabase SDK timeout exception keeps the same status without resubmission',
+    () async {
+      final cloud = _RecordingCloudAccess(
+        events: [],
+        consent: _grantedConsent,
+        invokeError: const FunctionException(
+          status: 503,
+          details: {'error': 'provider_timeout'},
+        ),
+      );
+      final result = await _gateway(cloud, _RecordingProjector(cloud.events))
+          .answer(
+            question:
+                'Based on my selected BIL context, what is the single best thing to focus on next and why?',
+            locale: 'en',
+            context: _context(),
+          );
+      expect(result.status, CoachServiceStatus.providerTimedOut);
+      expect(result.diagnosticCode, 'provider_timeout');
+      expect(result.answer, isNull);
+      expect(cloud.events.where((event) => event == 'invoke'), hasLength(1));
+    },
+  );
+
+  test(
+    'only a confirmed provider timeout offers timeout status for a submitted starter',
+    () async {
+      for (final (httpStatus, code, expected) in [
+        (503, 'provider_timeout', CoachServiceStatus.providerTimedOut),
+        (503, 'provider_timeout ', CoachServiceStatus.temporarilyUnavailable),
+        (503, 'provider_http_503', CoachServiceStatus.temporarilyUnavailable),
+        (504, 'provider_timeout', CoachServiceStatus.temporarilyUnavailable),
+      ]) {
+        final cloud = _RecordingCloudAccess(
+          events: [],
+          consent: _grantedConsent,
+          response: CoachCloudFunctionResponse(
+            status: httpStatus,
+            data: {'error': code},
+          ),
+        );
+        final result = await _gateway(cloud, _RecordingProjector(cloud.events))
+            .answer(
+              question:
+                  'Based on my selected BIL context, what is the single best thing to focus on next and why?',
+              locale: 'en',
+              context: _context(),
+            );
+        expect(result.status, expected);
+        expect(result.answer, isNull);
+        expect(coachServiceStatusForFunctionError(httpStatus, code), expected);
+        expect(cloud.events.where((event) => event == 'invoke'), hasLength(1));
+      }
+    },
+  );
+
   test(
     'real projection sends permitted profile facts in one Cloud request',
     () async {
@@ -277,6 +335,7 @@ CoachContextSnapshot _context() =>
 final class _RecordingCloudAccess implements CoachCloudAccess {
   _RecordingCloudAccess({
     required this.events,
+    this.invokeError,
     this.hasSession = true,
     this.consent,
     this.throwConsentRead = false,
@@ -293,6 +352,7 @@ final class _RecordingCloudAccess implements CoachCloudAccess {
   final bool throwConsentRead;
   int consentFailuresRemaining;
   final CoachCloudFunctionResponse response;
+  final FunctionException? invokeError;
   Map<String, Object?>? lastBody;
 
   @override
@@ -317,6 +377,7 @@ final class _RecordingCloudAccess implements CoachCloudAccess {
   ) async {
     events.add('invoke');
     lastBody = body;
+    if (invokeError case final error?) throw error;
     return response;
   }
 }

@@ -1,0 +1,28 @@
+{
+  "schema": "BIL_QA_LAUNCH_SNAPSHOT_V1",
+  "source": "syntheticQa",
+  "participant_code": "qa_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "captured_at_utc": "2026-12-01T12:00:00Z",
+  "consent": "opted_in",
+  "trace": {
+    "schema": "BIL_QA_FOOD_LOG_TRACE_V1",
+    "events": [
+      {
+        "name": "firstDayOpened",
+        "at": "2026-10-15T08:00:00Z"
+      },
+      {
+        "name": "firstMealCommitted",
+        "at": "2026-10-15T09:00:00Z"
+      },
+      {
+        "name": "returnVisitMealCommitted",
+        "at": "2026-10-22T08:00:00Z"
+      },
+      {
+        "name": "returnVisitMealCommitted",
+        "at": "2026-11-14T08:00:00Z"
+      }
+    ]
+  }
+}

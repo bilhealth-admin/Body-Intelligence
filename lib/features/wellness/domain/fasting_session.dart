@@ -50,10 +50,23 @@ class FastingHistoryEntry {
     required this.startedAt,
     required this.endedAt,
     required this.targetHours,
+    this.endedDayKey,
+    this.historyOccurrenceId,
   });
   final DateTime startedAt;
   final DateTime endedAt;
   final int targetHours;
+
+  /// Local diary day when the fast ended. UTC instants remain authoritative for
+  /// elapsed time; this preserves the user's event-day bucket after travel.
+  final String? endedDayKey;
+
+  /// Local import occurrence used for exact undo. It is never portable.
+  final String? historyOccurrenceId;
+  static const historyOccurrenceKey = 'bilHistoryOccurrenceId';
+  static final _uuidV4 = RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+  );
 
   Duration get duration {
     final value = endedAt.toUtc().difference(startedAt.toUtc());
@@ -65,6 +78,8 @@ class FastingHistoryEntry {
     'startedAtUtc': startedAt.toUtc().toIso8601String(),
     'endedAtUtc': endedAt.toUtc().toIso8601String(),
     'targetHours': targetHours,
+    'endedDayKey': ?endedDayKey,
+    historyOccurrenceKey: ?historyOccurrenceId,
   };
 
   static FastingHistoryEntry? fromJson(Map<String, dynamic> value) {
@@ -75,18 +90,37 @@ class FastingHistoryEntry {
       if (hours < 1 || hours > 48 || !end.toUtc().isAfter(start.toUtc())) {
         return null;
       }
+      final occurrence = value[historyOccurrenceKey];
       return FastingHistoryEntry(
         startedAt: start,
         endedAt: end,
         targetHours: hours,
+        endedDayKey: _parseDayKey(value['endedDayKey']),
+        historyOccurrenceId:
+            occurrence is String && _uuidV4.hasMatch(occurrence)
+            ? occurrence
+            : null,
       );
     } on Object {
       return null;
     }
   }
+
+  static String? _parseDayKey(Object? value) {
+    if (value is! String || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) {
+      return null;
+    }
+    final date = DateTime.tryParse(value);
+    if (date == null || date.toIso8601String().substring(0, 10) != value) {
+      return null;
+    }
+    return value;
+  }
 }
 
 abstract final class FastingHistoryCodec {
+  static const retainedLimit = 100;
+
   static String encode(Iterable<FastingHistoryEntry> entries) =>
       jsonEncode(entries.map((entry) => entry.toJson()).toList());
   static List<FastingHistoryEntry> decode(String? encoded) {
@@ -105,6 +139,6 @@ abstract final class FastingHistoryCodec {
   static List<FastingHistoryEntry> prepend(
     FastingHistoryEntry entry,
     List<FastingHistoryEntry> history, {
-    int limit = 100,
+    int limit = retainedLimit,
   }) => [entry, ...history].take(limit).toList(growable: false);
 }

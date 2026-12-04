@@ -1,42 +1,99 @@
 part of 'meals_recipes_foods_page.dart';
 
 class _RecipesTab extends ConsumerWidget {
-  const _RecipesTab();
+  const _RecipesTab({this.onPick, this.onDiscover});
+  final ValueChanged<SavedTrustedRecipe>? onPick;
+  final VoidCallback? onDiscover;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final saved = ref.watch(trustedRecipesProvider);
+    final shareConfiguration = onPick == null
+        ? ref.watch(recipeShareConfigurationProvider)
+        : null;
+    final shareOwner = shareConfiguration != null
+        ? ref.watch(recipeShareOwnerProvider)
+        : null;
     return ListView(
       key: const Key('my-recipes-tab'),
       padding: const EdgeInsets.all(20),
       children: [
-        Row(
-          children: [
-            for (final action in [
-              (BilSemanticIconKind.recipes, 'Create recipe'),
-              (BilSemanticIconKind.learn, 'Discover'),
-            ]) ...[
-              Expanded(
-                child: _ActionCard(
-                  kind: action.$1,
-                  label: _c(context, action.$2),
-                  onTap: () => action.$2 == 'Discover'
-                      ? context.push('/wellness/recipes')
-                      : _showAddRecipeSheet(context),
+        if (onPick == null) ...[
+          Row(
+            children: [
+              for (final action in [
+                (BilSemanticIconKind.recipes, 'Create recipe'),
+                (BilSemanticIconKind.learn, 'Discover'),
+              ]) ...[
+                Expanded(
+                  child: _ActionCard(
+                    kind: action.$1,
+                    label: _c(context, action.$2),
+                    onTap: () => action.$2 == 'Discover'
+                        ? context.push('/wellness/recipes')
+                        : _showAddRecipeSheet(context),
+                  ),
                 ),
-              ),
-              if (action.$2 != 'Discover') const SizedBox(width: 8),
+                if (action.$2 != 'Discover') const SizedBox(width: 8),
+              ],
             ],
-          ],
-        ),
-        const SizedBox(height: 18),
-        Text(
-          nutritionEntryText(
-            context,
-            'Create recipe links foods and calculates nutrition per serving. Discover opens the recipe library; review and save a recipe there to add it here. Tap a saved recipe to review or edit; its menu logs selected servings.',
-            '«إنشاء وصفة» يربط الأطعمة ويحسب التغذية لكل حصة. «اكتشف» يفتح مكتبة الوصفات؛ راجع الوصفة واحفظها لتظهر هنا. اضغط وصفة محفوظة لمراجعتها أو تعديلها، واستخدم قائمتها لتسجيل الحصص.',
           ),
-        ),
-        const SizedBox(height: 18),
+          if (shareConfiguration != null)
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton.icon(
+                  onPressed: () => _openRecipeLink(context, shareConfiguration),
+                  icon: const Icon(Icons.link),
+                  label: Text(
+                    nutritionEntryText(
+                      context,
+                      'Open recipe link',
+                      'فتح رابط وصفة',
+                    ),
+                  ),
+                ),
+                if (shareOwner != null)
+                  TextButton.icon(
+                    onPressed: () {
+                      if (!shareOwner.isCurrent) return;
+                      Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              RecipeShareOwnerPage(store: shareOwner),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.ios_share),
+                    label: Text(
+                      nutritionEntryText(
+                        context,
+                        'Manage recipe links',
+                        'إدارة روابط الوصفات',
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          const SizedBox(height: 18),
+          Text(
+            nutritionEntryText(
+              context,
+              'Create recipe links foods and calculates nutrition per serving. Discover opens the recipe library; review and save a recipe there to add it here. Tap a saved recipe to review or edit; its menu logs selected servings.',
+              '«إنشاء وصفة» يربط الأطعمة ويحسب التغذية لكل حصة. «اكتشف» يفتح مكتبة الوصفات؛ راجع الوصفة واحفظها لتظهر هنا. اضغط وصفة محفوظة لمراجعتها أو تعديلها، واستخدم قائمتها لتسجيل الحصص.',
+            ),
+          ),
+          const SizedBox(height: 18),
+        ],
+        if (onDiscover case final discover?)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: OutlinedButton.icon(
+              key: const Key('diary-discover-recipe-library'),
+              onPressed: discover,
+              icon: const Icon(Icons.menu_book_outlined),
+              label: Text(_c(context, 'Discover')),
+            ),
+          ),
         if (saved.isLoading) const Center(child: BilFeatureWelcomeStatus()),
         if (saved.hasError)
           TextButton.icon(
@@ -52,10 +109,12 @@ class _RecipesTab extends ConsumerWidget {
           _EmptyState(
             icon: Icons.menu_book_rounded,
             title: _c(context, 'Build your recipe collection'),
-            body: _c(
-              context,
-              'Discover local recipes and save favorites. Calculated nutrition is labeled and never invented.',
-            ),
+            body: onPick != null
+                ? _recipeListCopy(context, 'nutritionRequired')
+                : _c(
+                    context,
+                    'Discover local recipes and save favorites. Calculated nutrition is labeled and never invented.',
+                  ),
           ),
         for (final savedRecipe in saved.value ?? const [])
           BilPearlMaterialCard(
@@ -64,49 +123,153 @@ class _RecipesTab extends ConsumerWidget {
                 kind: BilSemanticIconKind.recipes,
               ),
               title: Text(savedRecipe.recipe.name),
-              onTap: () => context.push(
-                '/nutrition/recipes/import?recipeId=${Uri.encodeQueryComponent(savedRecipe.id)}',
-              ),
+              enabled: onPick == null || savedRecipe.recipe.nutrition != null,
+              onTap: onPick != null
+                  ? savedRecipe.recipe.nutrition == null
+                        ? null
+                        : () => onPick!(savedRecipe)
+                  : () => context.push(
+                      '/nutrition/recipes/import?recipeId=${Uri.encodeQueryComponent(savedRecipe.id)}',
+                    ),
               subtitle: Text(
-                '${savedRecipe.recipe.servings} ${_recipeListCopy(context, 'servings')} · ${savedRecipe.recipe.totalMinutes} ${nutritionEntryText(context, 'min', 'د')}',
+                onPick != null && savedRecipe.recipe.nutrition == null
+                    ? _recipeListCopy(context, 'nutritionRequired')
+                    : '${savedRecipe.recipe.servings} ${_recipeListCopy(context, 'servings')} · ${savedRecipe.recipe.totalMinutes} ${nutritionEntryText(context, 'min', 'د')}',
               ),
-              trailing: bilPearlPopupMenuButton<String>(
-                tooltip: _recipeListCopy(context, 'recipeActions'),
-                onSelected: (action) =>
-                    _addToDiary(context, ref, savedRecipe, action),
-                itemBuilder: (context) => [
-                  PopupMenuItem(
-                    value: '_edit',
-                    child: Text(_recipeListCopy(context, 'edit')),
-                  ),
-                  PopupMenuItem(
-                    value: '_delete',
-                    child: Text(_recipeListCopy(context, 'delete')),
-                  ),
-                  if (savedRecipe.recipe.nutrition == null)
-                    PopupMenuItem<String>(
-                      value: '_edit',
-                      child: Text(
-                        _recipeListCopy(context, 'nutritionRequired'),
-                      ),
-                    )
-                  else
-                    for (final type in const [
-                      'breakfast',
-                      'lunch',
-                      'dinner',
-                      'snack',
-                    ])
-                      PopupMenuItem(
-                        value: type,
-                        child: Text(_recipeListCopy(context, type)),
-                      ),
-                ],
-              ),
+              trailing: onPick != null
+                  ? null
+                  : bilPearlPopupMenuButton<String>(
+                      tooltip: _recipeListCopy(context, 'recipeActions'),
+                      onSelected: (action) {
+                        if (action == '_share') {
+                          if (shareOwner == null || !shareOwner.isCurrent) {
+                            return;
+                          }
+                          Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                              builder: (_) => RecipeShareOwnerPage(
+                                store: shareOwner,
+                                selected: savedRecipe,
+                              ),
+                            ),
+                          );
+                          return;
+                        }
+                        _addToDiary(context, ref, savedRecipe, action);
+                      },
+                      itemBuilder: (context) => [
+                        PopupMenuItem(
+                          value: '_edit',
+                          child: Text(_recipeListCopy(context, 'edit')),
+                        ),
+                        PopupMenuItem(
+                          value: '_delete',
+                          child: Text(_recipeListCopy(context, 'delete')),
+                        ),
+                        if (shareOwner != null)
+                          PopupMenuItem(
+                            value: '_share',
+                            child: Text(
+                              nutritionEntryText(
+                                context,
+                                'Share recipe',
+                                'مشاركة الوصفة',
+                              ),
+                            ),
+                          ),
+                        if (savedRecipe.recipe.nutrition == null)
+                          PopupMenuItem<String>(
+                            value: '_edit',
+                            child: Text(
+                              _recipeListCopy(context, 'nutritionRequired'),
+                            ),
+                          )
+                        else
+                          for (final type in const [
+                            'breakfast',
+                            'lunch',
+                            'dinner',
+                            'snack',
+                          ])
+                            PopupMenuItem(
+                              value: type,
+                              child: Text(_recipeListCopy(context, type)),
+                            ),
+                      ],
+                    ),
             ),
           ),
       ],
     );
+  }
+
+  Future<void> _openRecipeLink(
+    BuildContext context,
+    RecipeShareConfiguration configuration,
+  ) async {
+    var value = '';
+    final form = GlobalKey<FormState>();
+    final link = await showDialog<RecipeShareLink>(
+      context: context,
+      builder: (dialogContext) => BilPearlMaterialAlertDialog(
+        title: Text(
+          nutritionEntryText(
+            dialogContext,
+            'Open recipe link',
+            'فتح رابط وصفة',
+          ),
+        ),
+        content: Form(
+          key: form,
+          child: TextFormField(
+            autofocus: true,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: InputDecoration(
+              labelText: nutritionEntryText(
+                dialogContext,
+                'Paste recipe link',
+                'ألصق رابط الوصفة',
+              ),
+            ),
+            onChanged: (text) => value = text.trim(),
+            validator: (_) => _parseLink(value, configuration) != null
+                ? null
+                : nutritionEntryText(
+                    dialogContext,
+                    'Enter a valid BIL recipe link.',
+                    'أدخل رابط وصفة BIL صالحًا.',
+                  ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(_recipeListCopy(dialogContext, 'cancel')),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (form.currentState?.validate() != true) return;
+              Navigator.pop(dialogContext, _parseLink(value, configuration));
+            },
+            child: Text(nutritionEntryText(dialogContext, 'Open', 'فتح')),
+          ),
+        ],
+      ),
+    );
+    if (context.mounted && link != null) {
+      context.push(RecipeShareLink.pagePath, extra: link);
+    }
+  }
+
+  RecipeShareLink? _parseLink(
+    String value,
+    RecipeShareConfiguration configuration,
+  ) {
+    if (value.length > 512) return null;
+    final uri = Uri.tryParse(value);
+    return uri == null ? null : RecipeShareLink.parse(uri, configuration);
   }
 
   Future<void> _addToDiary(
@@ -172,11 +335,17 @@ class _RecipesTab extends ConsumerWidget {
       );
       return;
     }
+    final date = await captureDiaryProposalDay(context);
+    if (date == null ||
+        !context.mounted ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
     await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => RecipeDiaryConfirmationPage(
           saved: savedRecipe,
-          initialDate: ref.read(selectedLogDateProvider),
+          initialDate: date,
           initialMealType: mealType,
         ),
       ),

@@ -110,6 +110,20 @@ final class BILGlobalHealthBridge: NSObject, FlutterPlugin {
     case "cancelLatestSignals":
       cancelLatestSignals()
       result(nil)
+    case "ownedWeightWriteAuthorized":
+      result(authorizedBodyMassType() != nil)
+    case "writeOwnedWeight":
+      writeOwnedWeight(arguments: call.arguments, result: result)
+    case "deleteOwnedWeight":
+      deleteOwnedWeight(arguments: call.arguments, result: result)
+    case "requestOwnedWaterWrite":
+      requestOwnedWaterWrite(result: result)
+    case "ownedWaterWriteAuthorized":
+      result(authorizedQuantityType(.dietaryWater) != nil)
+    case "writeOwnedWater":
+      writeOwnedWater(arguments: call.arguments, result: result)
+    case "deleteOwnedWater":
+      deleteOwnedWater(arguments: call.arguments, result: result)
     case "write":
       write(arguments: call.arguments, result: result)
     case "delete":
@@ -164,8 +178,9 @@ final class BILGlobalHealthBridge: NSObject, FlutterPlugin {
     let args = arguments as? [String: Any]
     let names = Set((args?["types"] as? [String]) ?? Self.supportedTypeNames)
     let writeRequested = (args?["write"] as? Bool) == true
-    let readTypes = Set(names.compactMap(sampleType))
-    let writeTypes: Set<HKSampleType> = writeRequested ? readTypes.filter(canWrite) : []
+    let requestedTypes = Set(names.compactMap(sampleType))
+    let readTypes: Set<HKObjectType> = writeRequested ? [] : Set(requestedTypes.map { $0 as HKObjectType })
+    let writeTypes: Set<HKSampleType> = writeRequested ? requestedTypes.filter(canWrite) : []
     store.requestAuthorization(toShare: writeTypes, read: readTypes) { success, failure in
       DispatchQueue.main.async {
         if let failure { result(self.error("authorization_failed", failure.localizedDescription)) }
@@ -548,6 +563,141 @@ final class BILGlobalHealthBridge: NSObject, FlutterPlugin {
     group.notify(queue: .main) {
       if let firstError { result(self.error("daily_totals_failed", firstError.localizedDescription)); return }
       result(records)
+    }
+  }
+
+  private func authorizedBodyMassType() -> HKQuantityType? {
+    authorizedQuantityType(.bodyMass)
+  }
+
+  private func authorizedQuantityType(_ identifier: HKQuantityTypeIdentifier) -> HKQuantityType? {
+    guard HKHealthStore.isHealthDataAvailable(),
+          let type = HKObjectType.quantityType(forIdentifier: identifier),
+          store.authorizationStatus(for: type) == .sharingAuthorized else { return nil }
+    return type
+  }
+
+  private func ownedQuantityIdentifier(_ arguments: [String: Any], kind: String) -> String? {
+    let prefix = "com.bilhealth.\(kind).v1."
+    guard let id = arguments["recordId"] as? String, id.hasPrefix(prefix) else { return nil }
+    let digest = id.dropFirst(prefix.count)
+    guard digest.utf8.count == 64,
+          digest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
+      return nil
+    }
+    return id
+  }
+
+  private func writeOwnedWeight(arguments: Any?, result: @escaping FlutterResult) {
+    guard let type = authorizedBodyMassType() else { result(false); return }
+    guard let args = arguments as? [String: Any],
+          let kilograms = args["kilograms"] as? Double, kilograms.isFinite,
+          (20...500).contains(kilograms) else {
+      result(error("invalid_weight_payload", "The weight payload is invalid.")); return
+    }
+    writeOwnedQuantity(args, kind: "weight", type: type,
+                       unit: HKUnit.gramUnit(with: .kilo), value: kilograms, result: result)
+  }
+
+  private func requestOwnedWaterWrite(result: @escaping FlutterResult) {
+    guard HKHealthStore.isHealthDataAvailable(),
+          let type = HKObjectType.quantityType(forIdentifier: .dietaryWater) else {
+      result(false); return
+    }
+    store.requestAuthorization(toShare: [type], read: []) { completed, _ in
+      DispatchQueue.main.async {
+        result(completed && self.authorizedQuantityType(.dietaryWater) != nil)
+      }
+    }
+  }
+
+  private func writeOwnedWater(arguments: Any?, result: @escaping FlutterResult) {
+    guard let type = authorizedQuantityType(.dietaryWater) else { result(false); return }
+    guard let args = arguments as? [String: Any],
+          let milliliters = args["amountMl"] as? Int, (1...5000).contains(milliliters) else {
+      result(error("invalid_water_payload", "The water payload is invalid.")); return
+    }
+    writeOwnedQuantity(args, kind: "water", type: type,
+                       unit: HKUnit.literUnit(with: .milli), value: Double(milliliters), result: result)
+  }
+
+  private func writeOwnedQuantity(
+    _ args: [String: Any], kind: String, type: HKQuantityType, unit: HKUnit, value: Double,
+    result: @escaping FlutterResult
+  ) {
+    guard let id = ownedQuantityIdentifier(args, kind: kind),
+          let version = args["version"] as? Int, version > 0,
+          let milliseconds = args["observedAtMs"] as? Int64, milliseconds > 0 else {
+      result(error("invalid_\(kind)_payload", "The sample payload is invalid.")); return
+    }
+    let observedAt = Date(timeIntervalSince1970: Double(milliseconds) / 1000)
+    let sample = HKQuantitySample(
+      type: type,
+      quantity: HKQuantity(unit: unit, doubleValue: value),
+      start: observedAt,
+      end: observedAt,
+      metadata: [
+        HKMetadataKeySyncIdentifier: id,
+        HKMetadataKeySyncVersion: NSNumber(value: version),
+        HKMetadataKeyWasUserEntered: true,
+      ]
+    )
+    store.save(sample) { success, _ in
+      DispatchQueue.main.async {
+        if success { result(true); return }
+        guard self.store.authorizationStatus(for: type) == .sharingAuthorized else {
+          result(false); return
+        }
+        // An app interrupted before recording a receipt can replay the same
+        // write. Accept an identical sample already stored by this source.
+        let query = HKSampleQuery(
+          sampleType: type,
+          predicate: self.ownedQuantityPredicate(id),
+          limit: 1,
+          sortDescriptors: nil
+        ) { _, samples, failure in
+          let existing = samples?.first as? HKQuantitySample
+          let recorded = existing?.metadata?[HKMetadataKeySyncVersion] as? NSNumber
+          let alreadySaved = failure == nil && existing.map {
+            recorded?.intValue == version &&
+              abs($0.quantity.doubleValue(for: unit) - value) < 0.000001 &&
+              abs($0.startDate.timeIntervalSince(observedAt)) < 0.001
+          } == true
+          DispatchQueue.main.async { result(alreadySaved) }
+        }
+        self.store.execute(query)
+      }
+    }
+  }
+
+  private func ownedQuantityPredicate(_ id: String) -> NSPredicate {
+    NSCompoundPredicate(andPredicateWithSubpredicates: [
+      HKQuery.predicateForObjects(from: HKSource.default()),
+      HKQuery.predicateForObjects(withMetadataKey: HKMetadataKeySyncIdentifier, allowedValues: [id]),
+    ])
+  }
+
+  private func deleteOwnedWeight(arguments: Any?, result: @escaping FlutterResult) {
+    guard let type = authorizedBodyMassType() else { result(false); return }
+    deleteOwnedQuantity(arguments, kind: "weight", type: type, result: result)
+  }
+
+  private func deleteOwnedWater(arguments: Any?, result: @escaping FlutterResult) {
+    guard let type = authorizedQuantityType(.dietaryWater) else { result(false); return }
+    deleteOwnedQuantity(arguments, kind: "water", type: type, result: result)
+  }
+
+  private func deleteOwnedQuantity(
+    _ arguments: Any?, kind: String, type: HKQuantityType, result: @escaping FlutterResult
+  ) {
+    guard let args = arguments as? [String: Any],
+          let id = ownedQuantityIdentifier(args, kind: kind) else {
+      result(error("invalid_\(kind)_payload", "The sample payload is invalid.")); return
+    }
+    // HealthKit enforces the write source independently. This never queries
+    // other record types or attempts deletion of samples from other sources.
+    store.deleteObjects(of: type, predicate: ownedQuantityPredicate(id)) { success, _, _ in
+      DispatchQueue.main.async { result(success) }
     }
   }
 

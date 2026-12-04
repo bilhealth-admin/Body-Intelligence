@@ -3,14 +3,22 @@ import '../../features/nutrition/domain/unified_food.dart';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
+import 'package:uuid/uuid.dart';
 
+import '../../features/cloud_platform/services/diary_event_capture.dart';
+import '../../features/cloud_platform/services/diary_event_sync_codec.dart';
+import '../../features/daily_log/domain/diary_day_evidence.dart';
 import '../database/app_database.dart';
 import '../database/date_keys.dart';
 import '../database/database_scope.dart';
+import '../database/diary_day_sync_intents.dart';
 import '../database/nutrient_evidence.dart';
 import '../database/meal_food_evidence.dart';
+import '../database/stored_printed_label_nutrition.dart';
+import 'diary_day_evidence_store.dart';
 
 part 'daily_log_vision_nutrition.dart';
+part 'daily_log_exercise_history.dart';
 
 enum DayLifecycleState { notStarted, open, closed }
 
@@ -26,6 +34,7 @@ final class AuthoritativeDailyLedger {
     required this.fiber,
     required this.netCarbohydrates,
     required this.evidenceCompleteness,
+    this.hasMealEntries = false,
   });
 
   final DateTime date;
@@ -38,6 +47,7 @@ final class AuthoritativeDailyLedger {
   final double? fiber;
   final double? netCarbohydrates;
   final double evidenceCompleteness;
+  final bool hasMealEntries;
 }
 
 class DailyLogRepository {
@@ -83,6 +93,7 @@ class DailyLogRepository {
     required String? exerciseNotes,
     String? expectedRecordUuid,
     bool Function()? isCurrent,
+    bool captureForSync = true,
   }) => _database.transaction(() async {
     void checkCurrent() {
       if (isCurrent?.call() == false) throw StateError('diary_owner_changed');
@@ -120,6 +131,16 @@ class DailyLogRepository {
           exerciseNotes: Value(exerciseNotes),
           updatedAt: Value(DateTime.now()),
         ),
+      );
+    }
+    if (expectedExerciseNotes != exerciseNotes &&
+        expectedExerciseNotes?.contains('"eventUuid"') == true) {
+      final removedEvents = _recordedExerciseUuids(
+        expectedExerciseNotes,
+      ).difference(_recordedExerciseUuids(exerciseNotes));
+      await _retireExerciseReceiptsInCurrentTransaction(
+        removedEvents,
+        captureForSync: captureForSync,
       );
     }
     checkCurrent();
@@ -191,57 +212,94 @@ class DailyLogRepository {
             );
         return;
       }
-      final previous = existing.exerciseNotes?.trim();
+      final previous = existing.exerciseNotes ?? '';
+      final separator =
+          previous.isEmpty || previous.endsWith('\n') || previous.endsWith('\r')
+          ? ''
+          : '\n';
       await (_database.update(
         _database.dailyLogs,
       )..where((row) => row.id.equals(existing.id))).write(
         DailyLogsCompanion(
-          exerciseNotes: Value(
-            previous == null || previous.isEmpty
-                ? addition
-                : '$previous\n$addition',
-          ),
+          exerciseNotes: Value('$previous$separator$addition'),
           updatedAt: Value(DateTime.now()),
         ),
       );
     });
   }
 
-  static bool _validExerciseEntry(String entry) {
-    if (entry.trim() != entry || entry.contains('\n') || entry.contains('\r')) {
-      return false;
+  /// The review day, actual recording time and unique event reference commit
+  /// with the exercise lines. Legacy and imported lines keep their old shape.
+  Future<void> appendRecordedExerciseNotes({
+    required DateTime date,
+    required List<String> encodedEntries,
+    required DiaryDayEvidence evidence,
+    required bool Function() isCurrent,
+    String? singleEventUuid,
+    bool captureForSync = true,
+  }) => _database.transaction(() async {
+    void checkCurrent() {
+      if (!isCurrent()) throw StateError('diary_workout_visit_retired');
     }
-    try {
-      final value = jsonDecode(entry);
-      if (value is! Map<String, dynamic> ||
-          value.keys.toSet().difference({
-            'id',
-            'name',
-            'minutes',
-            'recordedAt',
-          }).isNotEmpty ||
-          value.length != 4) {
-        return false;
+
+    checkCurrent();
+    final dayKey = dayKeyFor(date);
+    if (dayKey != evidence.dayKey) {
+      throw StateError('Diary day evidence does not match the exercise day');
+    }
+    if (singleEventUuid != null &&
+        (encodedEntries.length != 1 ||
+            !_localExerciseEventUuid.hasMatch(singleEventUuid))) {
+      throw ArgumentError.value(singleEventUuid, 'singleEventUuid');
+    }
+    final events = <({String id, Map<String, Object?> fields})>[];
+    for (final entry in encodedEntries) {
+      if (entry.trim() != entry ||
+          entry.contains('\n') ||
+          entry.contains('\r')) {
+        throw ArgumentError.value(entry, 'encodedEntries');
       }
-      final id = value['id'];
-      final name = value['name'];
-      final minutes = value['minutes'];
+      final value = jsonDecode(entry);
+      if (value is! Map<String, dynamic> || value.containsKey('eventUuid')) {
+        throw ArgumentError.value(entry, 'encodedEntries');
+      }
       final recordedAt = value['recordedAt'];
-      return id is String &&
-          id.trim().isNotEmpty &&
-          id.length <= 128 &&
-          name is String &&
-          name.trim().isNotEmpty &&
-          name.length <= 200 &&
-          minutes is int &&
-          minutes >= 5 &&
-          minutes <= 120 &&
-          recordedAt is String &&
-          DateTime.tryParse(recordedAt) != null;
-    } catch (_) {
-      return false;
+      if (recordedAt is! String ||
+          DateTime.tryParse(recordedAt)?.toUtc() != evidence.eventInstant) {
+        throw StateError(
+          'Diary day evidence does not match the exercise event',
+        );
+      }
+      final id = singleEventUuid ?? const Uuid().v4();
+      events.add((id: id, fields: {...value, 'eventUuid': id}));
     }
-  }
+    await appendExerciseNotes(
+      date: date,
+      encodedEntries: events
+          .map((event) => jsonEncode(event.fields))
+          .toList(growable: false),
+    );
+    checkCurrent();
+    final store = DiaryDayEvidenceStore(_database);
+    final capture = DiaryEventCapture(_database);
+    for (final event in events) {
+      await store.insertInCurrentTransaction(
+        kind: DiaryDayEvidenceKind.exercise,
+        eventUuid: event.id,
+        storedDayKey: dayKey,
+        evidence: evidence,
+      );
+      if (captureForSync) {
+        await capture.recordPutInCurrentTransaction(
+          scope: DiaryEventSyncScope.exerciseHistory,
+          eventUuid: event.id,
+          evidence: evidence,
+          exerciseLine: event.fields,
+        );
+      }
+    }
+    checkCurrent();
+  });
 
   /// Updates only the private body-context note for [date].
   ///
@@ -321,6 +379,7 @@ class DailyLogRepository {
       DailyLogsCompanion(
         lifecycleState: const Value('closed'),
         finalVisionNutrientEvidenceJson: const Value(null),
+        finalPrintedLabelNetJson: const Value(null),
         closedAt: Value(DateTime.now()),
         calories: Value(ledger.calories?.round()),
         protein: Value(ledger.protein?.round()),
@@ -335,24 +394,51 @@ class DailyLogRepository {
         updatedAt: Value(DateTime.now()),
       ),
     );
+    final rows = await _visionDayRows(key);
+    if (rows.any((row) => row.usesPrintedLabelNetSnapshot) ||
+        (ledger.state == DayLifecycleState.closed &&
+            existing.finalPrintedLabelNetJson != null)) {
+      final closed = await getForDay(date);
+      if (closed == null) throw StateError('Missing closed nutrition day.');
+      final net = StoredPrintedLabelNutrition.freezeDayNet(
+        closed,
+        LocalDatabaseScope.keyForOwner(_database.localOwnerId),
+        ledger.netCarbohydrates,
+      );
+      await (_database.update(_database.dailyLogs)
+            ..where((row) => row.id.equals(closed.id)))
+          .write(DailyLogsCompanion(finalPrintedLabelNetJson: Value(net)));
+    }
     await _freezeVisionNutrition(
       date,
+      rows: rows,
       previousRaw: existing.finalVisionNutrientEvidenceJson,
     );
+    if (_database.localOwnerId != null) {
+      final closed = await getForDay(date);
+      if (closed == null) throw StateError('Missing closed nutrition day.');
+      await DiaryDaySyncIntents(_database).recordClose(closed);
+    }
   });
 
-  Future<void> reopenDay(DateTime date) async {
+  Future<void> reopenDay(DateTime date) => _database.transaction(() async {
     final key = dayKeyFor(date);
+    final previous = await getForDay(date);
+    final now = DateTime.now();
     await (_database.update(
       _database.dailyLogs,
     )..where((row) => row.dayKey.equals(key))).write(
       DailyLogsCompanion(
         lifecycleState: const Value('open'),
         closedAt: const Value(null),
-        updatedAt: Value(DateTime.now()),
+        finalPrintedLabelNetJson: const Value(null),
+        updatedAt: Value(now),
       ),
     );
-  }
+    if (previous != null) {
+      await DiaryDaySyncIntents(_database).recordReopen(previous, now);
+    }
+  });
 
   /// Closed snapshots remain stable until an explicit [reopenDay].
   Future<AuthoritativeDailyLedger> readLedger(DateTime date) async {
@@ -366,12 +452,24 @@ class DailyLogRepository {
             .getSingleOrNull();
     if (log?.lifecycleState == 'closed') {
       final hasVisionSnapshot = log!.finalVisionNutrientEvidenceJson != null;
+      final hasPrintedSnapshot = log.finalPrintedLabelNetJson != null;
       final vision = _finalVisionNutrition(log);
       // A lost new envelope is unavailable; source metadata only detects that
       // fact. It never reconstructs closed values from today's meal rows.
+      final rows = !hasVisionSnapshot || !hasPrintedSnapshot
+          ? await _visionDayRows(key)
+          : const <MealFoodEvidence>[];
       final missingVisionSnapshot =
-          !hasVisionSnapshot &&
-          FinalVisionNutrition.containsVision(await _visionDayRows(key));
+          !hasVisionSnapshot && FinalVisionNutrition.containsVision(rows);
+      final missingPrintedSnapshot =
+          !hasPrintedSnapshot &&
+          rows.any((row) => row.usesPrintedLabelNetSnapshot);
+      final printedNet = hasPrintedSnapshot
+          ? StoredPrintedLabelNutrition.readClosedDayNet(
+              log,
+              LocalDatabaseScope.keyForOwner(_database.localOwnerId),
+            )
+          : null;
       double? frozen(FoodNutrient n, double? legacy) =>
           hasVisionSnapshot ? vision?.nutrients[n] : legacy;
       final fiberKnown = NutrientEvidenceMask.contains(
@@ -389,7 +487,11 @@ class DailyLogRepository {
         carbohydrates: frozen(FoodNutrient.carbohydrates, carbs),
         fat: frozen(FoodNutrient.fat, log.fats?.toDouble()),
         fiber: frozen(FoodNutrient.fiber, fiber),
-        netCarbohydrates: hasVisionSnapshot
+        netCarbohydrates: hasPrintedSnapshot
+            ? printedNet
+            : missingPrintedSnapshot
+            ? null
+            : hasVisionSnapshot
             ? vision?.directNetCarbohydrates
             : missingVisionSnapshot
             ? null
@@ -434,13 +536,16 @@ class DailyLogRepository {
       state: log == null
           ? DayLifecycleState.notStarted
           : DayLifecycleState.open,
+      hasMealEntries: items.isNotEmpty,
       weightKg: weight?.weight,
       calories: total(TrackedNutrient.calories),
       protein: total(TrackedNutrient.protein),
       carbohydrates: carbs,
       fat: total(TrackedNutrient.fat),
       fiber: fiber,
-      netCarbohydrates: FinalVisionNutrition.containsVision(evidence)
+      netCarbohydrates:
+          FinalVisionNutrition.containsVision(evidence) ||
+              evidence.any((row) => row.usesPrintedLabelNetSnapshot)
           ? FinalVisionNutrition.netForRows(evidence)
           : carbs != null && fiber != null
           ? (carbs - fiber).clamp(0, double.infinity)
@@ -513,6 +618,9 @@ class DailyLogRepository {
     if (prior != null && prior.dayKey != key) {
       throw ArgumentError('Daily compensation date does not match');
     }
+    final day = await (_database.select(
+      _database.dailyLogs,
+    )..where((row) => row.dayKey.equals(key))).getSingleOrNull();
     final count = prior == null
         ? await (_database.delete(
             _database.dailyLogs,
@@ -524,5 +632,12 @@ class DailyLogRepository {
     if (count != 1) {
       throw StateError('Daily record changed during compensation');
     }
+    final removedEvents = _recordedExerciseUuids(
+      day?.exerciseNotes,
+    ).difference(_recordedExerciseUuids(prior?.exerciseNotes));
+    await _retireExerciseReceiptsInCurrentTransaction(
+      removedEvents,
+      requireAdmission: true,
+    );
   }
 }

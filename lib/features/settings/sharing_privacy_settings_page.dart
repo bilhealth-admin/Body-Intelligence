@@ -6,31 +6,41 @@ import 'dart:async';
 
 import '../../shared/widgets/bil_pearl_material.dart';
 import '../../shared/widgets/bil_navigation_feedback.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../app/analytics/bil_local_launch_preview_runtime.dart';
 import '../../app/localization/app_localizations.dart';
 import '../../app/localization/runtime_copy.dart';
 import '../../app/localization/runtime_copy_cloud_sync.dart';
+import '../../app/router/bil_safe_return_button.dart';
 import '../../app/theme/bil_semantic_icons.dart';
 import '../../shared/widgets/bil_premium_trust_surface.dart';
 import '../cloud_platform/presentation/cloud_sync_consent_summary.dart';
 import '../cloud_platform/presentation/cloud_restore_scope_controls.dart';
 import '../cloud_platform/presentation/cloud_restore_conflict_controls.dart';
+import '../cloud_platform/presentation/diary_event_sync_consent_controls.dart';
 import '../cloud_platform/providers/cloud_manual_sync_status_provider.dart';
 import '../cloud_platform/providers/cloud_sync_providers.dart';
 import '../cloud_platform/services/cloud_manual_sync_service.dart';
 import '../cloud_platform/services/cloud_sync_consent_repository.dart';
 import '../profile/providers/user_profile_provider.dart';
+import '../security/app_lock/app_lock_settings.dart';
+import '../specialist/specialist_share_settings_tile.dart';
 import '../nutrition/presentation/meal_vision_consent_gate.dart';
 import 'cloud_sync_status_presentation.dart';
+import 'device_permission_status_section.dart';
+import 'nutrition_label_privacy_tile.dart';
+import 'today_home_widget_privacy_tile.dart';
 import 'reference_settings_copy.dart';
 import '../visual_2026/bil_calm_visual_scope.dart';
 
 part 'sharing_privacy_cloud_sync_tile.dart';
+part 'sharing_privacy_sections.dart';
 
 String _privacyText(BuildContext context, String key) {
   final locale = Localizations.localeOf(context);
@@ -60,6 +70,12 @@ final diarySharingSummaryProvider = StreamProvider.autoDispose<String>((ref) {
 
 const _privacyCopy = <String, Map<String, String>>{
   'en': {
+    'Sharing': 'Sharing',
+    'Cloud sync and restore': 'Cloud sync and restore',
+    'Restore options': 'Restore options',
+    'Photo and AI privacy': 'Photo and AI privacy',
+    'Data access': 'Data access',
+    'Policies & support': 'Policies & support',
     'Diary sharing': 'Diary sharing',
     'Profile visibility': 'Profile visibility',
     'Allow people to find me': 'Allow people to find me',
@@ -104,6 +120,12 @@ const _privacyCopy = <String, Map<String, String>>{
         'Cloud sync could not run. Check consent and internet.',
   },
   'ar': {
+    'Sharing': 'المشاركة',
+    'Cloud sync and restore': 'المزامنة السحابية والاستعادة',
+    'Restore options': 'خيارات الاستعادة',
+    'Photo and AI privacy': 'خصوصية الصور والذكاء الاصطناعي',
+    'Data access': 'الوصول إلى البيانات',
+    'Policies & support': 'السياسات والدعم',
     'Diary sharing': 'مشاركة اليوميات',
     'Profile visibility': 'ظهور الملف الشخصي',
     'Allow people to find me': 'السماح للآخرين بالعثور عليّ',
@@ -148,6 +170,12 @@ const _privacyCopy = <String, Map<String, String>>{
         'تعذر تشغيل المزامنة. تحقق من الموافقة والاتصال بالإنترنت.',
   },
   'fr': {
+    'Sharing': 'Partage',
+    'Cloud sync and restore': 'Synchronisation cloud et restauration',
+    'Restore options': 'Options de restauration',
+    'Photo and AI privacy': 'Confidentialité des photos et de l’IA',
+    'Data access': 'Accès aux données',
+    'Policies & support': 'Politiques et assistance',
     'Diary sharing': 'Partage du journal',
     'Profile visibility': 'Visibilité du profil',
     'Allow people to find me': 'Autoriser les autres à me trouver',
@@ -198,6 +226,12 @@ const _privacyCopy = <String, Map<String, String>>{
         'La synchronisation a échoué. Vérifiez le consentement et la connexion Internet.',
   },
   'es': {
+    'Sharing': 'Uso compartido',
+    'Cloud sync and restore': 'Sincronización y restauración en la nube',
+    'Restore options': 'Opciones de restauración',
+    'Photo and AI privacy': 'Privacidad de fotos e IA',
+    'Data access': 'Acceso a los datos',
+    'Policies & support': 'Políticas y soporte',
     'Diary sharing': 'Compartir diario',
     'Profile visibility': 'Visibilidad del perfil',
     'Allow people to find me': 'Permitir que otras personas me encuentren',
@@ -247,6 +281,12 @@ const _privacyCopy = <String, Map<String, String>>{
         'No se pudo sincronizar. Comprueba el consentimiento y la conexión a Internet.',
   },
   'tr': {
+    'Sharing': 'Paylaşım',
+    'Cloud sync and restore': 'Bulut eşitleme ve geri yükleme',
+    'Restore options': 'Geri yükleme seçenekleri',
+    'Photo and AI privacy': 'Fotoğraf ve yapay zekâ gizliliği',
+    'Data access': 'Veri erişimi',
+    'Policies & support': 'Politikalar ve destek',
     'Diary sharing': 'Günlük paylaşımı',
     'Profile visibility': 'Profil görünürlüğü',
     'Allow people to find me': 'İnsanların beni bulmasına izin ver',
@@ -305,152 +345,198 @@ class SharingPrivacySettingsPage extends ConsumerWidget {
       builder: (context) => Scaffold(
         appBar: AppBar(
           centerTitle: true,
+          leading: const BilSafeReturnButton(fallbackLocation: '/settings'),
           title: Text(copy('Sharing & Privacy')),
         ),
         body: ListView(
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 24),
           children: [
-            ListTile(
-              key: const Key('sharing-privacy-diary-sharing'),
-              leading: const BilSemanticIconBadge(
-                kind: BilSemanticIconKind.notes,
-              ),
-              title: Text(_privacyText(context, 'Diary sharing')),
-              subtitle: diarySharing.when(
-                data: (value) => Text(
-                  _privacyText(context, diarySharingSummaryCopyKey(value)),
+            _PrivacySection(
+              title: _privacyText(context, 'Sharing'),
+              children: [
+                ListTile(
+                  key: const Key('sharing-privacy-diary-sharing'),
+                  leading: const BilSemanticIconBadge(
+                    kind: BilSemanticIconKind.notes,
+                  ),
+                  title: Text(_privacyText(context, 'Diary sharing')),
+                  subtitle: diarySharing.when(
+                    data: (value) => Text(
+                      _privacyText(context, diarySharingSummaryCopyKey(value)),
+                    ),
+                    loading: () => null,
+                    error: (_, _) => Text(context.strings.text('Unavailable')),
+                  ),
+                  trailing: const _PrivacyChevron(),
+                  onTap: () => context.push('/settings/diary/sharing'),
                 ),
-                loading: () => null,
-                error: (_, _) => Text(context.strings.text('Unavailable')),
-              ),
-              trailing: const BilNavigationFeedback(
-                child: Icon(Icons.chevron_right_rounded),
-              ),
-              onTap: () => context.push('/settings/diary/sharing'),
-            ),
-            const _CloudSyncConsentTile(),
-            const CloudRestoreScopeControls(),
-            const CloudRestoreConflictControls(),
-            const _MealVisionConsentTile(),
-            if (const bool.fromEnvironment('BIL_GEMINI_PHOTO_ESTIMATES_V2'))
-              const _MealVisionConsentTile(estimates: true),
-            ListTile(
-              leading: const BilSemanticIconBadge(
-                kind: BilSemanticIconKind.profile,
-              ),
-              title: Text(
-                communityText(context, 'Community profile', 'ملف المجتمع'),
-              ),
-              subtitle: Text(_privacyText(context, 'Profile visibility')),
-              trailing: const BilNavigationFeedback(
-                child: Icon(Icons.chevron_right_rounded),
-              ),
-              onTap: () => context.push('/community/profile'),
-            ),
-            ListTile(
-              leading: const BilSemanticIconBadge(
-                kind: BilSemanticIconKind.friends,
-              ),
-              title: Text(
-                communityText(
-                  context,
-                  'Friends and requests',
-                  'الأصدقاء والطلبات',
+                const SpecialistShareSettingsTile(),
+                if (bilLocalLaunchPreviewSupported)
+                  const BilLocalLaunchPreviewTile(),
+                ListTile(
+                  leading: const BilSemanticIconBadge(
+                    kind: BilSemanticIconKind.profile,
+                  ),
+                  title: Text(
+                    communityText(context, 'Community profile', 'ملف المجتمع'),
+                  ),
+                  subtitle: Text(_privacyText(context, 'Profile visibility')),
+                  trailing: const _PrivacyChevron(),
+                  onTap: () => context.push('/community/profile'),
                 ),
-              ),
-              subtitle: Text(_privacyText(context, 'Allow people to find me')),
-              trailing: const BilNavigationFeedback(
-                child: Icon(Icons.chevron_right_rounded),
-              ),
-              onTap: () => context.push('/community/connections'),
+                ListTile(
+                  leading: const BilSemanticIconBadge(
+                    kind: BilSemanticIconKind.friends,
+                  ),
+                  title: Text(
+                    communityText(
+                      context,
+                      'Friends and requests',
+                      'الأصدقاء والطلبات',
+                    ),
+                  ),
+                  subtitle: Text(
+                    _privacyText(context, 'Allow people to find me'),
+                  ),
+                  trailing: const _PrivacyChevron(),
+                  onTap: () => context.push('/community/connections'),
+                ),
+              ],
             ),
-            const Divider(height: 1),
-            ListTile(
-              leading: const BilSemanticIconBadge(
-                kind: BilSemanticIconKind.legal,
-              ),
-              title: Text(_privacyText(context, 'Terms of service')),
-              trailing: const BilNavigationFeedback(
-                child: Icon(Icons.chevron_right_rounded),
-              ),
-              onTap: () => context.push('/legal/terms'),
+            _PrivacySection(
+              title: _privacyText(context, 'Cloud sync and restore'),
+              children: [
+                const _CloudSyncConsentTile(),
+                ExpansionTile(
+                  key: const PageStorageKey('sharing-privacy-restore-options'),
+                  maintainState: true,
+                  title: Text(_privacyText(context, 'Restore options')),
+                  leading: const BilSemanticIconBadge(
+                    kind: BilSemanticIconKind.synchronization,
+                  ),
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  children: const [CloudRestoreScopeControls()],
+                ),
+                const CloudRestoreConflictControls(),
+                const DiaryEventSyncConsentControls(),
+              ],
             ),
-            ListTile(
-              leading: const BilSemanticIconBadge(
-                kind: BilSemanticIconKind.privacy,
+            if (DevicePermissionStatusSection.isSupported)
+              DevicePermissionStatusSection(
+                onManageHealth: () => context.push('/connected-health'),
               ),
-              title: Text(_privacyText(context, 'Privacy policy')),
-              trailing: const BilNavigationFeedback(
-                child: Icon(Icons.chevron_right_rounded),
-              ),
-              onTap: () => context.push('/legal/privacy'),
+            _PrivacySection(
+              title: _privacyText(context, 'Photo and AI privacy'),
+              children: [
+                const _MealVisionConsentTile(),
+                if (const bool.fromEnvironment('BIL_GEMINI_PHOTO_ESTIMATES_V2'))
+                  const _MealVisionConsentTile(estimates: true),
+                const NutritionLabelPrivacyTile(),
+              ],
             ),
-            ListTile(
-              leading: const BilSemanticIconBadge(
-                kind: BilSemanticIconKind.support,
-              ),
-              title: Text(_privacyText(context, 'Trust & support')),
-              trailing: const BilNavigationFeedback(
-                child: Icon(Icons.chevron_right_rounded),
-              ),
-              onTap: () => context.push('/trust-support'),
+            _PrivacySection(
+              title: _privacyText(context, 'Data access'),
+              children: [
+                const AppLockSettings(),
+                if (todayHomeWidgetSupported)
+                  const TodayHomeWidgetPrivacyTile(),
+                ListTile(
+                  leading: const BilSemanticIconBadge(
+                    kind: BilSemanticIconKind.export,
+                  ),
+                  title: Text(_privacyText(context, 'Export my data')),
+                  trailing: const _PrivacyChevron(),
+                  onTap: () => context.push('/settings/local-export'),
+                ),
+                ListTile(
+                  leading: const BilSemanticIconBadge(
+                    kind: BilSemanticIconKind.export,
+                    iconOverride: Icons.swap_vert_rounded,
+                    appleIconOverride: CupertinoIcons.arrow_up_arrow_down,
+                    useNativeSymbol: false,
+                  ),
+                  title: Text(
+                    Localizations.localeOf(context).languageCode == 'ar'
+                        ? 'استيراد وتصدير سجل التقدّم'
+                        : context.strings.text(
+                            'Import and export progress history',
+                          ),
+                  ),
+                  trailing: const _PrivacyChevron(),
+                  onTap: () =>
+                      context.push('/settings/progress-history-transfer'),
+                ),
+                ListTile(
+                  key: const Key('privacy-saved-plan-data'),
+                  leading: const BilSemanticIconBadge(
+                    kind: BilSemanticIconKind.calendar,
+                  ),
+                  title: Text(_privacyText(context, 'Saved plan data')),
+                  trailing: const _PrivacyChevron(),
+                  onTap: () => context.push('/smart-plan?privacy=1'),
+                ),
+              ],
             ),
-            ListTile(
-              leading: const BilSemanticIconBadge(
-                kind: BilSemanticIconKind.preferences,
-              ),
-              title: Text(
-                _privacyText(context, 'Manage personalization preferences'),
-              ),
-              trailing: const BilNavigationFeedback(
-                child: Icon(Icons.chevron_right_rounded),
-              ),
-              onTap: () => context.push('/advertising-privacy'),
-            ),
-            ListTile(
-              leading: const BilSemanticIconBadge(
-                kind: BilSemanticIconKind.notifications,
-                iconOverride: Icons.mail_outline_rounded,
-                appleIconOverride: Icons.mail_outline_rounded,
-              ),
-              title: Text(_privacyText(context, 'Email settings')),
-              trailing: const BilNavigationFeedback(
-                child: Icon(Icons.chevron_right_rounded),
-              ),
-              onTap: () => context.push('/settings/email'),
-            ),
-            ListTile(
-              leading: const BilSemanticIconBadge(
-                kind: BilSemanticIconKind.support,
-              ),
-              title: Text(_privacyText(context, 'Contact support')),
-              trailing: const BilNavigationFeedback(
-                child: Icon(Icons.chevron_right_rounded),
-              ),
-              onTap: () => launchUrl(
-                Uri(scheme: 'mailto', path: 'privacy@bilhealth.com'),
-                mode: LaunchMode.externalApplication,
-              ),
-            ),
-            ListTile(
-              leading: const BilSemanticIconBadge(
-                kind: BilSemanticIconKind.export,
-              ),
-              title: Text(_privacyText(context, 'Export my data')),
-              trailing: const BilNavigationFeedback(
-                child: Icon(Icons.chevron_right_rounded),
-              ),
-              onTap: () => context.push('/settings/local-export'),
-            ),
-            ListTile(
-              key: const Key('privacy-saved-plan-data'),
-              leading: const BilSemanticIconBadge(
-                kind: BilSemanticIconKind.export,
-              ),
-              title: Text(_privacyText(context, 'Saved plan data')),
-              trailing: const BilNavigationFeedback(
-                child: Icon(Icons.chevron_right_rounded),
-              ),
-              onTap: () => context.push('/smart-plan?privacy=1'),
+            _PrivacySection(
+              title: _privacyText(context, 'Policies & support'),
+              children: [
+                ListTile(
+                  leading: const BilSemanticIconBadge(
+                    kind: BilSemanticIconKind.legal,
+                  ),
+                  title: Text(_privacyText(context, 'Terms of service')),
+                  trailing: const _PrivacyChevron(),
+                  onTap: () => context.push('/legal/terms'),
+                ),
+                ListTile(
+                  leading: const BilSemanticIconBadge(
+                    kind: BilSemanticIconKind.privacy,
+                  ),
+                  title: Text(_privacyText(context, 'Privacy policy')),
+                  trailing: const _PrivacyChevron(),
+                  onTap: () => context.push('/legal/privacy'),
+                ),
+                ListTile(
+                  leading: const BilSemanticIconBadge(
+                    kind: BilSemanticIconKind.learn,
+                  ),
+                  title: Text(_privacyText(context, 'Trust & support')),
+                  trailing: const _PrivacyChevron(),
+                  onTap: () => context.push('/trust-support'),
+                ),
+                ListTile(
+                  leading: const BilSemanticIconBadge(
+                    kind: BilSemanticIconKind.preferences,
+                  ),
+                  title: Text(
+                    _privacyText(context, 'Manage personalization preferences'),
+                  ),
+                  trailing: const _PrivacyChevron(),
+                  onTap: () => context.push('/advertising-privacy'),
+                ),
+                ListTile(
+                  leading: const BilSemanticIconBadge(
+                    kind: BilSemanticIconKind.notifications,
+                    iconOverride: Icons.mail_outline_rounded,
+                    appleIconOverride: Icons.mail_outline_rounded,
+                  ),
+                  title: Text(_privacyText(context, 'Email settings')),
+                  trailing: const _PrivacyChevron(),
+                  onTap: () => context.push('/settings/email'),
+                ),
+                ListTile(
+                  leading: const BilSemanticIconBadge(
+                    kind: BilSemanticIconKind.support,
+                  ),
+                  title: Text(_privacyText(context, 'Contact support')),
+                  trailing: const _PrivacyChevron(),
+                  onTap: () => launchUrl(
+                    Uri(scheme: 'mailto', path: 'privacy@bilhealth.com'),
+                    mode: LaunchMode.externalApplication,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -512,6 +598,7 @@ class _MealVisionConsentTileState extends State<_MealVisionConsentTile> {
               : 'meal-vision-ai-consent',
         ),
         icon: Icons.image_search_rounded,
+        compact: true,
         value: snapshot.data ?? false,
         onChanged:
             snapshot.hasData && !_saving && _client?.auth.currentUser != null

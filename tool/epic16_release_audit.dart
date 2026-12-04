@@ -167,9 +167,12 @@ void main() {
     'Advertising Privacy must use UMP without a local ad-free or age switch',
   );
   _require(
-    adMobGateway.contains('verifyCanRequestAds()') &&
+    RegExp(
+              r'verifyCanRequestAds\(\s*stillEligible:\s*stillEligible,?\s*\)',
+            ).allMatches(adMobGateway).length >=
+            2 &&
         adMobGateway.contains('nonPersonalizedAds: true'),
-    'Every ad request must re-check UMP and remain non-personalized',
+    'Ad requests must re-check UMP for the current eligible account and use non-personalized ads',
   );
   _require(
     router.contains("path: '/advertising-privacy'") &&

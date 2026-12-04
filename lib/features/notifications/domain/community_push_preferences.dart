@@ -11,7 +11,7 @@ class CommunityPushPreferences {
 
   final bool enabled;
   final String timeZone;
-  final bool sensitivePreviewAllowed;
+  final bool? sensitivePreviewAllowed;
   final bool providerReady;
   final CommunityPushDeliveryCategories? deliveryCategories;
 

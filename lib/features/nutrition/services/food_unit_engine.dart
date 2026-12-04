@@ -26,12 +26,16 @@ class FoodUnitEngine {
     };
   }
 
+  static bool isScoop(String unit) =>
+      const {'scoop', 'scoops', 'سكوب'}.contains(unit.trim().toLowerCase());
+
   static FoodMassUnit? tryParse(String unit) {
     switch (unit.trim().toLowerCase()) {
       case 'g':
       case 'gram':
       case 'grams':
       case 'غ':
+      case 'جم':
       case 'جرام':
       case 'غرام':
         return FoodMassUnit.gram;

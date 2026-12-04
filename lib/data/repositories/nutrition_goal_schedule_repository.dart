@@ -1,8 +1,12 @@
 import 'dart:convert';
 
+import '../../features/daily_log/domain/diary_meal_slot.dart';
+import '../database/date_keys.dart';
+import 'diary_meal_slots_repository.dart';
 import 'preferences_repository.dart';
 
 const nutritionGoalSchedulePreferenceKey = 'goals.nutritionSchedule.v1';
+const customMealTargetsPreferenceKey = 'diary.customMealTargets.v1';
 
 const defaultNutritionGoalPreferenceKeys = <String>[
   'goal.calories',
@@ -161,10 +165,12 @@ class NutritionGoalSchedule {
   const NutritionGoalSchedule({
     this.dayTargets = const {},
     this.mealTargets = const {},
+    this.customMealTargets = const {},
   });
 
   final Map<int, NutritionGoalTarget> dayTargets;
   final Map<String, NutritionGoalTarget> mealTargets;
+  final Map<String, Map<String, NutritionGoalTarget?>> customMealTargets;
 
   /// Resolves a weekly target for the caller's local civil day.
   ///
@@ -174,6 +180,28 @@ class NutritionGoalSchedule {
   /// schedule itself.
   NutritionGoalTarget? targetFor(DateTime localDay) =>
       dayTargets[localDay.weekday];
+
+  NutritionGoalTarget? mealTargetFor(String slot, DateTime localDay) {
+    if (!isCustomDiaryMealSlotId(slot)) return mealTargets[slot];
+    final changes = customMealTargets[slot];
+    if (changes == null) return null;
+    final selected = dayKeyFor(localDay);
+    String? closest;
+    NutritionGoalTarget? target;
+    for (final entry in changes.entries) {
+      if (entry.key.compareTo(selected) <= 0 &&
+          (closest == null || entry.key.compareTo(closest) > 0)) {
+        closest = entry.key;
+        target = entry.value;
+      }
+    }
+    return target;
+  }
+
+  Map<String, NutritionGoalTarget> customMealTargetsFor(DateTime localDay) => {
+    for (final slot in customMealTargets.keys)
+      slot: ?mealTargetFor(slot, localDay),
+  };
 
   Map<String, Object> toJson() => {
     'days': dayTargets.map((key, value) => MapEntry('$key', value.toJson())),
@@ -223,17 +251,124 @@ NutritionGoalTarget? resolveDailyNutritionGoal({
 const _mealTypes = {'breakfast', 'lunch', 'dinner', 'snack'};
 
 class NutritionGoalScheduleRepository {
-  NutritionGoalScheduleRepository(this._preferences);
+  NutritionGoalScheduleRepository(
+    this._preferences, {
+    bool Function()? canEditCustomMealTargets,
+  }) : _canEditCustomMealTargets = canEditCustomMealTargets ?? _denyCustomEdit;
 
   final PreferencesRepository _preferences;
+  final bool Function() _canEditCustomMealTargets;
 
-  Future<NutritionGoalSchedule> read() async => NutritionGoalSchedule.decode(
-    await _preferences.get(nutritionGoalSchedulePreferenceKey),
-  );
+  static bool _denyCustomEdit() => false;
+
+  static const _scheduleKeys = [
+    nutritionGoalSchedulePreferenceKey,
+    customMealTargetsPreferenceKey,
+  ];
+
+  Future<NutritionGoalSchedule> read() async {
+    final values = await Future.wait(_scheduleKeys.map(_preferences.get));
+    return _readSchedule(values[0], values[1]);
+  }
 
   Stream<NutritionGoalSchedule> watch() => _preferences
-      .watch(nutritionGoalSchedulePreferenceKey)
-      .map(NutritionGoalSchedule.decode);
+      .watchSnapshot(_scheduleKeys)
+      .distinct(
+        (before, after) =>
+            _scheduleKeys.every((key) => before[key] == after[key]),
+      )
+      .map(
+        (snapshot) => _readSchedule(
+          snapshot[nutritionGoalSchedulePreferenceKey],
+          snapshot[customMealTargetsPreferenceKey],
+        ),
+      );
+
+  static NutritionGoalSchedule _readSchedule(String? shared, String? local) {
+    final schedule = NutritionGoalSchedule.decode(shared);
+    try {
+      return NutritionGoalSchedule(
+        dayTargets: schedule.dayTargets,
+        mealTargets: schedule.mealTargets,
+        customMealTargets: _decodeCustomMealTargets(local),
+      );
+    } on FormatException {
+      return schedule;
+    }
+  }
+
+  static Map<String, Map<String, NutritionGoalTarget?>>
+  _decodeCustomMealTargets(String? source) {
+    if (source == null) return {};
+    final raw = jsonDecode(source);
+    if (raw is! Map<String, dynamic>) {
+      throw const FormatException('Invalid custom meal target schedule.');
+    }
+    return {
+      for (final entry in raw.entries)
+        if (isCustomDiaryMealSlotId(entry.key) &&
+            entry.value is Map<String, dynamic>)
+          entry.key: {
+            for (final change in (entry.value as Map<String, dynamic>).entries)
+              if (_mealGoalDate(change.key) != null)
+                if (change.value == null)
+                  change.key: null
+                else
+                  change.key: ?NutritionGoalTarget.fromJson(change.value),
+          },
+    };
+  }
+
+  static DateTime? _mealGoalDate(String key) {
+    if (key.length != 10) return null;
+    final value = DateTime.tryParse(key);
+    return value != null && value.year >= 1 && dayKeyFor(value) == key
+        ? value
+        : null;
+  }
+
+  /// Local-only custom slots use effective-day changes. Both setting a goal
+  /// and explicitly removing it leave earlier diary dates intact.
+  Future<void> saveCustomMeal(
+    String slot,
+    DateTime effectiveDate,
+    NutritionGoalTarget? target, {
+    required bool Function() isCurrent,
+  }) async {
+    final day = dayKeyFor(effectiveDate);
+    if (!isCustomDiaryMealSlotId(slot) ||
+        _mealGoalDate(day) == null ||
+        (target != null && !target.isValid)) {
+      throw ArgumentError('Invalid custom meal goal.');
+    }
+    bool permitted() => isCurrent() && _canEditCustomMealTargets();
+    if (!permitted()) throw StateError('Custom meal goal is unavailable.');
+
+    final slotPreferences = await DiaryMealSlotsRepository(
+      _preferences,
+    ).expectedWritableSlotPreferences(slot);
+    if (slotPreferences == null || !permitted()) {
+      throw StateError('Custom meal slot is unavailable.');
+    }
+    final previous = await _preferences.get(customMealTargetsPreferenceKey);
+    final schedule = _decodeCustomMealTargets(previous);
+    final revisions = schedule.putIfAbsent(slot, () => {});
+    revisions[day] = target;
+    final committed = await _preferences.mutateIfUnchanged(
+      expected: {...slotPreferences, customMealTargetsPreferenceKey: previous},
+      set: {
+        customMealTargetsPreferenceKey: jsonEncode({
+          for (final entry in schedule.entries)
+            entry.key: {
+              for (final change in entry.value.entries)
+                change.key: change.value?.toJson(),
+            },
+        }),
+      },
+      isCurrent: permitted,
+    );
+    if (!committed) throw StateError('Custom meal goal changed.');
+  }
 
   Future<void> saveDay(
     int weekday,

@@ -93,11 +93,13 @@ extension FoodRepositoryMaintenance on FoodRepository {
       ..where(
         (row) =>
             row.barcode.equals(barcode) &
+            row.isCustom.equals(true) &
             row.deletedAt.isNull() &
             (excludingId == null
                 ? const Constant(true)
                 : row.id.equals(excludingId).not()),
-      );
+      )
+      ..limit(1);
     if (await query.getSingleOrNull() != null) {
       throw StateError('A food with this barcode already exists');
     }

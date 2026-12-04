@@ -24,6 +24,7 @@ Future<TrustedVisionFoodSelection?> showReviewedVisionFoodMatchDialog(
   required String reviewedUnit,
   String? imagePath,
   String? evidenceOwnerKey,
+  MealVisionReviewLifetime? lifetime,
 }) => showEditableTrustedVisionFoodMatchDialog(
   context,
   recognizedName: recognizedName,
@@ -32,6 +33,7 @@ Future<TrustedVisionFoodSelection?> showReviewedVisionFoodMatchDialog(
   reviewedUnit: reviewedUnit,
   imagePath: imagePath,
   evidenceOwnerKey: evidenceOwnerKey,
+  lifetime: lifetime,
 );
 
 class MealImageReviewSelection {

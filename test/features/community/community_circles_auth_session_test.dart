@@ -103,6 +103,110 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  _circleTest(
+    'a stale initial-session snapshot does not close the active circles',
+    (tester) async {
+      final stale = Session.fromJson(
+        jsonDecode(auth.sessions[_ownerB]!) as Map<String, dynamic>,
+      )!;
+      // Deliberately replay an inconsistent initial snapshot without changing
+      // the current SDK session. This models a snapshot, not a signed-in event.
+      // ignore: invalid_use_of_internal_member
+      auth.client.auth.notifyAllSubscribers(
+        AuthChangeEvent.initialSession,
+        session: stale,
+        broadcast: false,
+      );
+      expect(auth.client.auth.currentUser?.id, _ownerA);
+      await _mountList(tester, repository);
+      expect(find.text('Healthy Eating'), findsOneWidget);
+      expect(find.text(_changedCopy), findsNothing);
+      expect(repository.count('list'), 1);
+    },
+  );
+
+  _circleTest('standalone circles waits for the first restored account', (
+    tester,
+  ) async {
+    await auth.client.auth.signOut(scope: SignOutScope.local);
+    await _mountList(tester, repository);
+    expect(find.text('Sign in to view your circles.'), findsOneWidget);
+    expect(find.text(_changedCopy), findsNothing);
+    expect(repository.count('list'), 0);
+
+    await auth.recover(_ownerA);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Healthy Eating'), findsOneWidget);
+    expect(
+      repository.calls.where((call) => call.method == 'list').single.owner,
+      _ownerA,
+    );
+  });
+
+  _circleTest('explicit standalone reload discards the retired account list', (
+    tester,
+  ) async {
+    await _mountList(tester, repository);
+    expect(find.text('Healthy Eating'), findsOneWidget);
+    repository.circles = [_circle('replacement-owner-circle')];
+
+    await _changeOwner(tester, auth, false);
+    await tester.pumpAndSettle();
+    expect(find.text(_changedCopy), findsOneWidget);
+    expect(find.text('Healthy Eating'), findsNothing);
+    expect(repository.count('list'), 1);
+
+    await tester.tap(find.byKey(const Key('community-circle-reload-visit')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(_changedCopy), findsNothing);
+    expect(find.text('Healthy Eating'), findsNothing);
+    expect(
+      find.byKey(const Key('community-circle-cover-replacement-owner-circle')),
+      findsOneWidget,
+    );
+    expect(
+      repository.calls
+          .where((call) => call.method == 'list')
+          .map((call) => call.owner),
+      [_ownerA, _ownerB],
+    );
+  });
+
+  _circleTest('a Circles route cannot reacquire a retired parent visit', (
+    tester,
+  ) async {
+    final parent = ValueNotifier<bool>(true);
+    addTearDown(parent.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CommunityCirclesPage(
+          repository: repository,
+          ownerVisitEpoch: 1,
+          ownerIsCurrent: () => parent.value,
+          ownerChanges: parent,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Healthy Eating'), findsOneWidget);
+
+    parent.value = false;
+    await tester.pumpAndSettle();
+    expect(find.text(_changedCopy), findsOneWidget);
+    expect(
+      find.byKey(const Key('community-circle-reload-visit')),
+      findsNothing,
+    );
+    expect(find.text('Healthy Eating'), findsNothing);
+
+    parent.value = true;
+    await tester.pumpAndSettle();
+    expect(find.text(_changedCopy), findsOneWidget);
+    expect(repository.count('list'), 1);
+  });
+
   for (final returnToA in [false, true]) {
     final transition = returnToA ? 'A B A' : 'A B';
     _circleTest('pending list cannot render after actual $transition', (
@@ -264,6 +368,41 @@ void main() {
     expect(find.text('healthy-eating older post'), findsNothing);
     expect(find.text(_changedCopy), findsOneWidget);
     expect(find.byType(SnackBar), findsNothing);
+  });
+
+  _circleTest('refresh unlocks circle pagination while an older page waits', (
+    tester,
+  ) async {
+    repository.hasMore = true;
+    await _mountCircle(tester, repository);
+    final pending = Completer<CommunityCirclePostBatch>();
+    repository.pendingPage = pending;
+    final loadMore = find.widgetWithText(TextButton, 'Load more');
+    await tester.ensureVisible(loadMore);
+    await tester.tap(loadMore);
+    await tester.pump();
+    expect(repository.count('older'), 1);
+    expect(tester.widget<TextButton>(loadMore).onPressed, isNull);
+
+    final refresh = tester
+        .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+        .onRefresh;
+    await refresh();
+    await tester.pump();
+    expect(repository.count('first'), 2);
+    expect(tester.widget<TextButton>(loadMore).onPressed, isNotNull);
+
+    pending.complete(repository.page('healthy-eating', older: true));
+    await tester.pump();
+    expect(repository.count('counts'), 2);
+    expect(find.text('healthy-eating older post'), findsNothing);
+
+    await tester.ensureVisible(loadMore);
+    await tester.tap(loadMore);
+    await tester.pumpAndSettle();
+    expect(repository.count('older'), 2);
+    expect(repository.count('counts'), 3);
+    expect(tester.takeException(), isNull);
   });
 
   _circleTest('membership busy state paints before the real request returns', (

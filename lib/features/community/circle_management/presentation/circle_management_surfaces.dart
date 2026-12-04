@@ -10,6 +10,8 @@ import '../../domain/community_circles.dart';
 import '../../services/community_post_image_picker.dart';
 import '../circle_management.dart';
 
+import '../../presentation/community_copy.dart';
+
 part 'circle_create_sheet.dart';
 part 'circle_invites_sheet.dart';
 part 'circle_media_sheet.dart';

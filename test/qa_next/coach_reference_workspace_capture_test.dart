@@ -568,8 +568,15 @@ void main() {
       expect(find.text('Protein'), findsOneWidget);
       expect(find.text('612 / 1200'), findsNothing);
       expect(find.text('48 / 150 g'), findsNothing);
-      await tester.tap(find.text('Calories'));
-      expect(routes, ['/analytics/nutrition']);
+      for (final label in ['Calories', 'Protein', 'Carbs', 'Fat']) {
+        await tester.tap(find.text(label));
+      }
+      expect(routes, [
+        '/analytics/nutrition',
+        '/analytics/nutrition?tab=macros',
+        '/analytics/nutrition?tab=macros',
+        '/analytics/nutrition?tab=macros',
+      ]);
       expect(
         routes,
         isNot(contains('/plans')),

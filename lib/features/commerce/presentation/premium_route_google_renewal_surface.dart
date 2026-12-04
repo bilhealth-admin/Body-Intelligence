@@ -44,7 +44,7 @@ class _RetainedStorePremiumSurfaceState
     final paid =
         !access.isLoading &&
         !access.hasError &&
-        _verifiedSubscriptionAllowsFeature(access.value, widget.feature);
+        verifiedSubscriptionAllowsFeature(access.value, widget.feature);
     final storePaid =
         paid &&
         (access.value?.provider == SubscriptionProvider.google ||
@@ -124,7 +124,7 @@ class _RetainedStorePremiumSurfaceState
                 top: MediaQuery.paddingOf(context).top,
                 left: 4,
                 child: Material(
-                  color: Theme.of(context).colorScheme.surface,
+                  type: MaterialType.transparency,
                   child: BackButton(
                     onPressed: () => _handlePremiumRouteBack(
                       context,

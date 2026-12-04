@@ -310,14 +310,14 @@ void main() {
         'es': 'peso',
         'fa': 'وزن',
         'fr': 'poids',
-        'hi': 'वज़न',
+        'hi': r'व(?:ज़|ज)न',
         'id': 'berat',
         'it': 'peso',
         'ja': '体重',
         'ko': '체중',
         'ms': 'berat',
         'nl': 'gewicht',
-        'pl': 'masy ciała',
+        'pl': r'mas(?:a|ę|y) ciała',
         'pt-BR': 'peso',
         'pt-PT': 'peso',
         'ru': 'веса',
@@ -330,18 +330,42 @@ void main() {
         'zh-Hant': '體重',
       };
 
+      const purposes = [
+        'NSMicrophoneUsageDescription',
+        'NSSpeechRecognitionUsageDescription',
+      ];
+      expect(weightTerms.keys.toSet(), {
+        for (final locale in AppLocalizations.supportedLocales)
+          locale.toLanguageTag(),
+      });
+      final fallback = File('ios/Runner/Info.plist').readAsStringSync();
+      for (final key in purposes) {
+        final purpose = RegExp(
+          '<key>$key</key>'
+          r'\s*<string>([^<]*)</string>',
+        ).firstMatch(fallback)?.group(1);
+        expect(purpose, matches(RegExp(r'\bweight\b')), reason: 'Base $key');
+      }
+
       for (final entry in weightTerms.entries) {
         final source = File(
           'ios/Runner/${entry.key}.lproj/InfoPlist.strings',
         ).readAsStringSync();
-        expect(
-          entry.value.allMatches(source).length,
-          greaterThanOrEqualTo(2),
-          reason: entry.key,
-        );
+        // Declensions and spelling variants are valid, but a mention in an
+        // unrelated purpose string cannot satisfy either voice disclosure.
+        for (final key in purposes) {
+          final purpose = RegExp(
+            '^"$key"'
+            r'\s*=\s*"((?:\\.|[^"\\])*)"\s*;\s*$',
+            multiLine: true,
+          ).firstMatch(source)?.group(1);
+          expect(
+            purpose,
+            matches(RegExp(entry.value)),
+            reason: '${entry.key} $key',
+          );
+        }
       }
-      final fallback = File('ios/Runner/Info.plist').readAsStringSync();
-      expect('weight'.allMatches(fallback).length, greaterThanOrEqualTo(2));
     });
 
     test('voice review contract never puts raw speech in the weight field', () {

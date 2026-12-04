@@ -58,7 +58,7 @@ import 'package:body_intelligence_log/features/settings/account_password_page.da
 import 'package:body_intelligence_log/features/settings/account_connection_settings_page.dart';
 import 'package:crypto/crypto.dart';
 import 'package:drift/native.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show DatabaseConnection, Value;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -177,8 +177,14 @@ void main() {
     WidgetTester tester, {
     bool profile = false,
     bool autoClose = true,
+    bool closeStreamsSynchronously = false,
   }) async {
-    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    final db = AppDatabase.forTesting(
+      DatabaseConnection(
+        NativeDatabase.memory(),
+        closeStreamsSynchronously: closeStreamsSynchronously,
+      ),
+    );
     if (autoClose) addTearDown(db.close);
     if (profile) {
       await UserProfileRepository(db).save(
@@ -271,6 +277,7 @@ void main() {
     Future<void> Function(WidgetTester tester)? prepare,
     Food? foodOverride,
     bool stableDailyLog = false,
+    bool mealMacroDialsEnabled = false,
     SubscriptionState? subscriptionOverride,
     NutritionGoalTarget? dailyGoalOverride,
     List<MealWithItems>? dailyMealsOverride,
@@ -348,9 +355,9 @@ void main() {
             if (stableDailyLog) ...[
               mealCalorieGoalsProvider.overrideWithValue(const AsyncData({})),
               mealMacroDisplayProvider.overrideWithValue(
-                const AsyncData(
+                AsyncData(
                   MealMacroDisplay(
-                    enabled: false,
+                    enabled: mealMacroDialsEnabled,
                     mode: MealMacroDisplayMode.grams,
                   ),
                 ),
@@ -629,7 +636,11 @@ void main() {
     ('recent_result', 'Recent'),
   ]) {
     testWidgets('food catalog ${state.$1} production capture', (tester) async {
-      final db = await database(tester);
+      final section = state.$2;
+      final db = await database(
+        tester,
+        closeStreamsSynchronously: section != null,
+      );
       final repository = FoodRepository(db);
       final foodId = await repository.addFood(
         name: 'Plain Greek yogurt',
@@ -645,13 +656,17 @@ void main() {
         verified: true,
         source: 'USDA FoodData Central',
       );
-      if (state.$2 == 'Favorites') await repository.setFavorite(foodId, true);
-      if (state.$2 == 'Recent') await repository.recordRecent(foodId);
-      if (state.$2 == 'Favorites') {
-        expect((await repository.watchFavorites().first).single.id, foodId);
-      }
-      if (state.$2 == 'Recent') {
-        expect((await repository.watchRecent().first).single.id, foodId);
+      if (section == 'Favorites') await repository.setFavorite(foodId, true);
+      if (section == 'Recent') await repository.recordRecent(foodId);
+      if (section != null) {
+        // The real Drift query and cancellation must progress before any pump.
+        final savedFoods = await tester.runAsync(() {
+          final watched = section == 'Favorites'
+              ? repository.watchFavorites()
+              : repository.watchRecent();
+          return watched.timeout(const Duration(seconds: 10)).first;
+        });
+        expect(savedFoods?.single.id, foodId);
       }
       await capture(
         tester,
@@ -659,10 +674,10 @@ void main() {
         db: db,
         name: 'food_catalog_${state.$1}_phone',
         seedEmptyCatalog: true,
-        prepare: state.$2 == null
+        prepare: section == null
             ? null
             : (tester) async {
-                await tester.tap(find.text(state.$2!));
+                await tester.tap(find.text(section));
                 await tester.pump(const Duration(milliseconds: 300));
               },
       );
@@ -803,6 +818,17 @@ void main() {
           reason: 'The five-item Coach navigation remains visible.',
         );
         final coachHero = find.byKey(const ValueKey('ai-coach-hero'));
+        if (_captureIpad) {
+          final headerBounds = tester.getRect(coachHero);
+          final openingBounds = tester.getRect(decision);
+          expect(
+            openingBounds.left,
+            greaterThanOrEqualTo(headerBounds.left),
+            reason:
+                'The tablet conversation uses the same column as its header.',
+          );
+          expect(openingBounds.right, lessThanOrEqualTo(headerBounds.right));
+        }
         final coachTitle = find.descendant(
           of: coachHero,
           matching: find.text('AI Coach'),
@@ -1037,6 +1063,17 @@ void main() {
         await tester.ensureVisible(waterSection);
         await tester.pumpAndSettle();
         expect(waterSection, findsOneWidget);
+        final habits = find.byKey(const Key('daily-log-healthy-habits'));
+        for (final key in const [
+          Key('daily-log-water-shortcut'),
+          Key('daily-log-exercise-section'),
+          Key('daily-log-steps-shortcut'),
+        ]) {
+          expect(
+            find.descendant(of: habits, matching: find.byKey(key)),
+            findsOneWidget,
+          );
+        }
       },
     );
   });
@@ -1067,6 +1104,25 @@ void main() {
         await tester.ensureVisible(contextLink);
         await tester.pumpAndSettle();
         expect(contextLink, findsOneWidget);
+
+        final weightHeading = find.text('Weight');
+        expect(weightHeading, findsOneWidget);
+        await Scrollable.ensureVisible(
+          tester.element(weightHeading),
+          alignment: .02,
+        );
+        await tester.pumpAndSettle();
+        final diary = find.byKey(const ValueKey('daily-log-today-scroll'));
+        expect(
+          tester.getTopLeft(weightHeading).dy,
+          greaterThanOrEqualTo(tester.getTopLeft(diary).dy),
+          reason: 'The lower capture must show the complete Weight heading.',
+        );
+        expect(contextLink.hitTestable(), findsOneWidget);
+        expect(
+          find.byKey(const Key('daily_log_save_primary_action')).hitTestable(),
+          findsOneWidget,
+        );
       },
     );
   });
@@ -1079,11 +1135,36 @@ void main() {
       db: db,
       name: 'daily_log_meal_entry_phone',
       stableDailyLog: true,
+      // Keep the established phone scene with its default preference. The
+      // tablet reference shows the existing optional meal indicators.
+      mealMacroDialsEnabled: _captureIpad,
       prepare: (tester) async {
         final title = find.byKey(const Key('daily-meal-detail-title'));
         final back = find.byKey(const Key('daily-meal-detail-back'));
         expect(tester.getRect(title).top, greaterThanOrEqualTo(0));
         expect(back.hitTestable(), findsOneWidget);
+
+        final dials = find.byKey(const Key('daily-meal-detail-macros'));
+        expect(dials, _captureIpad ? findsOneWidget : findsNothing);
+        if (_captureIpad) {
+          for (final macro in ['carbs', 'fat', 'protein']) {
+            final dial = find.descendant(
+              of: dials,
+              matching: find.byKey(Key('daily-meal-macro-$macro')),
+            );
+            expect(dial, findsOneWidget);
+            expect(
+              find
+                  .descendant(
+                    of: dial,
+                    matching: find.byIcon(Icons.lock_outline_rounded),
+                  )
+                  .hitTestable(),
+              findsOneWidget,
+              reason: 'The verified Free preview keeps each value masked.',
+            );
+          }
+        }
       },
     );
   });
@@ -1097,20 +1178,13 @@ void main() {
       name: 'daily_log_water_entry_phone',
       stableDailyLog: true,
       prepare: (tester) async {
-        final waterSection = find.byKey(const Key('daily-log-water-section'));
-        for (
-          var attempt = 0;
-          attempt < 4 && waterSection.evaluate().isEmpty;
-          attempt++
-        ) {
-          await tester.drag(
-            find.byType(Scrollable).first,
-            const Offset(0, -520),
-          );
-          await tester.pumpAndSettle();
-        }
-        await tester.ensureVisible(waterSection);
-        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('daily-water-empty')), findsOneWidget);
+        expect(find.byKey(const Key('daily-water-empty-art')), findsOneWidget);
+        expect(
+          find.byKey(const Key('daily-water-empty-add')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('daily-log-water-section')), findsNothing);
       },
     );
   });
@@ -1134,7 +1208,7 @@ void main() {
         final next = tester.widget<FilledButton>(
           find.byKey(const Key('meal-image-guide-next')),
         );
-        expect(next.onPressed, isNull);
+        expect(next.onPressed, isNotNull);
         expect(
           find.text('Analysis allowance is unavailable right now.'),
           findsOneWidget,

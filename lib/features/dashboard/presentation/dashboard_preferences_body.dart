@@ -27,6 +27,8 @@ extension _DashboardPreferencesBody on _DashboardPreferencesPageState {
         child: Scaffold(
           appBar: AppBar(
             leading: IconButton(
+              key: const Key('dashboard-preferences-back'),
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
               onPressed: _savingLayout && !_restoringDefaults
                   ? null
                   : _finishEditing,
@@ -189,10 +191,24 @@ extension _DashboardPreferencesBody on _DashboardPreferencesPageState {
                                             dimension: 22,
                                             child: Icon(Icons.tune_rounded),
                                           )
-                                        : preset.premium && !paid
-                                        ? const Icon(
-                                            Icons.workspace_premium_rounded,
-                                            color: Color(0xFFF2B632),
+                                        : preset.premium
+                                        ? Row(
+                                            children: [
+                                              PremiumAccessLock(
+                                                unlocked: paid,
+                                                semanticLabel: paid
+                                                    ? '${context.strings.text('Premium')}, '
+                                                          '${context.strings.text('Active')}'
+                                                    : context.strings.text(
+                                                        'Premium',
+                                                      ),
+                                              ),
+                                              if (paid)
+                                                _DashboardPresetCheck(
+                                                  selected:
+                                                      selected == preset.id,
+                                                ),
+                                            ],
                                           )
                                         : _DashboardPresetCheck(
                                             selected: selected == preset.id,
@@ -612,11 +628,8 @@ extension _DashboardPreferencesBody on _DashboardPreferencesPageState {
                               child: Icon(Icons.refresh_rounded),
                             ),
                           )
-                        : entitlementResolved && !paid
-                        ? const Icon(
-                            Icons.workspace_premium_rounded,
-                            color: Color(0xFFF2B632),
-                          )
+                        : entitlementResolved
+                        ? PremiumAccessLock(unlocked: paid)
                         : const BilNavigationFeedback(
                             child: Icon(Icons.chevron_right_rounded),
                           ),

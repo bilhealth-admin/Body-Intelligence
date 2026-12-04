@@ -5,13 +5,33 @@ class _PlannerCopy {
   final String language;
   String text(String key) =>
       (_copy[language] ?? _copy['en']!)[key] ?? _copy['en']![key] ?? key;
-  String day(int index) => text('day$index');
+  String pantryText(String key) =>
+      (_pantryLabels[language] ?? _pantryLabels['en']!)[key] ?? text(key);
   String diet(MealPlanDiet value) => text('diet_${value.name}');
   String budget(MealPlanBudget value) => text('budget_${value.name}');
 }
 
 const _copy = <String, Map<String, String>>{
   'en': {
+    'reviewProposedRecipe': 'Review suggested recipe',
+    'proposalAlreadyPlanned': 'This recipe is already planned for that date.',
+    'replaceRecipe': 'Replace recipe',
+    'noReplacement': 'No other recipe matches your saved preferences.',
+    'applyServings': 'Apply servings to this week',
+    'changeFailed': 'Could not save this change. Your week is still saved.',
+    'produce': 'Fruit and vegetables',
+    'grains': 'Grains and bakery',
+    'legumes': 'Legumes and nuts',
+    'dairy': 'Dairy and eggs',
+    'meatFish': 'Meat and fish',
+    'other': 'Other groceries',
+    'atHome': 'At home',
+    'needed': 'To buy',
+    'purchased': 'Purchased',
+    'markAtHome': 'Already at home',
+    'markNeeded': 'Add back to shopping',
+    'budgetEvidence':
+        'Value uses the library’s estimated low-cost tier. Local shop prices vary.',
     'title': 'Meal Planner',
     'week': 'Week',
     'grocery': 'Grocery list',
@@ -24,6 +44,7 @@ const _copy = <String, Map<String, String>>{
     'heroBody':
         'Choose your time, budget and eating style. BIL creates a practical seven-day plan you can review before logging.',
     'generate': 'Build my week',
+    'generateForDates': 'Build my plan',
     'saving': 'Saving…',
     'retry': 'Retry',
     'loadFailed':
@@ -82,6 +103,25 @@ const _copy = <String, Map<String, String>>{
         'Planning estimate only. Match verified foods and portions before saving nutrition.',
   },
   'ar': {
+    'reviewProposedRecipe': 'راجع الوصفة المقترحة',
+    'proposalAlreadyPlanned': 'هذه الوصفة موجودة في الخطة لهذا اليوم.',
+    'replaceRecipe': 'استبدال الوصفة',
+    'noReplacement': 'لا توجد وصفة بديلة مطابقة لتفضيلاتك المحفوظة.',
+    'applyServings': 'تطبيق الحصص على هذا الأسبوع',
+    'changeFailed': 'تعذر حفظ هذا التغيير. بقي أسبوعك محفوظًا.',
+    'produce': 'الفواكه والخضار',
+    'grains': 'الحبوب والمخبوزات',
+    'legumes': 'البقول والمكسرات',
+    'dairy': 'الألبان والبيض',
+    'meatFish': 'اللحوم والأسماك',
+    'other': 'مشتريات أخرى',
+    'atHome': 'موجود في المنزل',
+    'needed': 'مطلوب شراؤه',
+    'purchased': 'تم شراؤه',
+    'markAtHome': 'تحديد كموجود في المنزل',
+    'markNeeded': 'إعادة إلى المشتريات',
+    'budgetEvidence':
+        'يختار «اقتصادي» فئة التكلفة التقديرية المنخفضة في المكتبة. تختلف أسعار الشراء محليًا.',
     'title': 'مخطط الوجبات',
     'week': 'الأسبوع',
     'grocery': 'قائمة التسوق',
@@ -94,6 +134,7 @@ const _copy = <String, Map<String, String>>{
     'heroBody':
         'اختر الوقت والميزانية ونمط الطعام، وسيبني BIL خطة عملية لسبعة أيام تراجعها قبل التسجيل.',
     'generate': 'أنشئ أسبوعي',
+    'generateForDates': 'أنشئ خطتي',
     'saving': 'جارٍ الحفظ…',
     'retry': 'إعادة المحاولة',
     'loadFailed':
@@ -148,6 +189,27 @@ const _copy = <String, Map<String, String>>{
         'قيم تقديرية للتخطيط فقط. طابق الأطعمة والحصص الموثقة قبل حفظ التغذية.',
   },
   'fr': {
+    'reviewProposedRecipe': 'Vérifier la recette suggérée',
+    'proposalAlreadyPlanned': 'Cette recette est déjà prévue pour cette date.',
+    'replaceRecipe': 'Remplacer la recette',
+    'noReplacement':
+        'Aucune autre recette ne correspond à vos préférences enregistrées.',
+    'applyServings': 'Appliquer les portions à cette semaine',
+    'changeFailed':
+        'Impossible d’enregistrer ce changement. Votre semaine est conservée.',
+    'produce': 'Fruits et légumes',
+    'grains': 'Céréales et boulangerie',
+    'legumes': 'Légumineuses et noix',
+    'dairy': 'Produits laitiers et œufs',
+    'meatFish': 'Viande et poisson',
+    'other': 'Autres courses',
+    'atHome': 'À la maison',
+    'needed': 'À acheter',
+    'purchased': 'Acheté',
+    'markAtHome': 'Déjà à la maison',
+    'markNeeded': 'Remettre sur la liste',
+    'budgetEvidence':
+        'Le mode économique utilise le coût faible estimé du catalogue. Les prix locaux varient.',
     'title': 'Planificateur de repas',
     'week': 'Semaine',
     'grocery': 'Courses',
@@ -160,6 +222,7 @@ const _copy = <String, Map<String, String>>{
     'heroBody':
         'Choisissez temps, budget et alimentation. BIL crée un plan de sept jours à vérifier avant journalisation.',
     'generate': 'Créer ma semaine',
+    'generateForDates': 'Créer mon plan',
     'saving': 'Enregistrement…',
     'retry': 'Réessayer',
     'loadFailed':
@@ -215,6 +278,26 @@ const _copy = <String, Map<String, String>>{
         'Estimation de planification uniquement. Vérifiez aliments et portions avant l’enregistrement.',
   },
   'es': {
+    'reviewProposedRecipe': 'Revisar la receta sugerida',
+    'proposalAlreadyPlanned': 'Esta receta ya está planificada para esa fecha.',
+    'replaceRecipe': 'Sustituir receta',
+    'noReplacement':
+        'Ninguna otra receta coincide con tus preferencias guardadas.',
+    'applyServings': 'Aplicar las raciones a esta semana',
+    'changeFailed': 'No se pudo guardar el cambio. Tu semana sigue guardada.',
+    'produce': 'Frutas y verduras',
+    'grains': 'Cereales y panadería',
+    'legumes': 'Legumbres y frutos secos',
+    'dairy': 'Lácteos y huevos',
+    'meatFish': 'Carne y pescado',
+    'other': 'Otros productos',
+    'atHome': 'En casa',
+    'needed': 'Por comprar',
+    'purchased': 'Comprado',
+    'markAtHome': 'Ya está en casa',
+    'markNeeded': 'Volver a poner en la lista',
+    'budgetEvidence':
+        'El modo económico usa la categoría de coste bajo estimado. Los precios locales varían.',
     'title': 'Planificador de comidas',
     'week': 'Semana',
     'grocery': 'Compra',
@@ -227,6 +310,7 @@ const _copy = <String, Map<String, String>>{
     'heroBody':
         'Elige tiempo, presupuesto y estilo. BIL crea un plan de siete días para revisar antes de registrar.',
     'generate': 'Crear mi semana',
+    'generateForDates': 'Crear mi plan',
     'saving': 'Guardando…',
     'retry': 'Reintentar',
     'loadFailed':
@@ -282,6 +366,25 @@ const _copy = <String, Map<String, String>>{
         'Estimación solo para planificar. Verifica alimentos y porciones antes de guardar.',
   },
   'tr': {
+    'reviewProposedRecipe': 'Önerilen tarifi incele',
+    'proposalAlreadyPlanned': 'Bu tarif o tarih için zaten planlanmış.',
+    'replaceRecipe': 'Tarifi değiştir',
+    'noReplacement': 'Kayıtlı tercihlerinize uyan başka tarif yok.',
+    'applyServings': 'Porsiyonları bu haftaya uygula',
+    'changeFailed': 'Bu değişiklik kaydedilemedi. Haftalık planınız korundu.',
+    'produce': 'Meyve ve sebze',
+    'grains': 'Tahıllar ve unlu mamuller',
+    'legumes': 'Bakliyat ve kuruyemiş',
+    'dairy': 'Süt ürünleri ve yumurta',
+    'meatFish': 'Et ve balık',
+    'other': 'Diğer ürünler',
+    'atHome': 'Evde var',
+    'needed': 'Alınacak',
+    'purchased': 'Satın alındı',
+    'markAtHome': 'Evde var olarak işaretle',
+    'markNeeded': 'Alışverişe geri ekle',
+    'budgetEvidence':
+        'Ekonomik seçim, tariflerin tahmini düşük maliyet sınıfını kullanır. Yerel fiyatlar değişir.',
     'title': 'Öğün Planlayıcı',
     'week': 'Hafta',
     'grocery': 'Alışveriş',
@@ -294,6 +397,7 @@ const _copy = <String, Map<String, String>>{
     'heroBody':
         'Süreyi, bütçeyi ve beslenme biçimini seçin. BIL kayıttan önce gözden geçireceğiniz yedi günlük plan oluşturur.',
     'generate': 'Haftamı oluştur',
+    'generateForDates': 'Planımı oluştur',
     'saving': 'Kaydediliyor…',
     'retry': 'Yeniden dene',
     'loadFailed':

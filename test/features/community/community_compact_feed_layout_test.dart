@@ -497,6 +497,9 @@ void main() {
       expect(repository.topicReads, 1);
       final body = find.byKey(const Key('community-post-body-$_postId'));
       final image = find.byKey(const Key('community-post-image-$_postId'));
+      final position = Scrollable.of(tester.element(body)).position;
+      position.jumpTo(position.minScrollExtent);
+      await tester.pump();
       final imageElement = tester.element(image);
       final before = tester.getTopLeft(body);
       repository.pendingTopic = Completer<CommunityTopicPostBatch>();
@@ -507,11 +510,20 @@ void main() {
           );
         }
       });
-      final scroll = find.byType(CustomScrollView).first;
+      final scroll = find.ancestor(
+        of: body,
+        matching: find.byType(CustomScrollView),
+      );
       final finger = await tester.startGesture(
         tester.getTopLeft(scroll) + const Offset(80, 100),
       );
-      await finger.moveBy(const Offset(0, 400));
+      // The first movement wins the gesture arena. Supply actual overscroll
+      // updates after that movement, as a continuous touch drag does.
+      await finger.moveBy(const Offset(0, 32));
+      await tester.pump();
+      await finger.moveBy(const Offset(0, 188));
+      await tester.pump();
+      await finger.moveBy(const Offset(0, 188));
       await tester.pump(const Duration(milliseconds: 300));
       expect(repository.topicReads, 1);
       expect(find.byType(BilFeatureWelcomeStatus), findsNothing);

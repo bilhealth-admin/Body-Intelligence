@@ -112,7 +112,7 @@ void main() {
       ]) {
         expect(info, contains('<key>$purpose</key>'), reason: purpose);
       }
-      expect(info, isNot(contains('NSUserTrackingUsageDescription')));
+      expect(info, contains('<key>NSUserTrackingUsageDescription</key>'));
       expect(entitlements, contains('com.apple.developer.applesignin'));
       expect(entitlements, contains('com.apple.developer.healthkit'));
       expect(

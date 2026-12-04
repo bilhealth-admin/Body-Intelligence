@@ -8,6 +8,17 @@ final class BilLaunchDeepLink {
   final String route;
   final Map<String, String> attribution;
 
+  /// A coarse screen label for telemetry. A navigation target may include
+  /// invitation tokens, content identifiers, or private query values.
+  String get analyticsRoute {
+    final uri = Uri.parse(route);
+    final segments = uri.pathSegments;
+    if (segments.length > 2 && segments.first == 'community') {
+      return '/community/${segments[1]}';
+    }
+    return uri.path;
+  }
+
   static const _routes = <String, String>{
     'plans': '/plans',
     'login': '/login',

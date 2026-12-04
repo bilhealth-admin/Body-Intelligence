@@ -34,6 +34,19 @@ void main() {
       );
     },
   );
+  test('portable meal summaries are prepared by explicit selection', () async {
+    final database = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(database.close);
+    final lifecycle = LocalDataLifecycleService(database);
+    final service = CoachExportCommandService.production(lifecycle);
+    final prepared = await service.prepare(datasets: {'meal_summaries'});
+    expect(prepared.datasets, {'meal_summaries'});
+    expect(prepared.files, {
+      'BIL-meal-summaries-v1.csv': await lifecycle
+          .exportPortableMealSummariesCsv(),
+    });
+  });
+
   test(
     'missing selected dataset produces explicit error before sharing',
     () async {
@@ -53,6 +66,17 @@ void main() {
       );
     },
   );
+  test('portable workouts use an explicit additive local dataset', () async {
+    final database = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(database.close);
+    final lifecycle = LocalDataLifecycleService(database);
+    final service = CoachExportCommandService.production(lifecycle);
+    final prepared = await service.prepare(datasets: {'workout_records'});
+    expect(prepared.datasets, {'workout_records'});
+    expect(prepared.files, {
+      'BIL-workouts-v1.csv': await lifecycle.exportPortableWorkoutsCsv(),
+    });
+  });
 }
 
 class _Missing implements CoachExportDataGateway {

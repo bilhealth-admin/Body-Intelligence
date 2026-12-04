@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/database/nutrient_evidence.dart';
 import 'package:body_intelligence_log/data/repositories/food_repository.dart';
@@ -75,6 +77,42 @@ void main() {
           TrackedNutrient.sodium,
         ),
         isFalse,
+      );
+    },
+  );
+
+  test(
+    'reviewed photo keeps its capture time separate from an explicit day',
+    () async {
+      final foodId = await verifiedFood();
+      final date = DateTime(2026, 10, 10);
+      final captured = DateTime.utc(2026, 10, 11, 1, 30);
+      final items = [(foodId: foodId, quantity: 80.0, quantityInGrams: true)];
+      Future<int> save(DateTime event) =>
+          meals.addReviewedVisionItemsAtomically(
+            date: date,
+            occurredAt: event,
+            mealType: 'dinner',
+            visionRequestId: 'photo-explicit-day-time',
+            items: items,
+          );
+      final id = await save(captured);
+      expect(await save(captured.toLocal()), id);
+      await expectLater(
+        save(captured.add(const Duration(seconds: 1))),
+        throwsStateError,
+      );
+      final row = (await db.select(db.meals).get()).single;
+      expect(row.id, id);
+      expect(row.dayKey, '2026-10-10');
+      expect(row.date.toUtc(), captured);
+      expect((await db.select(db.mealItems).get()).length, 1);
+      final receipt = (await db.select(db.preferences).get()).singleWhere(
+        (row) => row.key.startsWith('visionMealCommitV1.'),
+      );
+      expect(
+        jsonDecode(receipt.value)['eventInstant'],
+        captured.toIso8601String(),
       );
     },
   );

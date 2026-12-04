@@ -1,4 +1,3 @@
-import '../../shared/widgets/bil_page_heading.dart';
 import '../commerce/providers/store_renewal_recheck_provider.dart';
 import '../../shared/widgets/bil_pearl_feature_welcome.dart';
 import '../../shared/widgets/bil_pearl_material.dart';
@@ -7,6 +6,8 @@ import '../community/presentation/community_attention_scope.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/cupertino.dart'
+    show CupertinoColors, CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -26,6 +27,7 @@ import '../weight/domain/weight_goal_progress.dart';
 import '../wellness/presentation/wellness_copy.dart';
 import '../../shared/widgets/bil_account_avatar.dart';
 import 'reference_settings_copy.dart';
+import 'settings_typography.dart';
 import 'cloud_sync_status_presentation.dart';
 
 part 'settings_page_actions.dart';
@@ -69,13 +71,22 @@ class SettingsPage extends ConsumerWidget {
     );
     final unit = copy(UnitConverter.weightUnit(system));
 
+    final background = CupertinoColors.systemGroupedBackground.resolveFrom(
+      context,
+    );
     return Scaffold(
+      backgroundColor: background,
       appBar: AppBar(
         centerTitle: true,
-        title: Text(copy('More'), style: bilPageHeadingStyle(context)),
+        backgroundColor: background,
+        surfaceTintColor: Colors.transparent,
+        title: Text(
+          copy('More'),
+          style: BilSettingsTypography.pageTitle(context),
+        ),
       ),
       body: ColoredBox(
-        color: Theme.of(context).scaffoldBackgroundColor,
+        color: background,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 96),
           children: [
@@ -241,7 +252,7 @@ class SettingsPage extends ConsumerWidget {
                   key: const Key('settings-health-sources-entry'),
                 ),
                 _MoreRow(copy('Help'), '/help'),
-                _CloudSyncRow(label: copy('Sync now'), status: cloudSyncStatus),
+                _CloudSyncRow(label: copy('Sync'), status: cloudSyncStatus),
               ],
             ),
             // Administrative operations are web-only and never exposed
@@ -270,9 +281,6 @@ class _PremiumMembershipLink extends StatelessWidget {
     final gold = theme.brightness == Brightness.dark
         ? const Color(0xFFE2C78E)
         : const Color(0xFF8B6429);
-    final directionalIcon = Directionality.of(context) == TextDirection.rtl
-        ? Icons.chevron_left_rounded
-        : Icons.chevron_right_rounded;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -315,7 +323,9 @@ class _PremiumMembershipLink extends StatelessWidget {
                 const SizedBox(width: 12),
                 BilNavigationFeedback(
                   child: Icon(
-                    isRetry ? Icons.refresh_rounded : directionalIcon,
+                    isRetry
+                        ? Icons.refresh_rounded
+                        : Icons.chevron_right_rounded,
                     size: 18,
                     color: gold,
                   ),
@@ -329,6 +339,9 @@ class _PremiumMembershipLink extends StatelessWidget {
   }
 }
 
+TextStyle _moreRowTitleStyle(BuildContext context, {bool danger = false}) =>
+    BilSettingsTypography.row(context, danger: danger);
+
 class _MoreSection extends StatelessWidget {
   const _MoreSection({required this.title, required this.children});
 
@@ -337,7 +350,6 @@ class _MoreSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Column(
@@ -347,22 +359,16 @@ class _MoreSection extends StatelessWidget {
             padding: const EdgeInsetsDirectional.fromSTEB(4, 0, 4, 6),
             child: Text(
               title,
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+              style: BilSettingsTypography.sectionHeading(context),
             ),
           ),
           Material(
-            color: theme.colorScheme.surface,
+            color: CupertinoColors.secondarySystemGroupedBackground.resolveFrom(
+              context,
+            ),
             elevation: 0,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(
-                color: theme.colorScheme.outlineVariant.withValues(alpha: .55),
-              ),
+              borderRadius: BorderRadius.circular(12),
             ),
             clipBehavior: Clip.antiAlias,
             child: Column(children: children),
@@ -469,13 +475,7 @@ class _ProfileSummary extends StatelessWidget {
                     ],
                   ),
                 ),
-                BilNavigationFeedback(
-                  child: Icon(
-                    Directionality.of(context) == TextDirection.rtl
-                        ? Icons.chevron_left_rounded
-                        : Icons.chevron_right_rounded,
-                  ),
-                ),
+                BilNavigationFeedback(child: Icon(Icons.chevron_right_rounded)),
               ],
             ),
             const SizedBox(height: 12),
@@ -532,48 +532,44 @@ class _MoreRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final path = Uri.parse(route).path;
-    // Community and Coach entrances keep their established semantic icons.
-    // Other destinations show a flat glyph only when it adds wayfinding value.
     final protectedEntry = const <String>{
       '/intelligence-center',
       '/community',
       '/community/connections',
       '/community/messages',
     }.contains(path);
-    final showIcon =
-        protectedEntry ||
-        const <String>{
-          '/goals',
-          '/history',
-          '/weekly-report',
-          '/analytics/nutrition',
-          '/nutrition',
-          '/wellness/fasting',
-          '/wellness/sleep',
-          '/wellness/recipes',
-          '/wellness/workouts/routines',
-          '/connected-health',
-          '/connected-health/steps',
-          '/notification-settings',
-        }.contains(path);
-    final semanticKind = BilSemanticIcons.kindForRoute(route) ?? _fallbackKind;
+    final kind = BilSemanticIcons.kindForRoute(route) ?? _fallbackKind;
+    final (materialIcon, appleIcon) = switch (path) {
+      '/nutrition' => (Icons.room_service_outlined, CupertinoIcons.tray),
+      '/settings/ai-coach' => (
+        Icons.tune_rounded,
+        CupertinoIcons.slider_horizontal_3,
+      ),
+      '/connected-health/steps' => (
+        Icons.directions_walk_rounded,
+        Icons.directions_walk_rounded,
+      ),
+      '/community/connections' => (
+        Icons.person_add_alt_1_outlined,
+        CupertinoIcons.person_crop_circle_badge_plus,
+      ),
+      _ => (null, null),
+    };
     return Column(
       children: [
         ListTile(
           minTileHeight: protectedEntry ? 60 : 54,
           contentPadding: const EdgeInsets.symmetric(horizontal: 16),
           horizontalTitleGap: 8,
-          leading: showIcon
-              ? _MorePremiumIcon(kind: semanticKind, danger: _isDanger)
-              : null,
+          leading: _MorePremiumIcon(
+            kind: kind,
+            danger: _isDanger,
+            materialIcon: materialIcon,
+            appleIcon: appleIcon,
+          ),
           title: Text(
             label,
-            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-              color: _isDanger ? Theme.of(context).colorScheme.error : null,
-              fontSize: 15.5,
-              fontWeight: FontWeight.w400,
-              letterSpacing: 0,
-            ),
+            style: _moreRowTitleStyle(context, danger: _isDanger),
           ),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
@@ -592,11 +588,9 @@ class _MoreRow extends StatelessWidget {
               ],
               BilNavigationFeedback(
                 child: Icon(
-                  Directionality.of(context) == TextDirection.rtl
-                      ? Icons.chevron_left_rounded
-                      : Icons.chevron_right_rounded,
+                  Icons.chevron_right_rounded,
                   size: 22,
-                  color: const Color(0xFF61738D),
+                  color: CupertinoColors.secondaryLabel.resolveFrom(context),
                 ),
               ),
             ],
@@ -607,9 +601,9 @@ class _MoreRow extends StatelessWidget {
           Divider(
             height: 1,
             thickness: .7,
-            indent: showIcon ? 58 : 16,
+            indent: 58,
             endIndent: 16,
-            color: Theme.of(context).dividerColor.withValues(alpha: .42),
+            color: CupertinoColors.separator.resolveFrom(context),
           ),
       ],
     );

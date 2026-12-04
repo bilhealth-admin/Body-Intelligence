@@ -254,6 +254,7 @@ extension _CoachQuickPromptMenu on _IntelligenceCenterPageState {
   );
 
   Future<void> _showCoachQuickPrompts() async {
+    const openTodayRecipes = 'bil-local-today-recipes';
     final prompts = <({IconData icon, String title, String prompt})>[
       (
         icon: Icons.monitor_weight_outlined,
@@ -363,6 +364,13 @@ extension _CoachQuickPromptMenu on _IntelligenceCenterPageState {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  ListTile(
+                    key: const Key('ai-coach-today-recipes'),
+                    leading: const Icon(Icons.menu_book_outlined),
+                    title: Text(tr('What should I eat now?', 'ماذا آكل الآن؟')),
+                    onTap: () =>
+                        Navigator.of(sheetContext).pop(openTodayRecipes),
+                  ),
                   for (var index = 0; index < prompts.length; index++)
                     ListTile(
                       key: Key('ai-coach-prompt-$index'),
@@ -386,6 +394,10 @@ extension _CoachQuickPromptMenu on _IntelligenceCenterPageState {
       ),
     );
     if (!mounted || prompt == null) return;
+    if (prompt == openTodayRecipes) {
+      await _showCoachTodayRecipes();
+      return;
+    }
     usePrompt(prompt);
   }
 }

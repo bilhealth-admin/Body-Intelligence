@@ -11,6 +11,7 @@ import 'package:body_intelligence_log/app/localization/runtime_copy_connected_he
 import 'package:body_intelligence_log/app/localization/runtime_copy_release_polish.dart';
 import 'package:body_intelligence_log/features/connected_health/partner_capabilities_copy.dart';
 import 'package:body_intelligence_log/features/connected_health/partner_setup_copy.dart';
+import 'package:body_intelligence_log/features/nutrition/presentation/barcode_runtime_copy.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/dart_library_source.dart';
@@ -77,9 +78,9 @@ void main() {
     }
   });
 
-  test('release-action catalog resolves all 13 sources in 25 locales', () {
+  test('release-action catalog resolves every source in 25 locales', () {
     expect(ReleaseActionRuntimeCopy.supported, hasLength(25));
-    expect(ReleaseActionRuntimeCopy.sources, hasLength(13));
+    expect(ReleaseActionRuntimeCopy.sources, hasLength(22));
     expect(ReleaseActionRuntimeCopy.balanced, isTrue);
     expect(ReleaseActionRuntimeCopy.supported, RuntimeCopy.supported);
 
@@ -101,9 +102,9 @@ void main() {
     }
   });
 
-  test('barcode safety copy resolves all sources in all 25 locales', () {
+  test('food capture and catalog copy resolves in all 25 locales', () {
     expect(FoodActionRuntimeCopy.supported, hasLength(25));
-    expect(FoodActionRuntimeCopy.sources, hasLength(4));
+    expect(FoodActionRuntimeCopy.sources, hasLength(21));
     expect(FoodActionRuntimeCopy.balanced, isTrue);
     for (final locale in AppLocalizations.supportedLocales) {
       final tag = BilLocalePolicy.canonicalTag(locale);
@@ -122,9 +123,60 @@ void main() {
     }
   });
 
+  test('active food camera and barcode recovery resolve in 25 locales', () {
+    expect(FoodCameraPermissionRuntimeCopy.sources, hasLength(6));
+    expect(FoodCameraPermissionRuntimeCopy.balanced, isTrue);
+    final english = BarcodeRuntimeCopy.of('en');
+    List<String> barcodeFields(BarcodeRuntimeCopy copy) => [
+      copy.invalidTitle,
+      copy.invalidBody,
+      copy.notFoundTitle,
+      copy.notFoundBody,
+      copy.unavailableTitle,
+      copy.unavailableBody,
+    ];
+    expect(
+      english.unavailableBody,
+      contains('BIL will not invent nutrition values.'),
+    );
+    expect(
+      english.notFoundBody,
+      'No trusted food record matched this barcode.',
+    );
+    for (final locale in AppLocalizations.supportedLocales) {
+      final tag = BilLocalePolicy.canonicalTag(locale);
+      final barcode = barcodeFields(BarcodeRuntimeCopy.of(tag));
+      for (var index = 0; index < barcode.length; index++) {
+        expect(barcode[index].trim(), isNotEmpty, reason: tag);
+        if (tag != 'en') {
+          expect(
+            barcode[index],
+            isNot(barcodeFields(english)[index]),
+            reason: tag,
+          );
+        }
+      }
+      for (final source in FoodCameraPermissionRuntimeCopy.sources) {
+        final resolved = FoodCameraPermissionRuntimeCopy.resolve(source, tag);
+        expect(resolved, isNotNull, reason: '$tag :: $source');
+        expect(resolved!.trim(), isNotEmpty, reason: '$tag :: $source');
+        expect(
+          RuntimeCopy.resolve(source, tag),
+          resolved,
+          reason: '$tag :: $source',
+        );
+        expect(
+          resolved,
+          tag == 'en' ? source : isNot(source),
+          reason: '$tag :: $source',
+        );
+      }
+    }
+  });
+
   test('daily-log date actions resolve all sources in all 25 locales', () {
     expect(DailyLogActionRuntimeCopy.supported, hasLength(25));
-    expect(DailyLogActionRuntimeCopy.sources, hasLength(3));
+    expect(DailyLogActionRuntimeCopy.sources, hasLength(4));
     expect(DailyLogActionRuntimeCopy.balanced, isTrue);
     for (final locale in AppLocalizations.supportedLocales) {
       final tag = BilLocalePolicy.canonicalTag(locale);
@@ -145,7 +197,7 @@ void main() {
 
   test('fitness watch labels resolve all sources in all 25 locales', () {
     expect(FitnessWatchRuntimeCopy.supported, hasLength(25));
-    expect(FitnessWatchRuntimeCopy.sources, hasLength(6));
+    expect(FitnessWatchRuntimeCopy.sources, hasLength(9));
     expect(FitnessWatchRuntimeCopy.balanced, isTrue);
     for (final locale in AppLocalizations.supportedLocales) {
       final tag = BilLocalePolicy.canonicalTag(locale);
@@ -308,9 +360,9 @@ void main() {
     final watch = File(
       'lib/features/connected_health/widgets/live_health_watch.dart',
     ).readAsStringSync();
-    final healthCard = File(
+    final healthCard = readDartLibrarySource(
       'lib/features/connected_health/widgets/connected_health_card.dart',
-    ).readAsStringSync();
+    );
 
     expect(premium, contains('ReleasePolishRuntimeCopy.resolve(key, code)'));
     expect(premium, contains('ReleaseActionRuntimeCopy.resolve(key, code)'));
@@ -334,11 +386,133 @@ void main() {
       fitnessDevices,
       contains(ConnectedHealthRuntimeCopy.supportedFitnessDevices),
     );
-    for (final source in FoodActionRuntimeCopy.sources) {
-      expect(foodActions, contains(source));
+    final picker = File(
+      'lib/features/nutrition/presentation/nutrition_food_picker.dart',
+    ).readAsStringSync();
+    final catalogTile = File(
+      'lib/features/nutrition/presentation/food_catalog_tile.dart',
+    ).readAsStringSync();
+    final scanner = readDartLibrarySource(
+      'lib/features/nutrition/presentation/food_barcode_scanner_page.dart',
+    );
+    final barcodeReview = readDartLibrarySource(
+      'lib/features/nutrition/presentation/barcode_food_review_dialog.dart',
+    );
+    final coachFoodCard = File(
+      'lib/features/intelligence_center/presentation/workspace/coach_food_card_copy.dart',
+    ).readAsStringSync();
+    final coachMessage = File(
+      'lib/features/intelligence_center/presentation/coach_message_plain_copy.dart',
+    ).readAsStringSync();
+    final coachReferenceFlow = File(
+      'lib/features/intelligence_center/presentation/intelligence_reference_workspace_flow.dart',
+    ).readAsStringSync();
+    final nutritionEntry = File(
+      'lib/features/nutrition/presentation/nutrition_entry_fields.dart',
+    ).readAsStringSync();
+    final foodCopyOwners = <String, String>{
+      FoodActionRuntimeCopy.verifiedCatalogUnavailable: foodActions,
+      FoodActionRuntimeCopy.noVerifiedBarcodeMatch: foodActions,
+      FoodActionRuntimeCopy.analyzeFoodPhotoEstimate: foodActions,
+      FoodActionRuntimeCopy.cameraUnavailableManualBarcode: scanner,
+      FoodActionRuntimeCopy.couldNotOpenFood: picker,
+      FoodActionRuntimeCopy.foodDetailsUnavailable: catalogTile,
+      FoodActionRuntimeCopy.foodSearchUnavailable: picker,
+      FoodActionRuntimeCopy.enterLabelValues: barcodeReview,
+      FoodActionRuntimeCopy.labelServing: barcodeReview,
+      FoodActionRuntimeCopy.nutritionBasis: barcodeReview,
+      FoodActionRuntimeCopy.packageVolume: barcodeReview,
+      FoodActionRuntimeCopy.correctionInSubmissions: catalogTile,
+      FoodActionRuntimeCopy.cup: coachFoodCard,
+      FoodActionRuntimeCopy.cups: coachFoodCard,
+      FoodActionRuntimeCopy.confirmedPackageLabel: coachMessage,
+      FoodActionRuntimeCopy.couldNotOpenDiaryDay: coachReferenceFlow,
+      FoodActionRuntimeCopy.unavailableValue: nutritionEntry,
+      FoodActionRuntimeCopy.readNutritionLabel: foodActions,
+      FoodActionRuntimeCopy.savedDayNetCarbsWithLabelEvidence: coachMessage,
+    };
+    // The earlier two permission messages stay in the localization bank.
+    // The current user-selected camera action is checked against its real owner below.
+    expect({
+      ...foodCopyOwners.keys,
+      FoodActionRuntimeCopy.enableCamera,
+      FoodActionRuntimeCopy.selectedScanOnly,
+    }, unorderedEquals(FoodActionRuntimeCopy.sources));
+    for (final entry in foodCopyOwners.entries) {
+      expect(entry.value, contains("'${entry.key}'"), reason: entry.key);
     }
+    final foodCamera = File(
+      'lib/features/daily_log/presentation/food_camera_permission.dart',
+    ).readAsStringSync();
+    for (final message in FoodCameraPermissionRuntimeCopy.sources) {
+      expect(foodCamera, contains("'$message'"), reason: message);
+    }
+    final cameraPermission = foodActions.indexOf(
+      'await requestFoodCameraPermission(',
+    );
+    final cameraAllowed = foodActions.indexOf(
+      'permission != FoodCameraPermissionResult.camera',
+    );
+    final openScanner = foodActions.indexOf('const FoodBarcodeScannerPage()');
+    expect(cameraPermission, greaterThanOrEqualTo(0));
+    expect(cameraAllowed, greaterThan(cameraPermission));
+    expect(openScanner, greaterThan(cameraAllowed));
+    expect(
+      foodActions,
+      contains(
+        RegExp(
+          r'case _FoodAddMethod.scanBarcode:\s+await _cameraBarcodeLookup\(\);',
+        ),
+      ),
+    );
+    expect(
+      foodActions,
+      contains(
+        RegExp(
+          r'case _FoodAddMethod.manualBarcode:\s+await _barcodeLookup\(\);',
+        ),
+      ),
+    );
+    expect(foodCamera, contains('await policy.openSettings();'));
+    expect(
+      foodCamera,
+      contains('return FoodCameraPermissionResult.cancelled;'),
+    );
+    expect(
+      barcodeReview,
+      contains('BarcodeRuntimeCopy.of(locale.toLanguageTag())'),
+    );
+    expect(barcodeReview, contains('copy.notFoundBody'));
+    expect(barcodeReview, contains('copy.unavailableBody'));
+    final recipeCard = readDartLibrarySource(
+      'lib/features/wellness/presentation/recipe_library_card.dart',
+    );
+    expect(recipeCard, contains(ReleaseActionRuntimeCopy.shareOfMacroEnergy));
+    expect(recipeCard, contains(ReleaseActionRuntimeCopy.percentOfMacroEnergy));
+    final weightVoice = readDartLibrarySource(
+      'lib/features/weight/services/weight_voice_input_service.dart',
+    );
+    final privacySettings = readDartLibrarySource(
+      'lib/features/settings/sharing_privacy_settings_page.dart',
+    );
+    expect(
+      weightVoice,
+      contains(ReleaseActionRuntimeCopy.permissionRestrictedBySystem),
+    );
+    expect(
+      privacySettings,
+      contains(ReleaseActionRuntimeCopy.progressHistoryTransfer),
+    );
+    final weekStrip = File(
+      'lib/features/daily_log/presentation/daily_log_today_sections.dart',
+    ).readAsStringSync();
     for (final source in DailyLogActionRuntimeCopy.sources) {
-      expect(dailyNavigation, contains(source));
+      expect(
+        source == DailyLogActionRuntimeCopy.foodLogged
+            ? weekStrip
+            : dailyNavigation,
+        contains(source),
+      );
     }
     for (final source in FitnessWatchRuntimeCopy.sources.where(
       (source) =>
@@ -356,8 +530,14 @@ void main() {
       presenter,
       contains('ReleasePolishRuntimeCopy.presenterSuitability'),
     );
-    expect(state, contains('ReleasePolishRuntimeCopy.routineCount'));
-    expect(state, contains('ReleasePolishRuntimeCopy.workoutRestSeconds'));
+    for (final formatter in const [
+      'workoutMinutes',
+      'workoutRepetitions',
+      'workoutSeconds',
+      'workoutRestSeconds',
+    ]) {
+      expect(state, contains('ReleasePolishRuntimeCopy.$formatter'));
+    }
     expect(
       details,
       contains('ReleasePolishRuntimeCopy.lockedWorkoutSemantics'),

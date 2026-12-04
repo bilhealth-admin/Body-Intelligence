@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import '../database/app_database.dart';
+import 'goal_history_repository.dart';
 
 class GoalRepository {
   GoalRepository(this._database);
@@ -24,26 +25,45 @@ class GoalRepository {
         'Must be 20–500 kg',
       );
     }
-    final existing = uuid == null
-        ? null
-        : await (_database.select(
-            _database.goals,
-          )..where((row) => row.uuid.equals(uuid))).getSingleOrNull();
-    final companion = GoalsCompanion(
-      id: existing == null ? const Value.absent() : Value(existing.id),
-      uuid: uuid == null ? const Value.absent() : Value(uuid),
-      profileUuid: Value(profileUuid),
-      type: Value(type),
-      targetWeight: Value(targetWeight),
-      targetDate: Value(targetDate),
-      createdAt: existing == null
-          ? const Value.absent()
-          : Value(existing.createdAt),
-      updatedAt: Value(DateTime.now()),
-      revision: Value((existing?.revision ?? 0) + 1),
-      syncStatus: const Value('pending'),
-    );
-    return _database.into(_database.goals).insertOnConflictUpdate(companion);
+    return _database.transaction(() async {
+      final existing = uuid == null
+          ? null
+          : await (_database.select(
+              _database.goals,
+            )..where((row) => row.uuid.equals(uuid))).getSingleOrNull();
+      final companion = GoalsCompanion(
+        id: existing == null ? const Value.absent() : Value(existing.id),
+        uuid: uuid == null ? const Value.absent() : Value(uuid),
+        profileUuid: Value(profileUuid),
+        type: Value(type),
+        targetWeight: Value(targetWeight),
+        targetDate: Value(targetDate),
+        createdAt: existing == null
+            ? const Value.absent()
+            : Value(existing.createdAt),
+        updatedAt: Value(DateTime.now()),
+        revision: Value((existing?.revision ?? 0) + 1),
+        syncStatus: const Value('pending'),
+      );
+      final id = await _database
+          .into(_database.goals)
+          .insertOnConflictUpdate(companion);
+      if (_database.localOwnerId != null) {
+        final saved =
+            await (_database.select(_database.goals)..where(
+                  (row) =>
+                      uuid == null ? row.id.equals(id) : row.uuid.equals(uuid),
+                ))
+                .getSingle();
+        await GoalHistoryRepository(_database).record(
+          GoalChangeKind.weight,
+          GoalHistoryRepository.weight(existing),
+          GoalHistoryRepository.weight(saved),
+          goalRevision: GoalHistoryRepository.revisionKey(saved),
+        );
+      }
+      return id;
+    });
   }
 
   Stream<Goal?> watchActive() {
@@ -62,7 +82,7 @@ class GoalRepository {
         .getSingleOrNull();
   }
 
-  Future<void> delete(int id) async {
+  Future<void> delete(int id) => _database.transaction(() async {
     final existing = await (_database.select(
       _database.goals,
     )..where((row) => row.id.equals(id))).getSingleOrNull();
@@ -77,5 +97,10 @@ class GoalRepository {
         syncStatus: const Value('pendingDelete'),
       ),
     );
-  }
+    await GoalHistoryRepository(_database).record(
+      GoalChangeKind.weight,
+      GoalHistoryRepository.weight(existing),
+      const {},
+    );
+  });
 }

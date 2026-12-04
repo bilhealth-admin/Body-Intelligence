@@ -499,6 +499,10 @@ void main() {
           findsAtLeastNWidgets(3),
         );
         expect(tester.takeException(), isNull);
+
+        // Unmount before the test binding checks Drift stream teardown timers.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
       },
     );
   }

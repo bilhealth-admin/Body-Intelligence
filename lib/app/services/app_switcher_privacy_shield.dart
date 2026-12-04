@@ -9,9 +9,14 @@ import 'package:flutter/material.dart';
 /// flows look like a frozen dark screen and can race camera/audio teardown.
 /// The OS-facing `hidden`/`paused` states still receive the privacy shield.
 class AppSwitcherPrivacyShield extends StatefulWidget {
-  const AppSwitcherPrivacyShield({required this.child, super.key});
+  const AppSwitcherPrivacyShield({
+    required this.child,
+    this.enabled = true,
+    super.key,
+  });
 
   final Widget child;
+  final bool enabled;
 
   @override
   State<AppSwitcherPrivacyShield> createState() =>
@@ -46,23 +51,29 @@ class _AppSwitcherPrivacyShieldState extends State<AppSwitcherPrivacyShield>
   }
 
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: <Widget>[
-      widget.child,
-      if (_redacted)
-        const ColoredBox(
-          key: Key('app-switcher-privacy-shield'),
-          color: Color(0xFF07131E),
-          child: Center(
-            child: ExcludeSemantics(
-              child: Icon(
-                Icons.health_and_safety_outlined,
-                color: Colors.white,
+  Widget build(BuildContext context) {
+    final redacted = _redacted && widget.enabled;
+    return Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        ExcludeSemantics(
+          excluding: redacted,
+          child: IgnorePointer(ignoring: redacted, child: widget.child),
+        ),
+        if (redacted)
+          const ColoredBox(
+            key: Key('app-switcher-privacy-shield'),
+            color: Color(0xFF07131E),
+            child: Center(
+              child: ExcludeSemantics(
+                child: Icon(
+                  Icons.health_and_safety_outlined,
+                  color: Colors.white,
+                ),
               ),
             ),
           ),
-        ),
-    ],
-  );
+      ],
+    );
+  }
 }

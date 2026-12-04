@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_wear_name">BIL</string>
+    <string name="bil_wear_pair">BIL کے ساتھ جوڑیں</string>
+    <string name="bil_wear_refresh">آج کی معلومات تازہ کریں</string>
+    <string name="bil_wear_retry">دوبارہ کوشش کریں</string>
+    <string name="bil_wear_log_amount">%1$s ملی لیٹر درج کریں</string>
+    <string name="bil_wear_today_water">آج کا پانی: %1$s ملی لیٹر</string>
+    <string name="bil_wear_pair_prompt">اپنے فون پر BIL میں جوڑنے کی اجازت دیں۔</string>
+    <string name="bil_wear_refresh_prompt">آج کا پانی دیکھنے کے لیے معلومات تازہ کریں۔</string>
+    <string name="bil_wear_pending">فون کی تصدیق کا انتظار ہے۔</string>
+    <string name="bil_wear_stored">پانی درج ہو گیا۔</string>
+    <string name="bil_wear_rejected">فون نے درخواست مسترد کر دی۔</string>
+    <string name="bil_wear_reopen_diary">اپنے فون پر BIL میں یہ دن دوبارہ کھولیں۔</string>
+    <string name="bil_wear_check_clock">گھڑی کی تاریخ اور وقت چیک کریں۔</string>
+    <string name="bil_wear_waiting_connection">درخواست محفوظ ہے۔ فون کے پاس دوبارہ کوشش کریں۔</string>
+    <string name="bil_wear_paired">BIL کے ساتھ جوڑ دیا گیا۔</string>
+    <string name="bil_wear_phone_unreachable">آپ کے فون پر BIL دستیاب نہیں۔</string>
+    <string name="bil_wear_multiple_phones">BIL والے ایک سے زیادہ فون دستیاب ہیں۔</string>
+    <string name="bil_wear_local_unavailable">درخواست تیار نہیں ہو سکی۔</string>
+    <string name="bil_wear_remaining">باقی %1$s کلو کیلوریز</string>
+    <string name="bil_wear_carbs">کاربوہائیڈریٹس %1$s گرام</string>
+    <string name="bil_wear_protein">پروٹین %1$s گرام</string>
+    <string name="bil_wear_fat">چکنائی %1$s گرام</string>
+    <string name="bil_wear_quick_calories">کیلوریز</string>
+    <string name="bil_wear_calorie_amount">رقم</string>
+    <string name="bil_wear_meal_type">کھانے کی قسم</string>
+    <string name="bil_wear_breakfast">ناشتہ</string>
+    <string name="bil_wear_lunch">دوپہر کا کھانا</string>
+    <string name="bil_wear_dinner">رات کا کھانا</string>
+    <string name="bil_wear_snack">ناشتہ</string>
+    <string name="bil_wear_confirm">تصدیق کریں۔</string>
+    <string name="bil_wear_cancel">منسوخ کریں۔</string>
+    <string name="bil_wear_save">محفوظ کریں۔</string>
+    <string name="bil_wear_calories_stored">محفوظ کیا گیا۔</string>
+    <string name="bil_wear_calorie_value">%1$s kcal</string>
+    <string name="bil_wear_open_diary">ڈائری کھولیں</string>
+    <string name="bil_wear_familiar_foods">پہلے درج کی گئی غذائیں</string>
+    <string name="bil_wear_food_changed">غذا کی معلومات بدل گئی ہیں۔ آج کی معلومات تازہ کریں۔</string>
+    <string name="bil_wear_food_portion">%1$s %2$s</string>
+</resources>

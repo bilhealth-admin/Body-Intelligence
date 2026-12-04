@@ -50,6 +50,7 @@ void main() {
   Future<void> pumpPage(
     WidgetTester tester, {
     AsyncValue<NutritionGoalSnapshot>? snapshot,
+    String? initialMeal,
   }) async {
     container = ProviderContainer(
       overrides: [
@@ -89,7 +90,9 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container!,
-        child: const MaterialApp(home: NutritionGoalSchedulePage()),
+        child: MaterialApp(
+          home: NutritionGoalSchedulePage(initialMeal: initialMeal),
+        ),
       ),
     );
     await tester.pump(const Duration(milliseconds: 350));
@@ -389,6 +392,82 @@ void main() {
       );
       await closeEditor(tester);
       expect((await readSchedule(tester)).dayTargets, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'weekday percentage edits validate their total and round trip grams without losing the original fractions',
+    (tester) async {
+      await pumpPage(tester);
+      await openMonday(tester);
+      Future<void> change(String unit) async {
+        final chip = find.byKey(ValueKey('schedule-$unit'));
+        await tester.ensureVisible(chip);
+        await tester.tap(chip);
+        await tester.pumpAndSettle();
+      }
+
+      await change('percent');
+      expect(fieldTexts(tester).skip(1), ['49', '21', '30']);
+      for (final (i, value) in ['2111', '43.25', '26.75', '29.99'].indexed) {
+        await tester.enterText(find.byType(TextField).at(i), value);
+      }
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pump();
+      expect(find.text('Macro percentages must total 100%.'), findsOneWidget);
+      expect((await readSchedule(tester)).dayTargets, isEmpty);
+      await tester.enterText(find.byType(TextField).at(3), '30');
+      await change('grams');
+      await change('percent');
+      expect(fieldTexts(tester).skip(1), ['43.25', '26.75', '30']);
+      await saveEditor(tester);
+      final schedule = await readSchedule(tester);
+      expect(schedule.dayTargets.keys, [DateTime.monday]);
+      expect(schedule.mealTargets, isEmpty);
+      final monday = schedule.dayTargets[DateTime.monday]!;
+      expect(monday.carbsGrams, closeTo(2111 * .4325 / 4, 1e-9));
+      expect(monday.proteinGrams, closeTo(2111 * .2675 / 4, 1e-9));
+      expect(monday.fatGrams, closeTo(2111 * .30 / 9, 1e-9));
+      await openMonday(tester);
+      await change('percent');
+      expect(fieldTexts(tester).skip(1), ['43.25', '26.75', '30']);
+      await closeEditor(tester);
+    },
+  );
+
+  testWidgets(
+    'a new meal needs an explicit target and never inherits a full day',
+    (tester) async {
+      await pumpPage(tester, initialMeal: 'lunch');
+      final lunch = find.byKey(const Key('nutrition-meal-goal-lunch'));
+      await tester.ensureVisible(lunch);
+      await tester.tap(lunch);
+      await tester.pumpAndSettle();
+      expect(fieldTexts(tester), ['', '', '', '']);
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pump();
+      expect(find.text('Enter valid numbers'), findsOneWidget);
+      expect((await readSchedule(tester)).mealTargets, isEmpty);
+      expect(preferences.scheduleWrites, 0);
+      await tester.enterText(find.byType(TextField).first, '600');
+      final percent = find.byKey(const Key('schedule-percent'));
+      await tester.ensureVisible(percent);
+      await tester.tap(percent);
+      await tester.pumpAndSettle();
+      expect(fieldTexts(tester), ['600', '', '', '']);
+      for (final (i, text) in ['50', '20', '30'].indexed) {
+        await tester.enterText(find.byType(TextField).at(i + 1), text);
+      }
+      await saveEditor(tester);
+      final schedule = await readSchedule(tester);
+      expect(schedule.dayTargets, isEmpty);
+      expect(schedule.mealTargets.keys, ['lunch']);
+      final target = schedule.mealTargets['lunch']!;
+      expect(target.calories, 600);
+      expect(
+        [target.carbsGrams, target.proteinGrams, target.fatGrams],
+        [75, 30, 20],
+      );
     },
   );
 

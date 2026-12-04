@@ -11,6 +11,9 @@ import '../domain/food_v2/coach_food_v2.dart';
 import 'coach_meal_read_parser.dart';
 
 final class CoachMessageNutritionReader {
+  static const _printedLabelSource = 'confirmed_printed_label';
+  static const _closedPrintedLabelSource = 'frozen_printed_label_day';
+
   const CoachMessageNutritionReader(this.database, {required this.clock});
   final AppDatabase database;
   final DateTime Function() clock;
@@ -81,6 +84,7 @@ final class CoachMessageNutritionReader {
           ? await DailyLogRepository(database).getForDay(day)
           : null;
       final frozenRaw = closedRow?.finalVisionNutrientEvidenceJson;
+      final hasFrozenPrintedNet = closedRow?.finalPrintedLabelNetJson != null;
       FinalVisionNutrition? frozen;
       if (frozenRaw != null) {
         try {
@@ -101,6 +105,12 @@ final class CoachMessageNutritionReader {
         evidence: evidence,
         captured: captured,
       );
+      // A saved printed-label day uses the validated ledger amount, including
+      // its unknown state when the snapshot is absent or invalid.
+      final usesClosedPrintedNet =
+          hasFrozenPrintedNet ||
+          (closedRow != null &&
+              evidence.any((row) => row.usesPrintedLabelNetSnapshot));
       // Preserve canonical saved ledger values (not re-calculated closed days).
       // Extended nutrients come from immutable food details and retain their
       // separate source tag. If unsupported/missing they remain unavailable.
@@ -113,10 +123,13 @@ final class CoachMessageNutritionReader {
       };
       final metrics = detailed.metrics
           .map((metric) {
-            if (frozenRaw != null) {
+            final isNet = metric.id == 'netCarbohydrates';
+            if (frozenRaw != null || (usesClosedPrintedNet && isNet)) {
               double? amount;
-              if (metric.id == 'netCarbohydrates') {
-                amount = frozen?.directNetCarbohydrates;
+              if (isNet) {
+                amount = usesClosedPrintedNet
+                    ? ledger.netCarbohydrates
+                    : frozen?.directNetCarbohydrates;
               } else {
                 for (final n in FoodNutrient.values) {
                   if (n.name == metric.id) amount = frozen?.nutrients[n];
@@ -127,7 +140,7 @@ final class CoachMessageNutritionReader {
                 knownSubtotal: amount,
                 knownItems: amount == null ? 0 : 1,
                 missingItems: amount == null ? 1 : 0,
-                estimated: true,
+                estimated: frozenRaw != null,
               );
             }
             // Open-day complete totals are intentionally null when one item is
@@ -156,9 +169,6 @@ final class CoachMessageNutritionReader {
             );
           })
           .toList(growable: false);
-      // Do not take a legacy-derived net number without a normalized source
-      // definition. _column uses the established v1 FoodNutrients getter only
-      // for validated modern portion/unit/recipe schemas.
       checkAccess();
       return CoachMessagePresentation.localRead(
         ownerKey: owner,
@@ -177,8 +187,11 @@ final class CoachMessageNutritionReader {
                   ? 'saved_day_ledger'
                   : 'known_food_subtotal',
               'immutable_food_details',
+              if (hasFrozenPrintedNet) _closedPrintedLabelSource,
               if (frozenRaw != null) 'frozen_gemini_estimate_day',
-              ...detailed.sourceKinds,
+              ...detailed.sourceKinds.where(
+                (kind) => !usesClosedPrintedNet || kind != _printedLabelSource,
+              ),
             }.toList(growable: false),
             sourceRevisions: detailed.sourceRevisions,
             sourceRevisionCount: detailed.sourceRevisionCount,
@@ -249,6 +262,10 @@ final class CoachMessageNutritionReader {
     final revisions = <String>{};
     for (final row in evidence) {
       final portion = row.portion;
+      if (row.usesPrintedLabelNetSnapshot &&
+          row.confirmedPrintedLabel != null) {
+        sourceKinds.add(_printedLabelSource);
+      }
       if (row.vision case final vision?) {
         sourceKinds.add('gemini_photo_estimate');
         revisions.add(vision.food.estimate.modelRevision);
@@ -321,28 +338,6 @@ final class CoachMessageNutritionReader {
     );
   }
 
-  double? _normalizedNet(MealFoodEvidence row) {
-    // Valid normalized v1 contract: total carbohydrate includes fiber.
-    // Legacy arithmetic is intentionally not promoted to a defined net fact.
-    if (!row.isValid) return null;
-    if (row.vision != null) return row.directNetCarbohydrates;
-    try {
-      if (row.portion case final portion?) {
-        return portion.nutrients.netCarbohydrates;
-      }
-      if (row.recipe case final recipe?) {
-        final value = recipe.perServing.netCarbohydrates;
-        return value == null ? null : value * recipe.servings;
-      }
-      if (row.unit case final unit?) {
-        final value = unit.nutrients.netCarbohydrates;
-        return value == null
-            ? null
-            : value * unit.quantity / unit.basisQuantity;
-      }
-    } on CoachFoodContractError {
-      return null;
-    }
-    return null;
-  }
+  double? _normalizedNet(MealFoodEvidence row) =>
+      row.netCarbohydrateObservation(allowLegacyDerivation: false)?.grams;
 }

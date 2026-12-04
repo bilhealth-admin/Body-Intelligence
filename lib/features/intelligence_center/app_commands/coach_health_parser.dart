@@ -250,9 +250,17 @@ final class LocalCoachHealthCommandParser {
         final minutes = int.tryParse(exercise[2]!);
         return action(
           'log_exercise',
-          {'date': day, 'workoutId': workoutId, 'minutes': minutes},
-          'Record $workoutId: $minutes minutes on $day',
-          'تسجيل $workoutId: $minutes دقيقة في $day',
+          {
+            if (dated.specifiedDate) 'date': day,
+            'workoutId': workoutId,
+            'minutes': minutes,
+          },
+          dated.specifiedDate
+              ? 'Record $workoutId: $minutes minutes on $day'
+              : 'Record $workoutId: $minutes minutes',
+          dated.specifiedDate
+              ? 'تسجيل $workoutId: $minutes دقيقة في $day'
+              : 'تسجيل $workoutId: $minutes دقيقة',
         );
       }
     }

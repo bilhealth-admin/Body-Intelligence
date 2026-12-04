@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:body_intelligence_log/features/auth/auth_page_top_bar.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -100,7 +102,9 @@ void main() {
     },
   );
 
-  test('sign-in is uncluttered while OTP keeps the canonical wordmark', () {
+  testWidgets('sign-in is uncluttered while OTP keeps the canonical wordmark', (
+    tester,
+  ) async {
     final login = File(
       'lib/features/auth/premium_login_page.dart',
     ).readAsStringSync();
@@ -120,8 +124,33 @@ void main() {
     }
     expect(topBar, contains('Color(0xFFFAFAFC)'));
     expect(topBar, contains('scheme.surfaceContainerLow'));
-    expect(topBar, contains('CircleBorder()'));
-    expect(topBar, contains('Icons.arrow_back_ios_new_rounded'));
+    const backKey = Key('contract-auth-back');
+    var backs = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AuthPageTopBar(
+            title: 'Sign in',
+            backKey: backKey,
+            onBack: () => backs++,
+          ),
+        ),
+      ),
+    );
+    final back = find.byKey(backKey);
+    final button = tester.widget<IconButton>(back);
+    expect(button.style?.shape?.resolve({}), isA<CircleBorder>());
+    expect(tester.getSize(back).width, greaterThanOrEqualTo(48));
+    expect(tester.getSize(back).height, greaterThanOrEqualTo(48));
+    expect(
+      find.descendant(
+        of: back,
+        matching: find.byIcon(Icons.chevron_left_rounded),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(back);
+    expect(backs, 1);
     expect(topBar, contains('bilPageHeadingStyle('));
     expect(topBar, isNot(contains('maxLines:')));
     expect(topBar, isNot(contains('TextOverflow.ellipsis')));

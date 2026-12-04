@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -42,9 +44,58 @@ class BilMobileUmpBootstrap extends ConsumerStatefulWidget {
       _BilMobileUmpBootstrapState();
 }
 
-class _BilMobileUmpBootstrapState extends ConsumerState<BilMobileUmpBootstrap> {
+class _BilMobileUmpBootstrapState extends ConsumerState<BilMobileUmpBootstrap>
+    with WidgetsBindingObserver {
   String? _lastSignature;
   int _generation = 0;
+  bool _scheduledForSignature = false;
+
+  late final bool _waitForIosForeground =
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+  bool _iosRefreshInFlight = false;
+  bool _iosNeedsAuthorizationRetry = false;
+  bool _iosWasInBackground = false;
+  int _iosForegroundVisit = 0;
+
+  bool get _canStartRefresh =>
+      !_waitForIosForeground ||
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_waitForIosForeground) WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    if (_waitForIosForeground) WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        _iosWasInBackground = true;
+        break;
+      case AppLifecycleState.inactive:
+        // Apple’s permission sheet can cause inactive/resumed transitions.
+        // Treat those differently from leaving and reopening the app.
+        break;
+      case AppLifecycleState.resumed:
+        if (_iosWasInBackground) {
+          _iosWasInBackground = false;
+          ++_iosForegroundVisit;
+          if (_iosNeedsAuthorizationRetry) _scheduledForSignature = false;
+        }
+        if (!_scheduledForSignature && !_iosRefreshInFlight) {
+          setState(() {});
+        }
+    }
+  }
 
   void _scheduleRefresh({
     required bool enabled,
@@ -52,11 +103,23 @@ class _BilMobileUmpBootstrapState extends ConsumerState<BilMobileUmpBootstrap> {
     required String? accountKey,
   }) {
     final signature = '$enabled|$audienceEligible|${accountKey ?? '-'}';
-    if (_lastSignature == signature) return;
-    _lastSignature = signature;
-    final generation = ++_generation;
+    if (_lastSignature != signature) {
+      _lastSignature = signature;
+      ++_generation;
+      _scheduledForSignature = false;
+      _iosNeedsAuthorizationRetry = false;
+    }
+    if (_scheduledForSignature || !_canStartRefresh || _iosRefreshInFlight) {
+      return;
+    }
+    _scheduledForSignature = true;
+    final generation = _generation;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || generation != _generation) return;
+      if (!_canStartRefresh) {
+        _scheduledForSignature = false;
+        return;
+      }
       unawaited(
         _refreshIfEligible(
           enabled: enabled,
@@ -75,13 +138,51 @@ class _BilMobileUmpBootstrapState extends ConsumerState<BilMobileUmpBootstrap> {
     required int generation,
   }) async {
     if (!enabled || !audienceEligible || accountKey == null) return;
+    bool stillEligible() =>
+        mounted &&
+        generation == _generation &&
+        (widget.audienceEligible ??
+            ref.read(registeredAdultFreeAdAudienceProvider)) &&
+        (widget.accountKey ??
+                ref.read(verifiedEntitlementOwnerProvider).asData?.value) ==
+            accountKey;
+    if (!stillEligible()) return;
+    final foregroundVisit = _iosForegroundVisit;
+    if (_waitForIosForeground) _iosRefreshInFlight = true;
     try {
+      final authorization = ref.read(iosAdSdkPrivacyProvider);
+      final allowed = await authorization.requestAuthorizationIfNeeded(
+        stillEligible: stillEligible,
+      );
+      if (!stillEligible()) return;
+      if (!allowed) {
+        if (_waitForIosForeground) {
+          _iosNeedsAuthorizationRetry = true;
+          if (_iosForegroundVisit != foregroundVisit) {
+            _scheduledForSignature = false;
+          }
+        }
+        return;
+      }
+      _iosNeedsAuthorizationRetry = false;
+      if (!_canStartRefresh) {
+        // The system may return a decision before Flutter regains focus.
+        // Apple has stored the decision; resume will read it before UMP.
+        _scheduledForSignature = false;
+        return;
+      }
       final coordinator = widget.coordinator ?? AdMobUmpConsentGate.instance;
-      await coordinator.refresh(force: true);
-      if (!mounted || generation != _generation) return;
+      await coordinator.refresh(force: true, stillEligible: stillEligible);
     } on Object {
       // UMP itself remains fail closed. Startup never turns a platform or
       // network failure into permission to request an ad.
+    } finally {
+      if (_waitForIosForeground) {
+        _iosRefreshInFlight = false;
+        if (mounted && _canStartRefresh && !_scheduledForSignature) {
+          setState(() {});
+        }
+      }
     }
   }
 

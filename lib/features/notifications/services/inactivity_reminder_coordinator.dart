@@ -41,9 +41,13 @@ class _InactivityReminderCoordinatorState
     if (!kIsWeb &&
         BilNotificationNavigation.supportsPlatform(defaultTargetPlatform)) {
       BilNotificationNavigation.configure(
-        navigate: AppRouter.openExternalRoute,
+        navigate: AppRouter.openNotificationRoute,
       );
-      unawaited(BilNotificationNavigation.initializeNativeRemoteTapBridge());
+      unawaited(
+        BilNotificationNavigation.initializeNativeRemoteTapBridge(
+          verifyCommunityTap: AppRouter.openVerifiedCommunityNotification,
+        ),
+      );
     }
     unawaited(_cancelSafely());
   }

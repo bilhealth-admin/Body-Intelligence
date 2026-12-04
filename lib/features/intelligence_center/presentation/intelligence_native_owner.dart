@@ -93,6 +93,11 @@ extension _CoachNativePreparation on _IntelligenceCenterPageState {
     }
     final witness = ref.read(coachNativeOwnerWitnessProvider);
     final epoch = conversationPersistenceEpoch;
+    final exerciseDiaryPolicy = toolId == 'log_exercise'
+        ? ref.read(coachDiaryPolicyProvider.future)
+        : null;
+    // An operation recovered from the journal keeps its original day.
+    exerciseDiaryPolicy?.ignore();
     late final _PreparedCoachNativeAction prepared;
     final scope = CoachNativeOwnerScope(
       ownerId: database.localOwnerId,
@@ -128,7 +133,10 @@ extension _CoachNativePreparation on _IntelligenceCenterPageState {
         goals: goals,
         measurements: measurements,
         preferences: preferences,
-        healthCommands: _newCoachHealthAdapters(database),
+        healthCommands: _newCoachHealthAdapters(
+          database,
+          exerciseDiaryPolicy: exerciseDiaryPolicy,
+        ),
       ),
       memoryRepository: CoachMemoryRepository(preferences: preferences),
       scope: scope,
@@ -144,12 +152,24 @@ extension _CoachNativePreparation on _IntelligenceCenterPageState {
       if (!identical(next, database)) scope.cancel();
     });
     try {
+      final now = ref.read(intelligenceConversationClockProvider)();
+      final diaryAssignment =
+          action.type == IntelligenceActionType.addWater &&
+              action.payload['date'] == null
+          ? ref
+                .read(coachDiaryPolicyProvider.future)
+                .then((policy) => policy.resolve(occurredAt: now))
+          : null;
+      // A restored operation may return its stored proposal without needing
+      // the current policy. Any unused read must not surface an unhandled error.
+      diaryAssignment?.ignore();
       prepared.command = await prepared.repository.prepare(
         toolId: toolId,
         operationId: operationId,
         arguments: action.payload,
         scope: scope,
-        now: ref.read(intelligenceConversationClockProvider)(),
+        now: now,
+        diaryAssignment: diaryAssignment,
       );
       scope.check(database.localOwnerId);
       preparedNativeActions[operationId] = prepared;

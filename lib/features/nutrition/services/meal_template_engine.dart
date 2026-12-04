@@ -59,6 +59,7 @@ class MealTemplateEngine {
             sugar: item.sugar,
             nutrientEvidenceMask: item.nutrientEvidenceMask,
             foodEvidenceJson: item.foodEvidenceJson,
+            printedLabelNutritionJson: item.printedLabelNutritionJson,
             foodSourceSnapshot: item.foodSourceSnapshot,
             foodVerifiedSnapshot: item.foodVerifiedSnapshot,
             servingSizeSnapshot: item.servingSizeSnapshot,

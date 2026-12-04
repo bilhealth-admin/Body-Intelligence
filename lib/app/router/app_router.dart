@@ -1,18 +1,25 @@
+import 'dart:async';
+
 import 'bil_primary_navigation.dart';
 import '../../features/smart_plan/services/bil_smart_plan_coach.dart';
 import 'bil_navigation_focus_observer.dart';
 import '../../features/commerce/presentation/app_purchase_presentation_routes.dart';
+import 'package:flutter/widgets.dart'
+    show BuildContext, ObjectKey, VoidCallback, Widget, WidgetsBinding;
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../analytics/bil_launch_deep_link.dart';
 import '../environment/app_environment.dart';
+import '../../data/database/date_keys.dart';
 import '../../features/analytics/analytics_page.dart';
 import '../../features/analytics/nutrition_analytics_page.dart';
 import '../../features/ads/advertising_privacy_page.dart';
 import '../../features/analytics/weekly_report_page.dart';
 import '../../features/settings/language_settings_page.dart';
+import '../../features/auth/email_auth_challenge.dart';
 import '../../features/auth/login_page.dart';
 import '../../features/auth/register_page.dart';
 import '../../features/auth/verify_email_page.dart';
@@ -26,6 +33,7 @@ import '../../features/daily_log/food_log_page.dart';
 import '../../features/daily_log/quick_add_meal_camera_page.dart';
 import '../../features/daily_log/daily_body_context_page.dart';
 import '../../features/daily_log/daily_water_page.dart';
+import '../../features/daily_log/presentation/diary_route_day_scope.dart';
 import '../../features/daily_check_in/daily_check_in_page.dart';
 import '../../features/dashboard/dashboard_page.dart';
 import '../../features/dashboard/domain/dashboard_decision_explanation.dart';
@@ -90,6 +98,7 @@ import '../../features/settings/account_email_page.dart';
 import '../../features/settings/account_password_page.dart';
 import '../../features/settings/account_connection_settings_page.dart';
 import '../../features/settings/legal_document_page.dart';
+import '../../features/settings/diary_day_settings_page.dart';
 import '../../features/settings/reference_preferences_pages.dart';
 import '../../features/settings/reference_settings_home_page.dart';
 import '../../features/settings/reference_goals_page.dart';
@@ -97,14 +106,23 @@ import '../../features/settings/nutrition_goal_schedule_page.dart';
 import '../../features/settings/premium_meal_features_page.dart';
 import '../../features/settings/sharing_privacy_settings_page.dart';
 import '../../features/settings/local_export_range_page.dart';
+import '../../features/settings/progress_history_transfer_page.dart';
 import '../../features/share_studio/share_studio_page.dart';
 import '../../features/profile/plan_page.dart';
 import '../../features/profile/plan_navigation_contract.dart';
 import '../../features/profile/premium_profile_page.dart';
 import '../../features/profile/profile_settings_page.dart';
 import '../../features/profile/profile_summary_page.dart';
+import '../../features/weight/presentation/progress_photos_page.dart';
 import '../../features/startup/startup_page.dart';
+import '../../features/community/services/community_owner_operation.dart';
+import '../../features/notifications/services/community_push_tap_authority.dart';
+import '../../features/notifications/presentation/community_push_tap_feedback.dart';
+import '../../features/recipe_import/domain/recipe_share_link.dart';
+import '../../features/recipe_import/presentation/recipe_share_preview_page.dart';
+import '../../features/security/app_lock/app_lock_controller.dart';
 import '../../shared/widgets/bil_feature_entry_splash.dart';
+import 'bil_community_notification_startup_gate.dart';
 import 'bil_external_route_navigator.dart';
 import 'invalid_route_page.dart';
 import 'responsive_app_shell.dart';
@@ -112,14 +130,31 @@ import 'responsive_app_shell.dart';
 part 'app_route_redirect.dart';
 part 'app_wellness_routes.dart';
 part 'app_community_routes.dart';
+part 'app_diary_route.dart';
+part 'app_external_routes.dart';
 
 class AppRouter {
   static Future<bool> Function()? nativeAuthCallbackRetry;
 
+  static VoidCallback bindExternalContentGate(
+    void Function(VoidCallback) gate,
+  ) => _AppExternalRoutes.bindExternalContentGate(gate);
+
   /// Notification taps and allow-listed app links preserve a usable return
   /// journey; authentication callbacks retain their separate security flow.
-  static void openExternalRoute(String route) =>
-      BilExternalRouteNavigator(router).open(route);
+  static void openExternalRoute(String route) {
+    void open() => BilExternalRouteNavigator(router).open(route);
+    _AppExternalRoutes._openExternalContent(open);
+  }
+
+  static void openNotificationRoute(String route) =>
+      _AppExternalRoutes.openNotificationRoute(route);
+
+  static void openVerifiedCommunityNotification(String outboxId) =>
+      _AppExternalRoutes.openVerifiedCommunityNotification(outboxId);
+
+  static void openRecipeShare(RecipeShareLink link) =>
+      _AppExternalRoutes.openRecipeShare(link);
 
   /// A billing surface is an overlay journey, not a destination that should
   /// grow the back stack. StoreKit may return control to Flutter more than
@@ -156,6 +191,9 @@ class AppRouter {
             initialAuthSession: state.extra is Session
                 ? state.extra! as Session
                 : null,
+            onStartupRedirect: _AppExternalRoutes
+                ._communityNotificationGate
+                .approveStartupDestination,
           ),
         ),
       ),
@@ -182,9 +220,15 @@ class AppRouter {
       GoRoute(path: '/register', builder: (_, _) => const RegisterPage()),
       GoRoute(
         path: '/verify-email',
-        builder: (_, state) => VerifyEmailPage(
-          email: state.extra is String ? state.extra! as String : '',
-        ),
+        redirect: (_, state) =>
+            state.extra is BilEmailChallenge ? null : '/login',
+        builder: (_, state) {
+          final challenge = state.extra! as BilEmailChallenge;
+          return VerifyEmailPage(
+            email: challenge.email,
+            challengeKind: challenge.kind,
+          );
+        },
       ),
       GoRoute(
         path: '/account-gateway',
@@ -334,12 +378,15 @@ class AppRouter {
         path: '/analytics/nutrition',
         builder: (_, state) => PremiumRouteGlassGate(
           feature: PremiumGateFeature.nutritionAnalytics,
-          child: NutritionAnalyticsPage(
-            initialTab: switch (state.uri.queryParameters['tab']) {
-              'nutrients' => 1,
-              'macros' => 2,
-              _ => 0,
-            },
+          child: DiaryRouteDay.wrap(
+            state.extra,
+            NutritionAnalyticsPage(
+              initialTab: switch (state.uri.queryParameters['tab']) {
+                'nutrients' => 1,
+                'macros' => 2,
+                _ => 0,
+              },
+            ),
           ),
         ),
       ),
@@ -415,6 +462,10 @@ class AppRouter {
         builder: (_, _) => const ReferenceDiarySettingsPage(),
       ),
       GoRoute(
+        path: '/settings/diary/day-start',
+        builder: (_, _) => const DiaryDaySettingsPage(),
+      ),
+      GoRoute(
         path: '/settings/diary/search-tab',
         builder: (_, _) => const ReferenceDiarySearchTabPage(),
       ),
@@ -469,9 +520,14 @@ class AppRouter {
       ),
       GoRoute(
         path: '/settings/nutrition-goal-schedule',
-        builder: (_, state) => NutritionGoalSchedulePage(
-          initialMeal: state.uri.queryParameters['meal'],
-        ),
+        builder: (_, state) {
+          final day = state.uri.queryParameters['date'];
+          final date = DateTime.tryParse(day ?? '');
+          return NutritionGoalSchedulePage(
+            initialMeal: state.uri.queryParameters['meal'],
+            initialDate: date != null && dayKeyFor(date) == day ? date : null,
+          );
+        },
       ),
       GoRoute(
         path: '/settings/nutrition-meal-calorie-goals',
@@ -501,6 +557,10 @@ class AppRouter {
       GoRoute(
         path: '/settings/sharing-privacy',
         builder: (_, _) => const SharingPrivacySettingsPage(),
+      ),
+      GoRoute(
+        path: '/settings/progress-history-transfer',
+        builder: (_, _) => const ProgressHistoryTransferPage(),
       ),
       GoRoute(
         path: '/settings/local-export',
@@ -545,57 +605,37 @@ class AppRouter {
                   : null,
             ),
           ),
-          GoRoute(
-            path: '/daily-log',
-            builder: (_, state) {
-              final foodLogMode = state.uri.queryParameters['foodLog'] == '1';
-              final returnPath = ResponsiveAppShell.safeQuickAddReturnPath(
-                state.uri.queryParameters['from'],
-              );
-              if (foodLogMode) {
-                return FoodLogPage(
-                  startGuide: state.uri.queryParameters['guide'] == '1',
-                  initialMealType: state.uri.queryParameters['meal'],
-                  initialAction: state.uri.queryParameters['action'],
-                  directPhotoCapture:
-                      state.uri.queryParameters['source'] == 'camera',
-                  initialImage: state.extra is XFile
-                      ? state.extra! as XFile
-                      : null,
-                  returnPath: returnPath,
-                );
-              }
-              return DailyLogPage(
-                initialMealType: state.uri.queryParameters['meal'],
-                focusMealEntry: state.uri.queryParameters['focus'] == 'meal',
-                initialAction: state.uri.queryParameters['action'],
-                directPhotoCapture:
-                    state.uri.queryParameters['source'] == 'camera',
-                returnPath: returnPath,
-              );
-            },
-          ),
+          GoRoute(path: '/daily-log', builder: _buildDailyLogRoute),
           GoRoute(
             path: '/quick-add/meal-camera',
-            builder: (_, state) => QuickAddMealCameraPage(
-              returnPath: ResponsiveAppShell.safeQuickAddReturnPath(
-                state.uri.queryParameters['from'],
+            builder: (_, state) => DiaryRouteDay.wrap(
+              state.extra,
+              QuickAddMealCameraPage(
+                returnPath: ResponsiveAppShell.safeQuickAddReturnPath(
+                  state.uri.queryParameters['from'],
+                ),
               ),
             ),
           ),
           GoRoute(
             path: '/daily-log/body-context',
-            builder: (_, state) => DailyBodyContextPage(
-              returnPath: ResponsiveAppShell.safeQuickAddReturnPath(
-                state.uri.queryParameters['from'],
+            builder: (_, state) => DiaryRouteDay.wrap(
+              state.extra,
+              DailyBodyContextPage(
+                returnPath: ResponsiveAppShell.safeQuickAddReturnPath(
+                  state.uri.queryParameters['from'],
+                ),
               ),
             ),
           ),
           GoRoute(
             path: '/daily-log/water',
-            builder: (_, state) => DailyWaterPage(
-              returnPath: ResponsiveAppShell.safeQuickAddReturnPath(
-                state.uri.queryParameters['from'],
+            builder: (_, state) => DiaryRouteDay.wrap(
+              state.extra,
+              DailyWaterPage(
+                returnPath: ResponsiveAppShell.safeQuickAddReturnPath(
+                  state.uri.queryParameters['from'],
+                ),
               ),
             ),
           ),
@@ -605,10 +645,13 @@ class AppRouter {
               state: state,
               child: PremiumRouteGlassGate(
                 feature: PremiumGateFeature.aiCoach,
-                child: CoachRepositoryVisitBoundary(
-                  startWithVisionCapture:
-                      state.uri.queryParameters['vision'] == 'capture',
-                  initialBarcode: state.uri.queryParameters['barcode'],
+                child: DiaryRouteDay.wrap(
+                  state.extra,
+                  CoachRepositoryVisitBoundary(
+                    startWithVisionCapture:
+                        state.uri.queryParameters['vision'] == 'capture',
+                    initialBarcode: state.uri.queryParameters['barcode'],
+                  ),
                 ),
               ),
             ),
@@ -622,10 +665,43 @@ class AppRouter {
             builder: (_, _) => const MealsRecipesFoodsPage(),
           ),
           GoRoute(path: '/foods', builder: (_, _) => const FoodPage()),
-          GoRoute(path: '/history', builder: (_, _) => const ProgressPage()),
+          GoRoute(
+            path: '/history',
+            builder: (_, state) {
+              if (state.uri.queryParameters['view'] == 'overview') {
+                final dayKey = state.uri.queryParameters['date'];
+                final date = DateTime.tryParse(dayKey ?? '');
+                return ProgressPage(
+                  initialOverview: true,
+                  initialOverviewDate: date != null && dayKeyFor(date) == dayKey
+                      ? date
+                      : null,
+                );
+              }
+              final extra = state.extra;
+              final metric = extra is String
+                  ? ProgressMetric.values.asNameMap()[extra]
+                  : null;
+              return metric == null
+                  ? const ProgressPage()
+                  : ProgressPage(initialMetric: metric);
+            },
+          ),
+          GoRoute(
+            path: '/progress/photos',
+            builder: (_, _) => const ProgressPhotosPage(),
+          ),
           GoRoute(
             path: '/weight-history',
-            builder: (_, _) => const HistoryPage(),
+            builder: (_, state) {
+              final dayKey = state.uri.queryParameters['date'];
+              final date = DateTime.tryParse(dayKey ?? '');
+              return HistoryPage(
+                initialEntryDate: date != null && dayKeyFor(date) == dayKey
+                    ? date
+                    : null,
+              );
+            },
           ),
           GoRoute(
             path: '/analytics',

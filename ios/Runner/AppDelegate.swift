@@ -16,10 +16,23 @@ import UserNotifications
   private var facebookOAuthBridge: BILFacebookOAuthBridge?
   private var healthStoragePrivacyChannel: FlutterMethodChannel?
   private var adPrivacyStatusChannel: FlutterMethodChannel?
+  private var adTrackingRequestInProgress = false
   private var pushResult: FlutterResult?
   private var pushToken: String?
   private var pushChannel: FlutterMethodChannel?
-  private var pendingRemotePushDeepLinks: [String] = []
+  private struct RemotePushTap: Equatable {
+    let deepLink: String?
+    let outboxId: String?
+
+    var channelPayload: [String: String] {
+      var payload: [String: String] = [:]
+      payload["deepLink"] = deepLink
+      payload["outboxId"] = outboxId
+      return payload
+    }
+  }
+
+  private var pendingRemotePushDeepLinks: [RemotePushTap] = []
   private var remotePushDeliveryInFlight = false
   private var contactPickerResult: FlutterResult?
   override func application(
@@ -29,37 +42,43 @@ import UserNotifications
     // Reapply to existing/restored files before Flutter can open health data.
     // Dart verifies again and blocks file access if protection cannot be set.
     do { try BILHealthStoragePrivacy.protect() } catch { }
+    BILWearableDiaryPhoneSession.shared.start()
     // FlutterAppDelegate forwards local-notification callbacks to registered
     // plugins. Making it the UNUserNotificationCenter delegate also gives BIL
     // one lifecycle-safe seam for remote APNs presentation and tap routing.
     UNUserNotificationCenter.current().delegate = self
     if let userInfo = launchOptions?[.remoteNotification] as? [AnyHashable: Any],
-       let payload = remotePushDeepLink(from: userInfo) {
+       let payload = remotePushTap(from: userInfo) {
       enqueueRemotePushDeepLink(payload)
     }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
-    // This channel reports local authorization state only; no ATT request.
+    // Read authorization separately from presenting Apple’s system prompt.
     let adPrivacyRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "BILAdPrivacyStatus")!
     let adPrivacyChannel = FlutterMethodChannel(name: "bil/ads_privacy", binaryMessenger: adPrivacyRegistrar.messenger())
     adPrivacyStatusChannel = adPrivacyChannel
-    adPrivacyChannel.setMethodCallHandler { call, result in
-      guard call.method == "iosAdPrivacyStatus" else {
-        result(FlutterMethodNotImplemented); return
+    adPrivacyChannel.setMethodCallHandler { [weak self] call, result in
+      if call.method == "adMobQaIdentity" {
+        result([
+          "packageName": Bundle.main.bundleIdentifier,
+          "appId": Bundle.main.object(forInfoDictionaryKey: "GADApplicationIdentifier") as? String,
+        ].compactMapValues { $0 })
+        return
       }
-      var status = "unsupported"
-      if #available(iOS 14.0, *) {
-        switch ATTrackingManager.trackingAuthorizationStatus {
-        case .notDetermined: status = "notDetermined"
-        case .authorized: status = "authorized"
-        case .denied: status = "denied"
-        case .restricted: status = "restricted"
-        @unknown default: status = "unknown"
+      switch call.method {
+      case "iosAdPrivacyStatus":
+        result(["trackingAuthorizationStatus": Self.adTrackingAuthorizationStatus()])
+      case "requestIosAdTrackingAuthorization":
+        guard let self else {
+          result(["trackingAuthorizationStatus": "unsupported"])
+          return
         }
+        self.requestAdTrackingAuthorization(result)
+      default:
+        result(FlutterMethodNotImplemented)
       }
-      result(["trackingAuthorizationStatus": status])
     }
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     let privacyRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "BILHealthStoragePrivacy")!
@@ -82,6 +101,9 @@ import UserNotifications
     BILFitnessBleBridge.register(with: engineBridge.pluginRegistry.registrar(forPlugin: "BILFitnessBleBridge")!)
     BILSystemCryptoBridge.register(with: engineBridge.pluginRegistry.registrar(forPlugin: "BILSystemCryptoBridge")!)
     BILSettingsSymbolsBridge.register(with: engineBridge.pluginRegistry.registrar(forPlugin: "BILSettingsSymbolsBridge")!)
+    BILTodayWidgetBridge.register(with: engineBridge.pluginRegistry.registrar(forPlugin: "BILTodayWidgetBridge")!)
+    BILWearableDiaryBridge.register(with: engineBridge.pluginRegistry.registrar(forPlugin: "BILWearableDiaryBridge")!)
+    BILAppLockBridge.register(with: engineBridge.pluginRegistry.registrar(forPlugin: "BILAppLockBridge")!)
     let markdownRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "BILCoachMarkdown")!
     markdownRegistrar.register(BILCoachMarkdownFactory(registrar: markdownRegistrar),
                                withId: "bil/coach_markdown")
@@ -186,7 +208,7 @@ import UserNotifications
         }
         result(nil)
       case "takeInitialPayload":
-        let payloads = self.pendingRemotePushDeepLinks
+        let payloads = self.pendingRemotePushDeepLinks.map { $0.channelPayload }
         self.pendingRemotePushDeepLinks.removeAll(keepingCapacity: true)
         result(payloads)
       default: result(FlutterMethodNotImplemented)
@@ -221,6 +243,37 @@ import UserNotifications
     let name = CNContactFormatter.string(from: contact, style: .fullName) ?? ""
     let phone = (contactProperty.value as? CNPhoneNumber)?.stringValue ?? ""
     finishContactPicker(["name": name, "phone": phone])
+  }
+
+  private static func adTrackingAuthorizationStatus() -> String {
+    guard #available(iOS 14.0, *) else { return "unsupported" }
+    switch ATTrackingManager.trackingAuthorizationStatus {
+    case .notDetermined: return "notDetermined"
+    case .authorized: return "authorized"
+    case .denied: return "denied"
+    case .restricted: return "restricted"
+    @unknown default: return "unknown"
+    }
+  }
+
+  private func requestAdTrackingAuthorization(_ result: @escaping FlutterResult) {
+    DispatchQueue.main.async {
+      let current = Self.adTrackingAuthorizationStatus()
+      guard #available(iOS 14.0, *),
+            current == "notDetermined",
+            UIApplication.shared.applicationState == .active,
+            !self.adTrackingRequestInProgress else {
+        result(["trackingAuthorizationStatus": current])
+        return
+      }
+      self.adTrackingRequestInProgress = true
+      ATTrackingManager.requestTrackingAuthorization { _ in
+        DispatchQueue.main.async {
+          self.adTrackingRequestInProgress = false
+          result(["trackingAuthorizationStatus": Self.adTrackingAuthorizationStatus()])
+        }
+      }
+    }
   }
 
   func contactPicker(_ picker: CNContactPickerViewController, didSelect contact: CNContact) {
@@ -321,7 +374,7 @@ import UserNotifications
     }
 
     if response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-       let payload = remotePushDeepLink(
+       let payload = remotePushTap(
          from: response.notification.request.content.userInfo
        ) {
       deliverRemotePushTap(payload)
@@ -329,25 +382,37 @@ import UserNotifications
     completionHandler()
   }
 
-  private func remotePushDeepLink(from userInfo: [AnyHashable: Any]) -> String? {
+  private func remotePushTap(from userInfo: [AnyHashable: Any]) -> RemotePushTap? {
+    let nested = userInfo["data"] as? [String: Any]
     let direct = userInfo["deep_link"] as? String
-    let nested = (userInfo["data"] as? [String: Any])?["deep_link"] as? String
-    guard let value = (direct ?? nested)?.trimmingCharacters(in: .whitespacesAndNewlines),
-          !value.isEmpty,
-          value.utf8.count <= 512,
-          let url = URL(string: value),
-          url.scheme?.lowercased() == "bil" else {
-      return nil
+    let hint = (direct ?? (nested?["deep_link"] as? String))?
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    var deepLink: String?
+    if let hint, !hint.isEmpty, hint.utf8.count <= 512,
+       URL(string: hint)?.scheme?.lowercased() == "bil" {
+      deepLink = hint
     }
-    return value
+    let directId = userInfo["outbox_id"]
+    let nestedId = nested?["outbox_id"]
+    var outboxId: String?
+    if directId != nil || nestedId != nil {
+      // An invalid/conflicting new ID must not look like an absent legacy ID.
+      outboxId = ""
+      if let value = (directId ?? nestedId) as? String, value.utf8.count <= 64,
+         directId == nil || nestedId == nil || (directId as? String) == (nestedId as? String) {
+        outboxId = value
+      }
+    }
+    guard deepLink != nil || outboxId != nil else { return nil }
+    return RemotePushTap(deepLink: deepLink, outboxId: outboxId)
   }
 
-  private func deliverRemotePushTap(_ payload: String) {
+  private func deliverRemotePushTap(_ payload: RemotePushTap) {
     enqueueRemotePushDeepLink(payload)
     deliverNextRemotePushTap()
   }
 
-  private func enqueueRemotePushDeepLink(_ payload: String) {
+  private func enqueueRemotePushDeepLink(_ payload: RemotePushTap) {
     guard !pendingRemotePushDeepLinks.contains(payload),
           pendingRemotePushDeepLinks.count < 32 else { return }
     pendingRemotePushDeepLinks.append(payload)
@@ -358,7 +423,7 @@ import UserNotifications
           let payload = pendingRemotePushDeepLinks.first,
           let channel = pushChannel else { return }
     remotePushDeliveryInFlight = true
-    channel.invokeMethod("notificationTap", arguments: payload) { [weak self] result in
+    channel.invokeMethod("notificationTap", arguments: payload.channelPayload) { [weak self] result in
       guard let self else { return }
       self.remotePushDeliveryInFlight = false
       if result as? Bool == true, self.pendingRemotePushDeepLinks.first == payload {

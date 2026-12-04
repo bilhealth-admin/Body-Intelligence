@@ -2,8 +2,11 @@ import 'package:body_intelligence_log/app/localization/app_localizations.dart';
 import 'package:body_intelligence_log/core/units/measurement_units.dart';
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/database/database_provider.dart';
+import 'package:body_intelligence_log/data/database/date_keys.dart';
+import 'package:body_intelligence_log/data/repositories/meal_repository.dart';
 import 'package:body_intelligence_log/data/repositories/weight_repository.dart';
 import 'package:body_intelligence_log/features/daily_log/presentation/daily_log_today_sections.dart';
+import 'package:body_intelligence_log/features/daily_log/providers/daily_log_provider.dart';
 import 'package:body_intelligence_log/features/profile/providers/user_profile_provider.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -77,7 +80,7 @@ void main() {
         );
       }
 
-      expect(tester.getSize(circle), const Size(36, 36));
+      expect(tester.getSize(circle), const Size.square(26));
       expectNeighbours();
       expect(
         tester.getCenter(circle).dx,
@@ -94,7 +97,10 @@ void main() {
         closeTo(tester.getCenter(strip).dx, 0.1),
       );
       expect(
-        find.descendant(of: circle, matching: find.text('12')),
+        find.descendant(
+          of: find.byKey(ValueKey('daily-log-week-${next.toIso8601String()}')),
+          matching: circle,
+        ),
         findsOneWidget,
       );
       expectNeighbours();
@@ -112,6 +118,113 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('week markers stay separate and streak uses actual diary food', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final meals = MealRepository(db);
+    final today = DateTime(2026, 11, 1);
+    final yesterday = DateTime(2026, 10, 31);
+    final locale = const Locale('ar');
+    final copy = AppLocalizations(locale);
+
+    Future<int> logDay(int offset) => meals.addQuickMacroEntry(
+      date: DateTime(today.year, today.month, today.day + offset),
+      mealType: 'lunch',
+      calories: 120,
+      protein: 0,
+      carbohydrates: 0,
+      fat: 0,
+      caloriesKnown: true,
+      proteinKnown: false,
+      carbohydratesKnown: false,
+      fatKnown: false,
+    );
+
+    final yesterdayMeal = await logDay(-1);
+    for (final offset in [-2, -3, -4, -5, -6, -8, 1]) {
+      await logDay(offset);
+    }
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          selectedLogDateProvider.overrideWith((_) => yesterday),
+        ],
+        child: _app(
+          Consumer(
+            builder: (context, ref, _) {
+              final date = ref.watch(selectedLogDateProvider);
+              final week = ref.watch(diaryWeekFoodDaysProvider(date));
+              final streak = ref.watch(dailyLogFoodStreakProvider(today));
+              return DailyLogWeekStrip(
+                date: date,
+                today: today,
+                loggedFoodDays: week.asData?.value ?? const {},
+                loggingStreak: streak.asData?.value,
+                onSelected: (d) =>
+                    ref.read(selectedLogDateProvider.notifier).state = d,
+              );
+            },
+          ),
+          locale: locale,
+          scale: 2,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final currentDay = find.byKey(
+      ValueKey('daily-log-week-${today.toIso8601String()}'),
+    );
+    final dot = find.byKey(const Key('daily-log-week-today-dot'));
+    final selection = find.byKey(const Key('daily-log-selected-date-circle'));
+    final check = find.byKey(
+      ValueKey('diary-week-food-${dayKeyFor(yesterday)}'),
+    );
+    final badge = find.byKey(const Key('daily-log-food-streak'));
+    Finder count(int value) => find.descendant(
+      of: badge,
+      matching: find.textContaining(copy.number(value)),
+    );
+    Future<void> waitForCount(int expected) async {
+      for (var i = 0; i < 30 && count(expected).evaluate().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+      expect(count(expected), findsOneWidget);
+    }
+
+    await waitForCount(6);
+    expect(find.descendant(of: currentDay, matching: dot), findsOneWidget);
+    expect(find.descendant(of: currentDay, matching: selection), findsNothing);
+    expect(check, findsOneWidget);
+    expect(
+      find.byKey(ValueKey('diary-week-food-${dayKeyFor(today)}')),
+      findsNothing,
+    );
+    await tester.tap(currentDay);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: currentDay, matching: selection),
+      findsOneWidget,
+    );
+    expect(find.descendant(of: currentDay, matching: dot), findsOneWidget);
+    expect(count(6), findsOneWidget);
+
+    final item = (await meals.getMealItems(yesterdayMeal)).single;
+    await meals.deleteMealItem(item.id);
+    await waitForCount(0);
+    expect(check, findsNothing);
+    expect(dot, findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 50));
+  });
 
   testWidgets('Today cards stay distinct from the light canvas', (
     tester,
@@ -189,6 +302,7 @@ void main() {
                   Text(dailyLogHabitsTitle(context)),
                   DailyLogWeekStrip(
                     date: DateTime(2026, 9, 21),
+                    loggingStreak: 39,
                     onSelected: (day) => selected = day,
                   ),
                 ],
@@ -200,6 +314,20 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.byType(InkWell), findsNWidgets(7));
+        final badge = find.byKey(const Key('daily-log-food-streak'));
+        final count = find.descendant(of: badge, matching: find.byType(Text));
+        expect(count, findsOneWidget);
+        final context = tester.element(badge);
+        final copy = context.strings;
+        expect(tester.widget<Text>(count).data, copy.number(39));
+        expect(find.text('Current logging streak'), findsNothing);
+        if (locale.languageCode == 'ar') {
+          final label = tester.widget<Semantics>(badge).properties.label;
+          expect(label, 'سلسلة التسجيل الحالية, ${copy.number(39)}');
+        }
+        expect(tester.getRect(badge).contains(tester.getCenter(count)), isTrue);
+        final strip = find.byKey(const Key('daily-log-week-strip'));
+        expect(tester.getRect(strip).overlaps(tester.getRect(badge)), isFalse);
         expect(tester.takeException(), isNull);
         await tester.tap(
           find.byKey(

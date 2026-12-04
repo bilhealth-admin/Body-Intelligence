@@ -28,19 +28,21 @@ final class DashboardIntelligenceInputAdapter {
     required List<DecisionMemory> memories,
     required bool skippedWeightToday,
     required PlanSetting? planSetting,
+    DateTime? diaryDate,
     BodyMeasurementEntry? latestBodyMeasurement,
     NutritionGoalTarget? dailyNutritionTarget,
   }) {
-    final todayKey = dayKeyFor(now);
+    final diaryKey = dayKeyFor(diaryDate ?? now);
     // Dashboard streams normally query the active local day. Keep this
     // composition boundary defensive as well: during a midnight rollover or
     // provider refresh, Riverpod can briefly retain the previous stream value.
     // Old rows must remain available to history engines, but they must never be
     // presented to One Best Action as today's recorded evidence.
     final currentDayMeals = todayMeals.where(
-      (row) => row.meal.dayKey == todayKey,
+      (row) => row.meal.dayKey == diaryKey,
     );
-    final currentDayWater = todayWater.where((row) => row.dayKey == todayKey);
+    final currentDayWater = todayWater.where((row) => row.dayKey == diaryKey);
+    final calendarKey = dayKeyFor(now);
     final bridgedContexts = <DashboardContextInput>[
       for (final row in dailyLogs)
         for (final type in DailyBodyContextCodec.engineTypes(row.notes))
@@ -48,6 +50,7 @@ final class DashboardIntelligenceInputAdapter {
     ];
     return DashboardIntelligenceInput(
       now: now,
+      diaryDate: diaryDate,
       profile: DashboardProfileInput(
         age: profile.age,
         gender: profile.gender,
@@ -71,7 +74,7 @@ final class DashboardIntelligenceInputAdapter {
         for (final row in todayContexts)
           if (row.useInInsights)
             DashboardContextInput(dayKey: row.dayKey, type: row.type),
-        ...bridgedContexts.where((row) => row.dayKey == todayKey),
+        ...bridgedContexts.where((row) => row.dayKey == calendarKey),
       ]),
       allContexts: _dedupeContexts([
         for (final row in allContexts)

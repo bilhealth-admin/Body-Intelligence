@@ -139,15 +139,48 @@ extension _ReferenceWorkspaceFlow on _IntelligenceCenterPageState {
     }
   }
 
-  Future<void> _openCoachWorkspaceRoute(String route) async {
+  Future<void> _openCoachWorkspaceRoute(
+    String route, {
+    String? overviewDayKey,
+  }) async {
     final uri = Uri.parse(route);
     final query = Map<String, String>.from(uri.queryParameters);
     if (uri.path == '/plan') query.putIfAbsent('origin', () => 'coach');
     if (uri.path == '/daily-log' || uri.path == '/daily-log/water') {
       query.putIfAbsent('from', () => '/intelligence-center');
     }
-    final target = uri.replace(queryParameters: query).toString();
-    await _openCoachRoute(target, push: true);
+    final target = query.isEmpty
+        ? route
+        : uri.replace(queryParameters: query).toString();
+    if (!const {
+      '/daily-log',
+      '/daily-log/water',
+      '/analytics/nutrition',
+    }.contains(uri.path)) {
+      await _openCoachRoute(target, push: true);
+      return;
+    }
+    final database = ref.read(databaseProvider);
+    try {
+      await _openCoachDiaryRoute(
+        target,
+        push: true,
+        overviewDayKey: overviewDayKey,
+      );
+    } on Object {
+      if (mounted && identical(ref.read(databaseProvider), database)) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(
+              tr(
+                'Could not open this diary day. Try again.',
+                'تعذّر فتح يوم السجل هذا. حاول مجددًا.',
+              ),
+            ),
+          ),
+        );
+      }
+    }
   }
 
   Widget _buildReferencePresentation(BuildContext context) {
@@ -169,7 +202,12 @@ extension _ReferenceWorkspaceFlow on _IntelligenceCenterPageState {
           }
         },
         onTools: () => unawaited(_showCoachToolsSheet()),
-        onRoute: (route) => unawaited(_openCoachWorkspaceRoute(route)),
+        onRoute: (route) => unawaited(
+          _openCoachWorkspaceRoute(
+            route,
+            overviewDayKey: overview?.snapshot.diaryDayKey,
+          ),
+        ),
         onQuickAdd: () => unawaited(_navigateReference(2)),
         onPhoto: () {
           _updateState(() => _referenceOverview = false);

@@ -500,13 +500,7 @@ class _CommunityNotificationsPageState
 
   Widget _notificationTrailing(CommunityNotification notification) {
     if (notification.kind != CommunityNotificationKind.collaborationInvite) {
-      return BilNavigationFeedback(
-        child: Icon(
-          Directionality.of(context) == TextDirection.rtl
-              ? Icons.chevron_left_rounded
-              : Icons.chevron_right_rounded,
-        ),
-      );
+      return BilNavigationFeedback(child: Icon(Icons.chevron_right_rounded));
     }
     final busy = _respondingCollaboration.contains(notification.id);
     return Row(

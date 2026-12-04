@@ -19,13 +19,19 @@ function configuration() {
     path.join(root, 'lib/app/environment/app_environment.dart'),
     'utf8',
   );
-  const url = source.match(
-    /supabaseUrl\s*=\s*String\.fromEnvironment\([\s\S]*?defaultValue:\s*'(https:\/\/[^']+)'/,
+  const urlDefault = source.match(
+    /supabaseUrl\s*=\s*String\.fromEnvironment\(\s*'SUPABASE_URL'\s*,\s*defaultValue:\s*(?:_explicitCloudOnly\s*\?\s*''\s*:\s*)?'(https:\/\/[^']+)'/,
   )?.[1];
   const anon = source.match(
-    /supabaseAnonKey\s*=\s*String\.fromEnvironment\([\s\S]*?defaultValue:\s*'(sb_publishable_[^']+)'/,
+    /supabaseAnonKey\s*=\s*String\.fromEnvironment\(\s*'SUPABASE_ANON_KEY'\s*,\s*defaultValue:\s*(?:_explicitCloudOnly\s*\?\s*''\s*:\s*)?'(sb_publishable_[^']+)'/,
   )?.[1];
-  if (!url || !anon) throw new Error('supabase_public_configuration_missing');
+  const host = source.match(/\bproductionSupabaseHost\s*=\s*'([a-z0-9.-]+)'/)?.[1];
+  const url = urlDefault === 'https://$productionSupabaseHost'
+    ? (host && `https://${host}`)
+    : urlDefault;
+  if (!url || url.includes('$') || !anon) {
+    throw new Error('supabase_public_configuration_missing');
+  }
   return { url, anon };
 }
 

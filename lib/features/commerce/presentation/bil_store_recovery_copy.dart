@@ -17,6 +17,11 @@ abstract final class BilStoreRecoveryCopy {
           _continueVerification[locale.split('-').first] ??
           _continueVerification['en']!;
     }
+    if (key == 'market_plan_mismatch') {
+      return _marketMismatch[locale] ??
+          _marketMismatch[locale.split('-').first] ??
+          _marketMismatch['en']!;
+    }
     if (key == 'purchase_owned_by_another_account') {
       return _ownershipConflict[locale] ??
           _ownershipConflict[locale.split('-').first] ??
@@ -28,6 +33,55 @@ abstract final class BilStoreRecoveryCopy {
         _copy[locale] ?? _copy[locale.split('-').first] ?? _copy['en']!;
     return copy[index];
   }
+
+  static const _marketMismatch = <String, String>{
+    'en':
+        'This plan is unavailable in your store country. Open your store’s subscription settings.',
+    'ar':
+        'هذه الخطة غير متاحة في بلد حساب المتجر. افتح إعدادات الاشتراك في المتجر.',
+    'fr':
+        'Cette formule est indisponible dans le pays de votre boutique. Ouvrez les réglages des abonnements de votre boutique.',
+    'es':
+        'Este plan no está disponible en el país de tu tienda. Abre los ajustes de suscripciones de tu tienda.',
+    'tr':
+        'Bu plan mağaza ülkenizde kullanılamıyor. Mağazanızdaki abonelik ayarlarını açın.',
+    'de':
+        'Dieser Tarif ist in deinem Store-Land nicht verfügbar. Öffne die Abo-Einstellungen deines Stores.',
+    'it':
+        'Questo piano non è disponibile nel Paese del tuo store. Apri le impostazioni degli abbonamenti dello store.',
+    'pt':
+        'Este plano não está disponível no país da sua loja. Abra os ajustes de assinatura da loja.',
+    'pt-pt':
+        'Este plano não está disponível no país da sua loja. Abra as definições de assinaturas da loja.',
+    'fa':
+        'این طرح در کشور فروشگاه شما در دسترس نیست. تنظیمات اشتراک فروشگاه را باز کنید.',
+    'ur':
+        'یہ پلان آپ کے اسٹور کے ملک میں دستیاب نہیں۔ اسٹور میں سبسکرپشن کی ترتیبات کھولیں۔',
+    'hi':
+        'यह प्लान आपके स्टोर के देश में उपलब्ध नहीं है। अपने स्टोर की सदस्यता सेटिंग खोलें।',
+    'id':
+        'Paket ini tidak tersedia di negara toko Anda. Buka pengaturan langganan di toko Anda.',
+    'ms':
+        'Pelan ini tidak tersedia di negara gedung anda. Buka tetapan langganan dalam gedung.',
+    'ja': 'このプランはストアの国では利用できません。ストアのサブスクリプション設定を開いてください。',
+    'ko': '이 요금제는 스토어 국가에서 이용할 수 없습니다. 스토어의 구독 설정을 여세요.',
+    'zh-hans': '此方案在你的商店所在国家或地区不可用。请打开商店的订阅设置。',
+    'zh-hant': '此方案在你的商店所在國家或地區無法使用。請開啟商店的訂閱設定。',
+    'ru':
+        'Этот тариф недоступен в стране вашего магазина. Откройте настройки подписок в магазине.',
+    'bn':
+        'আপনার স্টোরের দেশে এই প্ল্যানটি উপলভ্য নয়। স্টোরের সদস্যতার সেটিংস খুলুন।',
+    'vi':
+        'Gói này không có ở quốc gia của cửa hàng của bạn. Hãy mở cài đặt gói đăng ký của cửa hàng.',
+    'th':
+        'แพ็กเกจนี้ไม่มีให้บริการในประเทศของร้านค้าของคุณ เปิดการตั้งค่าการสมัครใช้บริการในร้านค้า',
+    'pl':
+        'Ten plan jest niedostępny w kraju Twojego sklepu. Otwórz ustawienia subskrypcji sklepu.',
+    'nl':
+        'Dit abonnement is niet beschikbaar in het land van je store. Open de abonnementsinstellingen van je store.',
+    'uk':
+        'Цей план недоступний у країні вашого магазину. Відкрийте налаштування підписок у магазині.',
+  };
 
   static const _inactivePurchase = <String, String>{
     'en': "This purchase is no longer active. No benefits were added.",

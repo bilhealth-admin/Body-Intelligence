@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- API 35+ owns edge-to-edge system bars in dark mode. -->
+    <style name="HealthPermissionRationaleTheme" parent="@style/HealthPermissionRationaleBaseTheme" />
+</resources>

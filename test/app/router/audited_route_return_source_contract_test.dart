@@ -120,7 +120,25 @@ void main() {
     ).readAsStringSync();
     expect(router, contains('BilExternalRouteNavigator(router).open(route)'));
     expect(main, contains('navigate: AppRouter.openExternalRoute'));
-    expect(notifications, contains('navigate: AppRouter.openExternalRoute'));
+    expect(
+      notifications,
+      contains('navigate: AppRouter.openNotificationRoute'),
+    );
+    expect(
+      notifications,
+      contains(
+        'verifyCommunityTap: AppRouter.openVerifiedCommunityNotification',
+      ),
+    );
+    final externalRoutes = File(
+      'lib/app/router/app_external_routes.dart',
+    ).readAsStringSync();
+    expect(router, contains('_AppExternalRoutes.openNotificationRoute(route)'));
+    expect(
+      externalRoutes,
+      contains('if (!BilCommunityNotificationStartupGate.handles(route)) {'),
+    );
+    expect(externalRoutes, contains('AppRouter.openExternalRoute(route);'));
     expect(navigation, contains('router.push(location)'));
     expect(navigation, contains("'/community/messages'"));
   });

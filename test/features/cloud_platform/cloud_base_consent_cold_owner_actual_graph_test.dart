@@ -377,13 +377,33 @@ class _Fixture {
       if (path == '/rest/v1/bil_consent_receipts') {
         expectSync(request.method, 'GET');
         final q = request.url.queryParameters;
-        if (q['purpose'] != 'eq.cloud_sync') {
-          // Meal-photo consent reads are a separate unchanged category.
+        final owner = q['user_id']?.replaceFirst('eq.', '');
+        expectSync([_ownerA, _ownerB], contains(owner));
+        final purpose = q['purpose'];
+        if (purpose == 'eq.nutrition_label_ocr') {
+          expectSync(q['select'], 'granted');
+          expectSync(q['policy_version'], 'eq.1');
+          expectSync(q['user_id'], 'eq.$owner');
+          final authorization = request.headers['authorization'];
+          expectSync(authorization, startsWith('Bearer '));
+          final tokenParts = authorization!.substring(7).split('.');
+          expectSync(tokenParts, hasLength(3));
+          final claims =
+              jsonDecode(
+                    utf8.decode(
+                      base64Url.decode(base64Url.normalize(tokenParts[1])),
+                    ),
+                  )
+                  as Map<String, dynamic>;
+          expectSync(claims['sub'], owner);
+          return response(request, null);
+        }
+        if (purpose == 'eq.meal_vision_ai' ||
+            purpose == 'eq.meal_vision_nutrition_ai') {
           expectSync(q['select'], 'granted,policy_version');
           return response(request, null);
         }
-        final owner = q['user_id']?.replaceFirst('eq.', '');
-        expectSync([_ownerA, _ownerB], contains(owner));
+        expectSync(purpose, 'eq.cloud_sync');
         expectSync(
           q['select']?.replaceAll(' ', ''),
           'granted,recorded_at,policy_version',

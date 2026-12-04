@@ -334,6 +334,44 @@ for (
   });
 }
 
+Deno.test("starter handler uses only disclosed dated evidence with one provider call and one settled reservation", async () => {
+  const prompts = [
+    "Review my day from my saved BIL data and tell me the most useful next step.",
+    "Review today’s nutrition from my saved BIL data. What stands out and what should I focus on next?",
+  ];
+  const replies = [];
+  for (const prompt of prompts) {
+    const f = fixture();
+    let calls = 0;
+    const response = await handler(request({
+      messages: [{ role: "user", content: prompt }],
+      context: {nutritionHistory: [{day: "2026-11-16", meals: [{items: [{itemId: 4}]}]}]},
+      context_disclosure: {schema: "bil.coach-context-disclosure.v1", categories: ["nutrition_water"],
+        included_context_fields: ["nutritionHistory"]},
+    }), {
+      clients: f.create as never,
+      requireIntegrity: integrity,
+      geminiCall: async () => {
+        calls++;
+        return provider(answer({reply:"No meals were logged today.", spoken_reply:"No meals were logged today."}));
+      },
+    });
+    assertEquals(response.status, 200);
+    const result = await response.json();
+    replies.push(result.reply);
+    assertEquals(result.quality_recovery, "record_availability");
+    assertEquals(result.reply.includes("2026-11-16"), true);
+    assertEquals(result.evidence, ["nutritionHistory"]);
+    assertEquals(result.citations, []);
+    assertEquals(result.proposed_actions, []);
+    assertEquals(calls, 1);
+    assertEquals(f.calls.map(row => row.name),
+      ["bil_has_remote_ai_consent", "bil_reserve_ai_usage", "bil_settle_ai_usage"]);
+    assertEquals(f.calls[2].params.p_succeeded, true);
+  }
+  assertEquals(new Set(replies).size, 2);
+});
+
 Deno.test("absence correction cannot launder unsafe health advice", async () => {
   const f = fixture();
   let calls = 0;

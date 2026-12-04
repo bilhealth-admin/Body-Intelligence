@@ -2,6 +2,77 @@ part of 'coach_food_commit_test.dart';
 
 void _foodJournalCases() {
   test(
+    'a reviewed batch retains each exact event through replay and Undo',
+    () async {
+      final f = _fixture();
+      final occurredAt = DateTime.utc(2026, 10, 7, 3, 4, 5, 67, 890);
+      final evidence = DiaryDayEvidence.capture(
+        const DiaryDayPolicy.calendar().resolve(
+          occurredAt: occurredAt,
+          selectedDate: _foodDate,
+        ),
+        observedOffset: const Duration(hours: 3),
+      );
+      final review = CoachFoodReview([
+        _portion(),
+        _portion(name: 'Second food'),
+      ]);
+      CoachMealCommand command(DiaryDayEvidence? dayEvidence) =>
+          CoachMealCommand.foods(
+            operationId: 'food-event-provenance',
+            date: _foodDate,
+            mealType: 'lunch',
+            review: review,
+            occurredAt: occurredAt,
+            dayEvidence: dayEvidence,
+          );
+      final frozen = command(evidence);
+      final first = await f.meals.commitCoachMeal(
+        command: frozen,
+        scope: f.scope(),
+      );
+      final store = DiaryDayEvidenceStore(f.db);
+      final uuids = first.after.map((entry) => entry.item.uuid).toList();
+      final proved = await store.readForEvents(
+        DiaryDayEvidenceKind.food,
+        uuids,
+      );
+      expect(proved.keys.toSet(), uuids.toSet());
+      for (final proof in proved.values) {
+        expect(proof.dayKey, '2026-10-06');
+        expect(proof.eventInstant, occurredAt);
+      }
+      expect(
+        (await f.meals.commitCoachMeal(
+          command: frozen,
+          scope: f.scope(),
+        )).replayed,
+        true,
+      );
+      await expectLater(
+        f.meals.commitCoachMeal(command: command(null), scope: f.scope()),
+        _conflict(CoachMealConflictReason.operationMismatch),
+      );
+      await f.undo(first);
+      expect(
+        await store.readForEvents(DiaryDayEvidenceKind.food, uuids),
+        isEmpty,
+      );
+      expect(
+        (await f.meals.commitCoachMeal(
+          command: frozen,
+          scope: f.scope(),
+        )).state,
+        CoachMealResultState.undone,
+      );
+      expect(
+        await store.readForEvents(DiaryDayEvidenceKind.food, uuids),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
     'second-food database failure rolls back foods, items, bucket and journal together',
     () async {
       final f = _fixture();

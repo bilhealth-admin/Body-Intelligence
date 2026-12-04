@@ -85,49 +85,59 @@ extension _FastingTimerActions on _FastingTimerPageState {
 
   Future<void> _stop() async {
     if (busy) return;
-    final current = session;
-    if (current == null) return;
+    final displayed = session;
+    if (displayed == null) return;
+    final repository = ref.read(fastingHistoryRepositoryProvider);
+    final visit = ref.read(fastingHistoryOwnerVisitProvider);
+    final languageCode = Localizations.localeOf(context).languageCode;
+    bool isCurrent() =>
+        mounted &&
+        identical(visit, ref.read(fastingHistoryOwnerVisitProvider)) &&
+        identical(repository, ref.read(fastingHistoryRepositoryProvider));
+
     _updateState(() => busy = true);
+    final endedAt = DateTime.now();
     final entry = FastingHistoryEntry(
-      startedAt: current.startedAt,
-      endedAt: DateTime.now(),
-      targetHours: current.targetHours,
+      startedAt: displayed.startedAt,
+      endedAt: endedAt,
+      targetHours: displayed.targetHours,
+      endedDayKey: dayKeyFor(endedAt),
     );
-    final nextHistory = FastingHistoryCodec.prepend(entry, history);
-    final prefs = ref.read(preferencesRepositoryProvider);
     try {
-      await prefs.mutate(
-        set: {
-          'wellness_fasting_history_v1': FastingHistoryCodec.encode(
-            nextHistory,
-          ),
-          'wellness_fasting_last_minutes': '${entry.duration.inMinutes}',
-        },
-        remove: const [
-          'wellness_fasting_session_v2',
-          'wellness_fasting_started_at',
-        ],
+      final completed = await repository.endActive(
+        displayed,
+        entry,
+        isCurrent: isCurrent,
       );
-      if (mounted) {
-        _updateState(() {
-          history = nextHistory;
-          session = null;
-        });
+      if (!isCurrent()) return;
+      if (completed == null) {
+        _message(_historyText(FastingHistoryRuntimeCopy.changed));
+        await _load();
+        return;
       }
+      _updateState(() => session = null);
+      ref.invalidate(weeklyReportProvider);
       try {
-        await ref
-            .read(fastingNotificationServiceProvider)
-            .cancelFastingSessionNotifications();
-        await _refreshNotificationTruth();
+        final outcome =
+            await CoachFastingNotificationSync(
+              preferences: repository.preferences,
+              notifications: ref.read(fastingNotificationServiceProvider),
+            ).syncLatest(
+              languageCode: languageCode,
+              checkAccess: () {
+                if (!isCurrent()) throw StateError('fasting_owner_changed');
+              },
+            );
+        if (!isCurrent()) return;
+        if (outcome.status == CoachFastingNotificationStatus.unavailable) {
+          _showStopNotificationFailure();
+        }
+        await _refreshNotificationTruth(isCurrent: isCurrent);
       } catch (_) {
-        _message(
-          tr(
-            'The fast ended, but its notification could not be cleared.',
-            'انتهى الصيام المتقطع، لكن تعذر إلغاء إشعاره.',
-          ),
-        );
+        if (isCurrent()) _showStopNotificationFailure();
       }
     } catch (_) {
+      if (!isCurrent()) return;
       _message(
         tr(
           'The fast could not be ended. The active timer was preserved.',
@@ -135,8 +145,17 @@ extension _FastingTimerActions on _FastingTimerPageState {
         ),
       );
     } finally {
-      if (mounted) _updateState(() => busy = false);
+      if (isCurrent()) _updateState(() => busy = false);
     }
+  }
+
+  void _showStopNotificationFailure() {
+    _message(
+      tr(
+        'The fast ended, but its notification could not be cleared.',
+        'انتهى الصيام المتقطع، لكن تعذر إلغاء إشعاره.',
+      ),
+    );
   }
 
   Future<void> _setTargetNotification(bool value) async {

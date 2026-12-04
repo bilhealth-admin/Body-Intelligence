@@ -1,12 +1,24 @@
 import 'dart:io';
 
+import 'package:body_intelligence_log/app/router/app_router.dart';
+
 import 'package:body_intelligence_log/app/localization/runtime_copy_extended.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('the app router resolves the diary day editor', () {
+    final route = AppRouter.router.configuration.findMatch(
+      Uri.parse('/settings/diary/day-start'),
+    );
+    expect(route.isError, isFalse);
+  });
+
   test('reference diary settings expose persisted functional subpages', () {
     final page = [
       'lib/features/settings/reference_preferences_pages.dart',
+      'lib/features/settings/reference_preferences_diary_search_tab.dart',
       'lib/features/settings/reference_preferences_controls.dart',
       'lib/features/settings/reference_preferences_numeric.dart',
       'lib/features/settings/reference_preferences_macros.dart',
@@ -16,6 +28,7 @@ void main() {
       File('lib/app/router/app_community_routes.dart').readAsStringSync(),
     ].join('\n');
     for (final route in const [
+      '/settings/diary/day-start',
       '/settings/diary/search-tab',
       '/settings/diary/sharing',
       '/settings/diary/meal-names',
@@ -38,7 +51,22 @@ void main() {
         contains("for (final option in const ['public', 'friends', 'locked'])"),
       ),
     );
-    expect(page, contains("'diary.mealName.\$i'"));
+    final editor = page.split('class _MealNamesState ').last;
+    expect(
+      editor,
+      contains(r"String _keyFor(int index) => 'diary.mealName.$index'"),
+    );
+    expect(editor, contains('widget.repository.get(_keyFor(i))'));
+    expect(editor, contains('final key = _keyFor(entry.key)'));
+    expect(editor, contains('expected[key] = saved[entry.key]'));
+    expect(
+      editor,
+      matches(
+        RegExp(
+          r'widget\.repository\.mutateIfUnchanged\(\s*expected: expected,\s*set: set,\s*remove: remove,\s*isCurrent:',
+        ),
+      ),
+    );
   });
 
   test('new diary truth copy has direct extended-locale entries', () {

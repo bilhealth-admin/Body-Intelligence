@@ -47,6 +47,14 @@ abstract final class BilNavigationPressStyle {
   /// Flutter mirrors this glyph once in RTL (matchTextDirection: true).
   /// Do not swap to chevron_right in RTL: that would mirror it twice.
   /// The protected purchase CTA does not use this back icon helper.
-  static Widget backIcon(BuildContext context) =>
-      const BilCrystalArrow(child: Icon(Icons.chevron_left_rounded));
+  static Widget backIcon(BuildContext context) => BilCrystalArrow(
+    extent: BilCrystalArrow.backDiameter,
+    child: backGlyph(context),
+  );
+
+  static Widget backGlyph(BuildContext context) => Icon(
+    Icons.chevron_left_rounded,
+    size: BilCrystalArrow.backGlyphSize,
+    color: BilCrystalArrow.backGlyphColor(context),
+  );
 }

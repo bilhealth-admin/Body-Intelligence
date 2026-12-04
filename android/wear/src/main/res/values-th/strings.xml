@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_wear_name">BIL</string>
+    <string name="bil_wear_pair">จับคู่กับ BIL</string>
+    <string name="bil_wear_refresh">อัปเดตข้อมูลวันนี้</string>
+    <string name="bil_wear_retry">ลองอีกครั้ง</string>
+    <string name="bil_wear_log_amount">บันทึก %1$s มล.</string>
+    <string name="bil_wear_today_water">น้ำวันนี้: %1$s มล.</string>
+    <string name="bil_wear_pair_prompt">อนุญาตการจับคู่ใน BIL บนโทรศัพท์</string>
+    <string name="bil_wear_refresh_prompt">อัปเดตเพื่อดูปริมาณน้ำวันนี้ใน BIL</string>
+    <string name="bil_wear_pending">รอการยืนยันจากโทรศัพท์</string>
+    <string name="bil_wear_stored">บันทึกน้ำแล้ว</string>
+    <string name="bil_wear_rejected">โทรศัพท์ปฏิเสธคำขอ</string>
+    <string name="bil_wear_reopen_diary">เปิดวันนี้อีกครั้งใน BIL บนโทรศัพท์</string>
+    <string name="bil_wear_check_clock">ตรวจสอบวันที่และเวลาบนนาฬิกา</string>
+    <string name="bil_wear_waiting_connection">เก็บคำขอไว้แล้ว ลองใหม่ใกล้โทรศัพท์</string>
+    <string name="bil_wear_paired">จับคู่กับ BIL แล้ว</string>
+    <string name="bil_wear_phone_unreachable">ไม่สามารถเข้าถึง BIL บนโทรศัพท์</string>
+    <string name="bil_wear_multiple_phones">มีโทรศัพท์ที่ติดตั้ง BIL มากกว่าหนึ่งเครื่อง</string>
+    <string name="bil_wear_local_unavailable">ไม่สามารถเตรียมคำขอได้</string>
+    <string name="bil_wear_remaining">เหลือ %1$s กิโลแคลอรี</string>
+    <string name="bil_wear_carbs">คาร์โบไฮเดรต %1$s กรัม</string>
+    <string name="bil_wear_protein">โปรตีน %1$s กรัม</string>
+    <string name="bil_wear_fat">ไขมัน %1$s กรัม</string>
+    <string name="bil_wear_quick_calories">แคลอรี่</string>
+    <string name="bil_wear_calorie_amount">จำนวน</string>
+    <string name="bil_wear_meal_type">ประเภทมื้ออาหาร</string>
+    <string name="bil_wear_breakfast">อาหารเช้า</string>
+    <string name="bil_wear_lunch">อาหารกลางวัน</string>
+    <string name="bil_wear_dinner">อาหารเย็น</string>
+    <string name="bil_wear_snack">ของว่าง</string>
+    <string name="bil_wear_confirm">ยืนยัน</string>
+    <string name="bil_wear_cancel">ยกเลิก</string>
+    <string name="bil_wear_save">บันทึก</string>
+    <string name="bil_wear_calories_stored">บันทึกแล้ว</string>
+    <string name="bil_wear_calorie_value">%1$s กิโลแคลอรี</string>
+    <string name="bil_wear_open_diary">เปิดไดอารี่</string>
+    <string name="bil_wear_familiar_foods">อาหารที่เคยบันทึก</string>
+    <string name="bil_wear_food_changed">ข้อมูลอาหารเปลี่ยนไป โปรดรีเฟรชข้อมูลวันนี้</string>
+    <string name="bil_wear_food_portion">%1$s %2$s</string>
+</resources>

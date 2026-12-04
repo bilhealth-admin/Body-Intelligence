@@ -4,10 +4,16 @@ import 'dart:io';
 import 'package:body_intelligence_log/app/localization/bil_locale_policy.dart';
 import 'package:body_intelligence_log/app/localization/runtime_copy.dart';
 import 'package:body_intelligence_log/app/localization/runtime_copy_coach_food_cards.dart';
+import 'package:body_intelligence_log/app/localization/runtime_copy_food_actions.dart';
 import 'package:body_intelligence_log/features/intelligence_center/intelligence_locale_copy.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../tool/localization/locale_fallback_closure.dart';
+
+const _sharedMeasureSources = {
+  FoodActionRuntimeCopy.cup,
+  FoodActionRuntimeCopy.cups,
+};
 
 void main() {
   final rows =
@@ -25,7 +31,7 @@ void main() {
       final source = File(
         'lib/features/intelligence_center/presentation/workspace/coach_food_card_copy.dart',
       ).readAsStringSync();
-      expect(rows, hasLength(66));
+      expect(rows, hasLength(68));
       expect(coachLiteralRuntimeSources(source), {
         for (final row in rows) row['english'] as String,
       });
@@ -72,6 +78,16 @@ void main() {
         for (final row in rows) {
           final english = row['english'] as String;
           final arabic = row['arabic'] as String;
+          if (_sharedMeasureSources.contains(english)) {
+            final measure = FoodActionRuntimeCopy.resolve(english, tag);
+            expect(measure, isNotNull, reason: '$tag: $english');
+            expect(CoachFoodCardRuntimeCopy.resolve(english, tag), isNull);
+            expect(RuntimeCopy.resolve(english, tag), measure);
+            expect(intelligenceTextFor(tag, english, arabic), measure);
+            if (tag == 'ar') expect(measure, arabic);
+            if (tag != 'en') expect(measure, isNot(english));
+            continue;
+          }
           final authored = CoachFoodCardRuntimeCopy.resolve(english, tag);
           final existing = RuntimeCopy.resolve(english, tag);
           final expected = tag == 'ar' ? arabic : existing ?? authored;

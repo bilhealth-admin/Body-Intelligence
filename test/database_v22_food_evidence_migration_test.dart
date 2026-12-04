@@ -83,7 +83,7 @@ void main() {
       addTearDown(database.close);
       final after = await database.select(database.mealItems).getSingle();
       final foodAfter = await database.select(database.foods).getSingle();
-      expect(database.schemaVersion, 23);
+      expect(database.schemaVersion, 24);
       expect(after, before);
       expect(foodAfter, foodBefore);
       expect(

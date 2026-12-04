@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_today_widget_day">आज</string>
+    <string name="bil_today_widget_water">पानी</string>
+    <string name="bil_today_widget_remaining">%1$s किलो कैलोरी बाकी</string>
+    <string name="bil_today_widget_carbs">कार्बोहाइड्रेट %1$s ग्रा</string>
+    <string name="bil_today_widget_protein">प्रोटीन %1$s ग्रा</string>
+    <string name="bil_today_widget_fat">वसा %1$s ग्रा</string>
+    <string name="bil_today_widget_water_ml">पानी %1$s मिली</string>
+    <string name="bil_today_widget_water_fl_oz">पानी %1$s द्रव औंस</string>
+    <string name="bil_today_widget_updated">अपडेट किया गया %1$s बजे</string>
+    <string name="bil_today_widget_details">आज के आँकड़े देखने के लिए BIL खोलें</string>
+</resources>

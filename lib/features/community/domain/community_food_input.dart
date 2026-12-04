@@ -48,8 +48,9 @@ double? parseCommunityFoodNumber(String input) {
 /// Completeness and physical plausibility only, not a nutrition recommendation.
 /// The caller must not replace missing values with zero or approve the food.
 CommunityFoodInputResult validateCommunityFoodInput(
-  Map<CommunityFoodField, String> input,
-) {
+  Map<CommunityFoodField, String> input, {
+  String? requestId,
+}) {
   final issues = <CommunityFoodField, CommunityFoodInputIssue>{};
   final name = (input[CommunityFoodField.name] ?? '').trim();
   if (name.isEmpty) {
@@ -125,6 +126,7 @@ CommunityFoodInputResult validateCommunityFoodInput(
             protein: numbers[CommunityFoodField.protein]!,
             carbohydrate: numbers[CommunityFoodField.carbohydrate]!,
             fat: numbers[CommunityFoodField.fat]!,
+            requestId: requestId,
           ),
   );
 }

@@ -194,6 +194,17 @@ class $DailyLogsTable extends DailyLogs
         type: DriftSqlType.string,
         requiredDuringInsert: false,
       );
+  static const VerificationMeta _finalPrintedLabelNetJsonMeta =
+      const VerificationMeta('finalPrintedLabelNetJson');
+  @override
+  late final GeneratedColumn<String> finalPrintedLabelNetJson =
+      GeneratedColumn<String>(
+        'final_printed_label_net_json',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _finalNutrientEvidenceMaskMeta =
       const VerificationMeta('finalNutrientEvidenceMask');
   @override
@@ -249,6 +260,7 @@ class $DailyLogsTable extends DailyLogs
     closedAt,
     finalFiber,
     finalVisionNutrientEvidenceJson,
+    finalPrintedLabelNetJson,
     finalNutrientEvidenceMask,
     createdAt,
     updatedAt,
@@ -383,6 +395,15 @@ class $DailyLogsTable extends DailyLogs
         ),
       );
     }
+    if (data.containsKey('final_printed_label_net_json')) {
+      context.handle(
+        _finalPrintedLabelNetJsonMeta,
+        finalPrintedLabelNetJson.isAcceptableOrUnknown(
+          data['final_printed_label_net_json']!,
+          _finalPrintedLabelNetJsonMeta,
+        ),
+      );
+    }
     if (data.containsKey('final_nutrient_evidence_mask')) {
       context.handle(
         _finalNutrientEvidenceMaskMeta,
@@ -485,6 +506,10 @@ class $DailyLogsTable extends DailyLogs
         DriftSqlType.string,
         data['${effectivePrefix}final_vision_nutrient_evidence_json'],
       ),
+      finalPrintedLabelNetJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}final_printed_label_net_json'],
+      ),
       finalNutrientEvidenceMask: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}final_nutrient_evidence_mask'],
@@ -528,6 +553,9 @@ class DailyLog extends DataClass implements Insertable<DailyLog> {
   /// Typed, owner/day/closedAt-bound nullable photo nutrition snapshot.
   /// Null historical rows keep their existing legacy ledger interpretation.
   final String? finalVisionNutrientEvidenceJson;
+
+  /// A closed-day net total when one or more meals use printed net carbs.
+  final String? finalPrintedLabelNetJson;
   final int? finalNutrientEvidenceMask;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -550,6 +578,7 @@ class DailyLog extends DataClass implements Insertable<DailyLog> {
     this.closedAt,
     this.finalFiber,
     this.finalVisionNutrientEvidenceJson,
+    this.finalPrintedLabelNetJson,
     this.finalNutrientEvidenceMask,
     required this.createdAt,
     required this.updatedAt,
@@ -603,6 +632,11 @@ class DailyLog extends DataClass implements Insertable<DailyLog> {
     if (!nullToAbsent || finalVisionNutrientEvidenceJson != null) {
       map['final_vision_nutrient_evidence_json'] = Variable<String>(
         finalVisionNutrientEvidenceJson,
+      );
+    }
+    if (!nullToAbsent || finalPrintedLabelNetJson != null) {
+      map['final_printed_label_net_json'] = Variable<String>(
+        finalPrintedLabelNetJson,
       );
     }
     if (!nullToAbsent || finalNutrientEvidenceMask != null) {
@@ -662,6 +696,9 @@ class DailyLog extends DataClass implements Insertable<DailyLog> {
           finalVisionNutrientEvidenceJson == null && nullToAbsent
           ? const Value.absent()
           : Value(finalVisionNutrientEvidenceJson),
+      finalPrintedLabelNetJson: finalPrintedLabelNetJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(finalPrintedLabelNetJson),
       finalNutrientEvidenceMask:
           finalNutrientEvidenceMask == null && nullToAbsent
           ? const Value.absent()
@@ -697,6 +734,9 @@ class DailyLog extends DataClass implements Insertable<DailyLog> {
       finalVisionNutrientEvidenceJson: serializer.fromJson<String?>(
         json['finalVisionNutrientEvidenceJson'],
       ),
+      finalPrintedLabelNetJson: serializer.fromJson<String?>(
+        json['finalPrintedLabelNetJson'],
+      ),
       finalNutrientEvidenceMask: serializer.fromJson<int?>(
         json['finalNutrientEvidenceMask'],
       ),
@@ -728,6 +768,9 @@ class DailyLog extends DataClass implements Insertable<DailyLog> {
       'finalVisionNutrientEvidenceJson': serializer.toJson<String?>(
         finalVisionNutrientEvidenceJson,
       ),
+      'finalPrintedLabelNetJson': serializer.toJson<String?>(
+        finalPrintedLabelNetJson,
+      ),
       'finalNutrientEvidenceMask': serializer.toJson<int?>(
         finalNutrientEvidenceMask,
       ),
@@ -755,6 +798,7 @@ class DailyLog extends DataClass implements Insertable<DailyLog> {
     Value<DateTime?> closedAt = const Value.absent(),
     Value<double?> finalFiber = const Value.absent(),
     Value<String?> finalVisionNutrientEvidenceJson = const Value.absent(),
+    Value<String?> finalPrintedLabelNetJson = const Value.absent(),
     Value<int?> finalNutrientEvidenceMask = const Value.absent(),
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -783,6 +827,9 @@ class DailyLog extends DataClass implements Insertable<DailyLog> {
     finalVisionNutrientEvidenceJson: finalVisionNutrientEvidenceJson.present
         ? finalVisionNutrientEvidenceJson.value
         : this.finalVisionNutrientEvidenceJson,
+    finalPrintedLabelNetJson: finalPrintedLabelNetJson.present
+        ? finalPrintedLabelNetJson.value
+        : this.finalPrintedLabelNetJson,
     finalNutrientEvidenceMask: finalNutrientEvidenceMask.present
         ? finalNutrientEvidenceMask.value
         : this.finalNutrientEvidenceMask,
@@ -820,6 +867,9 @@ class DailyLog extends DataClass implements Insertable<DailyLog> {
           data.finalVisionNutrientEvidenceJson.present
           ? data.finalVisionNutrientEvidenceJson.value
           : this.finalVisionNutrientEvidenceJson,
+      finalPrintedLabelNetJson: data.finalPrintedLabelNetJson.present
+          ? data.finalPrintedLabelNetJson.value
+          : this.finalPrintedLabelNetJson,
       finalNutrientEvidenceMask: data.finalNutrientEvidenceMask.present
           ? data.finalNutrientEvidenceMask.value
           : this.finalNutrientEvidenceMask,
@@ -851,6 +901,7 @@ class DailyLog extends DataClass implements Insertable<DailyLog> {
           ..write(
             'finalVisionNutrientEvidenceJson: $finalVisionNutrientEvidenceJson, ',
           )
+          ..write('finalPrintedLabelNetJson: $finalPrintedLabelNetJson, ')
           ..write('finalNutrientEvidenceMask: $finalNutrientEvidenceMask, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
@@ -878,6 +929,7 @@ class DailyLog extends DataClass implements Insertable<DailyLog> {
     closedAt,
     finalFiber,
     finalVisionNutrientEvidenceJson,
+    finalPrintedLabelNetJson,
     finalNutrientEvidenceMask,
     createdAt,
     updatedAt,
@@ -905,6 +957,7 @@ class DailyLog extends DataClass implements Insertable<DailyLog> {
           other.finalFiber == this.finalFiber &&
           other.finalVisionNutrientEvidenceJson ==
               this.finalVisionNutrientEvidenceJson &&
+          other.finalPrintedLabelNetJson == this.finalPrintedLabelNetJson &&
           other.finalNutrientEvidenceMask == this.finalNutrientEvidenceMask &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt);
@@ -929,6 +982,7 @@ class DailyLogsCompanion extends UpdateCompanion<DailyLog> {
   final Value<DateTime?> closedAt;
   final Value<double?> finalFiber;
   final Value<String?> finalVisionNutrientEvidenceJson;
+  final Value<String?> finalPrintedLabelNetJson;
   final Value<int?> finalNutrientEvidenceMask;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
@@ -951,6 +1005,7 @@ class DailyLogsCompanion extends UpdateCompanion<DailyLog> {
     this.closedAt = const Value.absent(),
     this.finalFiber = const Value.absent(),
     this.finalVisionNutrientEvidenceJson = const Value.absent(),
+    this.finalPrintedLabelNetJson = const Value.absent(),
     this.finalNutrientEvidenceMask = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -974,6 +1029,7 @@ class DailyLogsCompanion extends UpdateCompanion<DailyLog> {
     this.closedAt = const Value.absent(),
     this.finalFiber = const Value.absent(),
     this.finalVisionNutrientEvidenceJson = const Value.absent(),
+    this.finalPrintedLabelNetJson = const Value.absent(),
     this.finalNutrientEvidenceMask = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -998,6 +1054,7 @@ class DailyLogsCompanion extends UpdateCompanion<DailyLog> {
     Expression<DateTime>? closedAt,
     Expression<double>? finalFiber,
     Expression<String>? finalVisionNutrientEvidenceJson,
+    Expression<String>? finalPrintedLabelNetJson,
     Expression<int>? finalNutrientEvidenceMask,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
@@ -1022,6 +1079,8 @@ class DailyLogsCompanion extends UpdateCompanion<DailyLog> {
       if (finalFiber != null) 'final_fiber': finalFiber,
       if (finalVisionNutrientEvidenceJson != null)
         'final_vision_nutrient_evidence_json': finalVisionNutrientEvidenceJson,
+      if (finalPrintedLabelNetJson != null)
+        'final_printed_label_net_json': finalPrintedLabelNetJson,
       if (finalNutrientEvidenceMask != null)
         'final_nutrient_evidence_mask': finalNutrientEvidenceMask,
       if (createdAt != null) 'created_at': createdAt,
@@ -1048,6 +1107,7 @@ class DailyLogsCompanion extends UpdateCompanion<DailyLog> {
     Value<DateTime?>? closedAt,
     Value<double?>? finalFiber,
     Value<String?>? finalVisionNutrientEvidenceJson,
+    Value<String?>? finalPrintedLabelNetJson,
     Value<int?>? finalNutrientEvidenceMask,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
@@ -1073,6 +1133,8 @@ class DailyLogsCompanion extends UpdateCompanion<DailyLog> {
       finalVisionNutrientEvidenceJson:
           finalVisionNutrientEvidenceJson ??
           this.finalVisionNutrientEvidenceJson,
+      finalPrintedLabelNetJson:
+          finalPrintedLabelNetJson ?? this.finalPrintedLabelNetJson,
       finalNutrientEvidenceMask:
           finalNutrientEvidenceMask ?? this.finalNutrientEvidenceMask,
       createdAt: createdAt ?? this.createdAt,
@@ -1139,6 +1201,11 @@ class DailyLogsCompanion extends UpdateCompanion<DailyLog> {
         finalVisionNutrientEvidenceJson.value,
       );
     }
+    if (finalPrintedLabelNetJson.present) {
+      map['final_printed_label_net_json'] = Variable<String>(
+        finalPrintedLabelNetJson.value,
+      );
+    }
     if (finalNutrientEvidenceMask.present) {
       map['final_nutrient_evidence_mask'] = Variable<int>(
         finalNutrientEvidenceMask.value,
@@ -1176,6 +1243,7 @@ class DailyLogsCompanion extends UpdateCompanion<DailyLog> {
           ..write(
             'finalVisionNutrientEvidenceJson: $finalVisionNutrientEvidenceJson, ',
           )
+          ..write('finalPrintedLabelNetJson: $finalPrintedLabelNetJson, ')
           ..write('finalNutrientEvidenceMask: $finalNutrientEvidenceMask, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
@@ -3323,6 +3391,17 @@ class $FoodsTable extends Foods with TableInfo<$FoodsTable, Food> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _printedLabelNutritionJsonMeta =
+      const VerificationMeta('printedLabelNutritionJson');
+  @override
+  late final GeneratedColumn<String> printedLabelNutritionJson =
+      GeneratedColumn<String>(
+        'printed_label_nutrition_json',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -3411,6 +3490,7 @@ class $FoodsTable extends Foods with TableInfo<$FoodsTable, Food> {
     isCustom,
     source,
     foodEvidenceJson,
+    printedLabelNutritionJson,
     createdAt,
     updatedAt,
     deletedAt,
@@ -3610,6 +3690,15 @@ class $FoodsTable extends Foods with TableInfo<$FoodsTable, Food> {
         ),
       );
     }
+    if (data.containsKey('printed_label_nutrition_json')) {
+      context.handle(
+        _printedLabelNutritionJsonMeta,
+        printedLabelNutritionJson.isAcceptableOrUnknown(
+          data['printed_label_nutrition_json']!,
+          _printedLabelNutritionJsonMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -3757,6 +3846,10 @@ class $FoodsTable extends Foods with TableInfo<$FoodsTable, Food> {
         DriftSqlType.string,
         data['${effectivePrefix}food_evidence_json'],
       ),
+      printedLabelNutritionJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}printed_label_nutrition_json'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -3817,6 +3910,9 @@ class Food extends DataClass implements Insertable<Food> {
   /// Immutable modern basis, including all thirteen nullable nutrient values.
   /// Legacy rows retain null and their original evidence interpretation.
   final String? foodEvidenceJson;
+
+  /// Confirmed printed-label details on this food's saved nutrition basis.
+  final String? printedLabelNutritionJson;
   final DateTime createdAt;
   final DateTime updatedAt;
   final DateTime? deletedAt;
@@ -3850,6 +3946,7 @@ class Food extends DataClass implements Insertable<Food> {
     required this.isCustom,
     required this.source,
     this.foodEvidenceJson,
+    this.printedLabelNutritionJson,
     required this.createdAt,
     required this.updatedAt,
     this.deletedAt,
@@ -3893,6 +3990,11 @@ class Food extends DataClass implements Insertable<Food> {
     map['source'] = Variable<String>(source);
     if (!nullToAbsent || foodEvidenceJson != null) {
       map['food_evidence_json'] = Variable<String>(foodEvidenceJson);
+    }
+    if (!nullToAbsent || printedLabelNutritionJson != null) {
+      map['printed_label_nutrition_json'] = Variable<String>(
+        printedLabelNutritionJson,
+      );
     }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
@@ -3941,6 +4043,10 @@ class Food extends DataClass implements Insertable<Food> {
       foodEvidenceJson: foodEvidenceJson == null && nullToAbsent
           ? const Value.absent()
           : Value(foodEvidenceJson),
+      printedLabelNutritionJson:
+          printedLabelNutritionJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(printedLabelNutritionJson),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       deletedAt: deletedAt == null && nullToAbsent
@@ -3986,6 +4092,9 @@ class Food extends DataClass implements Insertable<Food> {
       isCustom: serializer.fromJson<bool>(json['isCustom']),
       source: serializer.fromJson<String>(json['source']),
       foodEvidenceJson: serializer.fromJson<String?>(json['foodEvidenceJson']),
+      printedLabelNutritionJson: serializer.fromJson<String?>(
+        json['printedLabelNutritionJson'],
+      ),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
@@ -4024,6 +4133,9 @@ class Food extends DataClass implements Insertable<Food> {
       'isCustom': serializer.toJson<bool>(isCustom),
       'source': serializer.toJson<String>(source),
       'foodEvidenceJson': serializer.toJson<String?>(foodEvidenceJson),
+      'printedLabelNutritionJson': serializer.toJson<String?>(
+        printedLabelNutritionJson,
+      ),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'deletedAt': serializer.toJson<DateTime?>(deletedAt),
@@ -4060,6 +4172,7 @@ class Food extends DataClass implements Insertable<Food> {
     bool? isCustom,
     String? source,
     Value<String?> foodEvidenceJson = const Value.absent(),
+    Value<String?> printedLabelNutritionJson = const Value.absent(),
     DateTime? createdAt,
     DateTime? updatedAt,
     Value<DateTime?> deletedAt = const Value.absent(),
@@ -4095,6 +4208,9 @@ class Food extends DataClass implements Insertable<Food> {
     foodEvidenceJson: foodEvidenceJson.present
         ? foodEvidenceJson.value
         : this.foodEvidenceJson,
+    printedLabelNutritionJson: printedLabelNutritionJson.present
+        ? printedLabelNutritionJson.value
+        : this.printedLabelNutritionJson,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
@@ -4142,6 +4258,9 @@ class Food extends DataClass implements Insertable<Food> {
       foodEvidenceJson: data.foodEvidenceJson.present
           ? data.foodEvidenceJson.value
           : this.foodEvidenceJson,
+      printedLabelNutritionJson: data.printedLabelNutritionJson.present
+          ? data.printedLabelNutritionJson.value
+          : this.printedLabelNutritionJson,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
@@ -4182,6 +4301,7 @@ class Food extends DataClass implements Insertable<Food> {
           ..write('isCustom: $isCustom, ')
           ..write('source: $source, ')
           ..write('foodEvidenceJson: $foodEvidenceJson, ')
+          ..write('printedLabelNutritionJson: $printedLabelNutritionJson, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
@@ -4220,6 +4340,7 @@ class Food extends DataClass implements Insertable<Food> {
     isCustom,
     source,
     foodEvidenceJson,
+    printedLabelNutritionJson,
     createdAt,
     updatedAt,
     deletedAt,
@@ -4257,6 +4378,7 @@ class Food extends DataClass implements Insertable<Food> {
           other.isCustom == this.isCustom &&
           other.source == this.source &&
           other.foodEvidenceJson == this.foodEvidenceJson &&
+          other.printedLabelNutritionJson == this.printedLabelNutritionJson &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.deletedAt == this.deletedAt &&
@@ -4292,6 +4414,7 @@ class FoodsCompanion extends UpdateCompanion<Food> {
   final Value<bool> isCustom;
   final Value<String> source;
   final Value<String?> foodEvidenceJson;
+  final Value<String?> printedLabelNutritionJson;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<DateTime?> deletedAt;
@@ -4325,6 +4448,7 @@ class FoodsCompanion extends UpdateCompanion<Food> {
     this.isCustom = const Value.absent(),
     this.source = const Value.absent(),
     this.foodEvidenceJson = const Value.absent(),
+    this.printedLabelNutritionJson = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
@@ -4359,6 +4483,7 @@ class FoodsCompanion extends UpdateCompanion<Food> {
     this.isCustom = const Value.absent(),
     this.source = const Value.absent(),
     this.foodEvidenceJson = const Value.absent(),
+    this.printedLabelNutritionJson = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
@@ -4397,6 +4522,7 @@ class FoodsCompanion extends UpdateCompanion<Food> {
     Expression<bool>? isCustom,
     Expression<String>? source,
     Expression<String>? foodEvidenceJson,
+    Expression<String>? printedLabelNutritionJson,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<DateTime>? deletedAt,
@@ -4432,6 +4558,8 @@ class FoodsCompanion extends UpdateCompanion<Food> {
       if (isCustom != null) 'is_custom': isCustom,
       if (source != null) 'source': source,
       if (foodEvidenceJson != null) 'food_evidence_json': foodEvidenceJson,
+      if (printedLabelNutritionJson != null)
+        'printed_label_nutrition_json': printedLabelNutritionJson,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deletedAt != null) 'deleted_at': deletedAt,
@@ -4468,6 +4596,7 @@ class FoodsCompanion extends UpdateCompanion<Food> {
     Value<bool>? isCustom,
     Value<String>? source,
     Value<String?>? foodEvidenceJson,
+    Value<String?>? printedLabelNutritionJson,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
     Value<DateTime?>? deletedAt,
@@ -4502,6 +4631,8 @@ class FoodsCompanion extends UpdateCompanion<Food> {
       isCustom: isCustom ?? this.isCustom,
       source: source ?? this.source,
       foodEvidenceJson: foodEvidenceJson ?? this.foodEvidenceJson,
+      printedLabelNutritionJson:
+          printedLabelNutritionJson ?? this.printedLabelNutritionJson,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,
@@ -4594,6 +4725,11 @@ class FoodsCompanion extends UpdateCompanion<Food> {
     if (foodEvidenceJson.present) {
       map['food_evidence_json'] = Variable<String>(foodEvidenceJson.value);
     }
+    if (printedLabelNutritionJson.present) {
+      map['printed_label_nutrition_json'] = Variable<String>(
+        printedLabelNutritionJson.value,
+      );
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -4642,6 +4778,7 @@ class FoodsCompanion extends UpdateCompanion<Food> {
           ..write('isCustom: $isCustom, ')
           ..write('source: $source, ')
           ..write('foodEvidenceJson: $foodEvidenceJson, ')
+          ..write('printedLabelNutritionJson: $printedLabelNutritionJson, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
@@ -5511,6 +5648,17 @@ class $MealItemsTable extends MealItems
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _printedLabelNutritionJsonMeta =
+      const VerificationMeta('printedLabelNutritionJson');
+  @override
+  late final GeneratedColumn<String> printedLabelNutritionJson =
+      GeneratedColumn<String>(
+        'printed_label_nutrition_json',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _foodVerifiedSnapshotMeta =
       const VerificationMeta('foodVerifiedSnapshot');
   @override
@@ -5630,6 +5778,7 @@ class $MealItemsTable extends MealItems
     nutrientEvidenceMask,
     foodSourceSnapshot,
     foodEvidenceJson,
+    printedLabelNutritionJson,
     foodVerifiedSnapshot,
     servingSizeSnapshot,
     servingUnitSnapshot,
@@ -5781,6 +5930,15 @@ class $MealItemsTable extends MealItems
         ),
       );
     }
+    if (data.containsKey('printed_label_nutrition_json')) {
+      context.handle(
+        _printedLabelNutritionJsonMeta,
+        printedLabelNutritionJson.isAcceptableOrUnknown(
+          data['printed_label_nutrition_json']!,
+          _printedLabelNutritionJsonMeta,
+        ),
+      );
+    }
     if (data.containsKey('food_verified_snapshot')) {
       context.handle(
         _foodVerifiedSnapshotMeta,
@@ -5927,6 +6085,10 @@ class $MealItemsTable extends MealItems
         DriftSqlType.string,
         data['${effectivePrefix}food_evidence_json'],
       ),
+      printedLabelNutritionJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}printed_label_nutrition_json'],
+      ),
       foodVerifiedSnapshot: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}food_verified_snapshot'],
@@ -5994,6 +6156,10 @@ class MealItem extends DataClass implements Insertable<MealItem> {
   /// Versioned, immutable Food V2 basis, quantity and provenance. Null means
   /// a legacy item; it must never be backfilled from today's mutable catalog.
   final String? foodEvidenceJson;
+
+  /// Label details frozen with the portion. Editing the catalog does not
+  /// revise the printed evidence of an existing meal.
+  final String? printedLabelNutritionJson;
   final bool foodVerifiedSnapshot;
   final double servingSizeSnapshot;
   final String servingUnitSnapshot;
@@ -6023,6 +6189,7 @@ class MealItem extends DataClass implements Insertable<MealItem> {
     required this.nutrientEvidenceMask,
     required this.foodSourceSnapshot,
     this.foodEvidenceJson,
+    this.printedLabelNutritionJson,
     required this.foodVerifiedSnapshot,
     required this.servingSizeSnapshot,
     required this.servingUnitSnapshot,
@@ -6056,6 +6223,11 @@ class MealItem extends DataClass implements Insertable<MealItem> {
     map['food_source_snapshot'] = Variable<String>(foodSourceSnapshot);
     if (!nullToAbsent || foodEvidenceJson != null) {
       map['food_evidence_json'] = Variable<String>(foodEvidenceJson);
+    }
+    if (!nullToAbsent || printedLabelNutritionJson != null) {
+      map['printed_label_nutrition_json'] = Variable<String>(
+        printedLabelNutritionJson,
+      );
     }
     map['food_verified_snapshot'] = Variable<bool>(foodVerifiedSnapshot);
     map['serving_size_snapshot'] = Variable<double>(servingSizeSnapshot);
@@ -6094,6 +6266,10 @@ class MealItem extends DataClass implements Insertable<MealItem> {
       foodEvidenceJson: foodEvidenceJson == null && nullToAbsent
           ? const Value.absent()
           : Value(foodEvidenceJson),
+      printedLabelNutritionJson:
+          printedLabelNutritionJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(printedLabelNutritionJson),
       foodVerifiedSnapshot: Value(foodVerifiedSnapshot),
       servingSizeSnapshot: Value(servingSizeSnapshot),
       servingUnitSnapshot: Value(servingUnitSnapshot),
@@ -6137,6 +6313,9 @@ class MealItem extends DataClass implements Insertable<MealItem> {
         json['foodSourceSnapshot'],
       ),
       foodEvidenceJson: serializer.fromJson<String?>(json['foodEvidenceJson']),
+      printedLabelNutritionJson: serializer.fromJson<String?>(
+        json['printedLabelNutritionJson'],
+      ),
       foodVerifiedSnapshot: serializer.fromJson<bool>(
         json['foodVerifiedSnapshot'],
       ),
@@ -6177,6 +6356,9 @@ class MealItem extends DataClass implements Insertable<MealItem> {
       'nutrientEvidenceMask': serializer.toJson<int>(nutrientEvidenceMask),
       'foodSourceSnapshot': serializer.toJson<String>(foodSourceSnapshot),
       'foodEvidenceJson': serializer.toJson<String?>(foodEvidenceJson),
+      'printedLabelNutritionJson': serializer.toJson<String?>(
+        printedLabelNutritionJson,
+      ),
       'foodVerifiedSnapshot': serializer.toJson<bool>(foodVerifiedSnapshot),
       'servingSizeSnapshot': serializer.toJson<double>(servingSizeSnapshot),
       'servingUnitSnapshot': serializer.toJson<String>(servingUnitSnapshot),
@@ -6209,6 +6391,7 @@ class MealItem extends DataClass implements Insertable<MealItem> {
     int? nutrientEvidenceMask,
     String? foodSourceSnapshot,
     Value<String?> foodEvidenceJson = const Value.absent(),
+    Value<String?> printedLabelNutritionJson = const Value.absent(),
     bool? foodVerifiedSnapshot,
     double? servingSizeSnapshot,
     String? servingUnitSnapshot,
@@ -6240,6 +6423,9 @@ class MealItem extends DataClass implements Insertable<MealItem> {
     foodEvidenceJson: foodEvidenceJson.present
         ? foodEvidenceJson.value
         : this.foodEvidenceJson,
+    printedLabelNutritionJson: printedLabelNutritionJson.present
+        ? printedLabelNutritionJson.value
+        : this.printedLabelNutritionJson,
     foodVerifiedSnapshot: foodVerifiedSnapshot ?? this.foodVerifiedSnapshot,
     servingSizeSnapshot: servingSizeSnapshot ?? this.servingSizeSnapshot,
     servingUnitSnapshot: servingUnitSnapshot ?? this.servingUnitSnapshot,
@@ -6279,6 +6465,9 @@ class MealItem extends DataClass implements Insertable<MealItem> {
       foodEvidenceJson: data.foodEvidenceJson.present
           ? data.foodEvidenceJson.value
           : this.foodEvidenceJson,
+      printedLabelNutritionJson: data.printedLabelNutritionJson.present
+          ? data.printedLabelNutritionJson.value
+          : this.printedLabelNutritionJson,
       foodVerifiedSnapshot: data.foodVerifiedSnapshot.present
           ? data.foodVerifiedSnapshot.value
           : this.foodVerifiedSnapshot,
@@ -6321,6 +6510,7 @@ class MealItem extends DataClass implements Insertable<MealItem> {
           ..write('nutrientEvidenceMask: $nutrientEvidenceMask, ')
           ..write('foodSourceSnapshot: $foodSourceSnapshot, ')
           ..write('foodEvidenceJson: $foodEvidenceJson, ')
+          ..write('printedLabelNutritionJson: $printedLabelNutritionJson, ')
           ..write('foodVerifiedSnapshot: $foodVerifiedSnapshot, ')
           ..write('servingSizeSnapshot: $servingSizeSnapshot, ')
           ..write('servingUnitSnapshot: $servingUnitSnapshot, ')
@@ -6355,6 +6545,7 @@ class MealItem extends DataClass implements Insertable<MealItem> {
     nutrientEvidenceMask,
     foodSourceSnapshot,
     foodEvidenceJson,
+    printedLabelNutritionJson,
     foodVerifiedSnapshot,
     servingSizeSnapshot,
     servingUnitSnapshot,
@@ -6388,6 +6579,7 @@ class MealItem extends DataClass implements Insertable<MealItem> {
           other.nutrientEvidenceMask == this.nutrientEvidenceMask &&
           other.foodSourceSnapshot == this.foodSourceSnapshot &&
           other.foodEvidenceJson == this.foodEvidenceJson &&
+          other.printedLabelNutritionJson == this.printedLabelNutritionJson &&
           other.foodVerifiedSnapshot == this.foodVerifiedSnapshot &&
           other.servingSizeSnapshot == this.servingSizeSnapshot &&
           other.servingUnitSnapshot == this.servingUnitSnapshot &&
@@ -6419,6 +6611,7 @@ class MealItemsCompanion extends UpdateCompanion<MealItem> {
   final Value<int> nutrientEvidenceMask;
   final Value<String> foodSourceSnapshot;
   final Value<String?> foodEvidenceJson;
+  final Value<String?> printedLabelNutritionJson;
   final Value<bool> foodVerifiedSnapshot;
   final Value<double> servingSizeSnapshot;
   final Value<String> servingUnitSnapshot;
@@ -6448,6 +6641,7 @@ class MealItemsCompanion extends UpdateCompanion<MealItem> {
     this.nutrientEvidenceMask = const Value.absent(),
     this.foodSourceSnapshot = const Value.absent(),
     this.foodEvidenceJson = const Value.absent(),
+    this.printedLabelNutritionJson = const Value.absent(),
     this.foodVerifiedSnapshot = const Value.absent(),
     this.servingSizeSnapshot = const Value.absent(),
     this.servingUnitSnapshot = const Value.absent(),
@@ -6478,6 +6672,7 @@ class MealItemsCompanion extends UpdateCompanion<MealItem> {
     this.nutrientEvidenceMask = const Value.absent(),
     this.foodSourceSnapshot = const Value.absent(),
     this.foodEvidenceJson = const Value.absent(),
+    this.printedLabelNutritionJson = const Value.absent(),
     this.foodVerifiedSnapshot = const Value.absent(),
     this.servingSizeSnapshot = const Value.absent(),
     this.servingUnitSnapshot = const Value.absent(),
@@ -6509,6 +6704,7 @@ class MealItemsCompanion extends UpdateCompanion<MealItem> {
     Expression<int>? nutrientEvidenceMask,
     Expression<String>? foodSourceSnapshot,
     Expression<String>? foodEvidenceJson,
+    Expression<String>? printedLabelNutritionJson,
     Expression<bool>? foodVerifiedSnapshot,
     Expression<double>? servingSizeSnapshot,
     Expression<String>? servingUnitSnapshot,
@@ -6541,6 +6737,8 @@ class MealItemsCompanion extends UpdateCompanion<MealItem> {
       if (foodSourceSnapshot != null)
         'food_source_snapshot': foodSourceSnapshot,
       if (foodEvidenceJson != null) 'food_evidence_json': foodEvidenceJson,
+      if (printedLabelNutritionJson != null)
+        'printed_label_nutrition_json': printedLabelNutritionJson,
       if (foodVerifiedSnapshot != null)
         'food_verified_snapshot': foodVerifiedSnapshot,
       if (servingSizeSnapshot != null)
@@ -6576,6 +6774,7 @@ class MealItemsCompanion extends UpdateCompanion<MealItem> {
     Value<int>? nutrientEvidenceMask,
     Value<String>? foodSourceSnapshot,
     Value<String?>? foodEvidenceJson,
+    Value<String?>? printedLabelNutritionJson,
     Value<bool>? foodVerifiedSnapshot,
     Value<double>? servingSizeSnapshot,
     Value<String>? servingUnitSnapshot,
@@ -6606,6 +6805,8 @@ class MealItemsCompanion extends UpdateCompanion<MealItem> {
       nutrientEvidenceMask: nutrientEvidenceMask ?? this.nutrientEvidenceMask,
       foodSourceSnapshot: foodSourceSnapshot ?? this.foodSourceSnapshot,
       foodEvidenceJson: foodEvidenceJson ?? this.foodEvidenceJson,
+      printedLabelNutritionJson:
+          printedLabelNutritionJson ?? this.printedLabelNutritionJson,
       foodVerifiedSnapshot: foodVerifiedSnapshot ?? this.foodVerifiedSnapshot,
       servingSizeSnapshot: servingSizeSnapshot ?? this.servingSizeSnapshot,
       servingUnitSnapshot: servingUnitSnapshot ?? this.servingUnitSnapshot,
@@ -6680,6 +6881,11 @@ class MealItemsCompanion extends UpdateCompanion<MealItem> {
     if (foodEvidenceJson.present) {
       map['food_evidence_json'] = Variable<String>(foodEvidenceJson.value);
     }
+    if (printedLabelNutritionJson.present) {
+      map['printed_label_nutrition_json'] = Variable<String>(
+        printedLabelNutritionJson.value,
+      );
+    }
     if (foodVerifiedSnapshot.present) {
       map['food_verified_snapshot'] = Variable<bool>(
         foodVerifiedSnapshot.value,
@@ -6736,6 +6942,7 @@ class MealItemsCompanion extends UpdateCompanion<MealItem> {
           ..write('nutrientEvidenceMask: $nutrientEvidenceMask, ')
           ..write('foodSourceSnapshot: $foodSourceSnapshot, ')
           ..write('foodEvidenceJson: $foodEvidenceJson, ')
+          ..write('printedLabelNutritionJson: $printedLabelNutritionJson, ')
           ..write('foodVerifiedSnapshot: $foodVerifiedSnapshot, ')
           ..write('servingSizeSnapshot: $servingSizeSnapshot, ')
           ..write('servingUnitSnapshot: $servingUnitSnapshot, ')
@@ -14873,6 +15080,7 @@ typedef $$DailyLogsTableCreateCompanionBuilder =
       Value<DateTime?> closedAt,
       Value<double?> finalFiber,
       Value<String?> finalVisionNutrientEvidenceJson,
+      Value<String?> finalPrintedLabelNetJson,
       Value<int?> finalNutrientEvidenceMask,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
@@ -14897,6 +15105,7 @@ typedef $$DailyLogsTableUpdateCompanionBuilder =
       Value<DateTime?> closedAt,
       Value<double?> finalFiber,
       Value<String?> finalVisionNutrientEvidenceJson,
+      Value<String?> finalPrintedLabelNetJson,
       Value<int?> finalNutrientEvidenceMask,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
@@ -15001,6 +15210,11 @@ class $$DailyLogsTableFilterComposer
         column: $table.finalVisionNutrientEvidenceJson,
         builder: (column) => ColumnFilters(column),
       );
+
+  ColumnFilters<String> get finalPrintedLabelNetJson => $composableBuilder(
+    column: $table.finalPrintedLabelNetJson,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<int> get finalNutrientEvidenceMask => $composableBuilder(
     column: $table.finalNutrientEvidenceMask,
@@ -15118,6 +15332,11 @@ class $$DailyLogsTableOrderingComposer
         builder: (column) => ColumnOrderings(column),
       );
 
+  ColumnOrderings<String> get finalPrintedLabelNetJson => $composableBuilder(
+    column: $table.finalPrintedLabelNetJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get finalNutrientEvidenceMask => $composableBuilder(
     column: $table.finalNutrientEvidenceMask,
     builder: (column) => ColumnOrderings(column),
@@ -15208,6 +15427,11 @@ class $$DailyLogsTableAnnotationComposer
         builder: (column) => column,
       );
 
+  GeneratedColumn<String> get finalPrintedLabelNetJson => $composableBuilder(
+    column: $table.finalPrintedLabelNetJson,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<int> get finalNutrientEvidenceMask => $composableBuilder(
     column: $table.finalNutrientEvidenceMask,
     builder: (column) => column,
@@ -15267,6 +15491,7 @@ class $$DailyLogsTableTableManager
                 Value<double?> finalFiber = const Value.absent(),
                 Value<String?> finalVisionNutrientEvidenceJson =
                     const Value.absent(),
+                Value<String?> finalPrintedLabelNetJson = const Value.absent(),
                 Value<int?> finalNutrientEvidenceMask = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
@@ -15290,6 +15515,7 @@ class $$DailyLogsTableTableManager
                 finalFiber: finalFiber,
                 finalVisionNutrientEvidenceJson:
                     finalVisionNutrientEvidenceJson,
+                finalPrintedLabelNetJson: finalPrintedLabelNetJson,
                 finalNutrientEvidenceMask: finalNutrientEvidenceMask,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -15315,6 +15541,7 @@ class $$DailyLogsTableTableManager
                 Value<double?> finalFiber = const Value.absent(),
                 Value<String?> finalVisionNutrientEvidenceJson =
                     const Value.absent(),
+                Value<String?> finalPrintedLabelNetJson = const Value.absent(),
                 Value<int?> finalNutrientEvidenceMask = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
@@ -15338,6 +15565,7 @@ class $$DailyLogsTableTableManager
                 finalFiber: finalFiber,
                 finalVisionNutrientEvidenceJson:
                     finalVisionNutrientEvidenceJson,
+                finalPrintedLabelNetJson: finalPrintedLabelNetJson,
                 finalNutrientEvidenceMask: finalNutrientEvidenceMask,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -16430,6 +16658,7 @@ typedef $$FoodsTableCreateCompanionBuilder =
       Value<bool> isCustom,
       Value<String> source,
       Value<String?> foodEvidenceJson,
+      Value<String?> printedLabelNutritionJson,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
       Value<DateTime?> deletedAt,
@@ -16465,6 +16694,7 @@ typedef $$FoodsTableUpdateCompanionBuilder =
       Value<bool> isCustom,
       Value<String> source,
       Value<String?> foodEvidenceJson,
+      Value<String?> printedLabelNutritionJson,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
       Value<DateTime?> deletedAt,
@@ -16671,6 +16901,11 @@ class $$FoodsTableFilterComposer extends Composer<_$AppDatabase, $FoodsTable> {
 
   ColumnFilters<String> get foodEvidenceJson => $composableBuilder(
     column: $table.foodEvidenceJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get printedLabelNutritionJson => $composableBuilder(
+    column: $table.printedLabelNutritionJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -16919,6 +17154,11 @@ class $$FoodsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get printedLabelNutritionJson => $composableBuilder(
+    column: $table.printedLabelNutritionJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -17044,6 +17284,11 @@ class $$FoodsTableAnnotationComposer
 
   GeneratedColumn<String> get foodEvidenceJson => $composableBuilder(
     column: $table.foodEvidenceJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get printedLabelNutritionJson => $composableBuilder(
+    column: $table.printedLabelNutritionJson,
     builder: (column) => column,
   );
 
@@ -17199,6 +17444,7 @@ class $$FoodsTableTableManager
                 Value<bool> isCustom = const Value.absent(),
                 Value<String> source = const Value.absent(),
                 Value<String?> foodEvidenceJson = const Value.absent(),
+                Value<String?> printedLabelNutritionJson = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<DateTime?> deletedAt = const Value.absent(),
@@ -17232,6 +17478,7 @@ class $$FoodsTableTableManager
                 isCustom: isCustom,
                 source: source,
                 foodEvidenceJson: foodEvidenceJson,
+                printedLabelNutritionJson: printedLabelNutritionJson,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
@@ -17267,6 +17514,7 @@ class $$FoodsTableTableManager
                 Value<bool> isCustom = const Value.absent(),
                 Value<String> source = const Value.absent(),
                 Value<String?> foodEvidenceJson = const Value.absent(),
+                Value<String?> printedLabelNutritionJson = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<DateTime?> deletedAt = const Value.absent(),
@@ -17300,6 +17548,7 @@ class $$FoodsTableTableManager
                 isCustom: isCustom,
                 source: source,
                 foodEvidenceJson: foodEvidenceJson,
+                printedLabelNutritionJson: printedLabelNutritionJson,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
@@ -17831,6 +18080,7 @@ typedef $$MealItemsTableCreateCompanionBuilder =
       Value<int> nutrientEvidenceMask,
       Value<String> foodSourceSnapshot,
       Value<String?> foodEvidenceJson,
+      Value<String?> printedLabelNutritionJson,
       Value<bool> foodVerifiedSnapshot,
       Value<double> servingSizeSnapshot,
       Value<String> servingUnitSnapshot,
@@ -17862,6 +18112,7 @@ typedef $$MealItemsTableUpdateCompanionBuilder =
       Value<int> nutrientEvidenceMask,
       Value<String> foodSourceSnapshot,
       Value<String?> foodEvidenceJson,
+      Value<String?> printedLabelNutritionJson,
       Value<bool> foodVerifiedSnapshot,
       Value<double> servingSizeSnapshot,
       Value<String> servingUnitSnapshot,
@@ -18007,6 +18258,11 @@ class $$MealItemsTableFilterComposer
 
   ColumnFilters<String> get foodEvidenceJson => $composableBuilder(
     column: $table.foodEvidenceJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get printedLabelNutritionJson => $composableBuilder(
+    column: $table.printedLabelNutritionJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -18196,6 +18452,11 @@ class $$MealItemsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get printedLabelNutritionJson => $composableBuilder(
+    column: $table.printedLabelNutritionJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get foodVerifiedSnapshot => $composableBuilder(
     column: $table.foodVerifiedSnapshot,
     builder: (column) => ColumnOrderings(column),
@@ -18354,6 +18615,11 @@ class $$MealItemsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get printedLabelNutritionJson => $composableBuilder(
+    column: $table.printedLabelNutritionJson,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<bool> get foodVerifiedSnapshot => $composableBuilder(
     column: $table.foodVerifiedSnapshot,
     builder: (column) => column,
@@ -18481,6 +18747,7 @@ class $$MealItemsTableTableManager
                 Value<int> nutrientEvidenceMask = const Value.absent(),
                 Value<String> foodSourceSnapshot = const Value.absent(),
                 Value<String?> foodEvidenceJson = const Value.absent(),
+                Value<String?> printedLabelNutritionJson = const Value.absent(),
                 Value<bool> foodVerifiedSnapshot = const Value.absent(),
                 Value<double> servingSizeSnapshot = const Value.absent(),
                 Value<String> servingUnitSnapshot = const Value.absent(),
@@ -18510,6 +18777,7 @@ class $$MealItemsTableTableManager
                 nutrientEvidenceMask: nutrientEvidenceMask,
                 foodSourceSnapshot: foodSourceSnapshot,
                 foodEvidenceJson: foodEvidenceJson,
+                printedLabelNutritionJson: printedLabelNutritionJson,
                 foodVerifiedSnapshot: foodVerifiedSnapshot,
                 servingSizeSnapshot: servingSizeSnapshot,
                 servingUnitSnapshot: servingUnitSnapshot,
@@ -18541,6 +18809,7 @@ class $$MealItemsTableTableManager
                 Value<int> nutrientEvidenceMask = const Value.absent(),
                 Value<String> foodSourceSnapshot = const Value.absent(),
                 Value<String?> foodEvidenceJson = const Value.absent(),
+                Value<String?> printedLabelNutritionJson = const Value.absent(),
                 Value<bool> foodVerifiedSnapshot = const Value.absent(),
                 Value<double> servingSizeSnapshot = const Value.absent(),
                 Value<String> servingUnitSnapshot = const Value.absent(),
@@ -18570,6 +18839,7 @@ class $$MealItemsTableTableManager
                 nutrientEvidenceMask: nutrientEvidenceMask,
                 foodSourceSnapshot: foodSourceSnapshot,
                 foodEvidenceJson: foodEvidenceJson,
+                printedLabelNutritionJson: printedLabelNutritionJson,
                 foodVerifiedSnapshot: foodVerifiedSnapshot,
                 servingSizeSnapshot: servingSizeSnapshot,
                 servingUnitSnapshot: servingUnitSnapshot,

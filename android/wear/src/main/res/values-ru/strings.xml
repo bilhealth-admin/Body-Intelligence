@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_wear_name">BIL</string>
+    <string name="bil_wear_pair">Связать с BIL</string>
+    <string name="bil_wear_refresh">Обновить данные за сегодня</string>
+    <string name="bil_wear_retry">Повторить запрос</string>
+    <string name="bil_wear_log_amount">Записать %1$s мл</string>
+    <string name="bil_wear_today_water">Вода сегодня: %1$s мл</string>
+    <string name="bil_wear_pair_prompt">Разрешите сопряжение в BIL на телефоне.</string>
+    <string name="bil_wear_refresh_prompt">Обновите данные, чтобы увидеть воду за сегодня.</string>
+    <string name="bil_wear_pending">Ожидается подтверждение телефона.</string>
+    <string name="bil_wear_stored">Вода записана.</string>
+    <string name="bil_wear_rejected">Телефон отклонил запрос.</string>
+    <string name="bil_wear_reopen_diary">Откройте этот день снова в BIL на телефоне.</string>
+    <string name="bil_wear_check_clock">Проверьте дату и время на часах.</string>
+    <string name="bil_wear_waiting_connection">Запрос сохранён. Повторите рядом с телефоном.</string>
+    <string name="bil_wear_paired">Связь с BIL установлена.</string>
+    <string name="bil_wear_phone_unreachable">BIL на телефоне недоступен.</string>
+    <string name="bil_wear_multiple_phones">Доступно несколько телефонов с BIL.</string>
+    <string name="bil_wear_local_unavailable">Не удалось подготовить запрос.</string>
+    <string name="bil_wear_remaining">Осталось %1$s ккал</string>
+    <string name="bil_wear_carbs">Углеводы %1$s г</string>
+    <string name="bil_wear_protein">Белки %1$s г</string>
+    <string name="bil_wear_fat">Жиры %1$s г</string>
+    <string name="bil_wear_quick_calories">Калории</string>
+    <string name="bil_wear_calorie_amount">Сумма</string>
+    <string name="bil_wear_meal_type">Тип питания</string>
+    <string name="bil_wear_breakfast">Завтрак</string>
+    <string name="bil_wear_lunch">Обед</string>
+    <string name="bil_wear_dinner">Ужин</string>
+    <string name="bil_wear_snack">Закуска</string>
+    <string name="bil_wear_confirm">Подтвердить</string>
+    <string name="bil_wear_cancel">Отмена</string>
+    <string name="bil_wear_save">Сохранить</string>
+    <string name="bil_wear_calories_stored">Сохранено</string>
+    <string name="bil_wear_calorie_value">%1$s ккал</string>
+    <string name="bil_wear_open_diary">Открыть дневник</string>
+    <string name="bil_wear_familiar_foods">Ранее записанные продукты</string>
+    <string name="bil_wear_food_changed">Продукт изменился. Обновите данные за сегодня.</string>
+    <string name="bil_wear_food_portion">%1$s %2$s</string>
+</resources>

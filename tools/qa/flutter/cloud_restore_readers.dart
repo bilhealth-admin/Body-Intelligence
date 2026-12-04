@@ -192,7 +192,8 @@ Future<void> verifyRestoredNutritionReaders(
           );
           expect(
             text.textSpan!.toPlainText(),
-            '${formatDiaryMacroGrams(value)} / ${formatDiaryMacroGrams(macro.value.$2)}',
+            '${formatDiaryMacroGrams(value)} \u2068جم\u2069 / '
+            '${formatDiaryMacroGrams(macro.value.$2)}',
           );
         }
       }

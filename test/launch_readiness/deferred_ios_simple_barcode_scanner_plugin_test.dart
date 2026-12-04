@@ -331,7 +331,12 @@ void main() {
         final parent = onUpstream
             ? fixture.sourcePubspec.parent
             : prepared.overrideDirectory;
-        final link = Link('${parent.path}/linked-directory');
+        final link = Link(
+          '${parent.path}${Platform.pathSeparator}linked-directory',
+        );
+        final target = Directory(
+          '${fixture.sourcePubspec.parent.path}${Platform.pathSeparator}lib',
+        );
         addTearDown(() {
           final kind = FileSystemEntity.typeSync(link.path, followLinks: false);
           if (kind == FileSystemEntityType.link) {
@@ -340,7 +345,36 @@ void main() {
             throw StateError('Owned test link was replaced.');
           }
         });
-        link.createSync('${fixture.sourcePubspec.parent.path}/lib');
+        try {
+          link.createSync(target.path);
+        } on FileSystemException catch (error) {
+          if (!Platform.isWindows || error.osError?.errorCode != 1314) rethrow;
+          final junction = Process.runSync(
+            'powershell.exe',
+            [
+              '-NoLogo',
+              '-NoProfile',
+              '-NonInteractive',
+              '-Command',
+              r"$ErrorActionPreference = 'Stop'; "
+                  r'New-Item -ItemType Junction -Path $env:BIL_TEST_BARCODE_LINK '
+                  r'-Target $env:BIL_TEST_BARCODE_TARGET | Out-Null',
+            ],
+            environment: {
+              'BIL_TEST_BARCODE_LINK': link.path,
+              'BIL_TEST_BARCODE_TARGET': target.path,
+            },
+          );
+          expect(junction.exitCode, 0, reason: junction.stderr.toString());
+        }
+        expect(
+          FileSystemEntity.typeSync(link.path, followLinks: false),
+          FileSystemEntityType.link,
+        );
+        expect(
+          link.resolveSymbolicLinksSync(),
+          target.resolveSymbolicLinksSync(),
+        );
         final before = _snapshotTree(fixture.root);
         expect(
           () => prepareDeferredIosSimpleBarcodeScannerPackage(fixture.root),

@@ -15,6 +15,23 @@ final class CloudRestoreConflictChoice {
   final CloudNutritionSnapshot remote;
   final CloudNutritionSnapshot? local;
   final String token;
+
+  bool get isPrintedLabel => remote.type == 'printed_label';
+  bool get isCustomLayout => remote.type == 'slot_layout';
+  bool get isCustomMeal => remote.type == 'slot_meal';
+  bool get canUseCloud =>
+      (!isPrintedLabel || token.isNotEmpty) &&
+      (!isCustomMeal || remote.data['compatible'] == true);
+
+  bool get canKeepLocal => isCustomLayout || isCustomMeal
+      ? local != null
+      : canUseCloud &&
+            !remote.deleted &&
+            (remote.type != 'closed_day' ||
+                const {
+                  'closed',
+                  'open',
+                }.contains(local?.data['lifecycleState']));
 }
 
 /// The prepared engine retains the exact consent/session lease of this review.
@@ -26,16 +43,40 @@ final class CloudRestoreConflictService {
     final engine = await prepare();
     final choices = <CloudRestoreConflictChoice>[];
     for (final row in await engine.conflicts({'nutrition', 'goals'})) {
+      final printedLabel = await engine.printedLabelConflictPreview(row);
+      if (printedLabel != null) {
+        choices.add(
+          CloudRestoreConflictChoice(
+            engine,
+            row,
+            printedLabel.remote,
+            printedLabel.local,
+            printedLabel.token,
+          ),
+        );
+        continue;
+      }
+      final custom = await engine.customDiaryConflictPreview(row);
+      if (custom != null) {
+        choices.add(
+          CloudRestoreConflictChoice(
+            engine,
+            row,
+            custom.remote,
+            custom.local,
+            custom.token,
+          ),
+        );
+        continue;
+      }
       final remote = await engine.conflictSnapshot(row);
-      final locals = (await engine.codec.capture(
-        scopes: {row.scope},
-      )).where((value) => value.key == row.key);
+      final local = await engine.conflictLocalSnapshot(row);
       choices.add(
         CloudRestoreConflictChoice(
           engine,
           row,
           remote,
-          locals.firstOrNull,
+          local,
           await engine.conflictToken(row),
         ),
       );
@@ -52,6 +93,6 @@ final class CloudRestoreConflictService {
       keepLocal: keepLocal,
       expectedToken: choice.token,
     );
-    return choice.engine.run({choice.row.scope});
+    return choice.engine.run({choice.remote.scope});
   }
 }

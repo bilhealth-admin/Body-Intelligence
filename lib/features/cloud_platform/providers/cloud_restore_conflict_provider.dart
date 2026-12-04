@@ -43,6 +43,7 @@ final cloudRestoreConflictServiceProvider =
           keyId: sha256.convert(key).toString(),
           allowedScopes: state.grantedScopes.map((scope) => scope.name).toSet(),
           cipher: AesGcmCloudPayloadCipher(key),
+          nutritionSidecarKey: key,
           ownerIsCurrent: current,
           transport: SupabaseCloudRestoreV2Transport(
             client,

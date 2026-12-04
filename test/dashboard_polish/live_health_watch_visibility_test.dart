@@ -669,9 +669,21 @@ void main() {
       'lib/features/connected_health/widgets/connected_health_dashboard_snapshot.dart',
     ].map((path) => File(path).readAsStringSync()).join('\n');
 
-    expect(card, contains('final hasMeasuredData ='));
-    expect(card, contains('liveHealthWatchCanShowMetrics(watchSnapshot)'));
-    expect(card, contains('final showLastSync ='));
+    expect(
+      card,
+      contains(
+        'final watchSnapshot = dashboardWatchSnapshot(snapshot, fitnessDevices);',
+      ),
+    );
+    expect(
+      card,
+      matches(
+        r'final showLastSync\s*=\s*'
+        r'liveHealthWatchCanShowMetrics\(watchSnapshot\)\s*&&\s*'
+        r'watchSnapshot\.lastSyncAt\s*!=\s*null;',
+      ),
+      reason: 'Last sync needs measured data and an actual sync time.',
+    );
     expect(card, contains('child: _DashboardHealthDeviceSection('));
     expect(
       card,

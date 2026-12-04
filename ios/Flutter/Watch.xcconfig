@@ -1,0 +1,6 @@
+#include "Generated.xcconfig"
+
+// A Watch App needs its own profile; never inherit Runner or WidgetKit's.
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM = 43F9Y5Y96K
+PROVISIONING_PROFILE_SPECIFIER = $(BIL_WATCH_PROFILE)

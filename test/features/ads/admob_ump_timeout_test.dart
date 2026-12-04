@@ -231,13 +231,15 @@ final class _ControllableUmpPlatform implements UmpPlatformBridge {
   int privacyFormCalls = 0;
 
   @override
-  Future<void> requestConsentInfoUpdate() {
+  Future<void> requestConsentInfoUpdate({bool Function()? stillEligible}) {
     updateCalls++;
     return pendingUpdate?.future ?? Future<void>.value();
   }
 
   @override
-  Future<void> loadAndShowConsentFormIfRequired() {
+  Future<void> loadAndShowConsentFormIfRequired({
+    bool Function()? stillEligible,
+  }) {
     consentFormCalls++;
     return pendingConsentForm?.future ?? Future<void>.value();
   }

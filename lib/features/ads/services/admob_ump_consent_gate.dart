@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
+import '../../../app/environment/app_environment.dart';
+import 'admob_qa_configuration.dart';
+import 'admob_qa_native_identity.dart';
 import 'ios_no_idfa_ad_sdk_boundary.dart';
 
 enum UmpConsentPhase { uninitialized, updating, ready, blocked, notApplicable }
@@ -38,19 +41,26 @@ abstract interface class UmpConsentCoordinator {
   bool get isApplicable;
   UmpConsentSnapshot get snapshot;
 
-  Future<UmpConsentSnapshot> refresh({bool force = false});
+  Future<UmpConsentSnapshot> refresh({
+    bool force = false,
+    bool Function()? stillEligible,
+  });
 
   /// Re-checks Google's live `canRequestAds` value immediately before an ad
   /// request. A cached ready snapshot is never sufficient at this boundary.
-  Future<UmpConsentSnapshot> verifyCanRequestAds();
+  Future<UmpConsentSnapshot> verifyCanRequestAds({
+    bool Function()? stillEligible,
+  });
 
   Future<UmpConsentSnapshot> showPrivacyOptions();
 }
 
 abstract interface class UmpPlatformBridge {
-  Future<void> requestConsentInfoUpdate();
+  Future<void> requestConsentInfoUpdate({bool Function()? stillEligible});
 
-  Future<void> loadAndShowConsentFormIfRequired();
+  Future<void> loadAndShowConsentFormIfRequired({
+    bool Function()? stillEligible,
+  });
 
   Future<bool> canRequestAds();
 
@@ -61,9 +71,8 @@ abstract interface class UmpPlatformBridge {
 
 /// Mobile, fail-closed gate around Google's User Messaging Platform.
 ///
-/// UMP is BIL's sole advertising-consent authority. Product eligibility
-/// (registered adult Free versus Premium or Guest) is evaluated separately;
-/// no publisher-created preference can substitute for this certified flow.
+/// Google UMP manages regional advertising consent. Apple ATT authorization
+/// and the current registered adult Free account are separate prerequisites.
 final class AdMobUmpConsentGate extends ChangeNotifier
     implements UmpConsentCoordinator {
   AdMobUmpConsentGate({
@@ -82,7 +91,9 @@ final class AdMobUmpConsentGate extends ChangeNotifier
     platform: const GoogleMobileAdsUmpPlatformBridge(
       tagForUnderAgeOfConsent: false,
     ),
-    isApplicable: supportsPlatform(defaultTargetPlatform, isWeb: kIsWeb),
+    isApplicable:
+        !AppEnvironment.adMobQa.simulatesNoFill &&
+        supportsPlatform(defaultTargetPlatform, isWeb: kIsWeb),
   );
 
   static bool supportsPlatform(TargetPlatform platform, {bool isWeb = false}) =>
@@ -115,7 +126,13 @@ final class AdMobUmpConsentGate extends ChangeNotifier
   }
 
   @override
-  Future<UmpConsentSnapshot> refresh({bool force = false}) {
+  Future<UmpConsentSnapshot> refresh({
+    bool force = false,
+    bool Function()? stillEligible,
+  }) {
+    if (stillEligible?.call() == false) {
+      return Future.value(_ineligibleSnapshot());
+    }
     if (!isApplicable) {
       const value = UmpConsentSnapshot(
         phase: UmpConsentPhase.notApplicable,
@@ -126,55 +143,95 @@ final class AdMobUmpConsentGate extends ChangeNotifier
       return Future.value(value);
     }
     final inFlight = _inFlight;
-    if (inFlight != null) return inFlight;
+    if (inFlight != null) {
+      return _awaitRefreshForAudience(
+        inFlight,
+        force: force,
+        stillEligible: stillEligible,
+      );
+    }
     // Ready includes the legitimate user-denied state (`canRequestAds=false`),
     // so it remains cached. Blocked represents a transient machine failure and
     // must be retryable on the next eligible request without a settings detour.
     if (!force && _snapshot.phase == UmpConsentPhase.ready) {
       return Future.value(_snapshot);
     }
-    final operation = _refresh();
-    _inFlight = operation;
-    return operation.whenComplete(() {
+    late final Future<UmpConsentSnapshot> operation;
+    operation = _refresh(stillEligible).whenComplete(() {
       if (identical(_inFlight, operation)) _inFlight = null;
     });
+    _inFlight = operation;
+    return operation;
   }
 
-  Future<UmpConsentSnapshot> _refresh() async {
+  Future<UmpConsentSnapshot> _awaitRefreshForAudience(
+    Future<UmpConsentSnapshot> pending, {
+    required bool force,
+    required bool Function()? stillEligible,
+  }) async {
+    final value = await pending;
+    if (stillEligible?.call() == false) return _ineligibleSnapshot();
+    // A newly eligible account may have joined a refresh that belonged to
+    // the previous account. Let the new account collect its own consent.
+    if (value.failure is _UmpAudienceChanged) {
+      return refresh(force: force, stillEligible: stillEligible);
+    }
+    return value;
+  }
+
+  UmpConsentSnapshot _ineligibleSnapshot() => UmpConsentSnapshot(
+    phase: UmpConsentPhase.blocked,
+    canRequestAds: false,
+    privacyOptionsRequirement: _snapshot.privacyOptionsRequirement,
+    failure: const _UmpAudienceChanged(),
+  );
+
+  Future<UmpConsentSnapshot> _refresh(bool Function()? stillEligible) async {
     _operationGeneration++;
     _publish(
-      const UmpConsentSnapshot(
+      UmpConsentSnapshot(
         phase: UmpConsentPhase.updating,
         canRequestAds: false,
-        privacyOptionsRequirement: UmpPrivacyOptionsRequirement.unknown,
+        privacyOptionsRequirement: _snapshot.privacyOptionsRequirement,
       ),
     );
     try {
+      _requireCurrentUmpAudience(stillEligible);
       // Google's guidance requires a fresh update once per process launch;
       // cached consent strings are never used as BIL's source of truth.
       await _machineCall(
-        platform.requestConsentInfoUpdate(),
+        platform.requestConsentInfoUpdate(stillEligible: stillEligible),
         operation: 'requestConsentInfoUpdate',
         timeout: consentInfoTimeout,
       );
       // Never time out an interactive consent form. While it is visible,
       // `_inFlight` remains occupied so no refresh or privacy form can overlap.
-      await platform.loadAndShowConsentFormIfRequired();
+      _requireCurrentUmpAudience(stillEligible);
+      await platform.loadAndShowConsentFormIfRequired(
+        stillEligible: stillEligible,
+      );
+      _requireCurrentUmpAudience(stillEligible);
       final privacyOptions = await _machineCall(
         platform.getPrivacyOptionsRequirement(),
         operation: 'getPrivacyOptionsRequirement',
         timeout: machineReadTimeout,
       );
+      _requireCurrentUmpAudience(stillEligible);
       final canRequest = await _machineCall(
         platform.canRequestAds(),
         operation: 'canRequestAds',
         timeout: machineReadTimeout,
       );
+      _requireCurrentUmpAudience(stillEligible);
       final value = UmpConsentSnapshot(
         phase: UmpConsentPhase.ready,
         canRequestAds: canRequest,
         privacyOptionsRequirement: privacyOptions,
       );
+      _publish(value);
+      return value;
+    } on _UmpAudienceChanged {
+      final value = _ineligibleSnapshot();
       _publish(value);
       return value;
     } on Object catch (error) {
@@ -190,9 +247,12 @@ final class AdMobUmpConsentGate extends ChangeNotifier
   }
 
   @override
-  Future<UmpConsentSnapshot> verifyCanRequestAds() async {
+  Future<UmpConsentSnapshot> verifyCanRequestAds({
+    bool Function()? stillEligible,
+  }) async {
     final verificationGeneration = ++_verificationGeneration;
-    final current = await refresh();
+    final current = await refresh(stillEligible: stillEligible);
+    if (stillEligible?.call() == false) return _ineligibleSnapshot();
     if (!isApplicable || current.phase != UmpConsentPhase.ready) {
       return current;
     }
@@ -203,8 +263,10 @@ final class AdMobUmpConsentGate extends ChangeNotifier
         operation: 'canRequestAds',
         timeout: machineReadTimeout,
       );
+      if (stillEligible?.call() == false) return _ineligibleSnapshot();
       if (generation != _operationGeneration) {
-        return await _supersedingOperationOrSnapshot();
+        final newer = await _supersedingOperationOrSnapshot();
+        return stillEligible?.call() == false ? _ineligibleSnapshot() : newer;
       }
       if (verificationGeneration != _verificationGeneration) {
         return _staleVerificationSnapshot();
@@ -217,8 +279,10 @@ final class AdMobUmpConsentGate extends ChangeNotifier
       _publish(value);
       return value;
     } on Object catch (error) {
+      if (stillEligible?.call() == false) return _ineligibleSnapshot();
       if (generation != _operationGeneration) {
-        return _supersedingOperationOrSnapshot();
+        final newer = await _supersedingOperationOrSnapshot();
+        return stillEligible?.call() == false ? _ineligibleSnapshot() : newer;
       }
       if (verificationGeneration != _verificationGeneration) {
         return _staleVerificationSnapshot();
@@ -321,6 +385,14 @@ final class AdMobUmpConsentGate extends ChangeNotifier
   }
 }
 
+final class _UmpAudienceChanged implements Exception {
+  const _UmpAudienceChanged();
+}
+
+void _requireCurrentUmpAudience(bool Function()? stillEligible) {
+  if (stillEligible?.call() == false) throw const _UmpAudienceChanged();
+}
+
 final class UmpPlatformFailure implements Exception {
   const UmpPlatformFailure(this.operation, this.code, this.message);
 
@@ -336,27 +408,55 @@ final class UmpPlatformFailure implements Exception {
 final class GoogleMobileAdsUmpPlatformBridge implements UmpPlatformBridge {
   const GoogleMobileAdsUmpPlatformBridge({
     required this.tagForUnderAgeOfConsent,
-    this.adSdkPrivacy = const NoIdfaIosAdSdkBoundary(),
+    this.adSdkPrivacy = const IosAdSdkPrivacyBoundary(),
+    this.adMobQa = AppEnvironment.adMobQa,
   });
 
   /// BIL invokes this bridge only for an eligible registered adult Free
   /// account. There is no separate advertising-age preference.
   final bool tagForUnderAgeOfConsent;
   final AdSdkPrivacyBoundary adSdkPrivacy;
+  final AdMobQaConfiguration adMobQa;
+
+  Future<bool> _permitsPlatformRequests() async {
+    if (adMobQa.simulatesNoFill) return false;
+    if (adMobQa.requested &&
+        !await verifyAdMobQaNativeIdentity(configuration: adMobQa)) {
+      return false;
+    }
+    return adSdkPrivacy.permitsSdkRequests();
+  }
 
   Future<void> _requireNativePrivacy(String operation) async {
-    if (!await adSdkPrivacy.permitsSdkRequests()) {
-      throw UmpPlatformFailure(operation, -1, 'iOS ad privacy is unavailable.');
+    if (!await _permitsPlatformRequests()) {
+      throw UmpPlatformFailure(operation, -1, 'Ad privacy is unavailable.');
     }
   }
 
   @override
-  Future<void> requestConsentInfoUpdate() async {
+  Future<void> requestConsentInfoUpdate({
+    bool Function()? stillEligible,
+  }) async {
+    _requireCurrentUmpAudience(stillEligible);
     await _requireNativePrivacy('requestConsentInfoUpdate');
+    _requireCurrentUmpAudience(stillEligible);
+    final debugGeography = switch (adMobQa.umpDebugRegion) {
+      AdMobQaUmpRegion.eea => DebugGeography.debugGeographyEea,
+      AdMobQaUmpRegion.regulatedUsState =>
+        DebugGeography.debugGeographyRegulatedUsState,
+      AdMobQaUmpRegion.other => DebugGeography.debugGeographyOther,
+      null => null,
+    };
     final completer = Completer<void>();
     ConsentInformation.instance.requestConsentInfoUpdate(
       ConsentRequestParameters(
         tagForUnderAgeOfConsent: tagForUnderAgeOfConsent,
+        consentDebugSettings: debugGeography == null
+            ? null
+            : ConsentDebugSettings(
+                debugGeography: debugGeography,
+                testIdentifiers: [adMobQa.umpTestDeviceId],
+              ),
       ),
       () => completer.complete(),
       (error) => completer.completeError(
@@ -371,8 +471,12 @@ final class GoogleMobileAdsUmpPlatformBridge implements UmpPlatformBridge {
   }
 
   @override
-  Future<void> loadAndShowConsentFormIfRequired() async {
+  Future<void> loadAndShowConsentFormIfRequired({
+    bool Function()? stillEligible,
+  }) async {
+    _requireCurrentUmpAudience(stillEligible);
     await _requireNativePrivacy('loadAndShowConsentFormIfRequired');
+    _requireCurrentUmpAudience(stillEligible);
     final completer = Completer<void>();
     ConsentForm.loadAndShowConsentFormIfRequired((error) {
       if (error == null) {
@@ -392,13 +496,13 @@ final class GoogleMobileAdsUmpPlatformBridge implements UmpPlatformBridge {
 
   @override
   Future<bool> canRequestAds() async {
-    if (!await adSdkPrivacy.permitsSdkRequests()) return false;
+    if (!await _permitsPlatformRequests()) return false;
     return ConsentInformation.instance.canRequestAds();
   }
 
   @override
   Future<UmpPrivacyOptionsRequirement> getPrivacyOptionsRequirement() async {
-    if (!await adSdkPrivacy.permitsSdkRequests()) {
+    if (!await _permitsPlatformRequests()) {
       return UmpPrivacyOptionsRequirement.unknown;
     }
     final status = await ConsentInformation.instance

@@ -3,6 +3,10 @@ import {
   assertRejects,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { generateKeyPairSync, sign } from "node:crypto";
+import {
+  labelIntegrityFixtureAction,
+  labelIntegrityFixtureDigest,
+} from "../read-nutrition-label/integrity_fixture.ts";
 import { handler, verifyAssertion, verifyAttestation } from "./index.ts";
 
 const encoder = new TextEncoder();
@@ -333,8 +337,169 @@ Deno.test("legacy assertion fixtures require an explicit compatibility opt-in", 
   );
 });
 
+Deno.test("App Attest signs and issues the exact printed-label iOS challenge", async () => {
+  const appId = "1234567890.com.bilhealth.bodyintelligencelog";
+  const configuration = {
+    SUPABASE_URL: "https://tgmanzhqulksykhslrzb.supabase.co",
+    BIL_APP_ATTEST_ALLOW_LEGACY: "false",
+    BIL_APP_ATTEST_APP_ID: appId,
+    BIL_APP_ATTEST_ENVIRONMENTS: "production",
+    BIL_APP_ATTEST_BUNDLE_VERSIONS: "50",
+  };
+  const previous = Object.keys(configuration).map((name) =>
+    [name, Deno.env.get(name)] as const
+  );
+  for (const [name, value] of Object.entries(configuration)) {
+    Deno.env.set(name, value);
+  }
+  try {
+    const ownerId = "00000000-0000-4000-8000-000000000001";
+    const challengeId = "10000000-0000-4000-8000-000000000001";
+    const grantId = "20000000-0000-4000-8000-000000000001";
+    const keyId = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+    const expiresAt = "2999-01-01T00:00:00Z";
+    const { publicKey, privateKey } = generateKeyPairSync("ec", {
+      namedCurve: "prime256v1",
+    });
+    const registered = {
+      key_id: keyId,
+      public_key_jwk: publicKey.export({ format: "jwk" }),
+      bundle_version: "50",
+      environment: "production",
+      sign_count: 0,
+    };
+    let challenge: Record<string, unknown> | undefined;
+    const grants: Record<string, unknown>[] = [];
+    const counters: number[] = [];
+    const tableOperations = (table: string) => {
+      const query = {
+        select: () => query,
+        eq: () => query,
+        is: () => query,
+        gt: () => query,
+        lt: () => query,
+        maybeSingle: () =>
+          Promise.resolve({
+            data: table === "bil_app_attest_keys" ? registered : challenge,
+            error: null,
+          }),
+        insert: (row: Record<string, unknown>) => {
+          assertEquals(table, "bil_mobile_integrity_challenges");
+          challenge = { id: challengeId, ...row };
+          return query;
+        },
+        update: (row: Record<string, unknown>) => {
+          if (table === "bil_app_attest_keys") {
+            counters.push(Number(row.sign_count));
+          }
+          return query;
+        },
+        upsert: (row: Record<string, unknown>) => {
+          assertEquals(table, "bil_mobile_integrity_grants");
+          grants.push(row);
+          return query;
+        },
+        single: () =>
+          Promise.resolve({
+            data: {
+              id: table === "bil_mobile_integrity_grants"
+                ? grantId
+                : challengeId,
+              expires_at: expiresAt,
+              consumed_at: null,
+            },
+            error: null,
+          }),
+      };
+      return query;
+    };
+    const dependencies = {
+      authenticate: (() =>
+        Promise.resolve({
+          ownerId,
+          auth: { rpc: () => Promise.resolve({ error: null }) },
+          admin: { from: tableOperations },
+        })) as never,
+    };
+    const request = (body: Record<string, unknown>) =>
+      new Request("https://example.invalid/app-attest", {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+    const received = await handler(
+      request({
+        operation: "challenge",
+        action: labelIntegrityFixtureAction,
+        payload_digest: labelIntegrityFixtureDigest,
+        key_id: keyId,
+      }),
+      dependencies,
+    );
+    const receipt = await received.json();
+    assertEquals(received.status, 200, JSON.stringify(receipt));
+    assertEquals(receipt.registration_required, false);
+    assertEquals(challenge, {
+      id: challengeId,
+      owner_id: ownerId,
+      platform: "ios",
+      purpose: "assertion",
+      action: labelIntegrityFixtureAction,
+      payload_digest: labelIntegrityFixtureDigest,
+      key_id: keyId,
+      challenge: receipt.challenge,
+    });
+    const extensions = appExtensions("50", 2);
+    const authData = new Uint8Array(37 + extensions.length);
+    authData.set(
+      new Uint8Array(
+        await crypto.subtle.digest("SHA-256", encoder.encode(appId)),
+      ),
+    );
+    authData[32] = 0x80;
+    new DataView(authData.buffer).setUint32(33, 1, false);
+    authData.set(extensions, 37);
+    const clientData = encoder.encode(
+      `bil-app-attest-v1\n${challengeId}\n${labelIntegrityFixtureAction}\n${labelIntegrityFixtureDigest}\n${receipt.challenge}`,
+    );
+    const signature = sign(
+      "sha256",
+      await assertionNonce(authData, clientData),
+      privateKey,
+    );
+    const assertion = assertionObject(signature, authData);
+    const granted = await handler(
+      request({
+        operation: "assert",
+        challenge_id: challengeId,
+        key_id: keyId,
+        assertion: btoa(String.fromCharCode(...assertion)),
+      }),
+      dependencies,
+    );
+    const result = await granted.json();
+    assertEquals(granted.status, 200, JSON.stringify(result));
+    assertEquals(result.grant, { id: grantId, expires_at: expiresAt });
+    assertEquals(counters, [1]);
+    assertEquals(grants, [{
+      owner_id: ownerId,
+      platform: "ios",
+      source_id: challengeId,
+      action: labelIntegrityFixtureAction,
+      payload_digest: labelIntegrityFixtureDigest,
+      key_id: keyId,
+    }]);
+  } finally {
+    for (const [name, value] of previous) {
+      if (value == null) Deno.env.delete(name);
+      else Deno.env.set(name, value);
+    }
+  }
+});
+
 Deno.test("App Attest issue limiting rejects before challenge persistence", async () => {
   const environmentNames = [
+    "SUPABASE_URL",
+    "BIL_APP_ATTEST_ALLOW_LEGACY",
     "BIL_APP_ATTEST_APP_ID",
     "BIL_APP_ATTEST_ENVIRONMENTS",
     "BIL_APP_ATTEST_BUNDLE_VERSIONS",
@@ -342,7 +507,9 @@ Deno.test("App Attest issue limiting rejects before challenge persistence", asyn
   const previous = new Map(
     environmentNames.map((name) => [name, Deno.env.get(name)]),
   );
-  Deno.env.set("BIL_APP_ATTEST_APP_ID", "1234567890.com.example.bodylog");
+  Deno.env.set("SUPABASE_URL", "https://tgmanzhqulksykhslrzb.supabase.co");
+  Deno.env.set("BIL_APP_ATTEST_ALLOW_LEGACY", "false");
+  Deno.env.set("BIL_APP_ATTEST_APP_ID", "1234567890.com.bilhealth.bodyintelligencelog");
   Deno.env.set("BIL_APP_ATTEST_ENVIRONMENTS", "production");
   Deno.env.set("BIL_APP_ATTEST_BUNDLE_VERSIONS", "42");
 

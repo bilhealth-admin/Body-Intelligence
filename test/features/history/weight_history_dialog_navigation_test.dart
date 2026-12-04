@@ -1,8 +1,10 @@
 import 'package:body_intelligence_log/app/localization/app_localizations.dart';
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/database/database_provider.dart';
+import 'package:body_intelligence_log/data/database/date_keys.dart';
 import 'package:body_intelligence_log/data/repositories/weight_repository.dart';
 import 'package:body_intelligence_log/core/units/measurement_units.dart';
+import 'package:body_intelligence_log/features/daily_log/presentation/daily_log_today_sections.dart';
 import 'package:body_intelligence_log/features/history/history_page.dart';
 import 'package:body_intelligence_log/features/profile/providers/user_profile_provider.dart';
 import 'package:body_intelligence_log/shared/widgets/wheel_number_field.dart';
@@ -14,6 +16,112 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 void main() {
+  testWidgets('adds weight for the selected diary day and returns to it', (
+    tester,
+  ) async {
+    final database = AppDatabase.forTesting(NativeDatabase.memory());
+    final repository = WeightRepository(database);
+    final today = DateUtils.dateOnly(DateTime.now());
+    final diaryDate = DateTime(today.year, today.month, today.day - 3);
+    final expectedDayKey = dayKeyFor(diaryDate);
+    await repository.addWeight(80, date: today);
+    final container = ProviderContainer(
+      overrides: [databaseProvider.overrideWithValue(database)],
+    );
+    Uri? openedHistoryUri;
+    final router = GoRouter(
+      initialLocation: '/daily-log',
+      routes: [
+        GoRoute(
+          path: '/daily-log',
+          builder: (_, _) =>
+              Scaffold(body: DailyLogWeightShortcut(date: diaryDate)),
+        ),
+        GoRoute(
+          path: '/weight-history',
+          builder: (_, state) {
+            openedHistoryUri = state.uri;
+            return HistoryPage(
+              initialEntryDate: DateTime.tryParse(
+                state.uri.queryParameters['date'] ?? '',
+              ),
+            );
+          },
+        ),
+      ],
+    );
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      router.dispose();
+      container.dispose();
+      await database.close();
+    });
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(
+          routerConfig: router,
+          locale: const Locale('en'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('daily-log-weight-shortcut')));
+    await tester.pumpAndSettle();
+    expect(openedHistoryUri.toString(), '/weight-history?date=$expectedDayKey');
+    await tester.tap(find.byTooltip('Add weight'));
+    await tester.pumpAndSettle();
+    final dates = MaterialLocalizations.of(
+      tester.element(find.byWidgetPredicate((widget) => widget is AlertDialog)),
+    );
+    expect(find.text(dates.formatMediumDate(diaryDate)), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect((await repository.getForDay(diaryDate))?.date, diaryDate);
+    expect((await repository.getForDay(today))?.weight, 80);
+    expect((await repository.getAll()).length, 2);
+
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(router.routeInformationProvider.value.uri.path, '/daily-log');
+    expect(find.byKey(const Key('daily-log-weight-shortcut')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  for (final requestedDate in [null, DateTime(9999), DateTime(1999)]) {
+    testWidgets(
+      'weight entry uses today without a usable diary day ($requestedDate)',
+      (tester) async {
+        final database = AppDatabase.forTesting(NativeDatabase.memory());
+        final repository = WeightRepository(database);
+        await _openStandalone(
+          tester,
+          database,
+          initialEntryDate: requestedDate,
+        );
+        await tester.tap(find.text('Record first weight'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        expect((await repository.getForDay(DateTime.now()))?.weight, isNotNull);
+        expect((await repository.getAll()).length, 1);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+  }
+
   for (final confirm in [false, true]) {
     testWidgets(
       '${confirm ? 'confirm' : 'cancel'} weight deletion closes only its root dialog inside a shell',
@@ -442,6 +550,7 @@ Future<ProviderContainer> _openStandalone(
   AppDatabase database, {
   Locale locale = const Locale('en'),
   bool imperial = false,
+  DateTime? initialEntryDate,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -470,7 +579,7 @@ Future<ProviderContainer> _openStandalone(
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
-        home: const HistoryPage(),
+        home: HistoryPage(initialEntryDate: initialEntryDate),
       ),
     ),
   );

@@ -9,6 +9,7 @@ import 'package:body_intelligence_log/app/theme/bil_flagship_theme.dart';
 import 'package:body_intelligence_log/features/auth/premium_account_gateway_page.dart';
 import 'package:body_intelligence_log/features/ads/advertising_privacy_page.dart';
 import 'package:body_intelligence_log/features/commerce/presentation/bil_store_plans_page.dart';
+import 'package:body_intelligence_log/features/commerce/presentation/premium_collection_item_gate.dart';
 import 'package:body_intelligence_log/features/commerce/domain/commerce_entitlement.dart';
 import 'package:body_intelligence_log/features/commerce/domain/commerce_plan.dart';
 import 'package:body_intelligence_log/features/commerce/domain/free_plan.dart';
@@ -51,7 +52,7 @@ import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/database/database_provider.dart';
 import 'package:body_intelligence_log/data/repositories/daily_log_repository.dart';
 import 'package:body_intelligence_log/data/repositories/preferences_repository.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show DatabaseConnection, Value;
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -99,19 +100,40 @@ final _visualAcceptedCommunityPolicy = CommunityContentPolicy.fromJson({
   'effective_at': '2026-09-08T00:00:00Z',
 });
 
-Future<void> _settleRecipeCardFacts(WidgetTester tester) async {
-  Finder pendingFacts() => find.byWidgetPredicate(
-    (widget) => widget.runtimeType.toString() == '_RecipeFactSkeleton',
-  );
+Finder _recipeGate(String id) =>
+    find.byKey(ValueKey('recipe-premium-gate-$id'));
 
-  for (var frame = 0; frame < 200; frame++) {
-    if (pendingFacts().evaluate().isEmpty) return;
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 10)),
-    );
-    await tester.pump(const Duration(milliseconds: 10));
-  }
-  throw StateError('Recipe card facts did not settle for visual evidence.');
+const _recipeCaloriesKey = Key('recipe-card-calories-per-serving');
+
+void _expectRecipeCardCalories(
+  WidgetTester tester,
+  String id,
+  String expectedCalories,
+) {
+  final gate = _recipeGate(id);
+  expect(tester.widget<PremiumCollectionItemGate>(gate).locked, isFalse);
+  final calories = find.descendant(
+    of: gate,
+    matching: find.byKey(_recipeCaloriesKey),
+  );
+  expect(calories.hitTestable(), findsOneWidget);
+  expect(tester.widget<Text>(calories).data, expectedCalories);
+}
+
+void _expectLockedRecipeCard(WidgetTester tester, String id) {
+  final gate = _recipeGate(id);
+  expect(tester.widget<PremiumCollectionItemGate>(gate).locked, isTrue);
+  expect(
+    find.descendant(of: gate, matching: find.byKey(_recipeCaloriesKey)),
+    findsNothing,
+  );
+  expect(
+    find.descendant(
+      of: gate,
+      matching: find.byKey(const ValueKey('premium-collection-upgrade')),
+    ),
+    findsOneWidget,
+  );
 }
 
 final class _VisualHealthGateway implements ConnectedHealthGateway {
@@ -306,16 +328,21 @@ final class _VisualCommunityRepository extends CommunityRepository {
   }
 
   @override
-  Future<List<CommunityPost>> loadFeed({int limit = 40}) async => [
-    CommunityPost(
-      id: '66666666-6666-4666-8666-666666666666',
-      authorId: otherId,
-      authorName: 'BIL QA Partner',
-      body:
-          'A non-personal QA post about building a consistent movement habit.',
-      createdAt: DateTime.utc(2026, 8, 15, 8),
-    ),
-  ];
+  Future<List<CommunityPost>> loadFeed({int limit = 40}) async {
+    final now = DateTime.now();
+    // One hundred calendar days stays between three and four complete months.
+    final createdAt = DateTime(now.year, now.month, now.day - 100, 12).toUtc();
+    return [
+      CommunityPost(
+        id: '66666666-6666-4666-8666-666666666666',
+        authorId: otherId,
+        authorName: 'BIL QA Partner',
+        body:
+            'A non-personal QA post about building a consistent movement habit.',
+        createdAt: createdAt,
+      ),
+    ];
+  }
 
   Map<String, dynamic> _message({required bool incoming}) => {
     'id': incoming ? inboxId : sentId,
@@ -461,13 +488,20 @@ void main() {
     Future<void> Function(AppDatabase database)? seed,
     SubscriptionState? verifiedSubscriptionFixture,
     bool captureOverlay = false,
+    bool closeStreamsSynchronously = false,
+    List<String> recipeCardFactIds = const [],
   }) async {
     final previousPlatform = debugDefaultTargetPlatformOverride;
     if (platform != null) {
       debugDefaultTargetPlatformOverride = platform;
       addTearDown(() => debugDefaultTargetPlatformOverride = previousPlatform);
     }
-    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    final db = AppDatabase.forTesting(
+      DatabaseConnection(
+        NativeDatabase.memory(),
+        closeStreamsSynchronously: closeStreamsSynchronously,
+      ),
+    );
     addTearDown(db.close);
     if (seed != null) await seed(db);
     tester.view.physicalSize = _captureIpad
@@ -494,8 +528,21 @@ void main() {
     if (page is RecipeLibraryPage) {
       final repository = RecipeReleaseRepository();
       final catalog = await tester.runAsync(repository.loadIndex);
+      final facts = <String, RecipeCatalogCardFacts>{};
+      if (recipeCardFactIds.isNotEmpty) {
+        // Asset-channel work is real I/O. Await the manifest-checked values
+        // before mounting the page so the snapshot captures the resolved cards.
+        final loadedFacts = await tester.runAsync(
+          () async => {
+            for (final id in recipeCardFactIds)
+              id: await repository.loadCardFacts(id),
+          },
+        );
+        facts.addAll(loadedFacts!);
+      }
       renderedPage = RecipeLibraryPage(
         initialCatalog: catalog,
+        initialCardFacts: facts,
         repository: repository,
       );
     }
@@ -1048,7 +1095,9 @@ void main() {
       signals: [],
       importedCount: 0,
       lastSyncAt: null,
-      failureCode: 'permission_denied',
+      failureCode: 'health_permission_denied',
+      bilReadRequestRecorded: true,
+      androidReadPermissionGranted: false,
     );
     await capture(
       tester,
@@ -1076,7 +1125,9 @@ void main() {
       signals: [],
       importedCount: 0,
       lastSyncAt: null,
-      failureCode: 'permission_denied',
+      failureCode: 'health_permission_denied',
+      bilReadRequestRecorded: true,
+      androidReadPermissionGranted: false,
     );
     await capture(
       tester,
@@ -1092,8 +1143,16 @@ void main() {
         child: child,
       ),
       interact: (tester) async {
-        await tester.drag(find.byType(ListView), const Offset(0, -1010));
+        final capabilities = find.byKey(
+          const Key('health-device-capabilities-link'),
+        );
+        await tester.scrollUntilVisible(
+          capabilities,
+          250,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.pumpAndSettle();
+        expect(capabilities.hitTestable(), findsOneWidget);
       },
     );
   });
@@ -1122,6 +1181,8 @@ void main() {
         importedCount: 0,
         lastSyncAt: null,
         failureCode: 'offline',
+        bilReadRequestRecorded: true,
+        androidReadPermissionGranted: true,
       ),
     ),
   ];
@@ -1134,6 +1195,19 @@ void main() {
         page: const ConnectedHealthPage(),
         name: 'connected_health_${state.$1}_phone',
         platform: TargetPlatform.android,
+        interact: (tester) async {
+          final sync = find.byKey(const Key('connected-health-sync-now'));
+          expect(
+            sync.hitTestable(),
+            state.$1 == 'offline' ? findsOneWidget : findsNothing,
+          );
+          expect(
+            find
+                .byKey(const Key('connected-health-refresh-access-status'))
+                .hitTestable(),
+            findsOneWidget,
+          );
+        },
         wrapper: (child) => ProviderScope(
           overrides: [
             connectedHealthGatewayProvider.overrideWithValue(
@@ -1163,7 +1237,20 @@ void main() {
       tester,
       page: const RecipeLibraryPage(),
       name: 'recipe_discovery_phone',
-      interact: _settleRecipeCardFacts,
+      recipeCardFactIds: const ['bean-corn-salad', 'chicken-shawarma-bowl'],
+      interact: (tester) async {
+        _expectRecipeCardCalories(
+          tester,
+          'bean-corn-salad',
+          '302 kcal · Per serving',
+        );
+        _expectRecipeCardCalories(
+          tester,
+          'chicken-shawarma-bowl',
+          '495 kcal · Per serving',
+        );
+        _expectLockedRecipeCard(tester, 'bamia-beef-egyptian');
+      },
     );
   });
 
@@ -1238,9 +1325,10 @@ void main() {
         expect(target, findsOneWidget);
         await tester.ensureVisible(target);
         await tester.tap(target);
+        final detail = find.byKey(const Key('recipe-detail-page'));
         for (
           var attempt = 0;
-          attempt < 30 && find.text('Ingredients').evaluate().isEmpty;
+          attempt < 30 && detail.evaluate().isEmpty;
           attempt++
         ) {
           await tester.runAsync(
@@ -1248,43 +1336,75 @@ void main() {
           );
           await tester.pump(const Duration(milliseconds: 100));
         }
-        expect(find.byType(BottomSheet), findsOneWidget);
+        expect(detail, findsOneWidget);
+        expect(
+          find.byKey(const Key('recipe-review-and-log-portion')).hitTestable(),
+          findsOneWidget,
+        );
         expect(find.text('Ingredients'), findsOneWidget);
       },
     );
   });
 
-  const recipeFilters = <(String, String)>[
-    ('regional', 'Regional'),
-    ('quick', 'Quick'),
-    ('plant', 'Plant-forward'),
-    ('saved', 'Saved'),
-  ];
-  for (final filter in recipeFilters) {
-    testWidgets('local recipe ${filter.$1} collection capture', (tester) async {
+  const recipeFilters =
+      <
+        (
+          String category,
+          String chip,
+          List<(String id, int calories)> visibleCalories,
+          String? lockedId,
+        )
+      >[
+        (
+          'regional',
+          'Regional',
+          [('aji-gallina-ligero', 424), ('algerian-chakhchoukha-chicken', 568)],
+          'ankara-tava',
+        ),
+        ('quick', 'Quick', [('bean-corn-salad', 302)], null),
+        (
+          'plant',
+          'Plant-forward',
+          [
+            ('bil-ar-egypt-egg-barley-broccoli-236', 815),
+            ('bil-ar-egypt-egg-barley-spinach-136', 726),
+          ],
+          'bil-ar-egypt-egg-bulgur-spinach-116',
+        ),
+        ('saved', 'Saved', [('bean-corn-salad', 302)], null),
+      ];
+  for (final (category, chipLabel, visibleCalories, lockedId)
+      in recipeFilters) {
+    testWidgets('local recipe $category collection capture', (tester) async {
       SharedPreferences.setMockInitialValues({});
       await capture(
         tester,
         page: const RecipeLibraryPage(),
-        name: 'recipe_collection_${filter.$1}_phone',
+        name: 'recipe_collection_${category}_phone',
+        recipeCardFactIds: [for (final (id, _) in visibleCalories) id],
         interact: (tester) async {
-          if (filter.$1 == 'saved') {
+          if (category == 'saved') {
             final save = find.byTooltip('Save recipe').first;
             await tester.tap(save);
             await tester.pumpAndSettle();
           }
-          final target = find.widgetWithText(ChoiceChip, filter.$2);
+          final target = find.widgetWithText(ChoiceChip, chipLabel);
           await tester.ensureVisible(target);
           await tester.pumpAndSettle();
           await tester.tap(target);
           await tester.pumpAndSettle();
-          final chip = tester.widget<ChoiceChip>(
-            find.widgetWithText(ChoiceChip, filter.$2),
-          );
-          expect(chip.selected, isTrue);
-          if (filter.$1 == 'saved') {
+          expect(tester.widget<ChoiceChip>(target).selected, isTrue);
+          if (category == 'saved') {
             expect(find.text('Bean & corn salad'), findsOneWidget);
           }
+          for (final (id, calories) in visibleCalories) {
+            _expectRecipeCardCalories(
+              tester,
+              id,
+              '$calories kcal · Per serving',
+            );
+          }
+          if (lockedId != null) _expectLockedRecipeCard(tester, lockedId);
         },
       );
     });
@@ -1298,6 +1418,7 @@ void main() {
       tester,
       page: const RecipeLibraryPage(),
       name: 'recipe_search_phone',
+      recipeCardFactIds: const ['bean-corn-salad'],
       interact: (tester) async {
         await tester.enterText(
           find.byType(TextField).first,
@@ -1306,6 +1427,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Bean & corn salad'), findsNWidgets(2));
         expect(find.text('1 of 1,500 recipes'), findsOneWidget);
+        _expectRecipeCardCalories(
+          tester,
+          'bean-corn-salad',
+          '302 kcal · Per serving',
+        );
       },
     );
   });
@@ -1334,10 +1460,14 @@ void main() {
           expect(target, findsOneWidget);
           await tester.ensureVisible(target);
           await tester.pumpAndSettle();
-          await tester.tap(target);
+          final tappableResult = target.hitTestable();
+          expect(tappableResult, findsOneWidget);
+          await tester.tap(tappableResult);
+
+          final detailPage = find.byKey(const Key('recipe-detail-page'));
           for (
             var attempt = 0;
-            attempt < 30 && find.text('Ingredients').evaluate().isEmpty;
+            attempt < 30 && detailPage.evaluate().isEmpty;
             attempt++
           ) {
             await tester.runAsync(
@@ -1345,8 +1475,18 @@ void main() {
             );
             await tester.pump(const Duration(milliseconds: 100));
           }
-          expect(find.byType(BottomSheet), findsOneWidget);
-          expect(find.text('Ingredients'), findsOneWidget);
+          await tester.pumpAndSettle();
+          expect(detailPage, findsOneWidget);
+          final detailTitle = find.descendant(
+            of: detailPage,
+            matching: find.byKey(const Key('recipe-detail-title')),
+          );
+          expect(detailTitle, findsOneWidget);
+          expect(tester.widget<Text>(detailTitle).data, detail.$2);
+          expect(
+            find.descendant(of: detailPage, matching: find.text('Ingredients')),
+            findsOneWidget,
+          );
         },
       );
     });
@@ -2054,6 +2194,8 @@ void main() {
       tester,
       page: const SleepTrackerPage(),
       name: 'sleep_trend_phone',
+      // Release the real Insights query before the fake widget clock stops.
+      closeStreamsSynchronously: true,
       seed: (database) async {
         final repository = DailyLogRepository(database);
         for (var day = 0; day < 5; day++) {
@@ -2066,6 +2208,59 @@ void main() {
       interact: (tester) async {
         await tester.tap(find.text('Insights'));
         await tester.pumpAndSettle();
+
+        final insights = find.byKey(const Key('sleep-insights-tab'));
+        final foods = find.byKey(const Key('sleep-food-diary'));
+        expect(foods, findsOneWidget);
+        expect(
+          find.descendant(of: foods, matching: find.text('Foods logged')),
+          findsOneWidget,
+        );
+        final scrollable = find.descendant(
+          of: insights,
+          matching: find.byType(Scrollable),
+        );
+        Finder insightLabel(String text) =>
+            find.descendant(of: insights, matching: find.text(text));
+        final dates = [
+          for (var day = 0; day < 5; day++)
+            _visualNow.subtract(Duration(days: day)),
+        ];
+        final dateLabels = [
+          for (final date in dates) '${date.day}/${date.month}',
+        ];
+
+        // Keep the bottom of the measured chart in view while retaining the
+        // BIL food diary above it in the same capture.
+        final latest = insightLabel(dateLabels.first);
+        await tester.scrollUntilVisible(latest, 180, scrollable: scrollable);
+        await Scrollable.ensureVisible(tester.element(latest), alignment: .90);
+        await tester.pumpAndSettle();
+
+        final viewport = tester.getRect(insights);
+        for (final text in [
+          'Foods logged',
+          'Your recorded sleep',
+          '5 recorded nights · 7.2 h average',
+          ...dateLabels,
+          '6.5',
+          '7.9',
+        ]) {
+          final label = insightLabel(text);
+          expect(label, findsOneWidget);
+          final bounds = tester.getRect(label);
+          expect(bounds.top, greaterThanOrEqualTo(viewport.top), reason: text);
+          expect(
+            bounds.bottom,
+            lessThanOrEqualTo(viewport.bottom),
+            reason: text,
+          );
+        }
+        final missingNight = _visualNow.subtract(const Duration(days: 5));
+        expect(
+          insightLabel('${missingNight.day}/${missingNight.month}'),
+          findsNothing,
+        );
       },
     );
   });

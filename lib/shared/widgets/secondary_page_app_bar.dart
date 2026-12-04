@@ -1,5 +1,5 @@
 import '../../app/theme/bil_navigation_press_style.dart';
-import 'bil_crystal_arrow.dart';
+import 'bil_back_button.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -51,12 +51,11 @@ class SecondaryPageAppBar extends StatelessWidget
       leadingWidth: 68,
       leading: Padding(
         padding: const EdgeInsetsDirectional.only(start: 12),
-        child: IconButton.filled(
+        child: bilBackButton(
+          context,
           key: const Key('secondary-page-back'),
           tooltip: arabic ? 'رجوع' : 'Back',
           onPressed: onBack ?? leaveSecondaryPage,
-          style: BilNavigationPressStyle.crystalButton(context),
-          icon: const BilCrystalArrow(child: BackButtonIcon()),
         ),
       ),
       actions: [

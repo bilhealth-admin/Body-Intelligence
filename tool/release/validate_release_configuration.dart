@@ -97,6 +97,7 @@ Future<void> main() async {
         unresolvedReviewCount: manifest.metadata.unresolvedReviewCount,
         manifestReleaseVersion: manifest.metadata.releaseVersion,
         manifestReleaseBuildNumber: manifest.metadata.releaseBuildNumber,
+        expectedReleaseVersion: environment['BIL_RELEASE_EXPECTED_VERSION'],
         expectedReleaseBuildNumber: _optionalPositiveInt(
           environment,
           'BIL_RELEASE_EXPECTED_BUILD_NUMBER',

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/repositories/daily_log_repository.dart';
@@ -114,7 +115,16 @@ void main() {
       );
       expect(committed.after.receiptPayload(command)['active'], isTrue);
       expect(await store.plans.readActivePathway(), 'carb-cycling');
-      expect((await store.schedule.read()).dayTargets, hasLength(7));
+      final activatedDays = (await store.schedule.read()).dayTargets;
+      expect(activatedDays, hasLength(7));
+      final historyValues = <String, Object>{
+        for (final day in activatedDays.entries) ...{
+          'days.${day.key}.calories': day.value.calories,
+          'days.${day.key}.carbsGrams': day.value.carbsGrams,
+          'days.${day.key}.proteinGrams': day.value.proteinGrams,
+          'days.${day.key}.fatGrams': day.value.fatGrams,
+        },
+      };
 
       final restarted = store.native();
       final same = await store.prepare(
@@ -128,8 +138,28 @@ void main() {
       final undone = await store.undo(restarted, replay);
       expect(undone.state, CoachNativeResultState.undone);
       expect(await store.plans.readActivePathway(), isNull);
-      expect(await store.nonJournalPreferences(), isEmpty);
       expect((await store.schedule.read()).dayTargets, isEmpty);
+      // Undo restores live preferences while keeping the activity report's
+      // committed goal change and its reversal. Preview and prepare above
+      // produced no such events, and the replay must not add a third one.
+      final retainedHistory = await store.nonJournalPreferences();
+      expect(retainedHistory, hasLength(2));
+      expect(
+        retainedHistory.keys,
+        everyElement(startsWith('reportGoalEventV1.')),
+      );
+      final changes = [
+        for (final value in retainedHistory.values)
+          jsonDecode(value) as Map<String, dynamic>,
+      ];
+      expect(changes.map((change) => change['kind']), everyElement('schedule'));
+      expect(
+        changes.map((change) => [change['before'], change['after']]),
+        unorderedEquals([
+          [const <String, Object>{}, historyValues],
+          [historyValues, const <String, Object>{}],
+        ]),
+      );
       final read = await restarted.readOperation(
         operationId: 'plan-stable',
         scope: store.scope,

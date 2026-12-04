@@ -1,5 +1,146 @@
 part of 'bil_smart_plan_page.dart';
 
+typedef _ReplacementRecipe = ({String id, String title, String searchText});
+
+class _PlanRecipeReplacementPicker extends StatefulWidget {
+  const _PlanRecipeReplacementPicker({
+    required this.locale,
+    required this.loadRecipes,
+    required this.onPreview,
+  });
+
+  final String locale;
+  final Future<List<RecipeCatalogSummary>> Function() loadRecipes;
+  final ValueChanged<String> onPreview;
+
+  @override
+  State<_PlanRecipeReplacementPicker> createState() =>
+      _PlanRecipeReplacementPickerState();
+}
+
+class _PlanRecipeReplacementPickerState
+    extends State<_PlanRecipeReplacementPicker> {
+  late Future<List<_ReplacementRecipe>> _choices;
+  String _query = '';
+  String? _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    _choices = _load();
+  }
+
+  Future<List<_ReplacementRecipe>> _load() async => [
+    for (final recipe in await widget.loadRecipes())
+      (
+        id: recipe.id,
+        title: recipe.titleFor(widget.locale),
+        searchText: FoodSearchNormalizer.normalize(
+          '${recipe.title} ${recipe.localizedTitles.values.join(' ')}',
+        ),
+      ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    String t(String en, String ar) => _smartPlanText(context, en, ar);
+    return Padding(
+      padding: const EdgeInsets.only(top: 18),
+      child: FutureBuilder<List<_ReplacementRecipe>>(
+        future: _choices,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return Center(
+              child: SizedBox.square(
+                dimension: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  semanticsLabel: t('Loading recipes', 'تحميل الوصفات'),
+                ),
+              ),
+            );
+          }
+          if (snapshot.hasError) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(t('Could not load recipes.', 'تعذر تحميل الوصفات.')),
+                TextButton(
+                  onPressed: () => setState(() {
+                    _query = '';
+                    _selected = null;
+                    _choices = _load();
+                  }),
+                  child: Text(t('Retry', 'إعادة المحاولة')),
+                ),
+              ],
+            );
+          }
+          final choices = snapshot.requireData;
+          if (choices.isEmpty) {
+            return Text(t('No matching recipes.', 'لا توجد وصفات مطابقة.'));
+          }
+          final matches = choices
+              .where((recipe) => recipe.searchText.contains(_query))
+              .toList(growable: false);
+          final selected = _selected;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const ValueKey('bil-smart-plan-meal-replacement'),
+                decoration: InputDecoration(
+                  labelText: t(
+                    'Search compatible recipes',
+                    'ابحث في الوصفات المتوافقة',
+                  ),
+                  prefixIcon: const Icon(Icons.search_rounded),
+                ),
+                onChanged: (value) => setState(() {
+                  _query = FoodSearchNormalizer.normalize(value);
+                  _selected = null;
+                }),
+              ),
+              const SizedBox(height: 8),
+              if (matches.isEmpty)
+                Text(t('No matching recipes.', 'لا توجد وصفات مطابقة.'))
+              else
+                SizedBox(
+                  height: 190,
+                  child: ListView.builder(
+                    primary: false,
+                    itemCount: matches.length,
+                    itemBuilder: (context, index) {
+                      final recipe = matches[index];
+                      return ListTile(
+                        key: ValueKey(
+                          'bil-smart-plan-recipe-option-${recipe.id}',
+                        ),
+                        title: Text(recipe.title),
+                        selected: recipe.id == selected,
+                        trailing: recipe.id == selected
+                            ? const Icon(Icons.check_circle_outline_rounded)
+                            : null,
+                        onTap: () => setState(() => _selected = recipe.id),
+                      );
+                    },
+                  ),
+                ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: selected == null
+                    ? null
+                    : () => widget.onPreview(selected),
+                child: Text(t('Preview replacement', 'معاينة الاستبدال')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
 extension _BilSmartPlanMeals on _BilSmartPlanPageState {
   Future<void> _reviewMeal(BilPlanDay day, BilPlanMeal meal) async {
     final current = _plan;
@@ -12,12 +153,11 @@ extension _BilSmartPlanMeals on _BilSmartPlanPageState {
           .read(dietaryPreferencesRepositoryProvider)
           .read();
       const catalog = BilSmartPlanCatalog();
-      final detail = await catalog.recipeDetail(meal.recipeId, dietary);
-      final choices = (await catalog.sourcedRecipes(dietary: dietary))
-          .where(
-            (entry) => entry.slot == meal.slot && entry.id != meal.recipeId,
-          )
-          .toList(growable: false);
+      final detail = await catalog.recipeDetail(
+        meal.recipeId,
+        dietary,
+        style: current.recipeStyle,
+      );
       if (!mounted || epoch != _ownerEpoch) return;
       _checkAccess();
       final locale = BilLocalePolicy.canonicalTag(
@@ -36,175 +176,133 @@ extension _BilSmartPlanMeals on _BilSmartPlanPageState {
         schedule: schedule,
       );
       if (!mounted || epoch != _ownerEpoch) return;
-      String? selected;
+      _checkAccess();
+      final canChange =
+          current.status == BilPlanStatus.active &&
+          day.date.compareTo(
+                BilPlanDate.iso(ref.read(bilSmartPlanClockProvider)()),
+              ) >=
+              0;
+      String? previewedRecipeId;
       final replacement = await _reviewSurface(
         () => showBilModalBottomSheet<String>(
           context: context,
           useSafeArea: true,
           isScrollControlled: true,
-          builder: (sheet) => StatefulBuilder(
-            builder: (sheet, update) => SafeArea(
-              child: BilPinnedHeaderBody(
-                shrinkWrap: true,
-                header: Padding(
-                  key: const Key("smart-plan-meal-pinned-heading"),
-                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              catalog.recipeTitle(
-                                meal.recipeId,
-                                locale: locale,
-                              ),
-                              style: bilPageHeadingStyle(sheet),
-                            ),
+          builder: (sheet) => SafeArea(
+            child: BilPinnedHeaderBody(
+              shrinkWrap: true,
+              header: Padding(
+                key: const Key("smart-plan-meal-pinned-heading"),
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            catalog.recipeTitle(meal.recipeId, locale: locale),
+                            style: bilPageHeadingStyle(sheet),
                           ),
-                          if (detail != null)
-                            BilSmartPlanBookButton(
-                              key: const ValueKey(
-                                'bil-smart-plan-meal-sources',
-                              ),
-                              label: _t(
-                                'Recipe and sources',
-                                'الوصفة والمصادر',
-                              ),
-                              onPressed: () =>
-                                  Navigator.pop(sheet, '__open_recipe__'),
-                            ),
-                        ],
+                        ),
+                        if (detail != null)
+                          BilSmartPlanBookButton(
+                            key: const ValueKey('bil-smart-plan-meal-sources'),
+                            label: _t('Recipe and sources', 'الوصفة والمصادر'),
+                            onPressed: () =>
+                                Navigator.pop(sheet, '__open_recipe__'),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text('${day.date} · ${_mealSlot(meal.slot)}'),
+                    const SizedBox(height: 12),
+                    Text(
+                      _t(
+                        'Planned meal only. Nothing here records food as eaten.',
+                        'وجبة مخططة فقط. لا يُسجّل الطعام كمأكول من هنا.',
                       ),
-                      const SizedBox(height: 12),
-                      Text('${day.date} · ${_mealSlot(meal.slot)}'),
-                      const SizedBox(height: 12),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                ),
+              ),
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (target != null) ...[
                       Text(
                         _t(
-                          'Planned meal only. Nothing here records food as eaten.',
-                          'وجبة مخططة فقط. لا يُسجّل الطعام كمأكول من هنا.',
+                          'Saved daily nutrition goal',
+                          'الهدف الغذائي اليومي المحفوظ',
+                        ),
+                        style: Theme.of(sheet).textTheme.titleMedium,
+                      ),
+                      Text('${target.values['kcal']!.round()} kcal'),
+                      Text(
+                        _t(
+                          'This is your saved goal, not food consumed or a new recommendation. Recipes show one source serving; review portions in the recipe.',
+                          'هذا هدفك المحفوظ، وليس طعامًا مستهلكًا أو توصية جديدة. تعرض الوصفات حصة من المصدر؛ راجع الحصص في الوصفة.',
                         ),
                       ),
                       const SizedBox(height: 16),
                     ],
-                  ),
-                ),
-                body: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (target != null) ...[
-                        Text(
-                          _t(
-                            'Saved daily nutrition goal',
-                            'الهدف الغذائي اليومي المحفوظ',
-                          ),
-                          style: Theme.of(sheet).textTheme.titleMedium,
+                    if (facts != null) ...[
+                      Text(
+                        _t(
+                          'Source-calculated values per serving',
+                          'قيم محسوبة من المصدر لكل حصة',
                         ),
-                        Text('${target.values['kcal']!.round()} kcal'),
-                        Text(
-                          _t(
-                            'This is your saved goal, not food consumed or a new recommendation. Recipes show one source serving; review portions in the recipe.',
-                            'هذا هدفك المحفوظ، وليس طعامًا مستهلكًا أو توصية جديدة. تعرض الوصفات حصة من المصدر؛ راجع الحصص في الوصفة.',
-                          ),
+                        style: Theme.of(sheet).textTheme.titleMedium,
+                      ),
+                      Text(
+                        '${facts['kcal']!.round()} kcal · ${facts['proteinG']!.toStringAsFixed(1)} ${_t('g protein', 'غ بروتين')} · '
+                        '${facts['carbohydrateG']!.toStringAsFixed(1)} ${_t('g carbs', 'غ كربوهيدرات')} · ${facts['fatG']!.toStringAsFixed(1)} ${_t('g fat', 'غ دهون')}',
+                      ),
+                    ] else
+                      Text(
+                        _t(
+                          'Verified nutrition values are unavailable for this suggestion.',
+                          'لا تتوفر قيم غذائية موثقة لهذا الاقتراح.',
                         ),
-                        const SizedBox(height: 16),
-                      ],
-                      if (facts != null) ...[
-                        Text(
-                          _t(
-                            'Source-calculated values per serving',
-                            'قيم محسوبة من المصدر لكل حصة',
-                          ),
-                          style: Theme.of(sheet).textTheme.titleMedium,
+                      ),
+                    TextButton.icon(
+                      onPressed: () =>
+                          Navigator.pop(sheet, '__browse_recipes__'),
+                      icon: const Icon(Icons.menu_book_outlined),
+                      label: Text(_t('Browse recipes', 'تصفّح الوصفات')),
+                    ),
+                    if (canChange)
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: _smartPlanActionInk(context),
                         ),
-                        Text(
-                          '${facts['kcal']!.round()} kcal · ${facts['proteinG']!.toStringAsFixed(1)} ${_t('g protein', 'غ بروتين')} · '
-                          '${facts['carbohydrateG']!.toStringAsFixed(1)} ${_t('g carbs', 'غ كربوهيدرات')} · ${facts['fatG']!.toStringAsFixed(1)} ${_t('g fat', 'غ دهون')}',
+                        key: const ValueKey('bil-smart-plan-meal-schedule'),
+                        onPressed: () => Navigator.pop(sheet, '__reschedule__'),
+                        icon: const Icon(Icons.swap_horiz_rounded),
+                        label: Text(_t('Swap meal dates', 'تبديل موعد الوجبة')),
+                      ),
+                    if (canChange)
+                      _PlanRecipeReplacementPicker(
+                        locale: locale,
+                        loadRecipes: () => catalog.replacementRecipes(
+                          slot: meal.slot,
+                          dietary: dietary,
+                          currentRecipeId: meal.recipeId,
+                          style: current.recipeStyle,
                         ),
-                      ] else
-                        Text(
-                          _t(
-                            'Verified nutrition values are unavailable for this suggestion.',
-                            'لا تتوفر قيم غذائية موثقة لهذا الاقتراح.',
-                          ),
-                        ),
-                      if (current.status == BilPlanStatus.active &&
-                          day.date.compareTo(
-                                BilPlanDate.iso(
-                                  ref.read(bilSmartPlanClockProvider)(),
-                                ),
-                              ) >=
-                              0)
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: _smartPlanActionInk(context),
-                          ),
-                          key: const ValueKey('bil-smart-plan-meal-schedule'),
-                          onPressed: () =>
-                              Navigator.pop(sheet, '__reschedule__'),
-                          icon: const Icon(Icons.swap_horiz_rounded),
-                          label: Text(
-                            _t('Swap meal dates', 'تبديل موعد الوجبة'),
-                          ),
-                        ),
-                      if (current.status == BilPlanStatus.active &&
-                          day.date.compareTo(
-                                BilPlanDate.iso(
-                                  ref.read(bilSmartPlanClockProvider)(),
-                                ),
-                              ) >=
-                              0 &&
-                          choices.isNotEmpty) ...[
-                        const SizedBox(height: 18),
-                        DropdownButtonFormField<String>(
-                          key: const ValueKey(
-                            'bil-smart-plan-meal-replacement',
-                          ),
-                          itemHeight: null,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: _t(
-                              'Compatible replacement',
-                              'بديل متوافق',
-                            ),
-                          ),
-                          items: [
-                            for (final choice in choices)
-                              DropdownMenuItem(
-                                value: choice.id,
-                                child: Text(
-                                  catalog.recipeTitle(
-                                    choice.id,
-                                    locale: locale,
-                                  ),
-                                ),
-                              ),
-                          ],
-                          onChanged: (value) => update(() => selected = value),
-
-                          icon: const BilCrystalArrow(
-                            extent: 36,
-                            child: Icon(Icons.keyboard_arrow_down_rounded),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        FilledButton(
-                          onPressed: selected == null
-                              ? null
-                              : () => Navigator.pop(sheet, selected),
-                          child: Text(
-                            _t('Preview replacement', 'معاينة الاستبدال'),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
+                        onPreview: (recipeId) {
+                          previewedRecipeId = recipeId;
+                          Navigator.pop(sheet, recipeId);
+                        },
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -217,13 +315,42 @@ extension _BilSmartPlanMeals on _BilSmartPlanPageState {
         await _swapMealDates(day, meal);
         return;
       }
-      if (replacement == '__open_recipe__') {
+      if (replacement == '__open_recipe__' ||
+          replacement == '__browse_recipes__') {
         await context.push(
-          '/wellness/recipes?recipe=${Uri.encodeQueryComponent(meal.recipeId)}',
+          Uri(
+            path: '/wellness/recipes',
+            queryParameters: {
+              if (replacement == '__open_recipe__') 'recipe': meal.recipeId,
+              'date': day.date,
+              'meal': meal.slot.name,
+            },
+          ).toString(),
         );
         return;
       }
-      if (!choices.any((entry) => entry.id == replacement)) {
+      if (replacement != previewedRecipeId) {
+        throw StateError('smart_plan_dietary_boundary_changed');
+      }
+      final latestDietary = await ref
+          .read(dietaryPreferencesRepositoryProvider)
+          .read();
+      if (!mounted || epoch != _ownerEpoch) return;
+      _checkAccess();
+      final replacementDetail = await catalog.recipeDetail(
+        replacement,
+        latestDietary,
+        style: current.recipeStyle,
+      );
+      if (!mounted || epoch != _ownerEpoch) return;
+      _checkAccess();
+      if (replacementDetail == null ||
+          !catalog.allowsReplacementRecipe(
+            replacementDetail,
+            latestDietary,
+            slot: meal.slot,
+            style: current.recipeStyle,
+          )) {
         throw StateError('smart_plan_dietary_boundary_changed');
       }
       final confirm = await _confirmDialog(
@@ -251,6 +378,20 @@ extension _BilSmartPlanMeals on _BilSmartPlanPageState {
         ),
       );
       if (confirm != true || !mounted || epoch != _ownerEpoch) return;
+      _checkAccess();
+      final confirmedDietary = await ref
+          .read(dietaryPreferencesRepositoryProvider)
+          .read();
+      if (!mounted || epoch != _ownerEpoch) return;
+      _checkAccess();
+      if (!catalog.allowsReplacementRecipe(
+        replacementDetail,
+        confirmedDietary,
+        slot: meal.slot,
+        style: current.recipeStyle,
+      )) {
+        throw StateError('smart_plan_dietary_boundary_changed');
+      }
       final next = current.replaceMeal(
         date: BilPlanDate.parse(day.date),
         slot: meal.slot,

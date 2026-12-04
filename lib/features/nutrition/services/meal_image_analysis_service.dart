@@ -47,7 +47,7 @@ class MealImageAnalysisService {
 
   Future<MealImageAnalysis> analyze(XFile image) => _analyze(image);
 
-  /// The schema2 caller captures its authenticated visit before any picker or
+  /// The diary caller captures its authenticated visit before any picker or
   /// consent await. A stale selected photo never uploads under a later visit.
   Future<MealImageAnalysis> analyzeForOwner(
     XFile image, {
@@ -59,7 +59,8 @@ class MealImageAnalysisService {
     bool Function()? isCurrent,
   }) async {
     void checkVisit() {
-      if (usesGeminiEstimates && isCurrent?.call() != true) {
+      if (isCurrent?.call() == false ||
+          (usesGeminiEstimates && isCurrent == null)) {
         throw const MealImageAnalysisException(
           MealImageAnalysisFailure.authenticationRequired,
         );

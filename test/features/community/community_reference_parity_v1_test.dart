@@ -467,12 +467,17 @@ void main() {
     expect(repository, contains('loadVisibleMembershipTiers'));
     expect(repository, contains("'bil_community_comment_membership_tiers_v1'"));
     expect(pagination, contains('loadVisibleMembershipTiers(authors)'));
-    expect(card, contains('authorMembershipTier'));
-    expect(card, contains('_CommunityMembershipTierChip('));
+    final sharedAuthorHeader = File(
+      'lib/features/community/presentation/community_post_author_header.dart',
+    ).readAsStringSync();
+
+    expect(card, contains('membershipTier: widget.authorMembershipTier'));
+    expect(card, contains('_CommunityPostAuthorHeader('));
     expect(detail, contains('_loadAuthorMembershipTier'));
     expect(detail, contains('loadVisibleMembershipTiers(['));
-    expect(header, contains('authorMembershipTier'));
-    expect(header, contains('_CommunityMembershipTierChip('));
+    expect(header, contains('membershipTier: authorMembershipTier'));
+    expect(header, contains('_CommunityPostAuthorHeader('));
+    expect(sharedAuthorHeader, contains('_CommunityMembershipTierBadge('));
   });
 
   test(
@@ -615,7 +620,13 @@ void main() {
         find.byKey(const Key('community-profile-follow-action')),
         findsOneWidget,
       );
-      expect(find.text('Follow'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('community-profile-follow-action')),
+          matching: find.text('Follow'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Follows you'), findsOneWidget);
       await tester.tap(
         find.byKey(const Key('community-profile-follow-action')),

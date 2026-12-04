@@ -16,6 +16,10 @@ import 'package:body_intelligence_log/features/profile/providers/user_profile_pr
 import 'package:body_intelligence_log/app/theme/bil_flagship_theme.dart';
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/database/database_provider.dart';
+import 'package:body_intelligence_log/data/repositories/food_repository.dart';
+import 'package:body_intelligence_log/data/repositories/meal_repository.dart';
+import 'package:body_intelligence_log/features/daily_log/domain/diary_day_policy.dart';
+import 'package:body_intelligence_log/features/daily_log/providers/diary_day_policy_provider.dart';
 import 'package:body_intelligence_log/features/cloud_platform/services/local_data_account_boundary.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/coach_context_preferences.dart';
 import 'package:body_intelligence_log/data/repositories/preferences_repository.dart';
@@ -42,6 +46,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 import '../../support/system_speech_disclosure_test_support.dart';
 
@@ -53,6 +58,7 @@ part 'support/coach_page_recovery_cases.dart';
 part 'support/coach_page_scroll_cases.dart';
 part 'support/coach_page_restart_cases.dart';
 part 'support/coach_page_caret_idle_cases.dart';
+part 'support/coach_page_today_recipe_cases.dart';
 
 class _HeldGateway implements LocalModelGateway {
   final replies = <Completer<LocalModelResult>>[];
@@ -119,6 +125,10 @@ Future<GoRouter> _mount(
   Future<CoachContextSnapshot> Function()? contextLoader,
   Future<CoachContextSnapshot> Function()? briefLoader,
   bool waitForBrief = false,
+  DateTime Function()? conversationClock,
+  DiaryDayPolicy? diaryPolicy,
+  List<ProviderObserver> observers = const [],
+  Future<SubscriptionState> Function()? subscriptionLoader,
 }) async {
   final messenger = tester.binding.defaultBinaryMessenger;
   const tts = MethodChannel('bil/tts');
@@ -184,6 +194,14 @@ Future<GoRouter> _mount(
         path: '/community',
         builder: (_, _) => const Scaffold(body: Text('Audit Community')),
       ),
+      GoRoute(
+        path: '/wellness/recipes',
+        builder: (_, state) => Scaffold(body: Text(state.uri.toString())),
+      ),
+      GoRoute(
+        path: '/meal-planner',
+        builder: (_, state) => Scaffold(body: Text(state.uri.toString())),
+      ),
     ],
   );
   addTearDown(router.dispose);
@@ -209,6 +227,7 @@ Future<GoRouter> _mount(
           .copyWith(platform: platform);
   await tester.pumpWidget(
     ProviderScope(
+      observers: observers,
       overrides: [
         if (databaseLoader == null)
           databaseProvider.overrideWithValue(database)
@@ -225,8 +244,10 @@ Future<GoRouter> _mount(
           preferencesRepositoryProvider.overrideWithValue(preferences),
         intelligenceCenterModelGatewayProvider.overrideWithValue(gateway),
         intelligenceConversationClockProvider.overrideWithValue(
-          () => DateTime(2026, 9, 9, 10),
+          conversationClock ?? () => DateTime(2026, 9, 9, 10),
         ),
+        if (diaryPolicy != null)
+          diaryDayPolicyProvider.overrideWithValue(AsyncData(diaryPolicy)),
         coachContextSnapshotProvider.overrideWith(
           (ref) async => contextLoader == null
               ? CoachContextSnapshot.empty()
@@ -244,14 +265,16 @@ Future<GoRouter> _mount(
           ),
         ),
         verifiedSubscriptionStateProvider.overrideWith(
-          (ref) async => SubscriptionState(
-            plan: CommercePlan.premiumAiCoach,
-            entitlements: {},
-            authority: EntitlementAuthority.verifiedServer,
-            currentPeriodEndsAt: DateTime(2030),
-            isPurchasable: false,
-            canRestorePurchases: false,
-          ),
+          (ref) async => subscriptionLoader == null
+              ? SubscriptionState(
+                  plan: CommercePlan.premiumAiCoach,
+                  entitlements: {},
+                  authority: EntitlementAuthority.verifiedServer,
+                  currentPeriodEndsAt: DateTime(2030),
+                  isPurchasable: false,
+                  canRestorePurchases: false,
+                )
+              : await subscriptionLoader(),
         ),
         storefrontTargetPlanProvider.overrideWith(
           (ref) async => CommercePlan.premiumAiCoach,
@@ -435,6 +458,7 @@ void main() {
   registerCoachScrollCases();
   registerCoachRestartCases();
   registerCoachCaretIdleCases();
+  registerCoachTodayRecipeCases();
   testWidgets('Coach welcome brief stays anchored during a data refresh', (
     tester,
   ) async {
@@ -969,7 +993,7 @@ void registerCoachRevealViewportCases() {
   }
 
   testWidgets(
-    'wide tablet history expands while header and composer stay put',
+    'wide tablet centers history, header and composer in one column',
     (tester) async {
       final database = AppDatabase.forTesting(NativeDatabase.memory());
       final gateway = _HeldGateway();
@@ -997,22 +1021,24 @@ void registerCoachRevealViewportCases() {
           'coach-message-text-',
           '',
         );
-        expect(
-          tester
-              .getSize(find.byKey(ValueKey('ai-coach-reply-card-$messageId')))
-              .width,
-          greaterThan(880),
+        final reply = tester.getRect(
+          find.byKey(ValueKey('ai-coach-reply-card-$messageId')),
         );
-        expect(
-          tester.getSize(find.byKey(const ValueKey('ai-coach-hero'))).width,
-          closeTo(760, .1),
+        final history = tester.getRect(find.byType(ChatHistoryViewport));
+        final header = tester.getRect(
+          find.byKey(const ValueKey('ai-coach-hero')),
         );
-        expect(
-          tester
-              .getSize(find.byKey(const Key('ai-coach-composer-surface')))
-              .width,
-          closeTo(760, .1),
+        final composer = tester.getRect(
+          find.byKey(const Key('ai-coach-composer-surface')),
         );
+        expect(header.width, closeTo(760, .1));
+        expect(header.center.dx, closeTo(512, .1));
+        for (final bounds in [history, composer]) {
+          expect(bounds.left, closeTo(header.left, .1));
+          expect(bounds.right, closeTo(header.right, .1));
+        }
+        expect(reply.left - history.left, closeTo(10, .1));
+        expect(history.right - reply.right, closeTo(10, .1));
         expect(tester.takeException(), isNull);
       } finally {
         for (final pending in gateway.replies) {

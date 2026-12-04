@@ -314,15 +314,14 @@ void _circleBehaviorCases(
     },
   );
 
-  _circlesTest(
-    'cold Circles return button reaches the real safe dashboard route',
-    (tester) async {
-      final repository = repositoryForTest();
-      final host = await _mountCircles(tester, repository);
-      await _tapCircle(tester, find.byKey(const Key('community-safe-return')));
-      expect(find.text('Dashboard route boundary'), findsOneWidget);
-      expect(host.router.routeInformationProvider.value.uri.path, '/dashboard');
-      expect(repository.composed, isEmpty);
-    },
-  );
+  _circlesTest('cold Circles return button reaches the Community route', (
+    tester,
+  ) async {
+    final repository = repositoryForTest();
+    final host = await _mountCircles(tester, repository);
+    await _tapCircle(tester, find.byKey(const Key('community-safe-return')));
+    expect(find.text('Community route boundary'), findsOneWidget);
+    expect(host.router.routeInformationProvider.value.uri.path, '/community');
+    expect(repository.composed, isEmpty);
+  });
 }

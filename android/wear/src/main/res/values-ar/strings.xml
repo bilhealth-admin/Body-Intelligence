@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_wear_name">BIL</string>
+    <string name="bil_wear_pair">الاقتران مع BIL</string>
+    <string name="bil_wear_refresh">تحديث اليوم</string>
+    <string name="bil_wear_retry">إعادة إرسال الطلب</string>
+    <string name="bil_wear_log_amount">سجّل %1$s مل</string>
+    <string name="bil_wear_today_water">ماء اليوم: %1$s مل</string>
+    <string name="bil_wear_pair_prompt">اسمح بالاقتران في BIL على هاتفك.</string>
+    <string name="bil_wear_refresh_prompt">حدّث لعرض كمية ماء اليوم من BIL.</string>
+    <string name="bil_wear_pending">بانتظار تأكيد الهاتف.</string>
+    <string name="bil_wear_stored">تم تسجيل الماء.</string>
+    <string name="bil_wear_rejected">رفض الهاتف الطلب.</string>
+    <string name="bil_wear_reopen_diary">أعد فتح هذا اليوم في BIL على هاتفك.</string>
+    <string name="bil_wear_check_clock">تحقّق من تاريخ الساعة ووقتها.</string>
+    <string name="bil_wear_waiting_connection">تم الاحتفاظ بالطلب. أعد المحاولة بالقرب من الهاتف.</string>
+    <string name="bil_wear_paired">تم الاقتران مع BIL.</string>
+    <string name="bil_wear_phone_unreachable">تطبيق BIL على هاتفك غير متاح.</string>
+    <string name="bil_wear_multiple_phones">يتوفر أكثر من هاتف عليه BIL.</string>
+    <string name="bil_wear_local_unavailable">تعذّر تجهيز الطلب.</string>
+    <string name="bil_wear_remaining">المتبقي %1$s سعرة</string>
+    <string name="bil_wear_carbs">الكربوهيدرات %1$s غ</string>
+    <string name="bil_wear_protein">البروتين %1$s غ</string>
+    <string name="bil_wear_fat">الدهون %1$s غ</string>
+    <string name="bil_wear_quick_calories">السعرات الحرارية</string>
+    <string name="bil_wear_calorie_amount">الكمية</string>
+    <string name="bil_wear_meal_type">نوع الوجبة</string>
+    <string name="bil_wear_breakfast">الإفطار</string>
+    <string name="bil_wear_lunch">الغداء</string>
+    <string name="bil_wear_dinner">العشاء</string>
+    <string name="bil_wear_snack">وجبة خفيفة</string>
+    <string name="bil_wear_confirm">تأكيد</string>
+    <string name="bil_wear_cancel">إلغاء</string>
+    <string name="bil_wear_save">حفظ</string>
+    <string name="bil_wear_calories_stored">تم الحفظ</string>
+    <string name="bil_wear_calorie_value">%1$s سعرة حرارية</string>
+    <string name="bil_wear_open_diary">فتح اليوميات</string>
+    <string name="bil_wear_familiar_foods">أطعمة سجّلتها سابقًا</string>
+    <string name="bil_wear_food_changed">تغيّر الطعام. حدّث بيانات اليوم.</string>
+    <string name="bil_wear_food_portion">%1$s %2$s</string>
+</resources>

@@ -13,4 +13,24 @@ void main() {
     expect(RuntimeCopy.balanced, isTrue);
     expect(ExtendedRuntimeCopy.values, hasLength(report.keyCount));
   });
+
+  test('local setup restore failure resolves directly in all 25 locales', () {
+    const key = 'Could not restore your local setup';
+    const baseCopy = <String, String>{
+      'ar': 'تعذرت استعادة إعدادك المحلي',
+      'en': key,
+      'fr': 'Impossible de restaurer votre configuration locale.',
+      'es': 'No se pudo restaurar tu configuración local.',
+      'tr': 'Yerel kurulumunuz geri yüklenemedi.',
+    };
+    final expected = {...baseCopy, ...ExtendedRuntimeCopy.values[key]!};
+    expect(expected.keys.toSet(), RuntimeCopy.supported);
+    for (final entry in expected.entries) {
+      expect(
+        RuntimeCopy.resolve(key, entry.key),
+        entry.value,
+        reason: entry.key,
+      );
+    }
+  });
 }

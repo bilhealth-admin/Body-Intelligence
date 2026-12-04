@@ -70,6 +70,55 @@ function normalizedUsda(food: Record<string, unknown>, gtin: string) {
   };
 }
 
+function providerMeasure(
+  quantity: unknown,
+  quantityUnit: unknown,
+  label: unknown,
+): { amount: number; unit: "g" | "ml" } | null {
+  const labelMeasure = /^(\d+(?:[.,]\d+)?)\s*(ml|cl|dl|l|mg|g|kg)$/i.exec(
+    text(label),
+  );
+  const typedUnit = text(quantityUnit).toLowerCase();
+  const typedAmount = number(quantity);
+  const factors: Record<string, [number, "g" | "ml"]> = {
+    ml: [1, "ml"],
+    cl: [10, "ml"],
+    dl: [100, "ml"],
+    l: [1000, "ml"],
+    mg: [0.001, "g"],
+    g: [1, "g"],
+    kg: [1000, "g"],
+  };
+  if (Object.hasOwn(factors, typedUnit) && typedAmount !== null) {
+    const [factor, unit] = factors[typedUnit];
+    const amount = typedAmount * factor;
+    if (Number.isFinite(amount) && amount > 0) return { amount, unit };
+  }
+  if (!labelMeasure) return null;
+  const labelAmount = number(labelMeasure[1].replace(",", "."));
+  const labelFactor = factors[labelMeasure[2].toLowerCase()];
+  const amount = labelAmount === null ? 0 : labelAmount * labelFactor[0];
+  return Number.isFinite(amount) && amount > 0
+    ? { amount, unit: labelFactor[1] }
+    : null;
+}
+
+const openFactsBasisContract = "bil-off-basis-v1";
+
+function cacheHasTrustedNutritionBasis(cached: Record<string, unknown>) {
+  const payload = cached.payload;
+  if (
+    cached.source !== "open_facts" &&
+    (!payload || typeof payload !== "object" ||
+      !("provider" in payload) || payload.provider !== "open_facts")
+  ) {
+    return true;
+  }
+  return !!payload && typeof payload === "object" &&
+    "nutrition_basis_contract" in payload &&
+    payload.nutrition_basis_contract === openFactsBasisContract;
+}
+
 function normalizedOpenFacts(
   product: Record<string, unknown>,
   gtin: string,
@@ -112,6 +161,40 @@ function normalizedOpenFacts(
     return kj === null ? null : kj / 4.184;
   })();
 
+  const serving = providerMeasure(
+    product.serving_quantity,
+    product.serving_quantity_unit,
+    product.serving_size,
+  );
+  const pack = providerMeasure(
+    product.product_quantity,
+    product.product_quantity_unit,
+    product.quantity,
+  );
+  const declaredBasis = text(product.nutrition_data_per).toLowerCase()
+    .replace(/\s+/g, "");
+  // OFF uses _100g field names for both mass and volume products.
+  // Revalidating a cache entry must establish its basis from the provider.
+  const basis = declaredBasis === "100g" || declaredBasis === "100ml"
+    ? declaredBasis
+    : "unknown";
+
+  const mappedNutrients = [
+    { name: "Energy", unit: "kcal", amount: energyKcal },
+    nutrient("Protein", "proteins", "g"),
+    nutrient("Carbohydrate, by difference", "carbohydrates", "g"),
+    nutrient("Total lipid (fat)", "fat", "g"),
+    nutrient("Fiber, total dietary", "fiber", "g"),
+    nutrient("Sugars, total", "sugars", "g"),
+    nutrient("Sodium, Na", "sodium", "mg", 1000),
+    nutrient("Potassium, K", "potassium", "mg", 1000),
+    nutrient("Calcium, Ca", "calcium", "mg", 1000),
+    nutrient("Magnesium, Mg", "magnesium", "mg", 1000),
+    nutrient("Phosphorus, P", "phosphorus", "mg", 1000),
+    nutrient("Iron, Fe", "iron", "mg", 1000),
+    nutrient("Vitamin C", "vitamin-c", "mg", 1000),
+  ];
+
   return {
     provider: "open_facts",
     product_type: text(product.product_type) || "product",
@@ -124,24 +207,15 @@ function normalizedOpenFacts(
     categories_tags: product.categories_tags ?? [],
     labels_tags: product.labels_tags ?? [],
     ingredients: text(product.ingredients_text),
-    serving_size: product.serving_quantity ?? null,
-    serving_unit: "g",
-    nutrition_basis: "100g",
-    nutrients: [
-      { name: "Energy", unit: "kcal", amount: energyKcal },
-      nutrient("Protein", "proteins", "g"),
-      nutrient("Carbohydrate, by difference", "carbohydrates", "g"),
-      nutrient("Total lipid (fat)", "fat", "g"),
-      nutrient("Fiber, total dietary", "fiber", "g"),
-      nutrient("Sugars, total", "sugars", "g"),
-      nutrient("Sodium, Na", "sodium", "mg", 1000),
-      nutrient("Potassium, K", "potassium", "mg", 1000),
-      nutrient("Calcium, Ca", "calcium", "mg", 1000),
-      nutrient("Magnesium, Mg", "magnesium", "mg", 1000),
-      nutrient("Phosphorus, P", "phosphorus", "mg", 1000),
-      nutrient("Iron, Fe", "iron", "mg", 1000),
-      nutrient("Vitamin C", "vitamin-c", "mg", 1000),
-    ],
+    serving_size: serving?.amount ?? null,
+    serving_unit: serving?.unit ?? null,
+    package_size: pack?.amount ?? null,
+    package_unit: pack?.unit ?? null,
+    nutrition_basis: basis,
+    nutrition_basis_contract: openFactsBasisContract,
+    // Older clients read nutrients as grams. Keep milliliters separate.
+    nutrients: basis === "100g" ? mappedNutrients : [],
+    volume_nutrients: basis === "100ml" ? mappedNutrients : [],
   };
 }
 
@@ -158,6 +232,12 @@ async function openFactsLookup(gtin: string, locale: string) {
     "ingredients_text",
     "nutriments",
     "serving_quantity",
+    "serving_quantity_unit",
+    "serving_size",
+    "quantity",
+    "product_quantity",
+    "product_quantity_unit",
+    "nutrition_data_per",
   ].join(",");
   const endpoint = new URL(
     `https://world.openfoodfacts.org/api/v3/product/${gtin}`,
@@ -179,8 +259,13 @@ async function openFactsLookup(gtin: string, locale: string) {
     if (response.status === 404) return null;
     if (!response.ok) throw new Error(`open_facts_${response.status}`);
     const root = await response.json() as Record<string, unknown>;
-    if (root.status !== "success" && root.status !== 1) return null;
-    if (!root.product || typeof root.product !== "object") return null;
+    if (
+      (root.status !== "success" && root.status !== 1) ||
+      !root.product || typeof root.product !== "object" ||
+      Array.isArray(root.product)
+    ) {
+      throw new Error("open_facts_invalid_response");
+    }
     return normalizedOpenFacts(
       root.product as Record<string, unknown>,
       gtin,
@@ -213,9 +298,8 @@ async function usdaLookup(gtin: string) {
     );
     if (!response.ok) throw new Error(`usda_${response.status}`);
     const result = await response.json() as Record<string, unknown>;
-    const foods = (Array.isArray(result.foods) ? result.foods : []) as Array<
-      Record<string, unknown>
-    >;
+    if (!Array.isArray(result.foods)) throw new Error("usda_invalid_response");
+    const foods = result.foods as Array<Record<string, unknown>>;
     const exact = foods.find(
       (food) => text(food.gtinUpc).replace(/\D/g, "") === gtin,
     );
@@ -264,10 +348,14 @@ Deno.serve(async (request) => {
     { p_gtin: gtin },
   );
   if (cacheError) return json({ error: "barcode_cache_unavailable" }, 503);
-  if (cached && typeof cached === "object" && !Array.isArray(cached)) {
+  if (
+    cached && typeof cached === "object" && !Array.isArray(cached) &&
+    cacheHasTrustedNutritionBasis(cached)
+  ) {
     return json({ status: "found", gtin, cache_hit: true, ...cached });
   }
 
+  let openFactsUnavailable = false;
   try {
     const openFacts = await openFactsLookup(gtin as string, locale);
     if (openFacts) {
@@ -287,8 +375,7 @@ Deno.serve(async (request) => {
       });
     }
   } catch {
-    // Continue to the authoritative USDA fallback when the community catalog
-    // is temporarily unavailable.
+    openFactsUnavailable = true;
   }
 
   try {
@@ -313,6 +400,9 @@ Deno.serve(async (request) => {
     return json({ error: "barcode_providers_unavailable" }, 503);
   }
 
+  if (openFactsUnavailable) {
+    return json({ error: "barcode_providers_unavailable" }, 503);
+  }
   return json({
     status: "unresolved",
     gtin,

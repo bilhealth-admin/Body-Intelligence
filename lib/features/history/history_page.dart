@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../data/database/app_database.dart';
 import '../../app/localization/app_localizations.dart';
@@ -22,6 +23,7 @@ import '../../shared/widgets/premium_surface.dart';
 import '../profile/providers/user_profile_provider.dart';
 import '../nutrition/services/bil_speech_to_text.dart';
 import '../weight/providers/weight_provider.dart';
+import '../weight/presentation/progress_photos_copy.dart';
 import '../weight/services/weight_voice_input_service.dart';
 import '../visual_2026/bil_calm_visual_scope.dart';
 
@@ -30,7 +32,9 @@ part 'widgets/history_page_components.dart';
 part 'widgets/weight_history_entry_dialog.dart';
 
 class HistoryPage extends ConsumerWidget {
-  const HistoryPage({super.key});
+  const HistoryPage({super.key, this.initialEntryDate});
+
+  final DateTime? initialEntryDate;
 
   Future<void> _edit(
     BuildContext context,
@@ -48,7 +52,17 @@ class HistoryPage extends ConsumerWidget {
       entry?.weight ?? currentWeight ?? 60,
       system,
     );
-    var selectedDate = entry?.date ?? DateTime.now();
+    final now = DateTime.now();
+    final firstDate = DateTime(2000);
+    final lastDate = DateUtils.dateOnly(now);
+    final requestedDate = initialEntryDate;
+    var selectedDate = entry?.date ?? now;
+    if (entry == null &&
+        requestedDate != null &&
+        !requestedDate.isBefore(firstDate) &&
+        !requestedDate.isAfter(lastDate)) {
+      selectedDate = requestedDate;
+    }
     var measurementContext = entry?.measurementContext ?? 'differentConditions';
     final value =
         await showDialog<
@@ -138,8 +152,8 @@ class HistoryPage extends ConsumerWidget {
                           final picked = await showBilCrystalDatePicker(
                             context: dialogContext,
                             initialDate: selectedDate,
-                            firstDate: DateTime(2000),
-                            lastDate: DateTime.now(),
+                            firstDate: firstDate,
+                            lastDate: lastDate,
                           );
                           if (picked != null) {
                             setDialogState(() => selectedDate = picked);
@@ -211,13 +225,13 @@ class HistoryPage extends ConsumerWidget {
     if (value == null || !current()) return;
     try {
       if (entry == null) {
-        await repository.addWeight(
+        await repository.recordManualWeight(
           value.weight,
           date: value.date,
           measurementContext: value.measurementContext,
         );
       } else {
-        await repository.updateWeight(
+        await repository.editManualWeight(
           id: entry.id,
           weight: value.weight,
           date: value.date,
@@ -284,7 +298,17 @@ class HistoryPage extends ConsumerWidget {
     final profile = ref.watch(userProfileProvider).value;
     return BilCalmVisualScope(
       builder: (context) => Scaffold(
-        appBar: AppBar(title: Text(context.strings.text('Weight history'))),
+        appBar: AppBar(
+          title: Text(context.strings.text('Weight history')),
+          actions: [
+            IconButton(
+              key: const Key('open-private-progress-photos'),
+              tooltip: progressPhotosTitle(context),
+              onPressed: () => context.push('/progress/photos'),
+              icon: const Icon(Icons.photo_library_outlined),
+            ),
+          ],
+        ),
         floatingActionButton: history.value?.isNotEmpty == true
             ? FloatingActionButton(
                 tooltip: context.strings.text('Add weight'),

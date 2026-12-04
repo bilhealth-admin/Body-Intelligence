@@ -29,3 +29,6 @@ plugins {
 }
 
 include(":app")
+if (providers.gradleProperty("bilWearCompanion").orNull == "true") {
+    include(":wear")
+}

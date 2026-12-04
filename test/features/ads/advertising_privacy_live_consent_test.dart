@@ -219,14 +219,19 @@ final class _ControllableCoordinator extends ChangeNotifier
   UmpConsentSnapshot get snapshot => _snapshot;
 
   @override
-  Future<UmpConsentSnapshot> refresh({bool force = false}) async => _snapshot;
+  Future<UmpConsentSnapshot> refresh({
+    bool force = false,
+    bool Function()? stillEligible,
+  }) async => _snapshot;
 
   @override
   Future<UmpConsentSnapshot> showPrivacyOptions() =>
       privacyResult ?? Future.value(_snapshot);
 
   @override
-  Future<UmpConsentSnapshot> verifyCanRequestAds() async => _snapshot;
+  Future<UmpConsentSnapshot> verifyCanRequestAds({
+    bool Function()? stillEligible,
+  }) async => _snapshot;
 }
 
 final class _DeferredUmpPlatform implements UmpPlatformBridge {
@@ -242,10 +247,13 @@ final class _DeferredUmpPlatform implements UmpPlatformBridge {
       UmpPrivacyOptionsRequirement.required;
 
   @override
-  Future<void> loadAndShowConsentFormIfRequired() async {}
+  Future<void> loadAndShowConsentFormIfRequired({
+    bool Function()? stillEligible,
+  }) async {}
 
   @override
-  Future<void> requestConsentInfoUpdate() => update;
+  Future<void> requestConsentInfoUpdate({bool Function()? stillEligible}) =>
+      update;
 
   @override
   Future<void> showPrivacyOptionsForm() async {}

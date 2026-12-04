@@ -14,12 +14,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import 'support/quick_add_diary_fixture.dart';
+
 Widget shellApp({
   Locale locale = const Locale('en'),
   String initialLocation = '/dashboard',
   Widget? dashboardChild,
   TextScaler textScaler = TextScaler.noScaling,
   ThemeData? theme,
+  QuickAddDiaryFixture? diary,
 }) {
   final router = GoRouter(
     initialLocation: initialLocation,
@@ -97,6 +100,7 @@ Widget shellApp({
   return ProviderScope(
     overrides: [
       userProfileProvider.overrideWith((ref) => const Stream.empty()),
+      ...?diary?.overrides,
     ],
     child: MaterialApp.router(
       locale: locale,
@@ -819,7 +823,8 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(shellApp());
+    final diary = QuickAddDiaryFixture();
+    await tester.pumpWidget(shellApp(diary: diary));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('shell-quick-add')));
@@ -828,7 +833,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('quick-add-half-sheet')), findsNothing);
-    expect(find.byKey(const Key('daily-log-action-barcode')), findsOneWidget);
+    final destination = find.byKey(const Key('daily-log-action-barcode'));
+    expect(destination, findsOneWidget);
+    diary.expectAdmission(GoRouterState.of(tester.element(destination)).extra);
   });
 
   for (final origin in const <String>[
@@ -844,7 +851,8 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpWidget(shellApp(initialLocation: origin));
+      final diary = QuickAddDiaryFixture();
+      await tester.pumpWidget(shellApp(initialLocation: origin, diary: diary));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('shell-quick-add')));

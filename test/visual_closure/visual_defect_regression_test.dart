@@ -42,6 +42,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../support/dart_library_source.dart';
+
 void main() {
   String source(String path) => File(path).readAsStringSync();
 
@@ -758,7 +760,7 @@ void main() {
     final routeGlass = source(
       'lib/features/commerce/presentation/premium_route_glass_gate.dart',
     );
-    final connectedHealth = source(
+    final connectedHealth = readDartLibrarySource(
       'lib/features/connected_health/widgets/connected_health_card.dart',
     );
     final mealFeatureGate = source(
@@ -783,6 +785,10 @@ void main() {
     final workoutLibrary = source(
       'lib/features/wellness/presentation/bil_workout_routines_library.dart',
     );
+    final workoutPage = readDartLibrarySource(
+      'lib/features/wellness/presentation/bil_workout_routines_page.dart',
+    );
+    final workoutRoutes = source('lib/app/router/app_wellness_routes.dart');
     final workoutList = source(
       'lib/features/wellness/presentation/bil_workout_routines_list.dart',
     );
@@ -824,8 +830,34 @@ void main() {
       workoutList,
       contains("ValueKey('workout-premium-gate-\${item.stableId}')"),
     );
-    expect(workoutLibrary, contains("'Wellness programs'"));
-    expect(workoutLibrary, isNot(contains("'Premium wellness programs'")));
+    expect(workoutLibrary, isNot(contains("'Wellness programs'")));
+    expect(workoutPage, isNot(contains("'Premium wellness programs'")));
+    expect(
+      RegExp(
+        r"bilPearlPopupMenuButton<_WorkoutLibraryAction>\(\s*"
+        r"key: const ValueKey\('workout-library-options'\)",
+      ).hasMatch(workoutPage),
+      isTrue,
+    );
+    expect(
+      RegExp(
+        r"PopupMenuItem\(\s*key: const ValueKey\('workout-programs-action'\),\s*"
+        r"value: _WorkoutLibraryAction\.programs,\s*child: Text\(\s*"
+        r"_copy\(context, 'Wellness programs', 'برامج العافية'\)",
+      ).hasMatch(workoutPage),
+      isTrue,
+    );
+    expect(
+      RegExp("'Wellness programs'").allMatches(workoutPage).length,
+      1,
+      reason: 'The program action belongs only in the workout overflow menu.',
+    );
+    expect(
+      workoutPage,
+      contains("_WorkoutLibraryAction.programs => '/wellness/workouts/log'"),
+    );
+    expect(workoutPage, contains('onSelected: (action) => context.push('));
+    expect(workoutRoutes, contains("path: '/wellness/workouts/log'"));
     expect(workoutList, contains('showLabel: false'));
     expect(workoutList, isNot(contains('class _LockedBadge')));
     expect(workoutList, isNot(contains('Icons.lock_rounded')));
@@ -1007,6 +1039,10 @@ final class _PremiumOnceHealthGateway implements ConnectedHealthGateway {
     importedCount: 0,
     lastSyncAt: null,
     failureCode: null,
+    bilReadRequestRecorded: true,
+    androidReadPermissionGranted: platformSource == 'Health Connect'
+        ? true
+        : null,
   );
 
   @override

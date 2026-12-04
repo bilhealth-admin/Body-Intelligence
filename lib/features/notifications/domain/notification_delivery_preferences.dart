@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -69,6 +70,9 @@ class NotificationDeliveryPreferences {
 }
 
 class NotificationDeliveryPreferencesStore {
+  static final _saved = StreamController<void>.broadcast();
+  static Stream<void> get changes => _saved.stream;
+
   static const key = 'bil.notification-delivery-preferences.v1';
 
   Future<NotificationDeliveryPreferences> load() async {
@@ -115,5 +119,6 @@ class NotificationDeliveryPreferencesStore {
     if (!saved) {
       throw StateError('Notification preferences were not persisted');
     }
+    _saved.add(null);
   }
 }

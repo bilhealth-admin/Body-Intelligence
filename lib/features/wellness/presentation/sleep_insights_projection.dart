@@ -34,6 +34,21 @@ final class SleepInsightsProjection {
             nights.length;
 }
 
+bool hasVerifiedSleepConnection(ConnectedHealthSnapshot? snapshot) =>
+    snapshot != null &&
+    snapshot.deviceVerified &&
+    snapshot.lastSyncAt != null &&
+    snapshot.platformSource?.trim().isNotEmpty == true &&
+    snapshot.bilReadRequestRecorded != false &&
+    snapshot.androidReadPermissionGranted != false &&
+    !const {
+      ConnectedHealthStatus.unavailable,
+      ConnectedHealthStatus.updateRequired,
+      ConnectedHealthStatus.permissionRequired,
+      ConnectedHealthStatus.permissionDenied,
+      ConnectedHealthStatus.authorizationRequested,
+    }.contains(snapshot.status);
+
 /// Read-only presentation of already aggregated, consented provider evidence.
 /// Native stage/overlap arithmetic remains in aggregateConnectedSleepSignals.
 /// This helper never reads a store, requests native data, or grants authority.
@@ -50,20 +65,11 @@ SleepInsightsProjection projectSleepInsights({
   final today = DateTime(local.year, local.month, local.day);
   final first = DateTime(local.year, local.month, local.day - windowDays + 1);
   bool inWindow(DateTime day) => !day.isBefore(first) && !day.isAfter(today);
-  final connected =
-      native?.deviceVerified == true &&
-      native?.lastSyncAt != null &&
-      native?.platformSource?.trim().isNotEmpty == true &&
-      !const {
-        ConnectedHealthStatus.unavailable,
-        ConnectedHealthStatus.updateRequired,
-        ConnectedHealthStatus.permissionRequired,
-        ConnectedHealthStatus.permissionDenied,
-      }.contains(native?.status);
+  final connected = hasVerifiedSleepConnection(native);
   final bySourceNight = <String, ConnectedHealthSignalView>{};
   if (connected) {
     void add(ConnectedHealthSignalView row, {required bool fallback}) {
-      final day = _nativeNight(row, now);
+      final day = verifiedNativeSleepNight(row, now);
       if (day == null || !inWindow(day)) return;
       final key = '${row.source}:${day.toIso8601String()}';
       final previous = bySourceNight[key];
@@ -84,7 +90,7 @@ SleepInsightsProjection projectSleepInsights({
   final nativeRows = bySourceNight.values.toList()
     ..sort((a, b) => a.source.compareTo(b.source));
   for (final row in nativeRows) {
-    final day = _nativeNight(row, now)!;
+    final day = verifiedNativeSleepNight(row, now)!;
     final previous = selected[day];
     selected[day] = previous == null ? row : _prefer(previous, row);
   }
@@ -132,7 +138,10 @@ SleepInsightsProjection projectSleepInsights({
   );
 }
 
-DateTime? _nativeNight(ConnectedHealthSignalView row, DateTime now) {
+DateTime? verifiedNativeSleepNight(
+  ConnectedHealthSignalView row,
+  DateTime now,
+) {
   if (row.key != 'sleep' ||
       row.unit != 'h' ||
       !row.value.isFinite ||

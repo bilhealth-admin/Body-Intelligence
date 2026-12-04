@@ -13,6 +13,7 @@ import 'package:body_intelligence_log/features/global_platform/runtime/global_pr
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -251,6 +252,57 @@ void main() {
       expect(native, isNot(contains('App-Prefs:')));
     },
   );
+
+  testWidgets('Arabic Health review keeps Settings explicit at 200%', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var openings = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('en'), Locale('ar')],
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showAppleHealthPermissionReview(
+                context,
+                onOpenSettings: () async {
+                  openings++;
+                },
+              ),
+              child: const Text('Review'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Review'));
+    await tester.pumpAndSettle();
+    expect(find.text('افتح تطبيق «الصحة».'), findsOneWidget);
+    expect(find.textContaining('لا يُطلع iOS'), findsOneWidget);
+    expect(openings, 0);
+    final settings = find.byKey(const Key('apple-health-open-settings'));
+    expect(settings.hitTestable(), findsOneWidget);
+    await tester.tap(settings);
+    await tester.pumpAndSettle();
+    expect(openings, 1);
+    expect(tester.takeException(), isNull);
+  });
 
   for (final entry in ['after startup', 'after onboarding completion']) {
     testWidgets(

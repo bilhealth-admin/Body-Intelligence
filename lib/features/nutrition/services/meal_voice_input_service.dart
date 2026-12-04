@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../../app/localization/bil_locale_policy.dart';
 import '../../../app/localization/runtime_copy_meal_voice.dart';
 import '../../../app/services/runtime_permission_policy.dart';
+import '../../../shared/widgets/bil_permission_content.dart';
 import '../../../shared/widgets/bil_permission_recovery_dialog.dart';
 import '../../../shared/widgets/bil_pearl_alert_dialog.dart';
 import 'bil_speech_to_text.dart';
@@ -13,8 +15,11 @@ import 'meal_voice_candidate.dart';
 import 'meal_voice_session.dart';
 import '../presentation/bil_meal_voice_capture_dialog.dart';
 import '../presentation/bil_meal_voice_session_panel.dart';
+import '../presentation/nutrition_entry_fields.dart';
 
 typedef MealVoicePermissionGate = Future<bool> Function(BuildContext context);
+
+enum _MealVoicePermissionAction { settings, type }
 
 @visibleForTesting
 ({BilRuntimeCapability capability, BilRuntimePermissionState state})
@@ -61,6 +66,7 @@ class MealVoiceInputService {
     required BuildContext context,
     required String localeId,
     required bool arabic,
+    ValueChanged<String?>? onUnavailable,
   }) async {
     if (!VoiceCaptureLease.acquire(this)) return null;
     try {
@@ -72,24 +78,42 @@ class MealVoiceInputService {
       }
       if (!context.mounted) return null;
       final gate = permissionGate;
-      final permissionGranted = gate == null
-          ? await _ensureMicrophonePermission(context)
-          : await gate(context);
+      final bool permissionGranted;
+      try {
+        permissionGranted = gate == null
+            ? await _ensureMicrophonePermission(context, onUnavailable)
+            : await gate(context);
+      } on Exception catch (error) {
+        if (error is! PlatformException && error is! MissingPluginException) {
+          rethrow;
+        }
+        if (!context.mounted) return null;
+        await _showFailureAndOfferTyping(
+          context,
+          MealVoiceFailure.audioUnavailable,
+          onUnavailable,
+        );
+        return null;
+      }
       if (!permissionGranted || !context.mounted) return null;
       try {
-        return await _capture(context: context, localeId: localeId);
+        return await _capture(
+          context: context,
+          localeId: localeId,
+          onUnavailable: onUnavailable,
+        );
       } on Object catch (error) {
         try {
           await _speech.cancel();
         } on Object {
           // The platform recognizer may already be unavailable or disposed.
         }
-        if (context.mounted) {
-          await _showFailure(
-            context,
-            classifyMealVoiceFailure(error.toString()),
-          );
-        }
+        if (!context.mounted) return null;
+        await _showFailureAndOfferTyping(
+          context,
+          classifyMealVoiceFailure(error.toString()),
+          onUnavailable,
+        );
         return null;
       }
     } finally {
@@ -104,7 +128,10 @@ class MealVoiceInputService {
     }
   }
 
-  Future<bool> _ensureMicrophonePermission(BuildContext context) async {
+  Future<bool> _ensureMicrophonePermission(
+    BuildContext context,
+    ValueChanged<String?>? onUnavailable,
+  ) async {
     const policy = BilRuntimePermissionPolicy();
     final microphoneState = await policy.status(
       BilRuntimeCapability.microphone,
@@ -128,56 +155,130 @@ class MealVoiceInputService {
     final copy = _VoiceCopy.forLocaleTag(
       BilLocalePolicy.canonicalTag(Localizations.localeOf(context)),
     );
-    if (current == BilRuntimePermissionState.permanentlyDenied ||
-        current == BilRuntimePermissionState.restricted) {
-      final open = await showBilPearlPermissionDecision(
+    if (current != BilRuntimePermissionState.denied) {
+      await _showPermissionFeedback(
         context,
-        title: copy.unavailable,
-        description: copy.settingsRecovery(capability),
-        cancelLabel: copy.cancel,
-        confirmLabel: copy.openSettings,
+        policy: policy,
+        copy: copy,
+        capability: capability,
+        state: current,
+        onUnavailable: onUnavailable,
       );
-      if (open && context.mounted) await policy.openSettings();
       return false;
     }
 
-    // On iOS, request the native permission sheet immediately after the user
-    // taps voice input. Apple review rejects dismissible pre-permission
-    // prompts that sit in front of the system permission request. The voice
-    // button is already the contextual user action, and the native sheet
-    // provides the platform's authoritative explanation and controls.
+    // On iOS the voice action launches the native permission prompt directly.
+    // Android retains the existing optional rationale before its native prompt.
+    final BilRuntimePermissionState requested;
     if (defaultTargetPlatform == TargetPlatform.iOS) {
-      final granted =
-          await policy.request(capability) == BilRuntimePermissionState.granted;
-      if (!granted || capability != BilRuntimeCapability.microphone) {
-        return granted;
-      }
-      // iOS asks for speech recognition separately after microphone access.
-      if (!context.mounted) return false;
-      return await _ensureMicrophonePermission(context);
+      requested = await policy.request(capability);
+    } else {
+      final continueRequest = await showBilPearlPermissionDecision(
+        context,
+        title: copy.permissionTitle(capability),
+        description: copy.permissionRationale(capability),
+        illustrationIcon: capability == BilRuntimeCapability.speechRecognition
+            ? Icons.record_voice_over_outlined
+            : Icons.mic_none_rounded,
+        cancelLabel: copy.cancel,
+        confirmLabel: copy.continueLabel,
+      );
+      if (!continueRequest || !context.mounted) return false;
+      requested = await policy.request(capability);
     }
 
-    final continueRequest = await showBilPearlPermissionDecision(
-      context,
-      title: copy.permissionTitle(capability),
-      description: copy.permissionRationale(capability),
-      cancelLabel: copy.cancel,
-      confirmLabel: copy.continueLabel,
-    );
-    if (!continueRequest || !context.mounted) return false;
-    final granted =
-        await policy.request(capability) == BilRuntimePermissionState.granted;
-    if (!granted || capability != BilRuntimeCapability.microphone) {
-      return granted;
-    }
-    if (defaultTargetPlatform != TargetPlatform.iOS) return true;
     if (!context.mounted) return false;
-    return await _ensureMicrophonePermission(context);
+    if (requested != BilRuntimePermissionState.granted) {
+      await _showPermissionFeedback(
+        context,
+        policy: policy,
+        copy: copy,
+        capability: capability,
+        state: requested,
+        onUnavailable: onUnavailable,
+      );
+      return false;
+    }
+    if (defaultTargetPlatform != TargetPlatform.iOS ||
+        capability != BilRuntimeCapability.microphone) {
+      return true;
+    }
+    return _ensureMicrophonePermission(context, onUnavailable);
+  }
+
+  Future<void> _showPermissionFeedback(
+    BuildContext context, {
+    required BilRuntimePermissionPolicy policy,
+    required _VoiceCopy copy,
+    required BilRuntimeCapability capability,
+    required BilRuntimePermissionState state,
+    required ValueChanged<String?>? onUnavailable,
+  }) async {
+    final capabilityName = capability == BilRuntimeCapability.speechRecognition
+        ? nutritionEntryText(
+            context,
+            'Speech recognition',
+            'التعرّف على الكلام',
+          )
+        : nutritionEntryText(context, 'Microphone', 'الميكروفون');
+    final offerSettings =
+        state == BilRuntimePermissionState.denied ||
+        state == BilRuntimePermissionState.permanentlyDenied;
+    final description = offerSettings
+        ? copy.settingsRecovery(capability)
+        : nutritionEntryText(
+            context,
+            'Restricted by the system',
+            'مقيّد من النظام',
+          );
+
+    final action = await showDialog<_MealVoicePermissionAction>(
+      context: context,
+      builder: (dialogContext) => BilPearlAlertDialog(
+        title: Text(capabilityName),
+        content: BilPermissionContent(
+          icon: capability == BilRuntimeCapability.speechRecognition
+              ? Icons.record_voice_over_outlined
+              : Icons.mic_none_rounded,
+          child: Text(description),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(copy.cancel),
+          ),
+          if (offerSettings)
+            TextButton(
+              onPressed: () => Navigator.pop(
+                dialogContext,
+                _MealVoicePermissionAction.settings,
+              ),
+              child: Text(copy.openSettings),
+            ),
+          if (onUnavailable != null)
+            FilledButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, _MealVoicePermissionAction.type),
+              child: Text(typedMealLabel(dialogContext)),
+            ),
+        ],
+      ),
+    );
+    if (!context.mounted) return;
+    switch (action) {
+      case _MealVoicePermissionAction.settings:
+        await policy.openSettings();
+      case _MealVoicePermissionAction.type:
+        onUnavailable?.call(null);
+      case null:
+        break;
+    }
   }
 
   Future<MealVoiceCandidate?> _capture({
     required BuildContext context,
     required String localeId,
+    required ValueChanged<String?>? onUnavailable,
   }) async {
     final session = MealVoiceSession(
       speech: _speech,
@@ -186,6 +287,8 @@ class MealVoiceInputService {
           .toLanguageTag(),
     );
     String? reviewedText;
+    String? typedFallbackDraft;
+    var offerTyping = false;
     try {
       final route = DialogRoute<void>(
         context: context,
@@ -193,10 +296,12 @@ class MealVoiceInputService {
         builder: (dialogContext) => BilMealVoiceSessionPanel(
           session: session,
           builder: (context) {
+            if (session.failure != null) offerTyping = true;
             final copy = _VoiceCopy.forLocaleTag(
               BilLocalePolicy.canonicalTag(Localizations.localeOf(context)),
             );
             return BilMealVoiceCaptureDialog(
+              showMealVoiceGuidance: true,
               title: copy.title,
               instructions: copy.instructions,
               transcript: session.editor.text,
@@ -213,7 +318,17 @@ class MealVoiceInputService {
               onRetry: session.starting
                   ? null
                   : () => unawaited(session.start()),
+              onContinue: session.canContinue
+                  ? () => unawaited(session.start(continueDraft: true))
+                  : null,
               onStop: () => unawaited(session.stop()),
+              onType: !offerTyping || onUnavailable == null
+                  ? null
+                  : () {
+                      typedFallbackDraft = session.editor.text;
+                      unawaited(session.close());
+                      Navigator.pop(dialogContext);
+                    },
               onCancel: () {
                 unawaited(session.close());
                 Navigator.pop(dialogContext);
@@ -234,10 +349,15 @@ class MealVoiceInputService {
       await Future.any<void>([popped, route.completed.then<void>((_) {})]);
       await session.close();
       await route.completed;
+      if (typedFallbackDraft case final draft?) {
+        onUnavailable?.call(draft);
+        return null;
+      }
       if (reviewedText == null) return null;
       return MealVoiceCandidateParser.parse(
         transcript: reviewedText!,
         localeId: session.selectedLocale ?? localeId,
+        recognizerTranscript: session.recognizerTranscript,
       );
     } finally {
       await session.close();
@@ -245,23 +365,37 @@ class MealVoiceInputService {
     }
   }
 
-  Future<void> _showFailure(BuildContext context, MealVoiceFailure failure) {
+  Future<void> _showFailureAndOfferTyping(
+    BuildContext context,
+    MealVoiceFailure failure,
+    ValueChanged<String?>? onUnavailable,
+  ) async {
+    if (!context.mounted) return;
     final copy = _VoiceCopy.forLocaleTag(
       BilLocalePolicy.canonicalTag(Localizations.localeOf(context)),
     );
-    return showDialog<void>(
+    final type = await showDialog<bool>(
       context: context,
       builder: (context) => BilPearlAlertDialog(
         title: Text(copy.unavailable),
-        content: Text(copy.failure(failure)),
+        content: BilPermissionContent(
+          icon: Icons.mic_off_outlined,
+          child: Text(copy.failure(failure)),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: Text(copy.ok),
           ),
+          if (onUnavailable != null)
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(typedMealLabel(context)),
+            ),
         ],
       ),
     );
+    if (type == true && context.mounted) onUnavailable?.call(null);
   }
 }
 
@@ -315,9 +449,15 @@ final class _VoiceCopy {
     MealVoiceFailure.permissionDenied => MealVoiceCopyKey.permissionDenied,
     MealVoiceFailure.timeout => MealVoiceCopyKey.timeout,
     MealVoiceFailure.noMatch => MealVoiceCopyKey.noMatch,
-    MealVoiceFailure.localeUnavailable => MealVoiceCopyKey.localeUnavailable,
+    MealVoiceFailure.localeUnavailable =>
+      defaultTargetPlatform == TargetPlatform.iOS
+          ? MealVoiceCopyKey.onDeviceUnavailable
+          : MealVoiceCopyKey.localeUnavailable,
     MealVoiceFailure.recognizerUnavailable =>
       MealVoiceCopyKey.recognizerUnavailable,
+    MealVoiceFailure.onDeviceUnavailable =>
+      MealVoiceCopyKey.onDeviceUnavailable,
+    MealVoiceFailure.audioUnavailable => MealVoiceCopyKey.audioUnavailable,
     MealVoiceFailure.unknown => MealVoiceCopyKey.unknown,
   });
 }

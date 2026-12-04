@@ -1,5 +1,6 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { importPKCS8, SignJWT } from "npm:jose@6.1.0";
+import { isBilIsolatedQaOrigin } from "../_shared/managed_qa_origin.ts";
 
 type JsonObject = Record<string, unknown>;
 
@@ -76,8 +77,85 @@ async function expectedHash(
   return base64Url(new Uint8Array(digest));
 }
 
-async function googleAccessToken() {
-  const raw = env("BIL_PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON");
+const productionPackage = "com.bilhealth.bodyintelligencelog";
+const qaPackage = productionPackage + ".adqa";
+
+const store44SigningDigests = [
+  "Hjwa_jALpnh6omJAO6LHpYjS6XQJmbwmX2UUAmkOYxE", // current_classical_sha256
+  "AdhWzBjtEsoXDvY0V57D0zKbAOWT8b9XfNNgUo_ny2U", // current_post_quantum_sha256
+  "3srSfDZkDi4HVGMqvu-p7e3tnvbXk9lQCuu0ST1DCPQ", // previous_cert_sha256
+] as const;
+
+type StoreBuild = {
+  versionCode: string;
+  decoderEmail: string;
+};
+type PlayTarget = {
+  packageName: string;
+  projectId: string;
+  qa: boolean;
+  storeBuild?: StoreBuild;
+};
+
+function playIntegrityTarget(setting: typeof env): PlayTarget {
+  const origin = setting("SUPABASE_URL").replace(/\/$/, "");
+  const configuredPackage = setting("BIL_PLAY_INTEGRITY_PACKAGE_NAME");
+  const profile = setting("BIL_PLAY_INTEGRITY_QA_PROFILE");
+  if (profile) {
+    const projectId = setting("BIL_PLAY_INTEGRITY_QA_LINKED_PROJECT_ID");
+    const versionCode = setting("BIL_PLAY_INTEGRITY_QA_VERSION_CODE");
+    const decoderEmail = setting("BIL_PLAY_INTEGRITY_QA_DECODER_EMAIL");
+    if (
+      profile !== "existing-store-44" || !isBilIsolatedQaOrigin(origin) ||
+      configuredPackage !== productionPackage || versionCode !== "44" ||
+      projectId !== "bil-health" ||
+      !/^[a-z][a-z0-9-]{4,28}[a-z0-9]@/.test(decoderEmail) ||
+      decoderEmail.split("@").length !== 2 ||
+      !decoderEmail.endsWith("@" + projectId + ".iam.gserviceaccount.com")
+    ) {
+      throw new PlayIntegrityFailure(
+        "play_integrity_environment_mismatch",
+        503,
+      );
+    }
+    return {
+      packageName: productionPackage,
+      projectId,
+      qa: true,
+      storeBuild: { versionCode, decoderEmail },
+    };
+  }
+  if (
+    origin === "https://tgmanzhqulksykhslrzb.supabase.co" &&
+    (!configuredPackage || configuredPackage === productionPackage)
+  ) {
+    return {
+      packageName: productionPackage,
+      projectId: "bil-health",
+      qa: false,
+    };
+  }
+  const projectId = setting("BIL_PLAY_INTEGRITY_QA_GCP_PROJECT_ID");
+  if (
+    isBilIsolatedQaOrigin(setting("SUPABASE_URL")) &&
+    configuredPackage === qaPackage &&
+    /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId) &&
+    projectId !== "bil-health"
+  ) {
+    return { packageName: qaPackage, projectId, qa: true };
+  }
+  throw new PlayIntegrityFailure("play_integrity_environment_mismatch", 503);
+}
+
+async function serviceAccount(
+  target: ReturnType<typeof playIntegrityTarget>,
+  setting: typeof env,
+) {
+  const raw = setting(
+    target.storeBuild
+      ? "BIL_PLAY_INTEGRITY_QA_STORE_DECODER_JSON"
+      : "BIL_PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON",
+  );
   if (!raw) throw new Error("play_integrity_credentials_missing");
   let account: JsonObject;
   try {
@@ -85,13 +163,32 @@ async function googleAccessToken() {
   } catch {
     throw new Error("play_integrity_credentials_invalid");
   }
+  if (!account || typeof account !== "object" || Array.isArray(account)) {
+    throw new Error("play_integrity_credentials_invalid");
+  }
   const clientEmail = String(account.client_email ?? "");
   const privateKey = String(account.private_key ?? "").replaceAll("\\n", "\n");
   const projectId = String(account.project_id ?? "");
-  if (!clientEmail || !privateKey || projectId !== "bil-health") {
+  if (
+    !clientEmail || !privateKey || projectId !== target.projectId ||
+    (target.storeBuild && clientEmail !== target.storeBuild.decoderEmail) ||
+    (target.qa &&
+      !clientEmail.endsWith(
+        "@" + target.projectId + ".iam.gserviceaccount.com",
+      ))
+  ) {
     throw new Error("play_integrity_credentials_invalid");
   }
-  const key = await importPKCS8(privateKey, "RS256");
+  try {
+    return { clientEmail, key: await importPKCS8(privateKey, "RS256") };
+  } catch {
+    throw new Error("play_integrity_credentials_invalid");
+  }
+}
+
+async function googleAccessToken(
+  { clientEmail, key }: Awaited<ReturnType<typeof serviceAccount>>,
+) {
   const assertion = await new SignJWT({
     scope: "https://www.googleapis.com/auth/playintegrity",
   })
@@ -116,10 +213,12 @@ async function googleAccessToken() {
   return accessToken;
 }
 
-async function decodeIntegrityToken(integrityToken: string) {
-  const packageName = env("BIL_PLAY_INTEGRITY_PACKAGE_NAME") ||
-    "com.bilhealth.bodyintelligencelog";
-  const accessToken = await googleAccessToken();
+async function decodeIntegrityToken(
+  integrityToken: string,
+  packageName: string,
+  account: Awaited<ReturnType<typeof serviceAccount>>,
+) {
+  const accessToken = await googleAccessToken(account);
   const response = await fetch(
     `https://playintegrity.googleapis.com/v1/${
       encodeURIComponent(packageName)
@@ -158,12 +257,14 @@ export function evaluatePlayIntegrityVerdict({
   packageName,
   requestHash,
   expectedRequestHash,
+  storeBuild,
   now = Date.now(),
 }: {
   payload: JsonObject;
   packageName: string;
   requestHash: string;
   expectedRequestHash: string;
+  storeBuild?: Pick<StoreBuild, "versionCode">;
   now?: number;
 }) {
   const requestDetails = (payload.requestDetails ?? {}) as JsonObject;
@@ -176,7 +277,6 @@ export function evaluatePlayIntegrityVerdict({
   const licensing = text(accountDetails.appLicensingVerdict) || "UNEVALUATED";
   const appVerdict = text(appIntegrity.appRecognitionVerdict) || "UNEVALUATED";
   const appPackage = text(appIntegrity.packageName);
-  const appCertificates = stringArray(appIntegrity.certificateSha256Digest);
   const appVersionCode = text(appIntegrity.versionCode);
   const deviceVerdicts = stringArray(deviceIntegrity.deviceRecognitionVerdict);
   const fresh = Number.isFinite(timestampMillis) &&
@@ -192,14 +292,32 @@ export function evaluatePlayIntegrityVerdict({
     failures.push(`app_${appVerdict.toLowerCase()}`);
   }
   if (appPackage !== packageName) failures.push("app_package_mismatch");
-  if (
-    appCertificates.length === 0 ||
-    appCertificates.some((digest) => !/^[A-Za-z0-9_-]{43}$/.test(digest))
-  ) {
-    failures.push("app_certificate_digest_invalid");
-  }
   if (!/^[1-9][0-9]*$/.test(appVersionCode)) {
     failures.push("app_version_code_invalid");
+  }
+  if (storeBuild) {
+    if (appVersionCode !== storeBuild.versionCode) {
+      failures.push("qa_build_mismatch");
+    }
+    const reported = appIntegrity.certificateSha256Digest;
+    if (
+      !Array.isArray(reported) || reported.length === 0 ||
+      !reported.every((value) =>
+        store44SigningDigests.some((pin) =>
+          value === pin || value === pin + "="
+        )
+      )
+    ) {
+      failures.push("qa_signing_certificate_mismatch");
+    }
+  } else {
+    const appCertificates = stringArray(appIntegrity.certificateSha256Digest);
+    if (
+      appCertificates.length === 0 ||
+      appCertificates.some((digest) => !/^[A-Za-z0-9_-]{43}$/.test(digest))
+    ) {
+      failures.push("app_certificate_digest_invalid");
+    }
   }
   if (licensing !== "LICENSED") {
     failures.push(`license_${licensing.toLowerCase()}`);
@@ -264,6 +382,7 @@ async function findOutstandingGrant(
 }
 
 export type PlayIntegrityHandlerDependencies = {
+  serverSetting?: typeof env;
   clients?: typeof clients;
   decodeIntegrityToken?: typeof decodeIntegrityToken;
 };
@@ -290,6 +409,13 @@ export async function handler(
   const mode = "enforce";
 
   try {
+    const setting = dependencies.serverSetting ?? env;
+    const target = playIntegrityTarget(setting);
+    const auditPass = target.storeBuild
+      ? "store_qa_set:" + target.projectId + ":" +
+        target.storeBuild.versionCode +
+        ":" + [...store44SigningDigests].sort().join(",")
+      : "all_core_verdicts_pass";
     const c = (dependencies.clients ?? clients)(authorization);
     const adminClient = c.admin;
     admin = adminClient;
@@ -300,6 +426,8 @@ export async function handler(
     // Reject abusive authenticated callers before Google OAuth/decode or any
     // event/grant write. A limiter outage must fail closed.
     await consumePlayIntegrityIssueRateLimit(c.auth);
+    // QA must have an isolated server identity even when recovering an existing grant.
+    const qaAccount = target.qa ? await serviceAccount(target, setting) : null;
 
     const body = await request.json() as JsonObject;
     requestId = text(body.request_id).trim();
@@ -328,7 +456,7 @@ export async function handler(
       "bil_play_integrity_events",
     )
       .select(
-        "action,payload_digest,request_hash,mode,decision,reason,app_licensing_verdict,app_recognition_verdict,device_recognition_verdict",
+        "action,payload_digest,request_hash,mode,decision,reason,request_package_name,app_licensing_verdict,app_recognition_verdict,device_recognition_verdict",
       )
       .eq("owner_id", ownerId).eq("request_id", requestId).maybeSingle();
     if (existingError) {
@@ -344,7 +472,8 @@ export async function handler(
       }
       const trustworthy = existing.mode === mode &&
         existing.decision === "enforce_allow" &&
-        existing.reason === "all_core_verdicts_pass";
+        (!target.qa || existing.request_package_name === target.packageName) &&
+        existing.reason === auditPass;
       if (!trustworthy) {
         const legacyReplay = existing.reason === "all_core_verdicts_pass";
         return json({
@@ -388,7 +517,7 @@ export async function handler(
         mode,
         duplicate: true,
         trustworthy: true,
-        reason: existing.reason,
+        reason: "all_core_verdicts_pass",
         grant,
         verdicts: {
           licensing: existing.app_licensing_verdict,
@@ -405,7 +534,11 @@ export async function handler(
     );
     const decodeToken = dependencies.decodeIntegrityToken ??
       decodeIntegrityToken;
-    const { packageName, payload } = await decodeToken(integrityToken);
+    const { payload } = await decodeToken(
+      integrityToken,
+      target.packageName,
+      qaAccount ?? await serviceAccount(target, setting),
+    );
     const {
       failures,
       verdictPackage,
@@ -415,9 +548,10 @@ export async function handler(
       deviceVerdicts,
     } = evaluatePlayIntegrityVerdict({
       payload,
-      packageName,
+      packageName: target.packageName,
       requestHash,
       expectedRequestHash: locallyExpectedHash,
+      storeBuild: target.storeBuild,
     });
 
     const trustworthy = failures.length === 0;
@@ -441,7 +575,7 @@ export async function handler(
       app_recognition_verdict: appVerdict,
       device_recognition_verdict: deviceVerdicts,
       decision,
-      reason,
+      reason: trustworthy ? auditPass : reason,
     });
     if (insertError) throw new Error("integrity_audit_write_failed");
 

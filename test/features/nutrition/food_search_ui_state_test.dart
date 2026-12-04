@@ -12,6 +12,7 @@ import 'package:body_intelligence_log/features/commerce/presentation/premium_lab
 import 'package:body_intelligence_log/features/foods/providers/food_provider.dart';
 import 'package:body_intelligence_log/features/nutrition/food_page.dart';
 import 'package:body_intelligence_log/features/nutrition/services/food_runtime_search_authority.dart';
+import 'package:body_intelligence_log/features/nutrition/services/nutrition_picker_search_models.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -46,15 +47,17 @@ final class _ControlledFoodSearchAuthority extends FoodRuntimeSearchAuthority {
   }
 
   @override
-  Stream<FoodRuntimeSearchResult> searchResultsProgressively(
+  Stream<NutritionPreviewSearchResult> searchWithPreviewsProgressively(
     String query, {
-    int limit = 50,
+    int limit = 30,
     Duration remoteDebounce = const Duration(milliseconds: 180),
   }) {
     // This fixture controls the initial storage response as well as the
     // network boundary. Local-first behavior is tested with the real authority
     // in progressive_food_local_first_test, not faked by this UI fixture.
-    return Stream.fromFuture(searchDetailed(query, limit: limit));
+    return Stream.fromFuture(
+      searchDetailed(query, limit: limit),
+    ).map(NutritionPreviewSearchResult.fromLegacy);
   }
 }
 
@@ -293,6 +296,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('food-search-results-loading')), findsNothing);
     expect(find.byKey(const Key('food-search-empty-state')), findsOneWidget);
+    const partialMessage = 'Some online food sources are unavailable.';
+    expect(find.text(partialMessage), findsNothing);
+
+    await tester.enterText(find.byType(SearchBar), 'remote-unavailable');
+    await tester.pump(const Duration(milliseconds: 220));
+    authority.pending['remote-unavailable']!.complete(
+      const FoodRuntimeSearchResult(
+        foods: [],
+        source: FoodRuntimeSearchSource.localOnly,
+        trustedNetworkUnavailable: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('food-search-results-loading')), findsNothing);
+    expect(find.text(partialMessage), findsOneWidget);
   });
 
   testWidgets(

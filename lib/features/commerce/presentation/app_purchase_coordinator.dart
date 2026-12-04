@@ -30,7 +30,7 @@ class _AppPurchaseCoordinatorState extends ConsumerState<AppPurchaseCoordinator>
   final _pending = <_PendingConfirmation>[];
   final _observed = <String>{};
   VoidCallback? _detachServices;
-  DialogRoute<void>? _activeRoute;
+  Route<void>? _activeRoute;
   bool _presenting = false;
   bool _foreground = true;
   bool _scheduled = false;
@@ -212,35 +212,39 @@ class _AppPurchaseCoordinatorState extends ConsumerState<AppPurchaseCoordinator>
         deferred = true;
         return;
       }
-      late DialogRoute<void> route;
-      route = DialogRoute<void>(
-        context: context,
-        barrierDismissible: true,
-        builder: (_) => BilPearlMaterialDialog(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          insetPadding: const EdgeInsets.all(16),
-          child: StoreBenefitConfirmation(
-            delivery: item.event,
-            subscriptionLifecycle: item.subscriptionLifecycle?.call(),
-            onPainted: () async {
-              try {
-                if (item.current()) {
-                  StorePurchaseTraceRegistry.forDelivery(
-                    item.event.eventKey,
-                  )?.mark(StorePurchaseStage.confirmationPainted);
-                  await item.journal.painted(item.event);
-                }
-              } on Object {
-                /* avoid historical replay after reservation */
-              }
-            },
-            onContinue: () {
-              if (route.navigator != null) route.navigator!.removeRoute(route);
-            },
-          ),
-        ),
+      late final Route<void> route;
+      Widget confirmation(BuildContext _) => StoreBenefitConfirmation(
+        delivery: item.event,
+        subscriptionLifecycle: item.subscriptionLifecycle?.call(),
+        onPainted: () async {
+          try {
+            if (item.current()) {
+              StorePurchaseTraceRegistry.forDelivery(
+                item.event.eventKey,
+              )?.mark(StorePurchaseStage.confirmationPainted);
+              await item.journal.painted(item.event);
+            }
+          } on Object {
+            /* avoid historical replay after reservation */
+          }
+        },
+        onContinue: () => route.navigator?.removeRoute(route),
       );
+
+      route = item.event.isBoost
+          ? DialogRoute<void>(
+              context: context,
+              builder: (dialogContext) => BilPearlMaterialDialog(
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                insetPadding: const EdgeInsets.all(16),
+                child: confirmation(dialogContext),
+              ),
+            )
+          : MaterialPageRoute<void>(
+              fullscreenDialog: true,
+              builder: confirmation,
+            );
       _activeRoute = route;
       await navigator.push<void>(route);
     } on Object {

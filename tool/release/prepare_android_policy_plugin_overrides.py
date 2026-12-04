@@ -35,23 +35,33 @@ NOTIFICATIONS = "android/src/main/java/com/dexterous/flutterlocalnotifications/F
 RECEIVER = "android/src/main/java/com/dexterous/flutterlocalnotifications/ScheduledNotificationReceiver.java"
 JNI_CMAKE = "src/CMakeLists.txt"
 SPECS = {
-    "camera_android_camerax": ("0.7.4+3", {
-        CAMERA: "bb8e155f855aa3689c26de50d055056c138511461f83a6f6a63c9c764397fbc9",
+    "camera_android_camerax": ("0.7.6+3", {
+        CAMERA: "3e72d0b2b6ca4ce67c406e81702bac46df9f461d4394ee1ba39d07e0208a0dab",
     }),
-    "mobile_scanner": ("7.4.0", {
-        SCANNER: "54f93729cc2f8fdad9e9ddb7307ea95e1a18bc10717e4f0025e52bafd0182a07",
+    "mobile_scanner": ("7.5.0", {
+        SCANNER: "25a8903516848085c83ae93e3473bc58a8d724b2ac58e76457eb66f6e860990a",
         LENS: "42d3a542d853a2db7242c605fa56626f770188159f77222755f660b68b32b3d7",
     }),
-    "google_mobile_ads": ("9.1.0", {
-        ADS: "60d95a4445583268b9bd91a6b696b349e80d0e875d94097e11a707939d4386e7",
+    "google_mobile_ads": ("9.2.0", {
+        ADS: "0af93887703e87dde69a95fa9ec2c6aa431b4b7d3d4006f796952685aa7d980d",
     }),
-    "flutter_local_notifications": ("22.2.0", {
-        NOTIFICATIONS: "bb687e972464ac40db192115aa9a2c085b292ffde29f6a64e8123209629ac7c8",
+    "flutter_local_notifications": ("22.3.3", {
+        NOTIFICATIONS: "b83632a6de9325c54d9be6c644c6ac2d93135f384cc8ef0beb289ea5e9c6c457",
         RECEIVER: "e2037fb296aa0900a1eef65111a78b2331b3c65cddb276b3c54f78c152e3814c",
     }),
-    "jni": ("1.0.0", {
-        JNI_CMAKE: "0241a96defe71682561f674d5a8273a82ad45da99a4e0881c3d1dae1f19d722a",
+    "jni": ("1.2.1", {
+        JNI_CMAKE: "14eb8b434dbd454ce0f9eec04875a49c28cdc501e1c74340bd9ea68fe7762063",
     }),
+}
+
+# SHA-256 of the sorted file-hash inventory from each pubspec.lock archive.
+# inventory() excludes the existing Gradle-generated android/.cxx directory.
+UPSTREAM_TREE_SHA256 = {
+    "camera_android_camerax": "af11d21fde2ba1535fb52a0b60fcfae02cc38cbbc22a01688f0c50f3a6e10533",
+    "mobile_scanner": "d38efa3021e4f1d0da4d57a64d5a7e2ce14fc02c8e1f884181e8fd4b39e9448c",
+    "google_mobile_ads": "ebe4e3e319bedd0c5061a189225adf26b4df5353c8af7ae2d054a50ce21f9cd0",
+    "flutter_local_notifications": "341f8ecf3164567994e1f043d5aef26c883f381835cf970abe2a53088fdc8a1c",
+    "jni": "65f6813feef9184d601061e9fc97074022ecb0b7bdb8149f2777bb32d9226dc8",
 }
 
 
@@ -155,7 +165,7 @@ def patch(relative: str, data: bytes) -> bytes:
         text = _once(text, "object MobileScannerCameraLensSelector {",
                      interop + "object MobileScannerCameraLensSelector {", LENS)
     elif relative == ADS:
-        anchor = "        implementation 'androidx.constraintlayout:constraintlayout:2.2.1'"
+        anchor = "        implementation 'androidx.constraintlayout:constraintlayout:2.2.2'"
         text = _once(text, anchor,
                      "        implementation 'androidx.appcompat:appcompat:1.7.1'\n" + anchor, ADS)
     elif relative == NOTIFICATIONS:
@@ -247,6 +257,8 @@ def _original(name: str, root: Path) -> dict[str, str]:
     files = inventory(root)
     if MARKER in files:
         raise OverlayError("An overlay cannot be used as its own upstream source")
+    if sha256(_json_bytes(files)) != UPSTREAM_TREE_SHA256[name]:
+        raise OverlayError(f"Original package inventory SHA-256 mismatch: {name}")
     for relative, expected in anchors.items():
         if files.get(relative) != expected:
             raise OverlayError(f"Original source SHA-256 mismatch: {name}/{relative}")

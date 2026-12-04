@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bil_today_app_widget_background"
+    android:orientation="vertical"
+    android:paddingTop="8dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="vertical"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp">
+
+        <TextView
+            android:id="@+id/bil_widget_remaining"
+            style="@style/BILTodayWidgetMetric"
+            android:maxLines="1"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/bil_widget_macros"
+            style="@style/BILTodayWidgetMetric"
+            android:maxLines="2" />
+
+        <TextView
+            android:id="@+id/bil_widget_water"
+            style="@style/BILTodayWidgetMetric"
+            android:maxLines="1" />
+
+        <TextView
+            android:id="@+id/bil_widget_updated"
+            style="@style/BILTodayWidgetMetric"
+            android:maxLines="1"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <include
+        layout="@layout/bil_today_widget_actions"
+        android:layout_width="match_parent"
+        android:layout_height="48dp" />
+</LinearLayout>

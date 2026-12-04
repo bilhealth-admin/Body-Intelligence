@@ -4,53 +4,104 @@ import '../nutrition/presentation/gemini_vision_capture.dart';
 import '../../shared/widgets/bil_pearl_feature_welcome.dart';
 import '../../shared/widgets/bil_pearl_material.dart';
 import '../../shared/widgets/bil_navigation_feedback.dart';
+import '../../shared/widgets/bil_striped_progress.dart';
 import '../commerce/presentation/optional_access_offer.dart';
 import '../../shared/widgets/first_use_target_guide.dart';
 import 'dart:async';
-import 'dart:io';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart' show ChangeNotifierProvider;
+import 'package:uuid/uuid.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../app/analytics/bil_local_launch_preview_runtime.dart';
 import '../../app/localization/app_localizations.dart';
 import '../../app/localization/runtime_copy_food_log.dart';
 import '../../app/localization/bil_locale_policy.dart';
 import '../../app/theme/bil_semantic_icons.dart';
-import '../../app/services/recoverable_image_picker.dart';
-import '../../app/services/runtime_permission_policy.dart';
 import '../../data/database/app_database.dart';
+import '../../data/database/database_scope.dart';
+import '../../data/database/date_keys.dart';
+import '../../data/database/nutrient_evidence.dart';
 import '../../data/repositories/food_repository.dart';
 import '../../data/repositories/meal_repository.dart';
+import '../../data/repositories/nutrition_goal_schedule_repository.dart';
+import '../../data/repositories/preferences_repository.dart';
 import '../commerce/presentation/premium_barcode_access.dart';
+import '../commerce/presentation/premium_nutrition_glass.dart';
 import '../dashboard/widgets/first_use_context_coachmark.dart';
 import '../dashboard/widgets/first_meal_celebration.dart';
 import '../profile/providers/user_profile_provider.dart';
 import '../commerce/providers/commerce_providers.dart';
 import '../foods/providers/food_provider.dart';
-import '../nutrition/presentation/food_barcode_scanner_page.dart';
+import '../nutrition/domain/unified_food.dart';
+import '../nutrition/domain/serving_measure.dart';
+import '../nutrition/presentation/barcode_food_review_dialog.dart';
 import '../nutrition/presentation/meal_image_review_dialog.dart';
+import '../nutrition/presentation/meal_photo_capture.dart';
 import '../nutrition/presentation/meal_vision_ui_copy.dart';
+import '../nutrition/presentation/voice_meal_review.dart';
 import '../nutrition/presentation/nutrition_entry_fields.dart';
+import '../nutrition/presentation/confirmed_printed_label_facts.dart';
+import '../nutrition/presentation/food_serving_nutrition_preview.dart';
+import '../nutrition/presentation/meals_recipes_foods_page.dart';
 import '../nutrition/presentation/meal_vision_consent_gate.dart';
 import '../nutrition/services/bil_speech_to_text.dart';
 import '../nutrition/services/food_presentation_localizer.dart';
+import '../nutrition/services/nutrition_picker_search_models.dart';
 import '../nutrition/services/meal_image_analysis_service.dart';
+import '../nutrition/services/meal_voice_candidate.dart';
 import '../nutrition/services/meal_voice_input_service.dart';
-import '../../shared/widgets/bil_camera_capture_page.dart';
-import '../../shared/widgets/bil_permission_recovery_dialog.dart';
+import '../nutrition/services/food_unit_engine.dart';
+import '../nutrition/services/food_serving_search_intent.dart';
 import '../../shared/widgets/bil_pearl_alert_dialog.dart';
-import '../../shared/widgets/bil_media_review_sheet.dart';
 import 'domain/food_log_meal_selector.dart';
+import 'domain/diary_day_evidence.dart';
+import 'daily_log_capture_providers.dart';
 import 'presentation/quick_macro_entry_dialog.dart';
+import 'presentation/diary_food_search_status.dart';
+import 'presentation/meal_item_evidence_presenter.dart';
+import 'domain/saved_serving_nutrition_badge.dart';
+import 'presentation/saved_meal_confirmation.dart';
+import 'presentation/food_report_button.dart';
+import 'presentation/food_serving_destination_picker.dart';
+import 'presentation/food_camera_permission.dart';
 import 'providers/daily_log_provider.dart';
+import 'providers/diary_meal_slots_provider.dart';
+import 'providers/diary_capture_day.dart';
+import 'presentation/diary_route_day_scope.dart';
+import 'widgets/food_log_inline_save_celebration.dart';
 
 part 'food_log_actions.dart';
+part 'food_log_serving_review.dart';
+part 'food_log_entry_actions.dart';
+part 'food_log_capture_actions.dart';
+part 'food_log_basket.dart';
+part 'food_log_basket_draft.dart';
+part 'food_log_paired_foods.dart';
+part 'food_log_quick_add.dart';
 part 'food_log_photo_actions.dart';
+part 'food_log_popular_actions.dart';
 part 'food_log_tile_widgets.dart';
 part 'food_log_action_tile.dart';
+part 'food_log_browse_body.dart';
+
+enum _FoodLogRowGroup { favorite, recent, browse, search }
+
+typedef _FoodLogRowKey = (_FoodLogRowGroup group, String id);
+typedef _FoodLogBrowseRows = ({
+  List<Food> favorites,
+  List<Food> recents,
+  List<Food> browse,
+});
+typedef _FoodLogRowOrigin = ({
+  _FoodLogRowKey row,
+  Object visit,
+  _FoodLogBrowseRows? browseRows,
+});
 
 /// Ranked foods shown by the standalone Food Log browse surface.
 ///
@@ -63,7 +114,7 @@ final foodLogPopularFoodsProvider = FutureProvider.autoDispose<List<Food>>((
   // The standalone surface promotes a food only after more than three
   // confirmed selections. The ordinary Food Log search remains owned by the
   // runtime authority below and is not changed by this browse ranking.
-  final repository = ref.read(foodRepositoryProvider);
+  final repository = ref.watch(foodRepositoryProvider);
   return repository.popularFoods(limit: 30);
 });
 
@@ -76,19 +127,23 @@ class FoodLogPage extends ConsumerStatefulWidget {
   const FoodLogPage({
     super.key,
     this.initialMealType,
+    this.initialQuery = '',
     this.startGuide = false,
     this.initialAction,
     this.directPhotoCapture = false,
     this.initialImage,
+    this.initialCapturedPhoto,
     this.returnPath,
     this.preferNavigatorPop = false,
   });
 
   final String? initialMealType;
+  final String initialQuery;
   final bool startGuide;
   final String? initialAction;
   final bool directPhotoCapture;
   final XFile? initialImage;
+  final DiaryMealPhotoRoute? initialCapturedPhoto;
   final String? returnPath;
   final bool preferNavigatorPop;
 
@@ -98,32 +153,57 @@ class FoodLogPage extends ConsumerStatefulWidget {
 
 class _FoodLogPageState extends ConsumerState<FoodLogPage> {
   final search = TextEditingController();
+  final voiceDraft = MealVoiceSearchDraft();
   final _searchGuideIcon = GlobalKey();
   String mealType = 'breakfast';
-  Timer? _searchDebounce;
-  StreamSubscription<List<Food>>? _progressiveSearch;
-  List<Food>? searchResults;
+  bool? _multiAddOverride;
+  bool _basketExpanded = false;
+  SavedNutritionLibraryTab? _savedLibraryTab;
+  _FoodLogPopularOptions _popularOptions = _defaultPopularOptions;
+  StreamSubscription<NutritionPreviewSearchResult>? _progressiveSearch;
+  List<NutritionPickerSearchRow>? searchResults;
+  final _openedPreviewFoods = <String, Food>{};
+  ({String id, Object token})? _openingPreview;
   bool searchLoading = false;
+  bool searchIncomplete = false;
   bool mealImageBusy = false;
   // Blocks duplicate capture attempts without hiding Food Log before selection.
   bool mealPhotoRequestInFlight = false;
   bool barcodeBusy = false;
-  bool voiceBusy = false;
+  bool mealPhraseBusy = false;
   bool quickAddBusy = false;
-  final Map<int, GlobalKey> _foodTargets = <int, GlobalKey>{};
+  final _foodTargets = <_FoodLogRowKey, GlobalKey>{};
+  final _addingFoodRows = <int, _FoodLogRowKey>{};
+  Object _foodRowVisit = Object();
+  _FoodLogBrowseRows? _heldBrowseRows;
   bool _postSaveGuide = false;
   String? _postSaveOwner;
   final Set<int> addingFoodIds = <int>{};
+  int _activeServingReviews = 0;
   bool initialCaptureActionApplied = false;
   String? initialCaptureActionInFlight;
   int _searchGeneration = 0;
   bool _firstFoodTour = false;
   String? _tourOwner;
+  SavedMealConfirmation? _savedMealReceipt;
+  final _inlineSavedRows =
+      <_FoodLogRowKey, ({SavedMealFoodSummary summary, Timer expiry})>{};
+  Timer? _savedMealReceiptTimer;
+  Set<int> _recentlySavedFoodIds = <int>{};
+  var _savedMealReceiptSequence = 0;
 
   @override
   void initState() {
     super.initState();
+    unawaited(
+      ref.read(activeMobileCatalogResolverProvider).prepareBundledCore(),
+    );
+    search.addListener(() => voiceDraft.queryChanged(search.text));
     mealType = normalizeFoodLogMealType(widget.initialMealType);
+    if (widget.initialQuery.trim().isNotEmpty) {
+      search.text = widget.initialQuery;
+      _scheduleSearch(search.text);
+    }
     _scheduleInitialCaptureAction();
     WidgetsBinding.instance.addPostFrameCallback((_) => _restoreFoodTour());
   }
@@ -131,6 +211,13 @@ class _FoodLogPageState extends ConsumerState<FoodLogPage> {
   @override
   void didUpdateWidget(covariant FoodLogPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialMealType != widget.initialMealType) {
+      mealType = normalizeFoodLogMealType(widget.initialMealType);
+      _openingPreview = null;
+      voiceDraft.invalidate();
+      _resetFoodRowVisit();
+      _clearSavedMealReceipt();
+    }
     if (oldWidget.startGuide != widget.startGuide) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _restoreFoodTour());
     }
@@ -222,7 +309,7 @@ class _FoodLogPageState extends ConsumerState<FoodLogPage> {
       try {
         final completed = switch (action) {
           'barcode' => await _scanBarcode(),
-          'voice' => await _voiceSearch(),
+          'voice' => await _captureMealPhrase(),
           _ => await _runInitialPhotoCapture(),
         };
         // Quick Add is a one-shot task. Cancelling the native scanner, voice
@@ -247,9 +334,15 @@ class _FoodLogPageState extends ConsumerState<FoodLogPage> {
   }
 
   Future<bool> _runInitialPhotoCapture() async {
+    final captured = widget.initialCapturedPhoto;
+    if (captured != null &&
+        !identical(captured.day.database, ref.read(databaseProvider))) {
+      return true;
+    }
     await _analyzeMealImage(
       directCamera: widget.directPhotoCapture,
-      initialImage: widget.initialImage,
+      initialImage: captured?.image ?? widget.initialImage,
+      initialOccurredAt: captured?.occurredAt,
     );
     // Photo capture owns its existing review/consent flow. It may remain on
     // Food Log after a handled result; only barcode/voice expose a definitive
@@ -259,23 +352,152 @@ class _FoodLogPageState extends ConsumerState<FoodLogPage> {
 
   @override
   void dispose() {
-    _searchDebounce?.cancel();
     _progressiveSearch?.cancel();
+    _savedMealReceiptTimer?.cancel();
+    _clearInlineSavedRows();
     search.dispose();
     super.dispose();
   }
 
   String _t(BuildContext context, String value) => context.strings.text(value);
 
-  String _mealTitle(BuildContext context, String type) =>
-      _t(context, foodLogMealTitle(type));
+  String _mealTitle(
+    BuildContext context,
+    String type, [
+    AsyncValue<List<String?>>? names,
+  ]) {
+    final AsyncValue<List<String?>> current =
+        names ?? ref.read(diaryMealNamesProvider);
+    final slots = ref.read(diaryMealSlotsProvider);
+    return configuredFoodLogMealName(
+          type,
+          current.isLoading ? null : current.asData?.value,
+          slots.isLoading ? null : slots.asData?.value,
+        ) ??
+        _t(context, foodLogMealTitle(type));
+  }
 
   void _updateState(VoidCallback update) => setState(update);
 
+  void _resetFoodRowVisit({bool keepBrowseOrder = false}) {
+    _foodRowVisit = Object();
+    if (!keepBrowseOrder) _heldBrowseRows = null;
+    _clearInlineSavedRows();
+    _foodTargets.clear();
+  }
+
+  void _clearInlineSavedRows() {
+    for (final saved in _inlineSavedRows.values) {
+      saved.expiry.cancel();
+    }
+    _inlineSavedRows.clear();
+  }
+
+  void _showInlineSavedFood(_FoodLogRowKey row, SavedMealFoodSummary summary) {
+    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+    _inlineSavedRows[row]?.expiry.cancel();
+    final expiry = Timer(const Duration(milliseconds: 1350), () {
+      if (mounted) _updateState(() => _inlineSavedRows.remove(row));
+    });
+    _updateState(
+      () => _inlineSavedRows[row] = (summary: summary, expiry: expiry),
+    );
+  }
+
+  void _showSavedMealReceipt({
+    required DateTime date,
+    List<DateTime>? reviewedDates,
+    required String mealType,
+    required List<SavedMealFoodSummary> items,
+    Iterable<int> highlightedFoodIds = const <int>[],
+  }) {
+    if (!mounted ||
+        ModalRoute.of(context)?.isCurrent == false ||
+        items.isEmpty) {
+      return;
+    }
+    _savedMealReceiptTimer?.cancel();
+    final sequence = ++_savedMealReceiptSequence;
+    _updateState(() {
+      _savedMealReceipt = SavedMealConfirmation(
+        meal: _mealTitle(context, mealType),
+        date: (reviewedDates ?? [date])
+            .map(MaterialLocalizations.of(context).formatMediumDate)
+            .join(' · '),
+        items: List<SavedMealFoodSummary>.unmodifiable(items),
+      );
+      _recentlySavedFoodIds = Set<int>.unmodifiable(highlightedFoodIds);
+    });
+    _savedMealReceiptTimer = Timer(const Duration(seconds: 8), () {
+      if (!mounted || sequence != _savedMealReceiptSequence) return;
+      _updateState(() {
+        _savedMealReceipt = null;
+        _recentlySavedFoodIds = <int>{};
+      });
+      _savedMealReceiptTimer = null;
+    });
+  }
+
+  void _clearSavedMealReceipt() {
+    _savedMealReceiptSequence++;
+    _savedMealReceiptTimer?.cancel();
+    _savedMealReceiptTimer = null;
+    if (!mounted ||
+        (_savedMealReceipt == null && _recentlySavedFoodIds.isEmpty)) {
+      return;
+    }
+    _updateState(() {
+      _savedMealReceipt = null;
+      _recentlySavedFoodIds = <int>{};
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    final names = ref.watch(diaryMealNamesProvider);
+    final writableSlots = writableDiaryMealSlotIds(
+      ref.watch(diaryMealSlotsProvider),
+    );
+    final basket = ref.watch(_foodBasketProvider(_basketScope));
+    final defaultMode = ref.watch(_multiAddByDefaultProvider);
+    final multiAdd =
+        basket.rows.isNotEmpty ||
+        (_multiAddOverride ??
+            (!defaultMode.isLoading && defaultMode.asData?.value == true));
     final foods = ref.watch(foodsProvider);
-    final popularFoods = ref.watch(foodLogPopularFoodsProvider);
+    final favorites = ref.watch(favoriteFoodsProvider);
+    final recents = ref.watch(recentFoodsProvider);
+    final popularFoods = _popularOptions == _defaultPopularOptions
+        ? ref.watch(foodLogPopularFoodsProvider)
+        : ref.watch(
+            _sortedPopularFoodsProvider((
+              mealType: _popularOptions.currentMealOnly ? mealType : null,
+              sort: _popularOptions.sort,
+              localeTag: BilLocalePolicy.canonicalTag(
+                Localizations.localeOf(context),
+              ),
+            )),
+          );
+    ref.listen(databaseProvider, (previous, next) {
+      if (!identical(previous, next)) {
+        _multiAddOverride = null;
+        voiceDraft.invalidate();
+        _resetFoodRowVisit();
+        search.clear();
+        _scheduleSearch('');
+        _clearSavedMealReceipt();
+      }
+    });
+    ref.listen(selectedLogDateProvider, (previous, next) {
+      if (previous != next) {
+        voiceDraft.invalidate();
+        _clearSavedMealReceipt();
+        _resetFoodRowVisit();
+        if (_openingPreview != null) {
+          setState(() => _openingPreview = null);
+        }
+      }
+    });
     final date = ref.watch(selectedLogDateProvider);
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
@@ -298,7 +520,8 @@ class _FoodLogPageState extends ConsumerState<FoodLogPage> {
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<String>(
                   key: const Key('food-log-select-meal'),
-                  value: mealType,
+                  value: writableSlots.contains(mealType) ? mealType : null,
+                  hint: Text(_t(context, 'Meal')),
                   isExpanded: true,
                   icon: const BilNavigationFeedback(
                     child: Icon(Icons.arrow_drop_down_rounded),
@@ -306,13 +529,27 @@ class _FoodLogPageState extends ConsumerState<FoodLogPage> {
                   style: bilPageHeadingStyle(context, color: scheme.primary),
                   onChanged: (value) {
                     if (value == null || value == mealType) return;
-                    setState(() => mealType = value);
+                    _savedMealReceiptSequence++;
+                    _savedMealReceiptTimer?.cancel();
+                    _savedMealReceiptTimer = null;
+                    setState(() {
+                      mealType = value;
+                      _openingPreview = null;
+                      _savedMealReceipt = null;
+                      _resetFoodRowVisit();
+                      _recentlySavedFoodIds = <int>{};
+                    });
                   },
                   items: [
-                    for (final type in foodLogMealTypes)
+                    for (final type in writableSlots)
                       DropdownMenuItem(
+                        key: ValueKey('food-log-meal-option-$type'),
                         value: type,
-                        child: Text(_mealTitle(context, type)),
+                        child: Text(
+                          _mealTitle(context, type, names),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                   ],
                 ),
@@ -322,379 +559,114 @@ class _FoodLogPageState extends ConsumerState<FoodLogPage> {
               '${date.day}/${date.month}',
               style: Theme.of(context).textTheme.bodySmall,
             ),
+            IconButton(
+              key: const Key('food-log-basket-mode'),
+              tooltip: _basketLabel(context),
+              isSelected: multiAdd,
+              selectedIcon: const Icon(Icons.shopping_basket),
+              icon: const Icon(Icons.shopping_basket_outlined),
+              onPressed:
+                  basket.blocked ||
+                      basket.rows.isNotEmpty ||
+                      addingFoodIds.isNotEmpty
+                  ? null
+                  : () => setState(() => _multiAddOverride = !multiAdd),
+            ),
           ],
         ),
       ),
-      body: foods.when(
-        loading: () => const Center(
-          child: BilFeatureWelcomeStatus(color: Color(0xFF697178)),
-        ),
-        error: (_, _) => Center(
-          child: FilledButton.icon(
-            onPressed: () => ref.invalidate(foodsProvider),
-            icon: const BilNavigationFeedback(
-              child: Icon(Icons.refresh_rounded),
-            ),
-            label: Text(_t(context, 'Retry')),
-          ),
-        ),
-        data: (items) => mealImageBusy
-            ? Center(
-                key: const Key('food-log-meal-analysis-progress'),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const BilFeatureWelcomeStatus(color: Color(0xFF697178)),
-                    const SizedBox(height: 16),
-                    Text(
-                      '${_t(context, 'Analyze a meal photo')}…',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ],
-                ),
-              )
-            : _buildBody(context, items, rankedFoods: popularFoods.value),
-      ),
-    );
-  }
-
-  Widget _buildBody(
-    BuildContext context,
-    List<Food> foods, {
-    List<Food>? rankedFoods,
-  }) {
-    final scheme = Theme.of(context).colorScheme;
-    final browseFoods = rankedFoods != null && rankedFoods.isNotEmpty
-        ? rankedFoods
-        : foods;
-    final rawQuery = search.text.trim();
-    final query = rawQuery.toLowerCase();
-    final interfaceLocale = BilLocalePolicy.canonicalTag(
-      Localizations.localeOf(context),
-    );
-    final resultLocale = FoodPresentationLocalizer.resultLocaleForQuery(
-      query: rawQuery,
-      interfaceLocaleTag: interfaceLocale,
-    );
-    final browseResults = browseFoods
-        .where((food) {
-          if (query.isEmpty) return true;
-          return food.name.toLowerCase().contains(query) ||
-              (food.arabicName?.toLowerCase().contains(query) ?? false);
-        })
-        .take(30)
-        .toList(growable: false);
-    final filtered = query.isEmpty
-        ? browseResults
-        : (searchResults ?? const <Food>[])
-              .where(
-                (food) => FoodPresentationLocalizer.hasSafeSearchDisplayName(
-                  name: food.name,
-                  arabicName: food.arabicName,
-                  localeTag: resultLocale,
-                  isCustom: food.isCustom,
-                  source: food.source,
-                ),
-              )
-              .toList(growable: false);
-    final searchGuide = _tourVisible && query.isEmpty && addingFoodIds.isEmpty
-        ? FirstUseContextCoachmark(
-            key: const Key('food-log-search-guide'),
-            compact: true,
-            title: _foodTourText(
-              context,
-              en: 'Find something delicious',
-              ar: 'ابحث عن طعامك',
-              fr: 'Trouvez votre aliment',
-              es: 'Encuentra tu alimento',
-              tr: 'Yemeğini bul',
-            ),
-            message: _foodTourText(
-              context,
-              en: 'Type a food name here. You can always skip this tour.',
-              ar: 'اكتب اسم الطعام في البحث. يمكنك تخطي الإرشادات في أي وقت.',
-              fr: 'Saisissez un aliment ici. Vous pouvez ignorer le guide.',
-              es: 'Escribe un alimento aquí. Puedes omitir esta guía.',
-              tr: 'Yiyecek adını yaz. Rehberi istediğin an atlayabilirsin.',
-            ),
-            icon: Icons.search_rounded,
-            onSkip: _dismissFoodTour,
-            skipKey: const Key('food-log-search-guide-skip'),
-          )
-        : null;
-    final chooseGuide =
-        _tourVisible &&
-            query.isNotEmpty &&
-            filtered.isNotEmpty &&
-            addingFoodIds.isEmpty
-        ? FirstUseContextCoachmark(
-            key: const Key('food-log-choose-guide'),
-            compact: true,
-            title: _foodTourText(
-              context,
-              en: 'Choose the right food',
-              ar: 'اختر الطعام الصحيح',
-              fr: 'Choisissez le bon aliment',
-              es: 'Elige el alimento correcto',
-              tr: 'Doğru yiyeceği seç',
-            ),
-            message: _foodTourText(
-              context,
-              en: 'Tap + next to a matching food. Review the serving before saving.',
-              ar: 'اضغط + بجانب الطعام المناسب، ثم راجع الكمية قبل الحفظ.',
-              fr: 'Touchez + à côté de l’aliment, puis vérifiez la portion.',
-              es: 'Toca + junto al alimento y revisa la porción.',
-              tr: 'Yiyeceğin yanındaki + simgesine dokun, porsiyonu kontrol et.',
-            ),
-            icon: Icons.touch_app_rounded,
-            accent: const Color(0xFF9BCBFF),
-            onSkip: _dismissFoodTour,
-            skipKey: const Key('food-log-choose-guide-skip'),
-          )
-        : null;
-    return ListView(
-      key: const Key('food-log-reference-page'),
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
-      children: [
-        FirstUseTargetGuide(
-          guide: searchGuide,
-          focusTarget: _searchGuideIcon,
-          child: SearchBar(
-            key: const Key('food-log-search'),
-            controller: search,
-            hintText: _t(context, _searchHintKey()),
-            leading: Icon(
-              key: _searchGuideIcon,
-              Icons.search_rounded,
-              color: scheme.primary,
-            ),
-            elevation: const WidgetStatePropertyAll(0),
-            backgroundColor: WidgetStatePropertyAll(scheme.surfaceContainerLow),
-            side: WidgetStatePropertyAll(
-              BorderSide(color: scheme.primary.withValues(alpha: .18)),
-            ),
-            shape: const WidgetStatePropertyAll(
-              RoundedRectangleBorder(
-                borderRadius: BorderRadius.all(Radius.circular(22)),
+      bottomNavigationBar:
+          multiAdd || basket.receipt != null || basket.loadFailed
+          ? _basketBar(context, basket, multiAdd)
+          : null,
+      body: mealImageBusy
+          ? Center(
+              key: const Key('food-log-meal-analysis-progress'),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const BilFeatureWelcomeStatus(color: Color(0xFF697178)),
+                  const SizedBox(height: 16),
+                  Text(
+                    '${_t(context, 'Analyze a meal photo')}…',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ],
               ),
-            ),
-            trailing: [
-              if (search.text.isNotEmpty)
-                IconButton(
-                  tooltip: _t(context, 'Clear'),
-                  onPressed: () {
-                    search.clear();
-                    _searchDebounce?.cancel();
-                    _progressiveSearch?.cancel();
-                    _searchGeneration++;
-                    setState(() {
-                      searchResults = null;
-                      searchLoading = false;
-                    });
-                  },
-                  icon: const Icon(Icons.close_rounded),
-                ),
-            ],
-            onChanged: _scheduleSearch,
-          ),
-        ),
-        const SizedBox(height: 10),
-        FirstUseTargetGuide(
-          onTargetActivated: () {
-            if (_postSaveGuide) setState(() => _postSaveGuide = false);
-          },
-          guide:
-              _postSaveGuide &&
-                  _postSaveOwner ==
-                      ref.read(preferencesRepositoryProvider).localOwnerId
-              ? FirstUseContextCoachmark(
-                  key: const Key('food-log-success-guide'),
-                  compact: true,
-                  title: _foodTourText(
-                    context,
-                    en: 'First food logged!',
-                    ar: 'تم تسجيل أول طعام!',
-                    fr: 'Premier aliment enregistré !',
-                    es: '¡Primera comida registrada!',
-                    tr: 'İlk yiyecek kaydedildi!',
-                  ),
-                  message: _foodTourText(
-                    context,
-                    en: 'These real buttons let you log with search, voice or a reviewed meal photo. Open Diary to review each day.',
-                    ar: 'هذه الأزرار لتسجيل الطعام بالبحث أو الصوت أو صورة تراجعها أولًا. افتح السجل لمراجعة أيامك.',
-                    fr: 'Utilisez la recherche, la voix ou une photo vérifiée. Ouvrez le journal pour consulter les jours.',
-                    es: 'Usa búsqueda, voz o una foto revisada. Abre el diario para ver tus días.',
-                    tr: 'Arama, ses veya incelenen fotoğrafla kaydet. Günlerini görmek için günlüğü aç.',
-                  ),
-                  onSkip: () => setState(() => _postSaveGuide = false),
-                  skipKey: const Key('food-log-success-guide-skip'),
-                )
-              : null,
-          child: _buildActions(context),
-        ),
-        if (searchLoading) ...[
-          const SizedBox(height: 8),
-          const BilFeatureWelcomeStatus(),
-        ],
-        const SizedBox(height: 14),
-
-        Text(
-          query.isEmpty
-              ? _t(context, 'Most popular')
-              : _foodTourText(
-                  context,
-                  en: 'Search results',
-                  ar: 'نتائج البحث',
-                  fr: 'Résultats de recherche',
-                  es: 'Resultados de búsqueda',
-                  tr: 'Arama sonuçları',
-                ),
-          style: Theme.of(
-            context,
-          ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
-        ),
-        // An in-flight query must never flash a false "no foods" page.
-        if (!searchLoading && filtered.isEmpty) _buildEmptyState(context),
-        if (filtered.isNotEmpty)
-          for (final food in filtered)
-            _buildFoodTile(
+            )
+          : _buildBody(
               context,
-              food,
-              localeTag: query.isEmpty ? interfaceLocale : resultLocale,
-              guide: food.id == filtered.first.id ? chooseGuide : null,
+              foods,
+              popularFoods: popularFoods,
+              favorites: favorites,
+              recents: recents,
             ),
-      ],
     );
   }
-
-  String _foodTourText(
-    BuildContext context, {
-    required String en,
-    required String ar,
-    String? fr,
-    String? es,
-    String? tr,
-  }) => switch (Localizations.localeOf(context).languageCode) {
-    'ar' => ar,
-    'fr' => fr ?? en,
-    'es' => es ?? en,
-    'tr' => tr ?? en,
-    _ => en,
-  };
-
-  String _searchHintKey() => FoodLogRuntimeCopy.searchHint;
 
   void _scheduleSearch(String value) {
-    _searchDebounce?.cancel();
     _progressiveSearch?.cancel();
     final query = value.trim();
     _searchGeneration++;
-    if (query.isEmpty) {
+    _resetFoodRowVisit(keepBrowseOrder: true);
+    _openedPreviewFoods.clear();
+    if (query.isEmpty ||
+        MealVoiceCandidateParser.amountOnlyReviewItem(query) != null) {
       setState(() {
         searchResults = null;
+        _openingPreview = null;
         searchLoading = false;
+        searchIncomplete = false;
       });
       return;
     }
-    setState(() {
-      // Results for a previous phrase are never presented as the new phrase.
-      searchResults = null;
-      searchLoading = true;
-    });
     final generation = _searchGeneration;
     final authority = ref.read(foodRuntimeSearchAuthorityProvider);
+    final foodIdentity = FoodServingSearchIntent.foodIdentity(query);
+    final retained = authority.retainPickerMatches(
+      searchResults ?? const <NutritionPickerSearchRow>[],
+      foodIdentity,
+    );
+    setState(() {
+      searchResults = retained;
+      _openingPreview = null;
+      searchLoading = true;
+      searchIncomplete = false;
+    });
     bool current() =>
         mounted &&
         generation == _searchGeneration &&
         identical(ref.read(foodRuntimeSearchAuthorityProvider), authority);
-    _searchDebounce = Timer(const Duration(milliseconds: 160), () {
-      if (!current()) return;
-      _progressiveSearch = authority
-          .searchProgressively(query, limit: 30)
-          .listen(
-            (result) {
-              if (!current()) return;
-              setState(() {
-                searchResults = result;
-              });
-            },
-            onError: (Object error, StackTrace stack) {
-              if (!current()) return;
-              setState(() {
-                searchResults ??= const <Food>[];
-                searchLoading = false;
-              });
-            },
-            onDone: () {
-              if (!current()) return;
-              setState(() => searchLoading = false);
-            },
-          );
-    });
-  }
-
-  Widget _buildActions(BuildContext context) {
-    final actions =
-        <({String keyId, IconData icon, String label, VoidCallback onTap})>[
-          (
-            keyId: 'Barcode scan',
-            icon: Icons.qr_code_scanner_rounded,
-            label: _t(context, 'Scan a barcode'),
-            onTap: _scanBarcode,
-          ),
-          (
-            keyId: 'Voice log',
-            icon: Icons.mic_none_rounded,
-            label: _t(context, 'Log with your voice'),
-            onTap: _voiceSearch,
-          ),
-          (
-            keyId: 'Analyze meal photo',
-            icon: Icons.photo_camera_outlined,
-            label: _t(context, 'Analyze a meal photo'),
-            onTap: _analyzeMealImage,
-          ),
-          (
-            keyId: 'Quick add',
-            icon: Icons.add_circle_outline_rounded,
-            label: _t(context, 'Quick Add'),
-            onTap: _showQuickAdd,
-          ),
-        ];
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final tileWidth = (constraints.maxWidth - 24) / 4;
-        var tileHeight = tileWidth / 1.18;
-        final style = DefaultTextStyle.of(context).style.merge(
-          const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+    NutritionPreviewSearchResult? lastResult;
+    _progressiveSearch = authority
+        .searchWithPreviewsProgressively(foodIdentity)
+        .listen(
+          (result) {
+            if (!current()) return;
+            lastResult = result;
+            setState(() {
+              if (result.rows.isNotEmpty) {
+                searchResults = mergeRetainedNutritionPreviewRows(
+                  result.rows,
+                  retained,
+                  limit: 30,
+                );
+              }
+              searchIncomplete = result.degraded;
+            });
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            if (current()) setState(() => searchIncomplete = true);
+          },
+          onDone: () {
+            if (!current()) return;
+            setState(() {
+              searchLoading = false;
+              if (lastResult case final result? when !searchIncomplete) {
+                searchResults = result.rows;
+              }
+            });
+          },
         );
-        for (final action in actions) {
-          final text = TextPainter(
-            text: TextSpan(text: action.label, style: style),
-            textDirection: Directionality.of(context),
-            textScaler: MediaQuery.textScalerOf(context),
-          )..layout(maxWidth: tileWidth - 8);
-          final requiredHeight = text.height + 22 + 5 + 16;
-          if (requiredHeight > tileHeight) tileHeight = requiredHeight;
-          text.dispose();
-        }
-        return GridView.count(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisCount: actions.length,
-          crossAxisSpacing: 8,
-          mainAxisExtent: tileHeight.ceilToDouble(),
-          children: [
-            for (final action in actions)
-              _buildActionTile(
-                key: Key('food-log-action-${action.keyId}'),
-                icon: action.icon,
-                label: action.label,
-                onTap: action.onTap,
-              ),
-          ],
-        );
-      },
-    );
   }
 }

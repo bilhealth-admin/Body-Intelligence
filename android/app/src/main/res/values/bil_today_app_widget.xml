@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_today_widget_day">Today</string>
+    <string name="bil_today_widget_water">Water</string>
+    <string name="bil_today_widget_remaining">%1$s kcal left</string>
+    <string name="bil_today_widget_carbs">Carbs %1$s g</string>
+    <string name="bil_today_widget_protein">Protein %1$s g</string>
+    <string name="bil_today_widget_fat">Fat %1$s g</string>
+    <string name="bil_today_widget_water_ml">Water %1$s mL</string>
+    <string name="bil_today_widget_water_fl_oz">Water %1$s fl oz</string>
+    <string name="bil_today_widget_updated">Updated %1$s</string>
+    <string name="bil_today_widget_details">Open BIL for today’s values</string>
+
+    <color name="bil_today_widget_background">#EEF5FF</color>
+    <color name="bil_today_widget_divider">#B7CBE0</color>
+    <color name="bil_today_widget_text">#11375D</color>
+
+    <style name="BILTodayWidgetAction" parent="@android:style/Widget.Material.Button.Borderless">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">2dp</item>
+        <item name="android:paddingEnd">2dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textColor">@color/bil_today_widget_text</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+    <style name="BILTodayWidgetMetric">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:visibility">gone</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textColor">@color/bil_today_widget_text</item>
+        <item name="android:textDirection">firstStrong</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+</resources>

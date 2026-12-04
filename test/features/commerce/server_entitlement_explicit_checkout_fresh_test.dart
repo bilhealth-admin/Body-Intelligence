@@ -373,6 +373,72 @@ void main() {
     },
   );
 
+  for (final freeRow in [false, true]) {
+    for (final invalid in <({String name, String field, Object? value})>[
+      (name: 'null provider', field: 'provider', value: null),
+      (name: 'blank provider', field: 'provider', value: '   '),
+      (name: 'unknown provider', field: 'provider', value: 'unrecognized'),
+      (name: 'closed-test mirror', field: 'provider', value: 'closed_test'),
+      (name: 'missing lifecycle', field: 'lifecycle', value: null),
+      (name: 'unknown lifecycle', field: 'lifecycle', value: 'unrecognized'),
+    ]) {
+      test(
+        'ordinary unusable ${freeRow ? 'Free' : 'terminal'} row with '
+        '${invalid.name} preserves the paid lease and version ordering',
+        () async {
+          final h = await _Harness.open();
+          try {
+            await h.primePaid();
+            final paid = await h.repo.current();
+            expect(paid.serverRevision, 10);
+            final proof = Map<String, String>.of(h.saved);
+            expect(proof, isNotEmpty);
+            h.now = h.now.add(const Duration(minutes: 1));
+            h.storeRows = [
+              h.paidRow()
+                ..['plan_id'] = freeRow ? 'free' : 'premium_ai_coach'
+                ..['lifecycle'] = 'revoked'
+                ..['revision'] = 99
+                ..[invalid.field] = invalid.value,
+            ];
+            h.storageCalls.clear();
+
+            final unchanged = await h.repo.current();
+            expect(unchanged.plan, paid.plan);
+            expect(unchanged.authority, paid.authority);
+            expect(unchanged.provider, paid.provider);
+            expect(unchanged.serverRevision, 10);
+            expect(unchanged.verifiedAt, paid.verifiedAt);
+            expect(unchanged.currentPeriodEndsAt, paid.currentPeriodEndsAt);
+            expect(h.saved, proof);
+            expect(
+              h.storageCalls.where(
+                (call) => call.method != 'read' && proof.containsKey(call.key),
+              ),
+              isEmpty,
+            );
+
+            // The invalid rev99 must not block a real rev11 store event.
+            h.storeRows = [
+              h.paidRow()
+                ..['lifecycle'] = freeRow ? 'revoked' : 'refunded'
+                ..['revision'] = 11,
+            ];
+            final revoked = await h.repo.current();
+            expect(revoked.plan, CommercePlan.free);
+            expect(revoked.authority, EntitlementAuthority.verifiedServer);
+            expect(revoked.serverRevision, 11);
+            expect(h.saved, isEmpty);
+            h.storeRows = [h.paidRow()];
+            expect((await h.repo.current()).plan, CommercePlan.free);
+          } finally {
+            await h.close();
+          }
+        },
+      );
+    }
+  }
+
   final failures = <String, void Function(_Harness)>{
     'mirror transport failure cannot reuse verified paid cache': (h) =>
         h.failStore = true,
@@ -725,6 +791,7 @@ final class _Harness {
   var now = DateTime.utc(2026, 11, 17, 12);
   final saved = <String, String>{};
   final storageOperations = <String>[];
+  final storageCalls = <({String method, String? key})>[];
   final seen = <String>[];
   final requests = <({String method, String path, String? ownerFilter})>[];
   List<Map<String, Object?>> closedRows = [];
@@ -744,6 +811,7 @@ final class _Harness {
           h.storageOperations.add(call.method);
           final args = Map<String, Object?>.from(call.arguments as Map);
           final key = args['key'] as String?;
+          h.storageCalls.add((method: call.method, key: key));
           if (call.method == 'read') return h.saved[key];
           if (call.method == 'write') {
             h.saved[key!] = args['value']! as String;

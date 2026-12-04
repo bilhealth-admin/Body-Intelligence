@@ -9,10 +9,12 @@ import 'package:body_intelligence_log/features/daily_log/presentation/daily_log_
 import 'package:body_intelligence_log/features/daily_log/presentation/quick_macro_entry_dialog.dart';
 import 'package:body_intelligence_log/features/settings/settings_page.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/cupertino.dart' show CupertinoTheme;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 void main() {
   for (final direction in TextDirection.values) {
@@ -57,7 +59,7 @@ void main() {
       });
     }
     testWidgets(
-      'Daily Water semantic badge keeps a 12 px title gap in ${direction.name}',
+      'Daily Water artwork keeps a 12 px title gap in ${direction.name}',
       (tester) async {
         _setPhoneSurface(tester);
         await tester.pumpWidget(
@@ -71,9 +73,9 @@ void main() {
         await tester.pumpAndSettle();
 
         final shortcut = find.byKey(const Key('daily-log-water-shortcut'));
-        final badge = find.descendant(
+        final artwork = find.descendant(
           of: shortcut,
-          matching: find.byType(BilSemanticIconBadge),
+          matching: find.byKey(const Key('daily-water-shortcut-art')),
         );
         final title = find.descendant(
           of: shortcut,
@@ -84,14 +86,14 @@ void main() {
           matching: find.byType(ListTile),
         );
 
-        expect(badge, findsOneWidget);
+        expect(artwork, findsOneWidget);
         expect(title, findsOneWidget);
         expect(tester.widget<ListTile>(tile).horizontalTitleGap, 12);
         expect(Directionality.of(tester.element(tile)), direction);
         expect(
           _directionalGap(
             direction: direction,
-            leading: tester.getRect(badge),
+            leading: tester.getRect(artwork),
             title: tester.getRect(title),
           ),
           greaterThanOrEqualTo(12),
@@ -100,11 +102,25 @@ void main() {
     );
 
     testWidgets(
-      'More secondary navigation rows stay icon-free in ${direction.name}',
+      'More secondary rows have distinct tappable leading icons in ${direction.name}',
       (tester) async {
         _setPhoneSurface(tester);
         final database = AppDatabase.forTesting(NativeDatabase.memory());
         addTearDown(database.close);
+        final router = GoRouter(
+          routes: [
+            GoRoute(path: '/', builder: (_, _) => const SettingsPage()),
+            for (final path in [
+              '/settings/preferences',
+              '/notification-settings',
+            ])
+              GoRoute(
+                path: path,
+                builder: (_, _) => Scaffold(body: Text(path)),
+              ),
+          ],
+        );
+        addTearDown(router.dispose);
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
@@ -115,36 +131,95 @@ void main() {
             ],
             child: _localizedApp(
               direction: direction,
-              home: const SettingsPage(),
+              home: Router.withConfig(config: router),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
-        final title = find.text('Settings');
+        for (final (label, kind, path) in [
+          (
+            'Settings',
+            BilSemanticIconKind.preferences,
+            '/settings/preferences',
+          ),
+          (
+            'Reminders',
+            BilSemanticIconKind.notifications,
+            '/notification-settings',
+          ),
+        ]) {
+          final title = find.text(label);
+          await tester.scrollUntilVisible(
+            title,
+            250,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.ensureVisible(title);
+          final tile = find.ancestor(
+            of: title,
+            matching: find.byType(ListTile),
+          );
+          final row = tester.widget<ListTile>(tile);
+          final badge = find.descendant(
+            of: find.byWidget(row.leading!),
+            matching: find.byKey(Key('more-premium-icon-${kind.name}')),
+          );
+          expect(badge, findsOneWidget);
+          expect(row.horizontalTitleGap, 8);
+          expect(
+            _directionalGap(
+              direction: direction,
+              leading: tester.getRect(badge),
+              title: tester.getRect(title),
+            ),
+            greaterThanOrEqualTo(8),
+          );
+          expect(tester.getSize(tile).height, greaterThanOrEqualTo(48));
+          final titleParagraph = find.descendant(
+            of: title,
+            matching: find.byType(RichText),
+          );
+          final renderedStyle = tester
+              .widget<RichText>(titleParagraph)
+              .text
+              .style;
+          final settingsStyle = CupertinoTheme.of(
+            tester.element(title),
+          ).textTheme.textStyle;
+          expect(renderedStyle?.fontSize, 17);
+          expect(renderedStyle, settingsStyle.copyWith(inherit: false));
+          expect(Directionality.of(tester.element(tile)), direction);
+          await tester.tap(badge);
+          await tester.pumpAndSettle();
+          expect(find.text(path), findsOneWidget);
+          router.pop();
+          await tester.pumpAndSettle();
+        }
+
+        final action = find.byKey(const Key('settings-review-onboarding'));
         await tester.scrollUntilVisible(
-          title,
-          300,
+          action,
+          200,
           scrollable: find.byType(Scrollable).first,
         );
-        await tester.pumpAndSettle();
-        final tile = find.ancestor(of: title, matching: find.byType(ListTile));
-        final badge = find.descendant(
-          of: tile,
-          matching: find.byWidgetPredicate((widget) {
-            final key = widget.key;
-            return key is ValueKey<String> &&
-                key.value.startsWith('more-premium-icon-');
-          }),
+        final glyph = find.descendant(
+          of: action,
+          matching: find.byIcon(Icons.chevron_right_rounded),
         );
-
-        expect(tile, findsOneWidget);
-        expect(badge, findsNothing);
-        expect(tester.widget<ListTile>(tile).leading, isNull);
-        expect(tester.getSize(tile).height, greaterThanOrEqualTo(48));
-        expect(tester.widget<Text>(title).style?.fontSize, 15.5);
-        expect(tester.widget<Text>(title).style?.fontWeight, FontWeight.w400);
-        expect(Directionality.of(tester.element(tile)), direction);
+        expect(glyph, findsOneWidget);
+        expect(Icons.chevron_right_rounded.matchTextDirection, isTrue);
+        final mirrored = find.descendant(
+          of: glyph,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Transform && widget.transform.storage[0] == -1,
+          ),
+        );
+        expect(
+          mirrored,
+          direction == TextDirection.rtl ? findsOneWidget : findsNothing,
+        );
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 1));

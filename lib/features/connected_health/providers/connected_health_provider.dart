@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../data/database/database_provider.dart';
 import '../../global_platform/core/global_platform_core.dart';
 import '../../global_platform/health_data/unified_health_data_integration.dart';
 import '../../global_platform/intelligence/global_health_evidence_graph.dart';
@@ -17,11 +18,15 @@ import '../../global_platform/runtime/global_product_composition_root.dart';
 import '../connected_health_model.dart';
 import '../connected_health_daily_history.dart';
 import '../connected_health_tombstone_index.dart';
+import '../apple_water_export.dart';
+import '../services/apple_water_export_access.dart';
 
 part 'connected_health_gateway_helpers.dart';
+part 'connected_health_deferred_gateway.dart';
 part 'connected_health_aggregations.dart';
 part 'connected_health_native_gateway.dart';
 part 'connected_health_native_daily_activity.dart';
+part 'connected_health_water_export_gateway.dart';
 
 String _connectedHealthOwnerId() {
   try {
@@ -72,107 +77,6 @@ final connectedHealthGatewayProvider = Provider<ConnectedHealthGateway>((ref) {
         );
 });
 
-/// Keeps the expensive optional global SQLite/runtime host off the launch
-/// path. Native initialization starts after setup on the first dashboard,
-/// or from an explicit permission/synchronization action.
-final class DeferredConnectedHealthGateway
-    implements
-        ConnectedHealthGateway,
-        ConnectedHealthDailyActivityGateway,
-        ConnectedHealthForegroundSyncGateway,
-        ConnectedHealthCachedSnapshotGateway,
-        ConnectedHealthStartupPermissionGateway,
-        ConnectedHealthCancellableSyncGateway {
-  DeferredConnectedHealthGateway({
-    required this.ownerId,
-    required this.currentOwnerId,
-  });
-
-  final String ownerId;
-  final String Function() currentOwnerId;
-  NativeConnectedHealthGateway? _nativeGateway;
-  int _readGeneration = 0;
-
-  Future<NativeConnectedHealthGateway> _native() async {
-    final host = GlobalNativeIntegrationHost.instance;
-    await host.initialize();
-    final flows = host.productFlows;
-    if (flows == null) throw StateError('global_product_flows_not_initialized');
-    return _nativeGateway ??= NativeConnectedHealthGateway(
-      flows,
-      ownerId: ownerId,
-      currentOwnerId: currentOwnerId,
-    );
-  }
-
-  @override
-  Future<ConnectedHealthSnapshot> load() async {
-    // The health page is the explicit entry point for the optional native
-    // runtime. Initialising it here prevents a first visit from being falsely
-    // rendered as "Unsupported platform" while the host is still deferred.
-    // This does not run during app launch; this gateway is only read by the
-    // connected-health provider when its page is opened.
-    return (await _native()).load();
-  }
-
-  @override
-  Future<ConnectedHealthSnapshot> loadCachedSnapshot() async =>
-      (await _native()).loadCachedSnapshot();
-
-  @override
-  Future<ConnectedHealthSnapshot> synchronize() =>
-      _readAfterInitialization((native) => native.synchronize());
-
-  @override
-  Future<ConnectedHealthSnapshot> synchronizeWithForeground(
-    void Function(ConnectedHealthSnapshot snapshot) onForeground,
-  ) => _readAfterInitialization(
-    (native) => native.synchronizeWithForeground(onForeground),
-  );
-
-  @override
-  Future<void> cancelSynchronization() async {
-    _readGeneration++;
-    await (await _native()).cancelSynchronization();
-  }
-
-  @override
-  Future<ConnectedHealthSnapshot> loadDailyActivity() =>
-      _readAfterInitialization((native) => native.loadDailyActivity());
-
-  Future<ConnectedHealthSnapshot> _readAfterInitialization(
-    Future<ConnectedHealthSnapshot> Function(NativeConnectedHealthGateway) read,
-  ) async {
-    // Cancellation can arrive while the optional host is still starting.
-    final generation = _readGeneration;
-    final native = await _native();
-    if (generation != _readGeneration) {
-      return const ConnectedHealthSnapshot.unavailable();
-    }
-    return read(native);
-  }
-
-  @override
-  Future<ConnectedHealthSnapshot> requestPermissions() async =>
-      (await _native()).requestPermissions();
-
-  @override
-  Future<ConnectedHealthSnapshot?> requestStartupPermissions() async =>
-      (await _native()).requestStartupPermissions();
-
-  @override
-  Future<ConnectedHealthSnapshot> requestWeightWritePermission() async =>
-      (await _native()).requestWeightWritePermission();
-
-  @override
-  Future<ConnectedHealthSnapshot> revokePermissions() async =>
-      (await _native()).revokePermissions();
-
-  @override
-  Future<void> openSystemSettings() async =>
-      (await _native()).openSystemSettings();
-}
-
 final connectedHealthProvider =
     StateNotifierProvider<
       ConnectedHealthController,
@@ -182,6 +86,23 @@ final connectedHealthProvider =
         ref.watch(connectedHealthGatewayProvider),
       );
     }, dependencies: [connectedHealthGatewayProvider]);
+
+/// Passive, current-namespace view for diary day calculation. It does not
+/// initialize native integration or request a health permission.
+final connectedHealthSnapshotForOwnerProvider =
+    Provider.family<ConnectedHealthSnapshot?, String?>((ref, databaseOwner) {
+      final owner = databaseOwner ?? OwnerScopedHealthStore.localDeviceOwner;
+      final gateway = ref.watch(connectedHealthGatewayProvider);
+      final gatewayOwner = switch (gateway) {
+        final NativeConnectedHealthGateway native => native.ownerId,
+        final DeferredConnectedHealthGateway deferred => deferred.ownerId,
+        _ => null,
+      };
+      if (gatewayOwner != owner || _connectedHealthOwnerId() != owner) {
+        return null;
+      }
+      return ref.watch(connectedHealthProvider).asData?.value;
+    });
 
 enum _HealthMutation {
   startupPermission,
@@ -277,6 +198,7 @@ final class ConnectedHealthController
   }
 
   Future<void> refreshDailyActivity({bool force = false}) async {
+    if (!mounted || _readsSuspended || _explicitSyncTask != null) return;
     final now = DateTime.now();
     if (!force &&
         _activityRefreshedAt != null &&
@@ -287,24 +209,28 @@ final class ConnectedHealthController
     if (gateway is! ConnectedHealthDailyActivityGateway) {
       return;
     }
-    await _runMutation(
-      _HealthMutation.dailyActivity,
-      () =>
-          (_nativeActivityTask ??=
-                  (gateway as ConnectedHealthDailyActivityGateway)
-                      .loadDailyActivity()
-                      .whenComplete(() => _nativeActivityTask = null))
-              .timeout(
-                _synchronizationTimeout,
-                onTimeout: () {
-                  _cancelIosNativeSynchronization();
-                  throw TimeoutException(
-                    'Foreground health refresh timed out.',
-                  );
-                },
-              ),
-    );
-    if (mounted && state.asData?.value.failureCode == null && !state.hasError) {
+    await _runMutation(_HealthMutation.dailyActivity, () {
+      final generation = _readGeneration;
+      final activity = _nativeActivityTask ??=
+          (gateway as ConnectedHealthDailyActivityGateway)
+              .loadDailyActivity()
+              .whenComplete(() => _nativeActivityTask = null);
+      return activity.timeout(
+        _synchronizationTimeout,
+        onTimeout: () {
+          // An older passive read must not cancel an explicit sync that
+          // superseded it while the platform operation was still pending.
+          if (mounted && generation == _readGeneration) {
+            _cancelIosNativeSynchronization();
+          }
+          throw TimeoutException('Foreground health refresh timed out.');
+        },
+      );
+    });
+    if (mounted &&
+        _explicitSyncTask == null &&
+        state.asData?.value.failureCode == null &&
+        !state.hasError) {
       _activityRefreshedAt = now;
     }
   }
@@ -380,6 +306,9 @@ final class ConnectedHealthController
         kind == _HealthMutation.synchronize ||
         kind == _HealthMutation.dailyActivity;
     if (isRead && _readsSuspended) return;
+    if (kind == _HealthMutation.dailyActivity && _explicitSyncTask != null) {
+      return;
+    }
     final current = state.value;
     if (current != null) {
       final transitioned = transition?.call(current) ?? current;
@@ -414,7 +343,9 @@ final class ConnectedHealthController
   }
 
   Future<void> refresh() {
-    if (!mounted) return Future<void>.value();
+    if (!mounted || _readsSuspended || _explicitSyncTask != null) {
+      return Future<void>.value();
+    }
     final existing = _refreshTask;
     if (existing != null) return existing;
     final task = _performRefresh();
@@ -429,13 +360,13 @@ final class ConnectedHealthController
       // operation is lost.
       final activeMutation = _mutationTask;
       if (activeMutation != null) await activeMutation;
-      if (!mounted || _readsSuspended) return;
+      if (!mounted || _readsSuspended || _explicitSyncTask != null) return;
 
       if (_gateway is ConnectedHealthCachedSnapshotGateway &&
           _cachedSnapshotTask == null) {
         await restoreCachedSnapshot();
       }
-      if (!mounted) return;
+      if (!mounted || _readsSuspended || _explicitSyncTask != null) return;
       final generation = _readGeneration;
 
       final previous = state.value;
@@ -529,6 +460,7 @@ final class ConnectedHealthController
     bool current() =>
         mounted && !_readsSuspended && (!ios || generation == _readGeneration);
     ConnectedHealthSnapshot? foreground;
+    var acceptForeground = true;
     await _yieldIosSynchronizationFrame();
     if (!current()) return;
     // Invoke the single native flight before evaluating the remaining UX
@@ -536,7 +468,7 @@ final class ConnectedHealthController
     // one requested synchronization rather than silently doing nothing.
     final native = _readNativeOnce(
       onForeground: (snapshot) {
-        if (!current()) return;
+        if (!acceptForeground || !current()) return;
         foreground = snapshot;
         state = AsyncValue.data(
           snapshot.copyWith(
@@ -548,6 +480,7 @@ final class ConnectedHealthController
     );
     final remaining = deadline.difference(DateTime.now());
     if (remaining <= Duration.zero) {
+      acceptForeground = false;
       _cancelIosNativeSynchronization();
       _publishExplicitSyncTimeout(
         foreground ?? previous,
@@ -557,9 +490,11 @@ final class ConnectedHealthController
     }
     try {
       final snapshot = await native.timeout(remaining);
+      acceptForeground = false;
       if (!current()) return;
       state = AsyncValue.data(snapshot.copyWith(isBusy: false));
     } on TimeoutException {
+      acceptForeground = false;
       if (!current()) return;
       _cancelIosNativeSynchronization();
       _publishExplicitSyncTimeout(
@@ -567,6 +502,7 @@ final class ConnectedHealthController
         historyIncomplete: foreground != null,
       );
     } catch (_) {
+      acceptForeground = false;
       if (!current()) return;
       state = AsyncValue.data(
         (foreground ?? previous).copyWith(

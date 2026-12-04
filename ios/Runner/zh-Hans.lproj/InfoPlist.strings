@@ -1,7 +1,9 @@
 "NSHealthShareUsageDescription" = "为了在设备上显示私密的健身时间线和洞察，BIL 只读取您选择的“健康”类别：活动、睡眠、身体测量、心脏指标、饮水和营养。只有当您启用个性化智能（Personalized Intelligence）并向 BIL Coach 提问时，云端 AI 才可能安全处理回答所需的最少相关数据。";
-"NSHealthUpdateUsageDescription" = "只有在您单独批准写入“健康”后，BIL 才会写入体重记录。";
+"NSHealthUpdateUsageDescription" = "BIL 只会在你分别允许写入相应的数据类型后，才将体重或饮水记录保存到 Apple 健康。";
 "NSBluetoothAlwaysUsageDescription" = "BIL 只会连接您明确配对的健身设备，以便在本地导入测量数据。";
 "NSCameraUsageDescription" = "仅当您选择扫描条形码、查看用餐照片或添加私人个人资料或进度照片时才使用相机。";
 "NSPhotoLibraryUsageDescription" = "BIL 只会访问您为膳食、个人资料、进度记录、社区帖子或食品提交所选择的照片，以便您在保存或上传前查看。";
 "NSMicrophoneUsageDescription" = "BIL 仅在您开始语音输入时使用麦克风。语音会在此设备上转成文字；如果设备端识别不可用，输入会停止。原始音频不会发送给 Gemini。只有在您启用 Personalized Intelligence 并发送给 AI Coach 后，Gemini 才会处理该文字。 语音输入包括体重、餐食和社区帖子。";
 "NSSpeechRecognitionUsageDescription" = "BIL 会在此设备上将体重、餐食、社区帖子或 AI Coach 的语音转成文字；设备端识别不可用时会停止。原始音频不会发送给 Gemini；只有在您启用 Personalized Intelligence 并发送后，AI Coach 文字才会传给 Gemini。";
+"NSFaceIDUsageDescription" = "开启应用锁后，使用面容 ID 解锁 BIL。";
+"NSUserTrackingUsageDescription" = "允许我们的广告合作伙伴使用设备标识符衡量不同应用和网站上的广告成效。BIL 不会出于广告目的共享健康数据。";

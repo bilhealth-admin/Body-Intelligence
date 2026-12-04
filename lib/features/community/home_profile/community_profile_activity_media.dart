@@ -263,6 +263,9 @@ extension _CommunityMemberProfileActivityMedia
                     ownerChanges: visit.changes,
                     currentUserId: visit.ownerId,
                     referenceMetadata: _referenceByPost[post.id],
+                    authorProfile: profile.userId == post.authorId
+                        ? profile
+                        : null,
                     actionsEnabled: !_managingPost,
                     onAction: (action) => _managePost(post, action),
                   ),

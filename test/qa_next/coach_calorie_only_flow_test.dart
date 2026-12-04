@@ -10,6 +10,7 @@ import 'package:body_intelligence_log/data/database/database_provider.dart';
 import 'package:body_intelligence_log/data/repositories/daily_log_repository.dart';
 import 'package:body_intelligence_log/data/repositories/meal_repository.dart';
 import 'package:body_intelligence_log/data/repositories/preferences_repository.dart';
+import 'package:body_intelligence_log/features/daily_log/domain/diary_day_policy.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/coach_action_permission.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/coach_context_snapshot.dart';
 import 'package:body_intelligence_log/features/intelligence_center/presentation/intelligence_center_page.dart';
@@ -18,9 +19,11 @@ import 'package:body_intelligence_log/features/intelligence_center/services/inte
 import 'package:body_intelligence_log/features/intelligence_center/services/local_model_gateway.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:timezone/timezone.dart' as tz;
 import '../support/coach_conversation_entry.dart';
 
 const _calorieAction = Key(
@@ -113,6 +116,69 @@ void main() {
     );
   }
 
+  testWidgets('undated native entry reviews cutoff day and retains UTC event', (
+    tester,
+  ) async {
+    const timeZoneChannel = MethodChannel('flutter_timezone');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(timeZoneChannel, (call) async {
+      expect(call.method, 'getLocalTimezone');
+      return {'identifier': 'Etc/UTC'};
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(timeZoneChannel, null),
+    );
+    final event = DateTime.utc(2026, 10, 2, 1, 17, 53, 482);
+    final policy = DiaryDayPolicy.custom(
+      zoneId: 'Etc/UTC',
+      cutoffMinutes: 240,
+      locationForId: (_) => tz.UTC,
+    );
+    await _withCoach(
+      tester,
+      CoachActionPermissionMode.writeAllowed,
+      (h) async {
+        await _openEntry(
+          tester,
+          'Log 1905 calories for lunch',
+          implicitDate: true,
+        );
+        final dialog = find.bySubtype<AlertDialog>();
+        expect(dialog, findsOneWidget);
+        expect(
+          find.descendant(
+            of: dialog,
+            matching: find.textContaining('2026-10-01'),
+          ),
+          findsOneWidget,
+        );
+        expect(await h.database.select(h.database.mealItems).get(), isEmpty);
+        await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
+        await tester.pumpAndSettle();
+        await _waitForReceipts(tester, h, 1);
+
+        final meal = await h.database.select(h.database.meals).getSingle();
+        expect(meal.dayKey, '2026-10-01');
+        expect(meal.date.hour, event.toLocal().hour);
+        expect(meal.date.minute, event.toLocal().minute);
+        final receipt = (await h.receipts()).single;
+        final commit = await MealRepository(h.database).readCoachMealOperation(
+          operationId: receipt['operation_id'] as String,
+          scope: CoachMealOwnerScope(
+            ownerId: h.database.localOwnerId,
+            isCurrent: () => true,
+          ),
+        );
+        expect(commit!.eventInstant, event);
+        expect(commit.after.single.meal.dayKey, '2026-10-01');
+        expect(h.gateway.calls, 0);
+      },
+      clock: event,
+      policy: policy,
+    );
+  });
+
   testWidgets('cancelled calorie-only review creates no row or receipt', (
     tester,
   ) async {
@@ -170,7 +236,12 @@ void main() {
 }
 
 class _CalorieHarness {
-  _CalorieHarness(this.database, CoachActionPermissionMode mode) {
+  _CalorieHarness(
+    this.database,
+    CoachActionPermissionMode mode, {
+    DateTime? clock,
+    DiaryDayPolicy? policy,
+  }) {
     container = ProviderContainer(
       overrides: [
         databaseProvider.overrideWithValue(database),
@@ -180,6 +251,10 @@ class _CalorieHarness {
         intelligenceCenterModelGatewayProvider.overrideWithValue(gateway),
         coachActionPermissionModeProvider.overrideWith((ref) => mode),
         coachNativeOwnerWitnessProvider.overrideWithValue(null),
+        if (clock != null)
+          intelligenceConversationClockProvider.overrideWithValue(() => clock),
+        if (policy != null)
+          coachDiaryPolicyProvider.overrideWith((ref) async => policy),
         coachContextSnapshotProvider.overrideWith(
           (ref) async => CoachContextSnapshot.empty(),
         ),
@@ -238,8 +313,10 @@ class _CalorieHarness {
 Future<void> _withCoach(
   WidgetTester tester,
   CoachActionPermissionMode mode,
-  Future<void> Function(_CalorieHarness) body,
-) async {
+  Future<void> Function(_CalorieHarness) body, {
+  DateTime? clock,
+  DiaryDayPolicy? policy,
+}) async {
   await tester.binding.setSurfaceSize(const Size(430, 932));
   final openedDatabase = await tester.runAsync(() async {
     final database = AppDatabase.forTesting(
@@ -267,7 +344,7 @@ Future<void> _withCoach(
   if (openedDatabase == null) {
     throw StateError('Calorie-only Coach SQLite fixture did not open');
   }
-  final h = _CalorieHarness(openedDatabase, mode);
+  final h = _CalorieHarness(openedDatabase, mode, clock: clock, policy: policy);
   try {
     await tester.pumpWidget(h.app());
     await tester.pumpAndSettle();
@@ -323,7 +400,11 @@ Future<void> _closeCoachDatabase(
   if (failure != null) Error.throwWithStackTrace(failure!, failureStack!);
 }
 
-Future<void> _openEntry(WidgetTester tester, String prompt) async {
+Future<void> _openEntry(
+  WidgetTester tester,
+  String prompt, {
+  bool implicitDate = false,
+}) async {
   await tester.enterText(
     find.byKey(const Key('ai-coach-question-field')),
     prompt,
@@ -332,7 +413,16 @@ Future<void> _openEntry(WidgetTester tester, String prompt) async {
   tester.testTextInput.hide();
   await tester.pump();
   await tester.tap(find.byKey(const Key('ai-coach-send-button')));
-  final action = find.byKey(_calorieAction);
+  final action = implicitDate
+      ? find.byWidgetPredicate(
+          (widget) => switch (widget.key) {
+            ValueKey<String>(:final value) => value.startsWith(
+              'ai-coach-action-sheet-quickAddMacros-calorie-only-',
+            ),
+            _ => false,
+          },
+        )
+      : find.byKey(_calorieAction);
   for (var attempt = 0; attempt < 80 && action.evaluate().isEmpty; attempt++) {
     await tester.pump(const Duration(milliseconds: 100));
   }

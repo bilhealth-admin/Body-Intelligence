@@ -16,6 +16,8 @@ Future<void> _withHealthCoach(
   double textScale = 1,
   bool enableSemantics = false,
   PreferencesRepository Function(AppDatabase)? preferencesFactory,
+  DateTime? now,
+  DiaryDayPolicy? diaryPolicy,
 }) async {
   final fixture = _HealthUiFixture(
     tools,
@@ -23,6 +25,8 @@ Future<void> _withHealthCoach(
     locale: locale,
     textScale: textScale,
     preferencesFactory: preferencesFactory,
+    now: now ?? _healthNow,
+    diaryPolicy: diaryPolicy,
   );
   addTearDown(fixture.database.close);
   addTearDown(fixture.owners.close);
@@ -55,7 +59,9 @@ Widget _healthCoachApp(_HealthUiFixture fixture) => ProviderScope(
     dietPlanCommandProvider.overrideWithValue(fixture.planCommand),
     appSettingsServiceProvider.overrideWithValue(fixture.settings),
     intelligenceCenterModelGatewayProvider.overrideWithValue(fixture.gateway),
-    intelligenceConversationClockProvider.overrideWithValue(() => _healthNow),
+    intelligenceConversationClockProvider.overrideWithValue(() => fixture.now),
+    if (fixture.diaryPolicy case final policy?)
+      coachDiaryPolicyProvider.overrideWith((ref) async => policy),
     fastingNotificationServiceProvider.overrideWithValue(fixture.notifications),
     coachActionPermissionModeProvider.overrideWith(
       (ref) => CoachActionPermissionMode.writeAllowed,
@@ -276,6 +282,8 @@ class _HealthUiFixture {
     required this.forbidFullContext,
     required this.locale,
     required this.textScale,
+    required this.now,
+    required this.diaryPolicy,
     PreferencesRepository Function(AppDatabase)? preferencesFactory,
   }) : database = AppDatabase.forTesting(
          NativeDatabase.memory(),
@@ -310,6 +318,8 @@ class _HealthUiFixture {
   final bool forbidFullContext;
   final Locale locale;
   final double textScale;
+  final DateTime now;
+  final DiaryDayPolicy? diaryPolicy;
   final settings = AppSettingsService(store: _HealthUiSettings());
   final notifications = _HealthUiNotifications();
   final owners = StreamController<String?>.broadcast(sync: true);

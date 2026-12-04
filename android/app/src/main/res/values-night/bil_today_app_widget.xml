@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bil_today_widget_background">#101F31</color>
+    <color name="bil_today_widget_divider">#526A85</color>
+    <color name="bil_today_widget_text">#E4F0FF</color>
+</resources>

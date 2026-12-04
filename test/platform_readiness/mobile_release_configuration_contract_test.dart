@@ -201,7 +201,7 @@ void main() {
     }
   });
 
-  test('mobile release avoids broad media and tracking declarations', () {
+  test('Android limits media permissions and iOS declares its ATT purpose', () {
     final manifest = File(
       'android/app/src/main/AndroidManifest.xml',
     ).readAsStringSync();
@@ -220,7 +220,7 @@ void main() {
         ),
       ),
     );
-    expect(info, isNot(contains('NSUserTrackingUsageDescription')));
+    expect(info, contains('<key>NSUserTrackingUsageDescription</key>'));
     expect(privacy, contains('<key>NSPrivacyTracking</key><false/>'));
   });
 }

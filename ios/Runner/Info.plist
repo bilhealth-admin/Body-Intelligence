@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSUserTrackingUsageDescription</key>
+	<string>Allow our advertising partner to use a device identifier to measure ads across apps and websites. BIL does not share health data for advertising.</string>
 	<key>GADApplicationIdentifier</key>
 	<string>$(BIL_ADMOB_IOS_APP_ID)</string>
 	<!-- Google iOS quick-start SKAdNetwork list, verified 2026-09-06.
@@ -61,6 +63,8 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Use the camera only when you choose to scan a barcode, review a meal photo, or add a private profile or progress photo.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Use Face ID to unlock BIL when you turn on the app lock.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>BIL accesses only a photo you choose for a meal, profile, progress record, community post, or food submission so you can review it before saving or uploading.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
@@ -149,7 +153,7 @@
 	<key>NSHealthShareUsageDescription</key>
 	<string>BIL reads only the Health categories you choose—activity, sleep, body measurements, heart metrics, hydration, and nutrition—for your private on-device fitness timeline and insights. Only when you enable Personalized Intelligence and ask BIL Coach a question may the minimum relevant data be securely processed by cloud AI to answer it.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>BIL writes weight records only after you separately approve Health write access.</string>
+	<string>BIL saves weight or water records to Apple Health only after you separately allow writing for that type.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>BIL uses the microphone only when you start voice input for weight, meals, a Community post, or AI Coach. It transcribes speech on this device and stops if on-device recognition is unavailable. Voice text is shown for review before saving, posting, or sending it. Raw audio is not sent to Gemini. Gemini processes text you send to AI Coach only after you enable Personalized Intelligence and send it.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

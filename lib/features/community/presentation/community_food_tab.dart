@@ -11,6 +11,7 @@ class _CommunityFoodTabState extends State<_CommunityFoodTab> {
   late Future<List<Map<String, dynamic>>> _submissions;
   bool _formOpen = false;
   bool _submitted = false;
+  String? _withdrawing;
 
   @override
   void initState() {
@@ -26,6 +27,67 @@ class _CommunityFoodTabState extends State<_CommunityFoodTab> {
 
   void _reload() {
     _submissions = widget.repository.loadMyFoodSubmissions();
+  }
+
+  Future<void> _withdraw(String id) async {
+    if (_withdrawing != null) return;
+    final repository = widget.repository;
+    setState(() => _withdrawing = id);
+    try {
+      final withdrawn = await repository.withdrawSharedFood(id);
+      if (!mounted || !identical(repository, widget.repository)) return;
+      setState(_reload);
+      if (withdrawn) return;
+      _showWithdrawalError();
+    } on Object {
+      if (mounted && identical(repository, widget.repository)) {
+        _showWithdrawalError();
+      }
+    } finally {
+      if (mounted) setState(() => _withdrawing = null);
+    }
+  }
+
+  void _showWithdrawalError() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          communityText(
+            context,
+            'Food withdrawal could not be confirmed.',
+            'تعذّر تأكيد سحب الصنف.',
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _foodStatusAction(Map<String, dynamic> row) {
+    final id = row['id'];
+    final status = row['status'];
+    if (widget.repository.usesSharedFoodQa &&
+        id is String &&
+        (status == 'approved' || status == 'pending')) {
+      return IconButton(
+        onPressed: _withdrawing == null ? () => _withdraw(id) : null,
+        tooltip: communityText(
+          context,
+          'Withdraw contribution',
+          'سحب المساهمة',
+        ),
+        icon: _withdrawing == id
+            ? const SizedBox.square(
+                dimension: 20,
+                child: BilFeatureWelcomeStatus(),
+              )
+            : const Icon(Icons.remove_circle_outline),
+      );
+    }
+    return Icon(
+      status == 'approved'
+          ? Icons.verified_outlined
+          : Icons.hourglass_top_rounded,
+    );
   }
 
   Future<void> _openForm() async {
@@ -64,8 +126,8 @@ class _CommunityFoodTabState extends State<_CommunityFoodTab> {
         Text(
           communityText(
             context,
-            'Arabic and Gulf foods are reviewed before approval, and your contribution remains attributed to you.',
-            'الأغذية العربية والخليجية تمر بمراجعة قبل اعتمادها، وتظل مساهمتك منسوبة لك.',
+            'Share a food for review. Approved foods are available in food search.',
+            'أرسل صنفًا للمراجعة. تظهر الأصناف المعتمدة في بحث الطعام.',
           ),
         ),
         const SizedBox(height: 12),
@@ -81,8 +143,8 @@ class _CommunityFoodTabState extends State<_CommunityFoodTab> {
             child: Text(
               communityText(
                 context,
-                'Food submitted for review. It will not appear as verified before validation.',
-                'أُرسل الغذاء للمراجعة. لن يظهر كموثّق قبل التحقق.',
+                'Food submitted. You can follow its review here.',
+                'أُرسل الصنف. يمكنك متابعة مراجعته هنا.',
               ),
             ),
           ),
@@ -99,17 +161,19 @@ class _CommunityFoodTabState extends State<_CommunityFoodTab> {
               subtitle: Text(switch (row['status']) {
                 'approved' => communityText(context, 'Approved', 'معتمد'),
                 'rejected' => communityText(context, 'Rejected', 'مرفوض'),
+                'needs_changes' => communityText(
+                  context,
+                  'Changes requested',
+                  'مطلوب تعديل',
+                ),
+                'withdrawn' => communityText(context, 'Withdrawn', 'مسحوب'),
                 _ => communityText(
                   context,
                   'Pending review',
                   'بانتظار المراجعة',
                 ),
               }),
-              trailing: Icon(
-                row['status'] == 'approved'
-                    ? Icons.verified_outlined
-                    : Icons.hourglass_top_rounded,
-              ),
+              trailing: _foodStatusAction(row),
             ),
           ),
       ],

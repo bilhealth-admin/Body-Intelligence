@@ -5,9 +5,9 @@ import csv
 import hashlib
 import io
 import json
+import math
 import sqlite3
 import zipfile
-from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -23,6 +23,13 @@ DATASETS = {
     "legacy": ("USDA_SR_LEGACY", "sr_legacy_food"),
     "branded": ("USDA_BRANDED", "branded_food"),
 }
+REQUIRED_COLUMNS = {
+    "food.csv": {"fdc_id", "data_type", "description"},
+    "nutrient.csv": {"id", "name", "unit_name"},
+    "food_nutrient.csv": {"fdc_id", "nutrient_id", "amount"},
+}
+BRANDED_COLUMNS = {"fdc_id", "gtin_upc", "serving_size", "serving_size_unit"}
+PORTION_COLUMNS = {"fdc_id", "amount", "gram_weight"}
 
 
 def now() -> str:
@@ -30,7 +37,35 @@ def now() -> str:
 
 
 def member(archive: zipfile.ZipFile, basename: str) -> str | None:
-    return next((name for name in archive.namelist() if name.rsplit("/", 1)[-1].lower() == basename), None)
+    matches = [
+        name for name in archive.namelist()
+        if name.rsplit("/", 1)[-1].lower() == basename
+    ]
+    if len(matches) > 1:
+        raise ValueError(f"USDA archive has multiple copies of {basename}")
+    return matches[0] if matches else None
+
+
+def validate_members(archive: zipfile.ZipFile, dataset: str) -> tuple[str, ...]:
+    required = dict(REQUIRED_COLUMNS)
+    if dataset == "branded":
+        required["branded_food.csv"] = BRANDED_COLUMNS
+    columns_by_file = dict(required)
+    if member(archive, "food_portion.csv") is not None:
+        columns_by_file["food_portion.csv"] = PORTION_COLUMNS
+
+    for basename, columns in columns_by_file.items():
+        name = member(archive, basename)
+        if name is None:
+            raise ValueError(f"USDA archive is missing required {basename}")
+        with archive.open(name) as raw, io.TextIOWrapper(raw, encoding="utf-8-sig", newline="") as text:
+            reader = csv.DictReader(text)
+            header = reader.fieldnames or []
+            if len(set(header)) != len(header) or not columns.issubset(header):
+                raise ValueError(f"USDA archive has invalid columns for {basename}")
+            if basename in required and next(reader, None) is None:
+                raise ValueError(f"USDA archive has no data rows in {basename}")
+    return tuple(columns_by_file)
 
 
 def rows(archive: zipfile.ZipFile, basename: str):
@@ -46,10 +81,15 @@ def clean(value: str | None) -> str | None:
     return value or None
 
 
+def is_catalog_food(row: dict[str, str], dataset: str) -> bool:
+    data_type = "_".join((row.get("data_type") or "").lower().split())
+    return data_type == DATASETS[dataset][1] or data_type == dataset
+
+
 def number(value: str | None) -> float | None:
     try:
         parsed = float(value or "")
-        return parsed if parsed >= 0 else None
+        return parsed if math.isfinite(parsed) and parsed >= 0 else None
     except ValueError:
         return None
 
@@ -90,10 +130,17 @@ class Importer:
               last_row INTEGER NOT NULL DEFAULT 0, completed INTEGER NOT NULL DEFAULT 0,
               updated_at TEXT NOT NULL, PRIMARY KEY(dataset,member)
             );
+            CREATE TABLE IF NOT EXISTS usda_import_archive(
+              dataset TEXT PRIMARY KEY, source_sha256 TEXT NOT NULL, release TEXT NOT NULL
+            );
             CREATE INDEX IF NOT EXISTS idx_source_external
               ON source_record(source_system,external_id);
             CREATE UNIQUE INDEX IF NOT EXISTS idx_nutrient_evidence_source
               ON nutrient_evidence(source_record_id,bil_nutrient_id,basis);
+            CREATE INDEX IF NOT EXISTS idx_import_portion_source
+              ON portion(source_record_id);
+            CREATE INDEX IF NOT EXISTS idx_import_name_source
+              ON food_name(source_record_id);
             """
         )
         self.conn.commit()
@@ -117,22 +164,68 @@ class Importer:
         self.conn.execute(
             """INSERT INTO usda_import_state VALUES(?,?,?,?,?,?)
                ON CONFLICT(dataset,member) DO UPDATE SET
-               last_row=excluded.last_row,completed=excluded.completed,updated_at=excluded.updated_at""",
+               last_row=MAX(last_row,excluded.last_row),
+               completed=MAX(completed,excluded.completed),updated_at=excluded.updated_at""",
             (dataset, name, digest, row, int(completed), now()),
         )
         self.conn.commit()
 
-    def import_archive(self, path: Path, dataset: str, release: str) -> None:
+    def import_archive(
+        self,
+        path: Path,
+        dataset: str,
+        release: str,
+        *,
+        expected_sha256: str | None = None,
+        expected_size: int | None = None,
+    ) -> None:
         source_system, _ = DATASETS[dataset]
+        if expected_size is not None and path.stat().st_size != expected_size:
+            raise ValueError(f"USDA archive size differs from the manifest: {path.name}")
         digest = file_hash(path)
+        if expected_sha256 is not None and digest != expected_sha256.lower():
+            raise ValueError(f"USDA archive SHA-256 differs from the manifest: {path.name}")
         with zipfile.ZipFile(path) as archive:
-            self.import_foods(archive, dataset, source_system, release, digest)
-            if dataset == "branded":
-                self.import_branded(archive, dataset, source_system, digest)
-            self.import_nutrient_definitions(archive, dataset, source_system, digest)
-            self.import_nutrients(archive, dataset, source_system, digest)
-            self.import_portions(archive, dataset, source_system, digest)
-        self.assess(source_system)
+            names = validate_members(archive, dataset)
+            self.bind_archive(archive, dataset, release, digest, names)
+            with self.conn:
+                self.import_foods(archive, dataset, source_system, release, digest)
+                if dataset == "branded":
+                    self.import_branded(archive, dataset, source_system, digest)
+                self.import_nutrient_definitions(archive, dataset, source_system, digest)
+                self.import_nutrients(archive, dataset, source_system, digest)
+                if "food_portion.csv" in names:
+                    self.import_portions(archive, dataset, source_system, digest)
+                self.assess(source_system)
+
+    def bind_archive(self, archive, dataset, release, digest, names) -> None:
+        with self.conn:
+            created = self.conn.execute(
+                "INSERT OR IGNORE INTO usda_import_archive VALUES(?,?,?)",
+                (dataset, digest, release),
+            ).rowcount > 0
+            pinned = self.conn.execute(
+                "SELECT source_sha256,release FROM usda_import_archive WHERE dataset=?",
+                (dataset,),
+            ).fetchone()
+            if pinned != (digest, release):
+                raise RuntimeError(f"source or release changed for {dataset}; use a new database")
+            for name in names:
+                self.checkpoint(dataset, name, digest)
+            if created and dataset == "foundation" and self.checkpoint(dataset, "food.csv", digest)[0]:
+                self.check_legacy_foundation_rows(archive)
+
+    def check_legacy_foundation_rows(self, archive) -> None:
+        eligible = {
+            row["fdc_id"].strip()
+            for row in rows(archive, "food.csv")
+            if is_catalog_food(row, "foundation")
+        }
+        existing = self.conn.execute(
+            "SELECT external_id FROM source_record WHERE source_system='USDA_FOUNDATION'",
+        )
+        if any(external not in eligible for (external,) in existing):
+            raise RuntimeError("legacy master contains analytical sample rows; use a new database")
 
     def each(self, archive, basename, dataset, digest):
         start, complete = self.checkpoint(dataset, basename, digest)
@@ -144,16 +237,17 @@ class Importer:
                 continue
             yield index, row
             seen = index
+            # Commit a batch's rows and its resume position in one transaction.
             if index % self.batch_size == 0:
                 self.progress(dataset, basename, digest, index)
         self.progress(dataset, basename, digest, seen, True)
 
     def import_foods(self, archive, dataset, system, release, digest):
         timestamp = now()
-        for index, row in self.each(archive, "food.csv", dataset, digest) or ():
+        for _, row in self.each(archive, "food.csv", dataset, digest) or ():
             external = row.get("fdc_id", "").strip()
             name = clean(row.get("description"))
-            if not external or not name:
+            if not external or not name or not is_catalog_food(row, dataset):
                 continue
             kind = "branded" if dataset == "branded" else "generic"
             bil_id = stable_bil_food_id(f"{system}:{external}")
@@ -172,15 +266,20 @@ class Importer:
                 (system, release, external),
             ).fetchone()[0]
             self.conn.execute(
-                "INSERT INTO food_name(bil_food_id,language,name,normalized_name,name_type,source_record_id,confidence) VALUES(?,?,?,?,?,?,?)",
-                (bil_id, "en", name, name.casefold(), "source", source_id, 0.98),
+                """INSERT INTO food_name(
+                     bil_food_id,language,name,normalized_name,name_type,source_record_id,confidence
+                   )
+                   SELECT :food,'en',:name,:normalized,'source',:source,0.98
+                   WHERE NOT EXISTS (
+                     SELECT 1 FROM food_name
+                     WHERE source_record_id=:source AND language='en'
+                       AND name_type='source' AND name=:name
+                   )""",
+                {"food": bil_id, "name": name, "normalized": name.casefold(), "source": source_id},
             )
-            if index % self.batch_size == 0:
-                self.conn.commit()
-        self.conn.commit()
 
     def import_branded(self, archive, dataset, system, digest):
-        for index, row in self.each(archive, "branded_food.csv", dataset, digest) or ():
+        for _, row in self.each(archive, "branded_food.csv", dataset, digest) or ():
             external = row.get("fdc_id", "").strip()
             found = self.conn.execute(
                 "SELECT source_record_id,bil_food_id FROM source_record WHERE source_system=? AND external_id=?",
@@ -199,13 +298,7 @@ class Importer:
             unit = clean(row.get("serving_size_unit"))
             if serving and unit:
                 grams = serving if unit.casefold() in {"g", "gram", "grams"} else None
-                self.conn.execute(
-                    "INSERT INTO portion(bil_food_id,amount,unit_code,gram_weight,description_en,source_record_id,confidence) VALUES(?,?,?,?,?,?,?)",
-                    (bil_id, serving, unit, grams, clean(row.get("household_serving_fulltext")), source_id, 0.9),
-                )
-            if index % self.batch_size == 0:
-                self.conn.commit()
-        self.conn.commit()
+                self.store_portion(bil_id, source_id, serving, unit, grams, clean(row.get("household_serving_fulltext")), 0.9)
 
     def import_nutrient_definitions(self, archive, dataset, system, digest):
         timestamp = now()
@@ -218,11 +311,10 @@ class Importer:
             nutrient_id = f"usda:{external}"
             self.conn.execute("INSERT OR IGNORE INTO nutrient_definition VALUES(?,?,?,?,?)", (nutrient_id, name, unit, None, timestamp))
             self.conn.execute("INSERT OR IGNORE INTO nutrient_source_mapping VALUES(?,?,?)", (system, external, nutrient_id))
-        self.conn.commit()
 
     def import_nutrients(self, archive, dataset, system, digest):
         timestamp = now()
-        for index, row in self.each(archive, "food_nutrient.csv", dataset, digest) or ():
+        for _, row in self.each(archive, "food_nutrient.csv", dataset, digest) or ():
             external = row.get("fdc_id", "").strip()
             nutrient = row.get("nutrient_id", "").strip()
             amount = number(row.get("amount"))
@@ -237,12 +329,9 @@ class Importer:
                     "INSERT OR REPLACE INTO nutrient_evidence(bil_food_id,bil_nutrient_id,amount,basis,source_record_id,derivation_method,confidence,is_explicit_zero,created_at) VALUES(?,?,?,'per_100g',?,'USDA FoodData Central',?, ?,?)",
                     (found[1], f"usda:{nutrient}", amount, found[0], 0.98 if dataset != "branded" else 0.86, int(amount == 0), timestamp),
                 )
-            if index % self.batch_size == 0:
-                self.conn.commit()
-        self.conn.commit()
 
     def import_portions(self, archive, dataset, system, digest):
-        for index, row in self.each(archive, "food_portion.csv", dataset, digest) or ():
+        for _, row in self.each(archive, "food_portion.csv", dataset, digest) or ():
             external = row.get("fdc_id", "").strip()
             amount = number(row.get("amount"))
             grams = number(row.get("gram_weight"))
@@ -251,13 +340,26 @@ class Importer:
                 (system, external),
             ).fetchone()
             if found and amount and grams:
-                self.conn.execute(
-                    "INSERT INTO portion(bil_food_id,amount,unit_code,gram_weight,description_en,source_record_id,confidence) VALUES(?,?,?,?,?,?,0.96)",
-                    (found[1], amount, row.get("measure_unit_id") or "portion", grams, clean(row.get("portion_description") or row.get("modifier")), found[0]),
+                self.store_portion(
+                    found[1], found[0], amount, row.get("measure_unit_id") or "portion",
+                    grams, clean(row.get("portion_description") or row.get("modifier")), 0.96,
                 )
-            if index % self.batch_size == 0:
-                self.conn.commit()
-        self.conn.commit()
+
+    def store_portion(self, food, source, amount, unit, grams, label, confidence) -> None:
+        self.conn.execute(
+            """INSERT INTO portion(
+                 bil_food_id,amount,unit_code,gram_weight,description_en,source_record_id,confidence
+               )
+               SELECT :food,:amount,:unit,:grams,:label,:source,:confidence
+               WHERE NOT EXISTS (
+                 SELECT 1 FROM portion WHERE source_record_id=:source AND amount=:amount
+                   AND unit_code=:unit AND gram_weight IS :grams AND description_en IS :label
+               )""",
+            {
+                "food": food, "source": source, "amount": amount, "unit": unit,
+                "grams": grams, "label": label, "confidence": confidence,
+            },
+        )
 
     def assess(self, system: str):
         policy = QualityPolicy()
@@ -332,7 +434,11 @@ def main() -> int:
             if dataset not in selected:
                 continue
             archive = args.manifest.parent / source["file"]
-            importer.import_archive(archive, dataset, source["release"])
+            importer.import_archive(
+                archive, dataset, source["release"],
+                expected_sha256=source.get("sha256"),
+                expected_size=source.get("size_bytes"),
+            )
         importer.conn.execute("INSERT OR REPLACE INTO schema_metadata VALUES('usda_importer_version',?)", (VERSION,))
         importer.conn.commit()
     finally:

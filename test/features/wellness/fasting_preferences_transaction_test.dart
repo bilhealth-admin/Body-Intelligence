@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:body_intelligence_log/features/wellness/data/fasting_history_repository.dart';
+import 'package:body_intelligence_log/features/wellness/domain/fasting_session.dart';
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/repositories/preferences_repository.dart';
 import 'package:drift/native.dart';
@@ -173,6 +174,168 @@ void main() {
       await preferences.get(FastingHistoryRepository.lastMinutesKey),
       '120',
     );
+  });
+
+  test(
+    'correction preserves occurrence, unknown data, and the active fast',
+    () async {
+      final first = _entry(120, 'first')..['endedDayKey'] = '2026-11-18';
+      final second = _entry(120, 'second');
+      const active = '{"active":"unchanged"}';
+      await preferences.mutate(
+        set: {
+          FastingHistoryRepository.historyKey: jsonEncode([first, second]),
+          FastingHistoryRepository.lastMinutesKey: '120',
+          'wellness_fasting_session_v2': active,
+        },
+      );
+      final repository = FastingHistoryRepository(preferences);
+      final before = await repository.read();
+      final selected = before.records.first;
+      final corrected = FastingHistoryEntry(
+        startedAt: selected.entry.startedAt.subtract(
+          const Duration(minutes: 15),
+        ),
+        endedAt: selected.entry.endedAt,
+        endedDayKey: selected.entry.endedDayKey,
+        targetHours: 12,
+      );
+      final result = await repository.correct(
+        selected,
+        corrected,
+        isCurrent: () => true,
+      );
+      expect(result!.records.first.entry.duration.inMinutes, 135);
+      expect(result.records.first.entry.endedDayKey, '2026-11-18');
+      expect(result.lastMinutes, '135');
+      expect(jsonDecode(result.encoded!), [
+        {...first, ...corrected.toJson()},
+        second,
+      ]);
+      expect(await preferences.get('wellness_fasting_session_v2'), active);
+      expect(
+        await repository.correct(selected, corrected, isCurrent: () => true),
+        isNull,
+        reason: 'the obsolete snapshot must not retarget the edited row',
+      );
+    },
+  );
+
+  test(
+    'ending reads the latest corrected history even before its UI catches up',
+    () async {
+      const notify = 'true';
+      final active = FastingSession(
+        startedAt: DateTime.utc(2026, 11, 19, 8),
+        targetHours: 16,
+      );
+      final older = _entry(44, 'keep');
+      await preferences.mutate(
+        set: {
+          FastingHistoryRepository.historyKey: jsonEncode([
+            _entry(120, 'delete'),
+            older,
+          ]),
+          FastingHistoryRepository.lastMinutesKey: '120',
+          'wellness_fasting_session_v2': jsonEncode(active.toJson()),
+          'wellness_fasting_started_at': active.startedAt.toIso8601String(),
+          'wellness_fasting_target_hours': '16',
+          'wellness_fasting_notify_target': notify,
+        },
+      );
+      final repository = FastingHistoryRepository(preferences);
+      final displayedHistory = await repository.read();
+      await repository.delete(
+        displayedHistory.records.first,
+        isCurrent: () => true,
+      );
+      final endedAt = DateTime.parse('2026-11-19T12:30:00+03:00');
+      final completed = FastingHistoryEntry(
+        startedAt: active.startedAt,
+        endedAt: endedAt,
+        targetHours: active.targetHours,
+        endedDayKey: '2026-11-19',
+      );
+      final stopped = await repository.endActive(
+        active,
+        completed,
+        isCurrent: () => true,
+      );
+      expect(jsonDecode(stopped!.encoded!), [completed.toJson(), older]);
+      expect(stopped.lastMinutes, '90');
+      expect(await preferences.get('wellness_fasting_session_v2'), isNull);
+      expect(await preferences.get('wellness_fasting_started_at'), isNull);
+      expect(await preferences.get('wellness_fasting_notify_target'), notify);
+      expect(await preferences.get('wellness_fasting_target_hours'), '16');
+      expect(
+        await repository.endActive(active, completed, isCurrent: () => true),
+        isNull,
+      );
+    },
+  );
+
+  test(
+    'a stale visible timer cannot retire a newer session or append a duplicate',
+    () async {
+      final original = FastingSession(
+        startedAt: DateTime.utc(2026, 11, 19, 8),
+        targetHours: 16,
+      );
+      final newer = FastingSession(
+        startedAt: DateTime.utc(2026, 11, 19, 9),
+        targetHours: 18,
+      );
+      final latest = jsonEncode(newer.toJson());
+      await preferences.mutate(
+        set: {
+          'wellness_fasting_session_v2': latest,
+          'wellness_fasting_started_at': newer.startedAt.toIso8601String(),
+          'wellness_fasting_target_hours': '18',
+        },
+      );
+      final repository = FastingHistoryRepository(preferences);
+      final completed = FastingHistoryEntry(
+        startedAt: original.startedAt,
+        endedAt: DateTime.utc(2026, 11, 19, 10),
+        targetHours: original.targetHours,
+      );
+      expect(
+        await repository.endActive(original, completed, isCurrent: () => true),
+        isNull,
+      );
+      expect(
+        await preferences.get(FastingHistoryRepository.historyKey),
+        isNull,
+      );
+      expect(await preferences.get('wellness_fasting_session_v2'), latest);
+    },
+  );
+
+  test('same-clock stop preserves the timer and unchanged history', () async {
+    final active = FastingSession(
+      startedAt: DateTime.utc(2026, 11, 19, 8),
+      targetHours: 16,
+    );
+    final activeEncoded = jsonEncode(active.toJson());
+    const encoded = '[]';
+    await preferences.mutate(
+      set: {
+        'wellness_fasting_session_v2': activeEncoded,
+        FastingHistoryRepository.historyKey: encoded,
+      },
+    );
+    final repository = FastingHistoryRepository(preferences);
+    final invalid = FastingHistoryEntry(
+      startedAt: active.startedAt,
+      endedAt: active.startedAt,
+      targetHours: active.targetHours,
+    );
+    await expectLater(
+      repository.endActive(active, invalid, isCurrent: () => true),
+      throwsArgumentError,
+    );
+    expect(await preferences.get(FastingHistoryRepository.historyKey), encoded);
+    expect(await preferences.get('wellness_fasting_session_v2'), activeEncoded);
   });
 
   test(

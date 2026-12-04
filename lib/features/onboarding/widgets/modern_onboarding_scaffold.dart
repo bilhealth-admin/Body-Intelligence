@@ -1,10 +1,9 @@
 import 'dart:math' as math;
 
 import '../../../shared/widgets/bil_pearl_feature_welcome.dart';
-import '../../../app/theme/bil_navigation_press_style.dart';
 import '../../../app/theme/bil_pearl_finish.dart';
 import '../../../shared/widgets/bil_pearl_material.dart';
-import '../../../shared/widgets/bil_navigation_feedback.dart';
+import '../../../shared/widgets/bil_back_button.dart';
 import '../../../shared/widgets/bil_glass_press_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -287,16 +286,11 @@ class ModernOnboardingScaffold extends StatelessWidget {
                                   backWidth + 12 + skipWidth + nextWidth;
                               final back = FocusTraversalOrder(
                                 order: const NumericFocusOrder(2),
-                                child: IconButton.filledTonal(
-                                  style: BilNavigationPressStyle.neutralBubble(
-                                    context,
-                                  ),
+                                child: bilBackButton(
+                                  context,
                                   key: const Key('onboarding-back'),
                                   tooltip: _copy(context, 'Back'),
                                   onPressed: busy ? null : onBack,
-                                  icon: const BilNavigationFeedback(
-                                    child: Icon(Icons.arrow_back_rounded),
-                                  ),
                                 ),
                               );
                               final skip = onSkip == null

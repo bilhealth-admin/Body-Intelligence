@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/dart_library_source.dart';
+
 void main() {
   test(
     'native bridges are registered and do not return invariant empty payloads',
@@ -58,9 +60,9 @@ void main() {
 
   test('optional global runtime stays off the launch hot path', () {
     final main = File('lib/main.dart').readAsStringSync();
-    final connected = File(
+    final connected = readDartLibrarySource(
       'lib/features/connected_health/providers/connected_health_provider.dart',
-    ).readAsStringSync();
+    );
     expect(
       main,
       isNot(contains('GlobalNativeIntegrationHost.instance.initialize()')),

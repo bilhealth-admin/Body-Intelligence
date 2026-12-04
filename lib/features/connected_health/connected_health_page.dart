@@ -24,6 +24,7 @@ import '../commerce/domain/subscription_state.dart';
 import '../commerce/providers/commerce_providers.dart';
 import '../global_platform/fitness_devices/ble_fitness_device_platform.dart';
 import '../global_platform/fitness_devices/fitness_ble_release_policy.dart';
+import '../global_platform/wearables/diary/wearable_diary_controls.dart';
 import 'connected_health_model.dart';
 import 'connected_health_display_scope.dart';
 import 'connected_health_copy.dart';
@@ -33,6 +34,8 @@ import 'providers/fitness_device_provider.dart';
 import 'widgets/food_name_health_sync_card.dart';
 import 'widgets/live_health_watch.dart';
 import 'widgets/apple_health_permission_review.dart';
+import 'widgets/connected_health_access_status.dart';
+import 'widgets/apple_water_export_control.dart';
 import '../visual_2026/bil_calm_visual_scope.dart';
 
 part 'connected_health_components.dart';
@@ -44,6 +47,13 @@ part 'connected_health_page_search.dart';
 bool connectedHealthCanRequestPermissions(ConnectedHealthStatus status) =>
     status == ConnectedHealthStatus.permissionRequired ||
     status == ConnectedHealthStatus.permissionDenied;
+
+// Android can report current system grants separately from a BIL request.
+bool _hasHealthSourceReadAccess(ConnectedHealthSnapshot snapshot) =>
+    kIsWeb ||
+    defaultTargetPlatform != TargetPlatform.android ||
+    (snapshot.bilReadRequestRecorded == true &&
+        snapshot.androidReadPermissionGranted == true);
 
 String connectedHealthStatusText(
   BuildContext context,
@@ -127,7 +137,11 @@ class _ConnectedHealthPageState extends ConsumerState<ConnectedHealthPage>
       return;
     }
     _refreshAfterSystemSettings = false;
-    unawaited(ref.read(connectedHealthProvider.notifier).refresh());
+    // A page observer can receive resume before the controller observes it.
+    scheduleMicrotask(() {
+      if (!mounted) return;
+      unawaited(ref.read(connectedHealthProvider.notifier).refresh());
+    });
   }
 
   Future<void> _openSystemSettings() async {
@@ -253,6 +267,7 @@ class _ConnectedHealthPageState extends ConsumerState<ConnectedHealthPage>
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 36),
                     children: [
+                      const WearableDiaryControl(),
                       state.when(
                         loading: () =>
                             const Center(child: BilCompactActivityIndicator()),
@@ -270,7 +285,8 @@ class _ConnectedHealthPageState extends ConsumerState<ConnectedHealthPage>
                           children: [
                             // A verified phone source is sufficient; a watch
                             // is an optional data producer, not an access gate.
-                            if (liveHealthWatchCanShowMetrics(snapshot)) ...[
+                            if (_hasHealthSourceReadAccess(snapshot) &&
+                                liveHealthWatchCanShowMetrics(snapshot)) ...[
                               PremiumSurface(
                                 key: const Key(
                                   'connected-health-live-watch-card',

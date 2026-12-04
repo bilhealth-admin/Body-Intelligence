@@ -208,21 +208,36 @@ class _CommunityAttentionScopeState extends State<CommunityAttentionScope>
             column: 'recipient_id',
             value: owner,
           ),
-          callback: changed,
+          callback: (payload) {
+            changed(payload);
+            if (payload.eventType == PostgresChangeEvent.insert &&
+                _resumed &&
+                _isCurrentBinding(client, owner, generation) &&
+                const {
+                  'reward_earned',
+                  'quest_completed',
+                }.contains(payload.newRecord['kind'])) {
+              _controller.invalidateRewards(owner);
+            }
+          },
         )
         .subscribe((status, error) {
-          if (status == RealtimeSubscribeStatus.subscribed) {
+          if (status == RealtimeSubscribeStatus.subscribed &&
+              _resumed &&
+              _isCurrentBinding(client, owner, generation)) {
             _scheduleRefresh(client, owner, generation);
+            _controller.invalidateRewards(owner);
           }
         });
   }
 
-  void _refreshCurrent() {
+  void _refreshCurrent({bool refreshRewards = false}) {
     final client = _client;
     final owner = _subscribedOwner;
     if (client != null &&
         owner != null &&
         _isCurrentBinding(client, owner, _bindingGeneration)) {
+      if (refreshRewards) _controller.invalidateRewards(owner);
       unawaited(_controller.refresh());
     }
   }
@@ -271,7 +286,7 @@ class _CommunityAttentionScopeState extends State<CommunityAttentionScope>
     if (_resumed) {
       _lastBadge = null;
       if (_ownsController) {
-        _refreshCurrent();
+        _refreshCurrent(refreshRewards: true);
       } else {
         unawaited(_controller.refresh());
       }

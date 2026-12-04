@@ -1,6 +1,6 @@
 // GENERATED FILE. Regenerate with:
 // dart run tool/localization/generate_apple_ai_privacy_copy.dart
-// Machine-translated except authored Arabic consent corrections; other translations are not native-reviewed.
+// Includes locally adapted meal-photo legal copy. Other translations are not native-reviewed.
 abstract final class AppleAiPrivacyRuntimeCopy {
   static const supported = <String>{
     'en',
@@ -346,84 +346,166 @@ abstract final class AppleAiPrivacyRuntimeCopy {
       'uk':
           'Якщо ввімкнено, ваше запитання та вибрану вагу/тіло, харчування, активність, сон, звички та контекст нещодавньої розмови можна надіслати до Google Gemini, сторонньої служби штучного інтелекту, якою керує Google, лише для відповіді на ваш запит. Вимкніть це в будь-який час; локальні функції BIL залишаються доступними.',
     },
-    'Send this meal photo to Google Gemini?': {
-      'en': 'Send this meal photo to Google Gemini?',
-      'ar': 'هل تريد إرسال صورة الوجبة هذه إلى Google Gemini؟',
-      'fr': 'Envoyer cette photo de repas à Google Gemini ?',
-      'es': '¿Enviar esta foto de comida a Google Gemini?',
-      'tr': 'Bu yemek fotoğrafı Google Gemini\'ye gönderilsin mi?',
-      'de': 'Dieses Essensfoto an Google Gemini senden?',
-      'it': 'Inviare questa foto del pasto a Google Gemini?',
-      'pt-BR': 'Enviar esta foto da refeição para Google Gemini?',
-      'pt-PT': 'Enviar esta fotografia da refeição para Google Gemini?',
-      'ur': 'کھانے کی یہ تصویر Google Gemini پر بھیجیں؟',
-      'fa': 'این عکس غذا را به Google Gemini ارسال کنید؟',
-      'hi': 'इस भोजन की फ़ोटो Google Gemini पर भेजें?',
-      'id': 'Kirim foto makanan ini ke Google Gemini?',
-      'ms': 'Hantar gambar makan ini kepada Google Gemini?',
-      'ja': 'この食事の写真を Google Gemini に送信しますか?',
-      'ko': '이 식사 사진을 Google Gemini로 보내시겠습니까?',
-      'zh-Hans': '将这张用餐照片发送给Google Gemini？',
-      'zh-Hant': '將這張用餐照片寄給Google Gemini？',
-      'ru': 'Отправить это фото еды Google Gemini?',
-      'bn': 'এই খাবারের ছবি Google Gemini এ পাঠাবেন?',
-      'vi': 'Gửi ảnh bữa ăn này tới Google Gemini?',
-      'th': 'ส่งรูปอาหารมื้อนี้ไปที่ Google Gemini ไหม?',
-      'pl': 'Wysłać to zdjęcie posiłku do Google Gemini?',
-      'nl': 'Deze maaltijdfoto naar Google Gemini sturen?',
-      'uk': 'Надіслати це фото страви Google Gemini?',
+    'Allow meal photo uploads to Google Gemini?': {
+      'en': 'Allow meal photo uploads to Google Gemini?',
+      'ar': 'هل تسمح بإرسال صور الوجبات إلى Google Gemini؟',
+      'fr': 'Autoriser l’envoi de photos de repas à Google Gemini ?',
+      'es': '¿Permitir el envío de fotos de comidas a Google Gemini?',
+      'tr':
+          'Yemek fotoğraflarının Google Gemini\'ye gönderilmesine izin verilsin mi?',
+      'de': 'Das Senden von Essensfotos an Google Gemini erlauben?',
+      'it': 'Consentire l’invio di foto dei pasti a Google Gemini?',
+      'pt-BR': 'Permitir o envio de fotos de refeições para o Google Gemini?',
+      'pt-PT':
+          'Permitir o envio de fotografias de refeições para o Google Gemini?',
+      'ur': 'کھانے کی تصاویر Google Gemini کو بھیجنے کی اجازت دیں؟',
+      'fa': 'اجازه می‌دهید عکس‌های غذا به Google Gemini ارسال شوند؟',
+      'hi': 'क्या Google Gemini पर भोजन की फ़ोटो भेजने की अनुमति दें?',
+      'id': 'Izinkan pengiriman foto makanan ke Google Gemini?',
+      'ms': 'Benarkan foto makanan dihantar kepada Google Gemini?',
+      'ja': '食事の写真を Google Gemini に送信することを許可しますか？',
+      'ko': 'Google Gemini로 식사 사진을 보내는 것을 허용하시겠어요?',
+      'zh-Hans': '允许向 Google Gemini 发送餐食照片吗？',
+      'zh-Hant': '允許將餐點照片傳送至 Google Gemini 嗎？',
+      'ru': 'Разрешить отправку фото еды в Google Gemini?',
+      'bn': 'Google Gemini-তে খাবারের ছবি পাঠানোর অনুমতি দেবেন?',
+      'vi': 'Cho phép gửi ảnh bữa ăn đến Google Gemini?',
+      'th': 'อนุญาตให้ส่งรูปอาหารไปยัง Google Gemini หรือไม่',
+      'pl': 'Zezwolić na wysyłanie zdjęć posiłków do Google Gemini?',
+      'nl':
+          'Toestaan dat foto’s van maaltijden naar Google Gemini worden gestuurd?',
+      'uk': 'Дозволити надсилання фото страв до Google Gemini?',
+    },
+    'Allow photo uploads': {
+      'en': 'Allow photo uploads',
+      'ar': 'السماح بإرسال الصور',
+      'fr': 'Autoriser l’envoi de photos',
+      'es': 'Permitir enviar fotos',
+      'tr': 'Fotoğraf göndermeye izin ver',
+      'de': 'Foto-Uploads erlauben',
+      'it': 'Consenti l’invio di foto',
+      'pt-BR': 'Permitir envio de fotos',
+      'pt-PT': 'Permitir envio de fotos',
+      'ur': 'تصاویر بھیجنے کی اجازت دیں',
+      'fa': 'اجازه ارسال عکس‌ها',
+      'hi': 'फ़ोटो भेजने की अनुमति दें',
+      'id': 'Izinkan unggah foto',
+      'ms': 'Benarkan muat naik foto',
+      'ja': '写真の送信を許可',
+      'ko': '사진 전송 허용',
+      'zh-Hans': '允许上传照片',
+      'zh-Hant': '允許上傳照片',
+      'ru': 'Разрешить отправку фото',
+      'bn': 'ছবি পাঠানোর অনুমতি দিন',
+      'vi': 'Cho phép gửi ảnh',
+      'th': 'อนุญาตให้อัปโหลดรูป',
+      'pl': 'Zezwól na wysyłanie zdjęć',
+      'nl': 'Foto-upload toestaan',
+      'uk': 'Дозволити надсилання фото',
+    },
+    'If you agree, BIL sends the photo you select, your app language, and necessary technical request metadata to Google Gemini, a third-party AI service operated by Google. It is used to suggest foods and portions for your review. BIL adds food to your diary only after you confirm the suggestions.\n\nYou can decline and continue with manual food entry. You can withdraw consent later in Privacy settings.': {
+      'en':
+          'If you agree, BIL sends the photo you select, your app language, and necessary technical request metadata to Google Gemini, a third-party AI service operated by Google. It is used to suggest foods and portions for your review. BIL adds food to your diary only after you confirm the suggestions.\n\nYou can decline and continue with manual food entry. You can withdraw consent later in Privacy settings.',
+      'ar':
+          'عندما تطلب تحليل صورة وجبة، يرسل BIL الصورة التي تختارها ولغة التطبيق والبيانات التقنية اللازمة للطلب إلى Google Gemini، وهي خدمة ذكاء اصطناعي تديرها Google. تقترح الخدمة أطعمة وحصصًا لتراجعها. لا يضيف BIL الطعام إلى يومياتك إلا بعد تأكيد الاقتراحات.\n\nيمكنك رفض الإرسال وإدخال الطعام يدويًا. ويمكنك سحب الموافقة لاحقًا من إعدادات الخصوصية.',
+      'fr':
+          'Si vous êtes d\'accord, BIL envoie la photo que vous sélectionnez, la langue de votre application et les métadonnées de demande technique nécessaires à Google Gemini, un service d\'IA tiers exploité par Google. Il est utilisé pour suggérer des aliments et des portions à examiner. BIL ajoute des aliments à votre journal uniquement après votre confirmation des suggestions.\n\nVous pouvez refuser et continuer la saisie manuelle des aliments. Vous pouvez retirer votre consentement ultérieurement dans les paramètres de confidentialité.',
+      'es':
+          'Si está de acuerdo, BIL envía la foto que seleccione, el idioma de su aplicación y los metadatos de solicitud técnica necesarios a Google Gemini, un servicio de inteligencia artificial de terceros operado por Google. Se utiliza para sugerir alimentos y porciones para su revisión. BIL añade alimentos a tu diario solo después de que confirmes las sugerencias.\n\nPuede rechazar y continuar con el ingreso manual de alimentos. Puede retirar el consentimiento más adelante en la configuración de Privacidad.',
+      'tr':
+          'Kabul ederseniz BIL seçtiğiniz fotoğrafı, uygulama dilinizi ve gerekli teknik istek meta verilerini Google tarafından işletilen bir üçüncü taraf yapay zeka hizmeti olan Google Gemini\'ye gönderir. İncelemeniz için yiyecek ve porsiyon önermek amacıyla kullanılır. BIL, yiyecekleri günlüğünüze yalnızca önerileri onayladıktan sonra ekler.\n\nManuel yiyecek girişini reddedip devam edebilirsiniz. Onayınızı daha sonra Gizlilik ayarlarından geri çekebilirsiniz.',
+      'de':
+          'Wenn Sie zustimmen, sendet BIL das von Ihnen ausgewählte Foto, Ihre App-Sprache und die erforderlichen Metadaten der technischen Anfrage an Google Gemini, einen von Google betriebenen Drittanbieter-KI-Dienst. Es wird verwendet, um Lebensmittel und Portionen für Ihre Bewertung vorzuschlagen. BIL trägt Lebensmittel erst in Ihr Tagebuch ein, nachdem Sie die Vorschläge bestätigt haben.\n\nSie können ablehnen und mit der manuellen Lebensmitteleingabe fortfahren. Sie können Ihre Einwilligung später in den Datenschutzeinstellungen widerrufen.',
+      'it':
+          'Se accetti, BIL invia la foto selezionata, la lingua dell\'app e i metadati della richiesta tecnica necessari a Google Gemini, un servizio AI di terze parti gestito da Google. Viene utilizzato per suggerire cibi e porzioni per la tua recensione. BIL aggiunge gli alimenti al tuo diario solo dopo che confermi i suggerimenti.\n\nPuoi rifiutare e continuare con l\'immissione manuale degli alimenti. Puoi revocare il consenso in seguito nelle impostazioni sulla privacy.',
+      'pt-BR':
+          'Se você concordar, BIL enviará a foto selecionada, o idioma do seu aplicativo e os metadados de solicitação técnica necessários para Google Gemini, um serviço de IA terceirizado operado pelo Google. É utilizado para sugerir alimentos e porções para sua avaliação. O BIL só adiciona alimentos ao seu diário depois que você confirma as sugestões.\n\nVocê pode recusar e continuar com a entrada manual de alimentos. Você pode retirar o consentimento posteriormente nas configurações de privacidade.',
+      'pt-PT':
+          'Se concordar, o BIL enviará a fotografia selecionada, o idioma da sua aplicação e os metadados de pedido técnico necessários para o Google Gemini, um serviço de IA de terceiros operado pela Google. É utilizado para sugerir alimentos e porções para a sua avaliação. O BIL só adiciona alimentos ao seu diário depois de confirmar as sugestões.\n\nPode recusar e continuar com a introdução manual de alimentos. Pode retirar o consentimento posteriormente nas definições de privacidade.',
+      'ur':
+          'اگر آپ اتفاق کرتے ہیں، تو BIL آپ کی منتخب کردہ تصویر، آپ کی ایپ کی زبان، اور ضروری تکنیکی درخواست کا میٹا ڈیٹا Google Gemini کو بھیجتا ہے، جو کہ Google کے ذریعے چلائی جانے والی تیسری پارٹی کی AI سروس ہے۔ اس کا استعمال آپ کے جائزے کے لیے کھانے اور حصے تجویز کرنے کے لیے کیا جاتا ہے۔ آپ کے تجاویز کی تصدیق کرنے کے بعد ہی BIL کھانے کو آپ کی ڈائری میں شامل کرتا ہے۔\n\nآپ دستی خوراک کے اندراج کو مسترد اور جاری رکھ سکتے ہیں۔ آپ بعد میں رازداری کی ترتیبات میں رضامندی واپس لے سکتے ہیں۔',
+      'fa':
+          'اگر موافق باشید، BIL عکسی را که انتخاب کرده‌اید، زبان برنامه شما و فراداده‌های درخواست فنی لازم را به Google Gemini، یک سرویس هوش مصنوعی شخص ثالث که توسط Google اداره می‌شود، ارسال می‌کند. از آن برای پیشنهاد غذاها و بخش هایی برای بررسی شما استفاده می شود. BIL فقط پس از تأیید پیشنهادها، غذا را به دفترچه غذایی شما اضافه می‌کند.\n\nمی توانید رد کنید و با ورود دستی غذا ادامه دهید. بعداً می‌توانید رضایت خود را در تنظیمات حریم خصوصی پس بگیرید.',
+      'hi':
+          'यदि आप सहमत हैं, तो BIL आपके द्वारा चुनी गई फोटो, आपकी ऐप भाषा और आवश्यक तकनीकी अनुरोध मेटाडेटा Google Gemini को भेजता है, जो Google द्वारा संचालित एक तृतीय-पक्ष AI सेवा है। इसका उपयोग आपकी समीक्षा के लिए खाद्य पदार्थों और भागों का सुझाव देने के लिए किया जाता है। सुझावों की पुष्टि करने के बाद ही BIL आपकी डायरी में भोजन जोड़ता है।\n\nआप अस्वीकार कर सकते हैं और मैन्युअल भोजन प्रविष्टि जारी रख सकते हैं। आप बाद में गोपनीयता सेटिंग्स में सहमति वापस ले सकते हैं।',
+      'id':
+          'Jika Anda setuju, BIL mengirimkan foto yang Anda pilih, bahasa aplikasi Anda, dan metadata permintaan teknis yang diperlukan ke Google Gemini, layanan AI pihak ketiga yang dioperasikan oleh Google. Ini digunakan untuk menyarankan makanan dan porsi untuk ulasan Anda. BIL menambahkan makanan ke jurnal Anda hanya setelah Anda mengonfirmasi saran.\n\nAnda dapat menolak dan melanjutkan entri makanan secara manual. Anda dapat membatalkan persetujuan nanti di pengaturan Privasi.',
+      'ms':
+          'Jika anda bersetuju, BIL menghantar foto yang anda pilih, bahasa apl anda dan metadata permintaan teknikal yang diperlukan kepada Google Gemini, perkhidmatan AI pihak ketiga yang dikendalikan oleh Google. Ia digunakan untuk mencadangkan makanan dan bahagian untuk semakan anda. BIL menambah makanan pada diari anda hanya selepas anda mengesahkan cadangan.\n\nAnda boleh menolak dan meneruskan kemasukan makanan manual. Anda boleh menarik balik persetujuan kemudian dalam tetapan Privasi.',
+      'ja':
+          '同意すると、BIL は、選択した写真、アプリ言語、および必要な技術リクエストのメタデータを、Google が運営するサードパーティ AI サービスである Google Gemini に送信します。これは、レビュー用に食べ物や分量を提案するために使用されます。提案を確定した後でのみ、BIL は食事を日記に追加します。\n\n拒否して手動での食品入力を続行することもできます。後でプライバシー設定で同意を取り消すことができます。',
+      'ko':
+          '동의하면 BIL는 귀하가 선택한 사진, 앱 언어, 필요한 기술 요청 메타데이터를 Google에서 운영하는 타사 AI 서비스인 Google Gemini로 보냅니다. 리뷰를 위해 음식과 부분을 제안하는 데 사용됩니다. 추천 결과를 확인한 후에만 BIL이 음식 일지에 음식을 추가합니다.\n\n거부하고 수동 음식 입력을 계속할 수 있습니다. 나중에 개인정보 설정에서 동의를 철회할 수 있습니다.',
+      'zh-Hans':
+          '如果您同意，BIL 会将您选择的照片、您的应用语言和必要的技术请求元数据发送到由 Google 运营的第三方 AI 服务 Google Gemini。它用于建议食物和份量供您审核。只有在您确认建议后，BIL 才会将食物添加到您的饮食日记。\n\n您可以拒绝并继续手动输入食物。您可以稍后在隐私设置中撤回同意。',
+      'zh-Hant':
+          '如果您同意，BIL 會將您選擇的照片、您的應用語言和必要的技術請求元資料傳送至 Google 營運的第三方 AI 服務 Google Gemini。它用於建議食物和份量供您審核。只有在您確認建議後，BIL 才會將食物加入您的飲食日誌。\n\n您可以拒絕並繼續手動輸入食物。您可以稍後在隱私設定中撤回同意。',
+      'ru':
+          'Если вы согласны, BIL отправляет выбранную вами фотографию, язык вашего приложения и необходимые метаданные технического запроса в Google Gemini, стороннюю службу искусственного интеллекта, управляемую Google. Он используется для предложения продуктов и порций на ваш обзор. BIL добавляет продукты в дневник питания только после подтверждения предложений.\n\nВы можете отказаться и продолжить ввод продуктов вручную. Вы можете отозвать согласие позже в настройках конфиденциальности.',
+      'bn':
+          'আপনি যদি সম্মত হন, BIL আপনার নির্বাচিত ফটো, আপনার অ্যাপের ভাষা এবং প্রয়োজনীয় প্রযুক্তিগত অনুরোধের মেটাডেটা Google Gemini, Google দ্বারা পরিচালিত তৃতীয় পক্ষের AI পরিষেবাতে পাঠাবে। এটি আপনার পর্যালোচনার জন্য খাবার এবং অংশগুলি সুপারিশ করতে ব্যবহৃত হয়। আপনি প্রস্তাবগুলো নিশ্চিত করার পরেই BIL আপনার ডায়েরিতে খাবার যোগ করে।\n\nআপনি প্রত্যাখ্যান করতে পারেন এবং ম্যানুয়াল ফুড এন্ট্রি দিয়ে চালিয়ে যেতে পারেন। আপনি গোপনীয়তা সেটিংসে পরে সম্মতি প্রত্যাহার করতে পারেন।',
+      'vi':
+          'Nếu bạn đồng ý, BIL sẽ gửi ảnh bạn chọn, ngôn ngữ ứng dụng của bạn và siêu dữ liệu yêu cầu kỹ thuật cần thiết tới Google Gemini, dịch vụ AI của bên thứ ba do Google điều hành. Nó được sử dụng để gợi ý các món ăn và khẩu phần để bạn đánh giá. BIL chỉ thêm món ăn vào nhật ký sau khi bạn xác nhận các đề xuất.\n\nBạn có thể từ chối và tiếp tục nhập thực phẩm thủ công. Bạn có thể rút lại sự đồng ý sau trong cài đặt Quyền riêng tư.',
+      'th':
+          'หากคุณยอมรับ BIL จะส่งรูปภาพที่คุณเลือก ภาษาของแอป และข้อมูลเมตาคำขอทางเทคนิคที่จำเป็นไปยัง Google Gemini ซึ่งเป็นบริการ AI ของบุคคลที่สามที่ดำเนินการโดย Google ใช้เพื่อแนะนำอาหารและส่วนต่างๆ เพื่อให้คุณรีวิว BIL จะเพิ่มอาหารลงในไดอารี่ของคุณเมื่อคุณยืนยันคำแนะนำแล้วเท่านั้น\n\nคุณสามารถปฏิเสธและดำเนินการป้อนอาหารด้วยตนเองต่อไปได้ คุณสามารถถอนความยินยอมได้ในภายหลังในการตั้งค่าความเป็นส่วนตัว',
+      'pl':
+          'Jeśli się zgodzisz, BIL wyśle ​​wybrane przez Ciebie zdjęcie, język Twojej aplikacji i niezbędne metadane techniczne do Google Gemini, zewnętrznej usługi AI obsługiwanej przez Google. Służy do sugerowania potraw i porcji do sprawdzenia. BIL dodaje produkty do dziennika dopiero po potwierdzeniu propozycji.\n\nMożesz odmówić i kontynuować ręczne wprowadzanie żywności. Zgodę możesz wycofać później w Ustawieniach prywatności.',
+      'nl':
+          'Als u akkoord gaat, stuurt BIL de door u geselecteerde foto, de taal van uw app en de noodzakelijke metagegevens van technische verzoeken naar Google Gemini, een AI-service van derden die wordt beheerd door Google. Het wordt gebruikt om voedingsmiddelen en porties voor uw beoordeling voor te stellen. BIL voegt voedingsmiddelen pas aan uw dagboek toe nadat u de suggesties hebt bevestigd.\n\nU kunt dit weigeren en doorgaan met handmatige voedselinvoer. U kunt uw toestemming later intrekken in de Privacy-instellingen.',
+      'uk':
+          'Якщо ви погоджуєтеся, BIL надсилає вибрану вами фотографію, мову вашої програми та необхідні метадані технічного запиту до Google Gemini, сторонньої служби ШІ, якою керує Google. Він використовується, щоб пропонувати продукти та порції для вашого перегляду. BIL додає продукти до щоденника харчування лише після підтвердження пропозицій.\n\nВи можете відмовитися та продовжити введення їжі вручну. Ви можете відкликати згоду пізніше в налаштуваннях конфіденційності.',
     },
     'If you agree, BIL sends the photo you select, your app language, and necessary technical request metadata to Google Gemini, a third-party AI service operated by Google. It is used to suggest foods and portions for your review. Nothing is logged until you confirm the results.\n\nYou can decline and continue with manual food entry. You can withdraw consent later in Privacy settings.': {
       'en':
           'If you agree, BIL sends the photo you select, your app language, and necessary technical request metadata to Google Gemini, a third-party AI service operated by Google. It is used to suggest foods and portions for your review. Nothing is logged until you confirm the results.\n\nYou can decline and continue with manual food entry. You can withdraw consent later in Privacy settings.',
       'ar':
-          'إذا وافقت، ترسل BIL الصورة التي تحددها ولغة تطبيقك والبيانات الوصفية للطلب الفني الضرورية إلى Google Gemini، وهي خدمة ذكاء اصطناعي تابعة لجهة خارجية تديرها Google. يتم استخدامه لاقتراح الأطعمة والأجزاء للمراجعة الخاصة بك. لا يتم تسجيل أي شيء حتى تقوم بتأكيد النتائج.\n\nيمكنك الرفض والاستمرار في إدخال الطعام يدويًا. يمكنك سحب الموافقة لاحقًا في إعدادات الخصوصية.',
+          'إذا وافقت، يرسل BIL الصورة التي تختارها ولغة تطبيقك والبيانات الوصفية التقنية اللازمة للطلب إلى Google Gemini، وهي خدمة ذكاء اصطناعي تابعة لجهة خارجية تديرها Google. تُستخدم هذه البيانات لاقتراح أطعمة وحصص تراجعها. لا يُسجَّل شيء في يوميات الطعام حتى تؤكّد النتائج.\n\nيمكنك الرفض ومواصلة إدخال الطعام يدويًا. ويمكنك سحب الموافقة لاحقًا من إعدادات الخصوصية.',
       'fr':
-          'Si vous êtes d\'accord, BIL envoie la photo que vous sélectionnez, la langue de votre application et les métadonnées de demande technique nécessaires à Google Gemini, un service d\'IA tiers exploité par Google. Il est utilisé pour suggérer des aliments et des portions à examiner. Rien n\'est enregistré jusqu\'à ce que vous confirmiez les résultats.\n\nVous pouvez refuser et continuer la saisie manuelle des aliments. Vous pouvez retirer votre consentement ultérieurement dans les paramètres de confidentialité.',
+          'Si vous êtes d\'accord, BIL envoie la photo que vous sélectionnez, la langue de votre application et les métadonnées de demande technique nécessaires à Google Gemini, un service d\'IA tiers exploité par Google. Il est utilisé pour suggérer des aliments et des portions à examiner. Aucun élément n’est inscrit dans votre journal alimentaire tant que vous n’avez pas confirmé les résultats.\n\nVous pouvez refuser et continuer la saisie manuelle des aliments. Vous pouvez retirer votre consentement ultérieurement dans les paramètres de confidentialité.',
       'es':
-          'Si está de acuerdo, BIL envía la foto que seleccione, el idioma de su aplicación y los metadatos de solicitud técnica necesarios a Google Gemini, un servicio de inteligencia artificial de terceros operado por Google. Se utiliza para sugerir alimentos y porciones para su revisión. No se registra nada hasta que confirmes los resultados.\n\nPuede rechazar y continuar con el ingreso manual de alimentos. Puede retirar el consentimiento más adelante en la configuración de Privacidad.',
+          'Si está de acuerdo, BIL envía la foto que seleccione, el idioma de su aplicación y los metadatos de solicitud técnica necesarios a Google Gemini, un servicio de inteligencia artificial de terceros operado por Google. Se utiliza para sugerir alimentos y porciones para su revisión. No se registra nada en su diario de alimentos hasta que confirme los resultados.\n\nPuede rechazar y continuar con el ingreso manual de alimentos. Puede retirar el consentimiento más adelante en la configuración de Privacidad.',
       'tr':
-          'Kabul ederseniz BIL seçtiğiniz fotoğrafı, uygulama dilinizi ve gerekli teknik istek meta verilerini Google tarafından işletilen bir üçüncü taraf yapay zeka hizmeti olan Google Gemini\'ye gönderir. İncelemeniz için yiyecek ve porsiyon önermek amacıyla kullanılır. Siz sonuçları onaylayana kadar hiçbir şey günlüğe kaydedilmez.\n\nManuel yiyecek girişini reddedip devam edebilirsiniz. Onayınızı daha sonra Gizlilik ayarlarından geri çekebilirsiniz.',
+          'Kabul ederseniz BIL seçtiğiniz fotoğrafı, uygulama dilinizi ve gerekli teknik istek meta verilerini Google tarafından işletilen bir üçüncü taraf yapay zeka hizmeti olan Google Gemini\'ye gönderir. İncelemeniz için yiyecek ve porsiyon önermek amacıyla kullanılır. Sonuçları onaylayana kadar yemek günlüğünüze hiçbir kayıt eklenmez.\n\nReddedebilir ve yiyecekleri elle girmeye devam edebilirsiniz. Onayınızı daha sonra Gizlilik ayarlarından geri çekebilirsiniz.',
       'de':
-          'Wenn Sie zustimmen, sendet BIL das von Ihnen ausgewählte Foto, Ihre App-Sprache und die erforderlichen Metadaten der technischen Anfrage an Google Gemini, einen von Google betriebenen Drittanbieter-KI-Dienst. Es wird verwendet, um Lebensmittel und Portionen für Ihre Bewertung vorzuschlagen. Es wird nichts protokolliert, bis Sie die Ergebnisse bestätigen.\n\nSie können ablehnen und mit der manuellen Lebensmitteleingabe fortfahren. Sie können Ihre Einwilligung später in den Datenschutzeinstellungen widerrufen.',
+          'Wenn Sie zustimmen, sendet BIL das von Ihnen ausgewählte Foto, Ihre App-Sprache und die erforderlichen Metadaten der technischen Anfrage an Google Gemini, einen von Google betriebenen Drittanbieter-KI-Dienst. Es wird verwendet, um Lebensmittel und Portionen für Ihre Bewertung vorzuschlagen. Erst wenn Sie die Ergebnisse bestätigen, werden Einträge im Ernährungstagebuch erfasst.\n\nSie können ablehnen und mit der manuellen Lebensmitteleingabe fortfahren. Sie können Ihre Einwilligung später in den Datenschutzeinstellungen widerrufen.',
       'it':
-          'Se accetti, BIL invia la foto selezionata, la lingua dell\'app e i metadati della richiesta tecnica necessari a Google Gemini, un servizio AI di terze parti gestito da Google. Viene utilizzato per suggerire cibi e porzioni per la tua recensione. Non viene registrato nulla finché non si confermano i risultati.\n\nPuoi rifiutare e continuare con l\'immissione manuale degli alimenti. Puoi revocare il consenso in seguito nelle impostazioni sulla privacy.',
+          'Se accetti, BIL invia la foto selezionata, la lingua dell\'app e i metadati della richiesta tecnica necessari a Google Gemini, un servizio AI di terze parti gestito da Google. Viene utilizzato per suggerire cibi e porzioni per la tua recensione. Nel diario alimentare non viene registrato nulla finché non confermi i risultati.\n\nPuoi rifiutare e continuare con l\'immissione manuale degli alimenti. Puoi revocare il consenso in seguito nelle impostazioni sulla privacy.',
       'pt-BR':
-          'Se você concordar, BIL enviará a foto selecionada, o idioma do seu aplicativo e os metadados de solicitação técnica necessários para Google Gemini, um serviço de IA terceirizado operado pelo Google. É utilizado para sugerir alimentos e porções para sua avaliação. Nada é registrado até que você confirme os resultados.\n\nVocê pode recusar e continuar com a entrada manual de alimentos. Você pode retirar o consentimento posteriormente nas configurações de privacidade.',
+          'Se você concordar, BIL enviará a foto selecionada, o idioma do seu aplicativo e os metadados de solicitação técnica necessários para Google Gemini, um serviço de IA terceirizado operado pelo Google. É utilizado para sugerir alimentos e porções para sua avaliação. Nada é registrado no seu diário alimentar até que você confirme os resultados.\n\nVocê pode recusar e continuar com a entrada manual de alimentos. Você pode retirar o consentimento posteriormente nas configurações de privacidade.',
       'pt-PT':
-          'Se concordar, o BIL enviará a fotografia selecionada, o idioma da sua aplicação e os metadados de pedido técnico necessários para o Google Gemini, um serviço de IA de terceiros operado pela Google. É utilizado para sugerir alimentos e porções para a sua avaliação. Nada é registado até que confirme os resultados.\n\nPode recusar e continuar com a introdução manual de alimentos. Pode retirar o consentimento posteriormente nas definições de privacidade.',
+          'Se concordar, o BIL enviará a fotografia selecionada, o idioma da sua aplicação e os metadados de pedido técnico necessários para o Google Gemini, um serviço de IA de terceiros operado pela Google. É utilizado para sugerir alimentos e porções para a sua avaliação. Nada é registado no seu diário alimentar até confirmar os resultados.\n\nPode recusar e continuar com a introdução manual de alimentos. Pode retirar o consentimento posteriormente nas definições de privacidade.',
       'ur':
-          'اگر آپ اتفاق کرتے ہیں، تو BIL آپ کی منتخب کردہ تصویر، آپ کی ایپ کی زبان، اور ضروری تکنیکی درخواست کا میٹا ڈیٹا Google Gemini کو بھیجتا ہے، جو کہ Google کے ذریعے چلائی جانے والی تیسری پارٹی کی AI سروس ہے۔ اس کا استعمال آپ کے جائزے کے لیے کھانے اور حصے تجویز کرنے کے لیے کیا جاتا ہے۔ جب تک آپ نتائج کی تصدیق نہیں کرتے کچھ بھی لاگ ان نہیں ہوتا ہے۔\n\nآپ دستی خوراک کے اندراج کو مسترد اور جاری رکھ سکتے ہیں۔ آپ بعد میں رازداری کی ترتیبات میں رضامندی واپس لے سکتے ہیں۔',
+          'اگر آپ اتفاق کرتے ہیں، تو BIL آپ کی منتخب کردہ تصویر، آپ کی ایپ کی زبان، اور ضروری تکنیکی درخواست کا میٹا ڈیٹا Google Gemini کو بھیجتا ہے، جو کہ Google کے ذریعے چلائی جانے والی تیسری پارٹی کی AI سروس ہے۔ اس کا استعمال آپ کے جائزے کے لیے کھانے اور حصے تجویز کرنے کے لیے کیا جاتا ہے۔ جب تک آپ نتائج کی تصدیق نہیں کرتے، آپ کی خوراک کی ڈائری میں کچھ درج نہیں کیا جاتا۔\n\nآپ تصویر بھیجنے سے انکار کر کے کھانے کا اندراج دستی طور پر جاری رکھ سکتے ہیں۔ آپ بعد میں رازداری کی ترتیبات میں رضامندی واپس لے سکتے ہیں۔',
       'fa':
-          'اگر موافق باشید، BIL عکسی را که انتخاب کرده‌اید، زبان برنامه شما و فراداده‌های درخواست فنی لازم را به Google Gemini، یک سرویس هوش مصنوعی شخص ثالث که توسط Google اداره می‌شود، ارسال می‌کند. از آن برای پیشنهاد غذاها و بخش هایی برای بررسی شما استفاده می شود. تا زمانی که نتایج را تأیید نکنید، هیچ چیزی ثبت نمی شود.\n\nمی توانید رد کنید و با ورود دستی غذا ادامه دهید. بعداً می‌توانید رضایت خود را در تنظیمات حریم خصوصی پس بگیرید.',
+          'اگر موافق باشید، BIL عکسی را که انتخاب کرده‌اید، زبان برنامه شما و فراداده‌های درخواست فنی لازم را به Google Gemini، یک سرویس هوش مصنوعی شخص ثالث که توسط Google اداره می‌شود، ارسال می‌کند. از آن برای پیشنهاد غذاها و بخش هایی برای بررسی شما استفاده می شود. تا زمانی که نتایج را تأیید نکنید، چیزی در دفترچهٔ غذایی شما ثبت نمی‌شود.\n\nمی توانید رد کنید و با ورود دستی غذا ادامه دهید. بعداً می‌توانید رضایت خود را در تنظیمات حریم خصوصی پس بگیرید.',
       'hi':
-          'यदि आप सहमत हैं, तो BIL आपके द्वारा चुनी गई फोटो, आपकी ऐप भाषा और आवश्यक तकनीकी अनुरोध मेटाडेटा Google Gemini को भेजता है, जो Google द्वारा संचालित एक तृतीय-पक्ष AI सेवा है। इसका उपयोग आपकी समीक्षा के लिए खाद्य पदार्थों और भागों का सुझाव देने के लिए किया जाता है। जब तक आप परिणामों की पुष्टि नहीं कर देते तब तक कुछ भी लॉग नहीं किया जाता है।\n\nआप अस्वीकार कर सकते हैं और मैन्युअल भोजन प्रविष्टि जारी रख सकते हैं। आप बाद में गोपनीयता सेटिंग्स में सहमति वापस ले सकते हैं।',
+          'यदि आप सहमत हैं, तो BIL आपके द्वारा चुनी गई फोटो, आपकी ऐप भाषा और आवश्यक तकनीकी अनुरोध मेटाडेटा Google Gemini को भेजता है, जो Google द्वारा संचालित एक तृतीय-पक्ष AI सेवा है। इसका उपयोग आपकी समीक्षा के लिए खाद्य पदार्थों और भागों का सुझाव देने के लिए किया जाता है। जब तक आप नतीजों की पुष्टि नहीं करते, तब तक खाने की डायरी में कुछ भी दर्ज नहीं किया जाता।\n\nआप अस्वीकार कर सकते हैं और मैन्युअल भोजन प्रविष्टि जारी रख सकते हैं। आप बाद में गोपनीयता सेटिंग्स में सहमति वापस ले सकते हैं।',
       'id':
-          'Jika Anda setuju, BIL mengirimkan foto yang Anda pilih, bahasa aplikasi Anda, dan metadata permintaan teknis yang diperlukan ke Google Gemini, layanan AI pihak ketiga yang dioperasikan oleh Google. Ini digunakan untuk menyarankan makanan dan porsi untuk ulasan Anda. Tidak ada yang dicatat sampai Anda mengkonfirmasi hasilnya.\n\nAnda dapat menolak dan melanjutkan entri makanan secara manual. Anda dapat membatalkan persetujuan nanti di pengaturan Privasi.',
+          'Jika Anda setuju, BIL mengirimkan foto yang Anda pilih, bahasa aplikasi Anda, dan metadata permintaan teknis yang diperlukan ke Google Gemini, layanan AI pihak ketiga yang dioperasikan oleh Google. Ini digunakan untuk menyarankan makanan dan porsi untuk ulasan Anda. Tidak ada yang dicatat dalam jurnal makanan sampai Anda mengonfirmasi hasilnya.\n\nAnda dapat menolak dan melanjutkan entri makanan secara manual. Anda dapat membatalkan persetujuan nanti di pengaturan Privasi.',
       'ms':
-          'Jika anda bersetuju, BIL menghantar foto yang anda pilih, bahasa apl anda dan metadata permintaan teknikal yang diperlukan kepada Google Gemini, perkhidmatan AI pihak ketiga yang dikendalikan oleh Google. Ia digunakan untuk mencadangkan makanan dan bahagian untuk semakan anda. Tiada apa-apa dilog sehingga anda mengesahkan keputusan.\n\nAnda boleh menolak dan meneruskan kemasukan makanan manual. Anda boleh menarik balik persetujuan kemudian dalam tetapan Privasi.',
+          'Jika anda bersetuju, BIL menghantar foto yang anda pilih, bahasa apl anda dan metadata permintaan teknikal yang diperlukan kepada Google Gemini, perkhidmatan AI pihak ketiga yang dikendalikan oleh Google. Ia digunakan untuk mencadangkan makanan dan bahagian untuk semakan anda. Tiada apa-apa direkodkan dalam diari makanan anda sehingga anda mengesahkan hasilnya.\n\nAnda boleh menolak dan meneruskan kemasukan makanan manual. Anda boleh menarik balik persetujuan kemudian dalam tetapan Privasi.',
       'ja':
-          '同意すると、BIL は、選択した写真、アプリ言語、および必要な技術リクエストのメタデータを、Google が運営するサードパーティ AI サービスである Google Gemini に送信します。これは、レビュー用に食べ物や分量を提案するために使用されます。結果を確認するまでは何も記録されません。\n\n拒否して手動での食品入力を続行することもできます。後でプライバシー設定で同意を取り消すことができます。',
+          '同意すると、BIL は、選択した写真、アプリ言語、および必要な技術リクエストのメタデータを、Google が運営するサードパーティ AI サービスである Google Gemini に送信します。これは、レビュー用に食べ物や分量を提案するために使用されます。結果を確定するまでは、食事日記に何も記録されません。\n\n拒否して手動での食品入力を続行することもできます。後でプライバシー設定で同意を取り消すことができます。',
       'ko':
-          '동의하면 BIL는 귀하가 선택한 사진, 앱 언어, 필요한 기술 요청 메타데이터를 Google에서 운영하는 타사 AI 서비스인 Google Gemini로 보냅니다. 리뷰를 위해 음식과 부분을 제안하는 데 사용됩니다. 결과를 확인할 때까지 아무 것도 기록되지 않습니다.\n\n거부하고 수동 음식 입력을 계속할 수 있습니다. 나중에 개인정보 설정에서 동의를 철회할 수 있습니다.',
+          '동의하면 BIL은 귀하가 선택한 사진, 앱 언어, 필요한 기술 요청 메타데이터를 Google에서 운영하는 타사 AI 서비스인 Google Gemini로 보냅니다. 리뷰를 위해 음식과 부분을 제안하는 데 사용됩니다. 결과를 확정하기 전에는 음식 일지에 아무것도 기록되지 않습니다.\n\n거부하고 수동 음식 입력을 계속할 수 있습니다. 나중에 개인정보 설정에서 동의를 철회할 수 있습니다.',
       'zh-Hans':
-          '如果您同意，BIL 会将您选择的照片、您的应用语言和必要的技术请求元数据发送到由 Google 运营的第三方 AI 服务 Google Gemini。它用于建议食物和份量供您审核。在您确认结果之前，不会记录任何内容。\n\n您可以拒绝并继续手动输入食物。您可以稍后在隐私设置中撤回同意。',
+          '如果您同意，BIL 会将您选择的照片、您的应用语言和必要的技术请求元数据发送到由 Google 运营的第三方 AI 服务 Google Gemini。它用于建议食物和份量供您审核。在您确认结果之前，不会在饮食日记中记录任何内容。\n\n您可以拒绝并继续手动输入食物。您可以稍后在隐私设置中撤回同意。',
       'zh-Hant':
-          '如果您同意，BIL 會將您選擇的照片、您的應用語言和必要的技術請求元資料傳送至 Google 營運的第三方 AI 服務 Google Gemini。它用於建議食物和份量供您審核。在您確認結果之前，不會記錄任何內容。\n\n您可以拒絕並繼續手動輸入食物。您可以稍後在隱私設定中撤回同意。',
+          '如果您同意，BIL 會將您選擇的照片、您的應用語言和必要的技術請求元資料傳送至 Google 營運的第三方 AI 服務 Google Gemini。它用於建議食物和份量供您審核。在您確認結果之前，不會在飲食日誌中記錄任何內容。\n\n您可以拒絕並繼續手動輸入食物。您可以稍後在隱私設定中撤回同意。',
       'ru':
-          'Если вы согласны, BIL отправляет выбранную вами фотографию, язык вашего приложения и необходимые метаданные технического запроса в Google Gemini, стороннюю службу искусственного интеллекта, управляемую Google. Он используется для предложения продуктов и порций на ваш обзор. Ничего не регистрируется, пока вы не подтвердите результаты.\n\nВы можете отказаться и продолжить ввод продуктов вручную. Вы можете отозвать согласие позже в настройках конфиденциальности.',
+          'Если вы согласны, BIL отправляет выбранную вами фотографию, язык вашего приложения и необходимые метаданные технического запроса в Google Gemini, стороннюю службу искусственного интеллекта, управляемую Google. Он используется для предложения продуктов и порций на ваш обзор. До подтверждения результатов в ваш дневник питания ничего не записывается.\n\nВы можете отказаться и продолжить ввод продуктов вручную. Вы можете отозвать согласие позже в настройках конфиденциальности.',
       'bn':
-          'আপনি যদি সম্মত হন, BIL আপনার নির্বাচিত ফটো, আপনার অ্যাপের ভাষা এবং প্রয়োজনীয় প্রযুক্তিগত অনুরোধের মেটাডেটা Google Gemini, Google দ্বারা পরিচালিত তৃতীয় পক্ষের AI পরিষেবাতে পাঠাবে। এটি আপনার পর্যালোচনার জন্য খাবার এবং অংশগুলি সুপারিশ করতে ব্যবহৃত হয়। আপনি ফলাফল নিশ্চিত না হওয়া পর্যন্ত কিছুই লগ করা হয় না.\n\nআপনি প্রত্যাখ্যান করতে পারেন এবং ম্যানুয়াল ফুড এন্ট্রি দিয়ে চালিয়ে যেতে পারেন। আপনি গোপনীয়তা সেটিংসে পরে সম্মতি প্রত্যাহার করতে পারেন।',
+          'আপনি যদি সম্মত হন, BIL আপনার নির্বাচিত ফটো, আপনার অ্যাপের ভাষা এবং প্রয়োজনীয় প্রযুক্তিগত অনুরোধের মেটাডেটা Google Gemini, Google দ্বারা পরিচালিত তৃতীয় পক্ষের AI পরিষেবাতে পাঠাবে। এটি আপনার পর্যালোচনার জন্য খাবার এবং অংশগুলি সুপারিশ করতে ব্যবহৃত হয়। আপনি ফলাফল নিশ্চিত না করা পর্যন্ত খাদ্য ডায়েরিতে কিছুই নথিভুক্ত করা হয় না।\n\nআপনি প্রত্যাখ্যান করতে পারেন এবং ম্যানুয়াল ফুড এন্ট্রি দিয়ে চালিয়ে যেতে পারেন। আপনি গোপনীয়তা সেটিংসে পরে সম্মতি প্রত্যাহার করতে পারেন।',
       'vi':
-          'Nếu bạn đồng ý, BIL sẽ gửi ảnh bạn chọn, ngôn ngữ ứng dụng của bạn và siêu dữ liệu yêu cầu kỹ thuật cần thiết tới Google Gemini, dịch vụ AI của bên thứ ba do Google điều hành. Nó được sử dụng để gợi ý các món ăn và khẩu phần để bạn đánh giá. Không có gì được ghi lại cho đến khi bạn xác nhận kết quả.\n\nBạn có thể từ chối và tiếp tục nhập thực phẩm thủ công. Bạn có thể rút lại sự đồng ý sau trong cài đặt Quyền riêng tư.',
+          'Nếu bạn đồng ý, BIL sẽ gửi ảnh bạn chọn, ngôn ngữ ứng dụng của bạn và siêu dữ liệu yêu cầu kỹ thuật cần thiết tới Google Gemini, dịch vụ AI của bên thứ ba do Google điều hành. Nó được sử dụng để gợi ý các món ăn và khẩu phần để bạn đánh giá. Không có gì được ghi vào nhật ký ăn uống cho đến khi bạn xác nhận kết quả.\n\nBạn có thể từ chối và tiếp tục nhập thực phẩm thủ công. Bạn có thể rút lại sự đồng ý sau trong cài đặt Quyền riêng tư.',
       'th':
-          'หากคุณยอมรับ BIL จะส่งรูปภาพที่คุณเลือก ภาษาของแอป และข้อมูลเมตาคำขอทางเทคนิคที่จำเป็นไปยัง Google Gemini ซึ่งเป็นบริการ AI ของบุคคลที่สามที่ดำเนินการโดย Google ใช้เพื่อแนะนำอาหารและส่วนต่างๆ เพื่อให้คุณรีวิว ไม่มีการบันทึกใดๆ จนกว่าคุณจะยืนยันผลลัพธ์\n\nคุณสามารถปฏิเสธและดำเนินการป้อนอาหารด้วยตนเองต่อไปได้ คุณสามารถถอนความยินยอมได้ในภายหลังในการตั้งค่าความเป็นส่วนตัว',
+          'หากคุณยอมรับ BIL จะส่งรูปภาพที่คุณเลือก ภาษาของแอป และข้อมูลเมตาคำขอทางเทคนิคที่จำเป็นไปยัง Google Gemini ซึ่งเป็นบริการ AI ของบุคคลที่สามที่ดำเนินการโดย Google ใช้เพื่อแนะนำอาหารและส่วนต่างๆ เพื่อให้คุณรีวิว จะไม่มีการบันทึกข้อมูลลงในสมุดบันทึกอาหารจนกว่าคุณจะยืนยันผลลัพธ์\n\nคุณสามารถปฏิเสธและดำเนินการป้อนอาหารด้วยตนเองต่อไปได้ คุณสามารถถอนความยินยอมได้ในภายหลังในการตั้งค่าความเป็นส่วนตัว',
       'pl':
-          'Jeśli się zgodzisz, BIL wyśle ​​wybrane przez Ciebie zdjęcie, język Twojej aplikacji i niezbędne metadane techniczne do Google Gemini, zewnętrznej usługi AI obsługiwanej przez Google. Służy do sugerowania potraw i porcji do sprawdzenia. Nic nie jest rejestrowane, dopóki nie potwierdzisz wyników.\n\nMożesz odmówić i kontynuować ręczne wprowadzanie żywności. Zgodę możesz wycofać później w Ustawieniach prywatności.',
+          'Jeśli się zgodzisz, BIL wyśle ​​wybrane przez Ciebie zdjęcie, język Twojej aplikacji i niezbędne metadane techniczne do Google Gemini, zewnętrznej usługi AI obsługiwanej przez Google. Służy do sugerowania potraw i porcji do sprawdzenia. Nic nie zostanie zapisane w dzienniku żywieniowym, dopóki nie potwierdzisz wyników.\n\nMożesz odmówić i kontynuować ręczne wprowadzanie żywności. Zgodę możesz wycofać później w Ustawieniach prywatności.',
       'nl':
-          'Als u akkoord gaat, stuurt BIL de door u geselecteerde foto, de taal van uw app en de noodzakelijke metagegevens van technische verzoeken naar Google Gemini, een AI-service van derden die wordt beheerd door Google. Het wordt gebruikt om voedingsmiddelen en porties voor uw beoordeling voor te stellen. Er wordt niets geregistreerd totdat u de resultaten bevestigt.\n\nU kunt dit weigeren en doorgaan met handmatige voedselinvoer. U kunt uw toestemming later intrekken in de Privacy-instellingen.',
+          'Als u akkoord gaat, stuurt BIL de door u geselecteerde foto, de taal van uw app en de noodzakelijke metagegevens van technische verzoeken naar Google Gemini, een AI-service van derden die wordt beheerd door Google. Het wordt gebruikt om voedingsmiddelen en porties voor uw beoordeling voor te stellen. Er wordt niets in uw voedingsdagboek vastgelegd totdat u de resultaten bevestigt.\n\nU kunt dit weigeren en doorgaan met handmatige voedselinvoer. U kunt uw toestemming later intrekken in de Privacy-instellingen.',
       'uk':
-          'Якщо ви погоджуєтеся, BIL надсилає вибрану вами фотографію, мову вашої програми та необхідні метадані технічного запиту до Google Gemini, сторонньої служби ШІ, якою керує Google. Він використовується, щоб пропонувати продукти та порції для вашого перегляду. Нічого не реєструється, доки ви не підтвердите результати.\n\nВи можете відмовитися та продовжити введення їжі вручну. Ви можете відкликати згоду пізніше в налаштуваннях конфіденційності.',
+          'Якщо ви погоджуєтеся, BIL надсилає вибрану вами фотографію, мову вашої програми та необхідні метадані технічного запиту до Google Gemini, сторонньої служби ШІ, якою керує Google. Він використовується, щоб пропонувати продукти та порції для вашого перегляду. Поки ви не підтвердите результати, у щоденнику харчування нічого не буде записано.\n\nВи можете відмовитися та продовжити введення їжі вручну. Ви можете відкликати згоду пізніше в налаштуваннях конфіденційності.',
     },
     'Could not save photo-analysis consent. The photo was not sent.': {
       'en': 'Could not save photo-analysis consent. The photo was not sent.',
@@ -544,12 +626,14 @@ abstract final class AppleAiPrivacyRuntimeCopy {
     },
   };
   static String? resolve(String source, String localeTag) {
-    final normalized = localeTag.replaceAll('_', '-');
-    final exact = values[source]?[normalized];
-    if (exact != null) return exact;
-    final language = normalized.split('-').first.toLowerCase();
-    for (final entry
-        in values[source]?.entries ?? const <MapEntry<String, String>>[]) {
+    final translations = values[source];
+    if (translations == null) return null;
+    final normalized = localeTag.replaceAll('_', '-').toLowerCase();
+    for (final entry in translations.entries) {
+      if (entry.key.toLowerCase() == normalized) return entry.value;
+    }
+    final language = normalized.split('-').first;
+    for (final entry in translations.entries) {
       if (entry.key.split('-').first.toLowerCase() == language) {
         return entry.value;
       }

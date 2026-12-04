@@ -71,8 +71,6 @@ class _CoachThinkingStatusState extends State<CoachThinkingStatus>
                 width: constraints.maxWidth,
                 height: math.max(24, height),
                 child: Row(
-                  // The wait stays physically left of the localized copy.
-                  textDirection: TextDirection.ltr,
                   children: [
                     const BilCompactActivityIndicator(),
                     const SizedBox(width: 8),

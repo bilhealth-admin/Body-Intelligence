@@ -1,6 +1,72 @@
 part of 'bil_workout_routines_page.dart';
 
 extension _WorkoutLibrarySurface on _BilWorkoutRoutinesPageState {
+  Future<void> _showBrowseFilters() async {
+    FocusScope.of(context).unfocus();
+    final selection =
+        await showBilPearlBottomSheet<
+          (_WorkoutLibraryScope, _WorkoutPresenterFilter)
+        >(
+          context: context,
+          useSafeArea: true,
+          isScrollControlled: true,
+          builder: (sheetContext) => SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              14,
+              20,
+              24 + MediaQuery.viewPaddingOf(sheetContext).bottom,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _workoutHubCopy(sheetContext, 'Filters'),
+                  style: Theme.of(sheetContext).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final scope in _WorkoutLibraryScope.values)
+                      ChoiceChip(
+                        key: ValueKey('workout-scope-${scope.name}'),
+                        selected: _scope == scope,
+                        label: Text(_scopeLabel(sheetContext, scope)),
+                        onSelected: (_) => Navigator.of(
+                          sheetContext,
+                        ).pop((scope, _presenterFilter)),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                _WorkoutPresenterFilterPanel(
+                  value: _presenterFilter,
+                  onChanged: (value) =>
+                      Navigator.of(sheetContext).pop((_scope, value)),
+                ),
+              ],
+            ),
+          ),
+        );
+    if (!mounted || selection == null) return;
+    final (scope, presenter) = selection;
+    _mutateWorkoutLibrary(() {
+      if (_scope != scope) _category = null;
+      _scope = scope;
+      _presenterFilter = presenter;
+    });
+  }
+
+  String _scopeLabel(BuildContext context, _WorkoutLibraryScope scope) =>
+      switch (scope) {
+        _WorkoutLibraryScope.all => _workoutHubCopy(context, 'All workouts'),
+        _WorkoutLibraryScope.gym => _workoutHubCopy(context, 'Gym'),
+        _WorkoutLibraryScope.home => _workoutHubCopy(context, 'Home'),
+      };
+
   Widget _buildLibrary(
     List<WellnessContentItem> items,
     GymSixMonthPlan gymPlan,
@@ -12,10 +78,12 @@ extension _WorkoutLibrarySurface on _BilWorkoutRoutinesPageState {
     final premiumUnlocked = verified && subscription?.plan != CommercePlan.free;
     final storefrontPlan = ref.watch(storefrontTargetPlanProvider).value;
     const premiumTier = 'Premium';
-    void openPremium() {
-      if (!verified) {
+    Future<void> openPremium() async {
+      final latest = ref.read(verifiedSubscriptionAccessProvider);
+      final active = _usableVerifiedSubscription(latest);
+      if (active?.authority != EntitlementAuthority.verifiedServer) {
         // This is a separate protected feature, not proof of a Free member.
-        if (!rights.isLoading) {
+        if (!latest.isLoading) {
           ref.invalidate(verifiedSubscriptionStateProvider);
         }
         ScaffoldMessenger.of(context).showSnackBar(
@@ -23,10 +91,10 @@ extension _WorkoutLibrarySurface on _BilWorkoutRoutinesPageState {
             content: Text(
               _copy(
                 context,
-                rights.isLoading
+                latest.isLoading
                     ? 'Checking subscription'
                     : 'Subscription check unavailable',
-                rights.isLoading
+                latest.isLoading
                     ? 'جارٍ التحقق من الاشتراك'
                     : 'تعذر التحقق من الاشتراك',
               ),
@@ -35,19 +103,45 @@ extension _WorkoutLibrarySurface on _BilWorkoutRoutinesPageState {
         );
         return;
       }
-      context.push(
-        storefrontPlan == CommercePlan.premiumAiCoach
-            ? '/plans?focus=boost'
-            : '/plans?focus=subscription',
-      );
+      Future<void> showPlans() async {
+        await context.push<void>(
+          ref.read(storefrontTargetPlanProvider).value ==
+                  CommercePlan.premiumAiCoach
+              ? '/plans?focus=boost'
+              : '/plans?focus=subscription',
+        );
+      }
+
+      if (active?.plan == CommercePlan.free) {
+        await showVerifiedFreeFeatureUpgradePreview(
+          context,
+          ref,
+          feature: PremiumGateFeature.workoutLibrary,
+          tier: storefrontPlan == CommercePlan.premiumAiCoach
+              ? 'BIL PREMIUM AI COACH'
+              : 'BIL PREMIUM',
+          onVerifiedConfirm: showPlans,
+        );
+        return;
+      }
+      await showPlans();
     }
 
-    final selectedItems = switch (_tabs.index) {
-      0 => items,
-      1 => items.where((item) => item.releaseBundleId != 'home-training'),
-      2 => items.where((item) => item.releaseBundleId == 'home-training'),
-      _ => items.where((item) => _routineIds.contains(item.stableId)),
-    };
+    final exploring = _tabs.index == 0;
+    final showingAll = _scope == _WorkoutLibraryScope.all;
+    final showVideoPackNotice =
+        showingAll && !items.any((item) => item.videoMedia != null);
+    final selectedItems = !exploring
+        ? items.where((item) => _routineIds.contains(item.stableId))
+        : switch (_scope) {
+            _WorkoutLibraryScope.all => items,
+            _WorkoutLibraryScope.gym => items.where(
+              (item) => item.releaseBundleId != 'home-training',
+            ),
+            _WorkoutLibraryScope.home => items.where(
+              (item) => item.releaseBundleId == 'home-training',
+            ),
+          };
     final categoryOrders = <String, int>{};
     for (final item in selectedItems) {
       final category = item.category?.trim();
@@ -61,18 +155,21 @@ extension _WorkoutLibrarySurface on _BilWorkoutRoutinesPageState {
         final order = categoryOrders[left]!.compareTo(categoryOrders[right]!);
         return order == 0 ? left.compareTo(right) : order;
       });
-    if (_category != null && !categories.contains(_category)) {
+    if (exploring && _category != null && !categories.contains(_category)) {
       _category = null;
     }
-    final query = _query.trim().toLowerCase();
+    final query = exploring ? _query.trim() : '';
     final visible = selectedItems
         .where((item) {
-          if (_tabs.index != 0 &&
+          if (exploring &&
+              !showingAll &&
               _category != null &&
               item.category?.trim() != _category) {
             return false;
           }
-          if (!_matchesWorkoutPresenter(item, _presenterFilter)) return false;
+          if (exploring && !_matchesWorkoutPresenter(item, _presenterFilter)) {
+            return false;
+          }
           if (query.isEmpty) return true;
           return workoutDiscoveryMatchesQuery(item, query);
         })
@@ -84,61 +181,25 @@ extension _WorkoutLibrarySurface on _BilWorkoutRoutinesPageState {
         key: ValueKey('workout-library-tab-${_tabs.index}'),
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (widget.offline) ...[
-                    const _OfflineInstalledBanner(),
-                    const SizedBox(height: 14),
-                  ],
-                  LayoutBuilder(
-                    key: const ValueKey('workout-video-library-header'),
-                    builder: (context, constraints) {
-                      final verifiedVideoCount = items
-                          .where((item) => item.videoMedia != null)
-                          .length;
-                      Widget titleBlock() => Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            verifiedVideoCount == 0
-                                ? _copy(
-                                    context,
-                                    'Verified workout video library',
-                                    'مكتبة فيديوهات تمارين موثّقة',
-                                  )
-                                : wellnessVerifiedWorkoutVideoCount(
-                                    context,
-                                    verifiedVideoCount,
-                                  ),
-                            style: Theme.of(context).textTheme.titleLarge
-                                ?.copyWith(fontWeight: FontWeight.w900),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            _copy(
-                              context,
-                              'Explore 10 training categories with clear movement guidance and reusable routines.',
-                              'فيديوهات موثقة وبرامج تدريب قابلة لإعادة الاستخدام في مكان واحد.',
-                            ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                          if (_tabs.index == 0 && verifiedVideoCount == 0) ...[
-                            const SizedBox(height: 10),
-                            Text(
-                              _copy(
-                                context,
-                                'No verified workout pack is installed',
-                                'لا توجد حزمة تمارين موثقة مثبتة',
-                              ),
-                              style: Theme.of(context).textTheme.bodyMedium,
-                            ),
-                            const SizedBox(height: 3),
+          if (exploring)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (widget.offline) ...[
+                      _OfflineInstalledBanner(
+                        hasInstalledItems: items.isNotEmpty,
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+                    if (showVideoPackNotice)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                             Text(
                               WorkoutRoutinesStateCopy.of(
                                 context,
@@ -148,23 +209,8 @@ extension _WorkoutLibrarySurface on _BilWorkoutRoutinesPageState {
                               ),
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
-                          ],
-                        ],
-                      );
-
-                      final programsButton = FilledButton.tonalIcon(
-                        key: const ValueKey('workout-programs-inline-action'),
-                        onPressed: () => context.push('/wellness/workouts/log'),
-                        icon: const Icon(Icons.playlist_play_rounded),
-                        label: Text(
-                          _copy(context, 'Wellness programs', 'برامج العافية'),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      );
-                      final managePacksButton =
-                          _tabs.index == 0 && verifiedVideoCount == 0
-                          ? FilledButton.tonalIcon(
+                            const SizedBox(height: 4),
+                            FilledButton.tonalIcon(
                               key: const ValueKey(
                                 'workout-verified-packs-action',
                               ),
@@ -177,115 +223,139 @@ extension _WorkoutLibrarySurface on _BilWorkoutRoutinesPageState {
                                 WorkoutRoutinesStateCopy.of(
                                   context,
                                 ).manageReviewedPacks,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
                               ),
-                            )
-                          : null;
-                      final programsActions = Wrap(
-                        spacing: 10,
-                        runSpacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [programsButton, ?managePacksButton],
-                      );
-
-                      if (constraints.maxWidth < 560) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            titleBlock(),
-                            const SizedBox(height: 10),
-                            programsActions,
+                            ),
                           ],
-                        );
-                      }
-                      return Row(
-                        children: [
-                          Expanded(child: titleBlock()),
-                          const SizedBox(width: 12),
-                          Flexible(child: programsActions),
-                        ],
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: _searchController,
-                    onChanged: (value) =>
-                        _mutateWorkoutLibrary(() => _query = value),
-                    decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.search_rounded),
-                      hintText: _copy(
-                        context,
-                        'Search verified workouts',
-                        'ابحث في التمارين الموثقة',
+                        ),
                       ),
-                      suffixIcon: _query.isEmpty
-                          ? null
-                          : IconButton(
-                              tooltip: _copy(context, 'Clear', 'مسح'),
-                              onPressed: () {
-                                _searchController.clear();
-                                _mutateWorkoutLibrary(() => _query = '');
-                              },
-                              icon: const Icon(Icons.close_rounded),
-                            ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  _WorkoutPresenterFilterPanel(
-                    value: _presenterFilter,
-                    onChanged: (value) =>
-                        _mutateWorkoutLibrary(() => _presenterFilter = value),
-                  ),
-                  if (_tabs.index != 0 && categories.isNotEmpty) ...[
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      height: 42,
-                      child: ListView(
-                        key: const ValueKey('workout-category-list'),
-                        scrollDirection: Axis.horizontal,
-                        children: [
-                          _CategoryChip(
-                            label: _copy(context, 'All', 'الكل'),
-                            selected: _category == null,
-                            onSelected: () =>
-                                _mutateWorkoutLibrary(() => _category = null),
-                          ),
-                          for (final category in categories)
-                            _CategoryChip(
-                              label: _workoutCategoryFilterLabel(
+                    Row(
+                      key: const ValueKey('workout-video-library-header'),
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _searchController,
+                            onChanged: (value) =>
+                                _mutateWorkoutLibrary(() => _query = value),
+                            decoration: InputDecoration(
+                              prefixIcon: const Icon(Icons.search_rounded),
+                              hintText: _copy(
                                 context,
-                                category,
+                                'Search verified workouts',
+                                'ابحث في التمارين',
                               ),
-                              selected: _category == category,
-                              onSelected: () => _mutateWorkoutLibrary(
-                                () => _category = category,
-                              ),
+                              suffixIcon: _query.isEmpty
+                                  ? null
+                                  : IconButton(
+                                      tooltip: _copy(context, 'Clear', 'مسح'),
+                                      onPressed: () {
+                                        _searchController.clear();
+                                        _mutateWorkoutLibrary(
+                                          () => _query = '',
+                                        );
+                                      },
+                                      icon: const Icon(Icons.close_rounded),
+                                    ),
                             ),
-                        ],
-                      ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton.outlined(
+                          key: const ValueKey('workout-library-filter'),
+                          tooltip: _workoutHubCopy(context, 'Filters'),
+                          isSelected:
+                              !showingAll ||
+                              _presenterFilter != _WorkoutPresenterFilter.all,
+                          icon: const Icon(Icons.tune_rounded),
+                          selectedIcon: const Icon(Icons.filter_list_alt),
+                          onPressed: _showBrowseFilters,
+                        ),
+                      ],
                     ),
+                    if (!showingAll ||
+                        _presenterFilter != _WorkoutPresenterFilter.all)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            if (!showingAll)
+                              InputChip(
+                                label: Text(_scopeLabel(context, _scope)),
+                                onDeleted: () => _mutateWorkoutLibrary(() {
+                                  _scope = _WorkoutLibraryScope.all;
+                                  _category = null;
+                                }),
+                              ),
+                            if (_presenterFilter != _WorkoutPresenterFilter.all)
+                              InputChip(
+                                label: Text(
+                                  _presenterFilterChoice(
+                                    context,
+                                    _presenterFilter,
+                                  ),
+                                ),
+                                onDeleted: () => _mutateWorkoutLibrary(
+                                  () => _presenterFilter =
+                                      _WorkoutPresenterFilter.all,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    if (!showingAll && categories.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        height: 42,
+                        child: ListView(
+                          key: const ValueKey('workout-category-list'),
+                          scrollDirection: Axis.horizontal,
+                          children: [
+                            _CategoryChip(
+                              label: _copy(context, 'All', 'الكل'),
+                              selected: _category == null,
+                              onSelected: () =>
+                                  _mutateWorkoutLibrary(() => _category = null),
+                            ),
+                            for (final category in categories)
+                              _CategoryChip(
+                                label: _workoutCategoryFilterLabel(
+                                  context,
+                                  category,
+                                ),
+                                selected: _category == category,
+                                onSelected: () => _mutateWorkoutLibrary(
+                                  () => _category = category,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
-          ),
-          if (visible.isEmpty && _tabs.index != 3 && items.isEmpty)
+          if (exploring && visible.isEmpty && items.isEmpty)
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
               sliver: SliverToBoxAdapter(
                 child: _WorkoutMetadataPreviews(
                   offline: widget.offline,
-                  onCardio: () =>
-                      context.push('/wellness/workouts/log?category=Cardio'),
-                  onStrength: () =>
-                      context.push('/wellness/workouts/log?category=Strength'),
+                  showPackDetails: !showVideoPackNotice,
+                  onCardio: () => context.push(
+                    '/wellness/workouts/log?category=Cardio',
+                    extra: _diaryEntry,
+                  ),
+                  onStrength: () => context.push(
+                    '/wellness/workouts/log?category=Strength',
+                    extra: _diaryEntry,
+                  ),
                   onManagePacks: () => context.push('/wellness/content-packs'),
                 ),
               ),
             )
-          else if (visible.isEmpty && _tabs.index != 3)
+          else if (exploring && visible.isEmpty)
             SliverFillRemaining(
               hasScrollBody: false,
               child: _WorkoutLibraryEmpty(
@@ -296,7 +366,7 @@ extension _WorkoutLibrarySurface on _BilWorkoutRoutinesPageState {
                 onManagePacks: () => context.push('/wellness/content-packs'),
               ),
             )
-          else if (_tabs.index == 0)
+          else if (exploring && showingAll)
             SliverPadding(
               padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 0, 40),
               sliver: _WorkoutVideosWall(
@@ -314,7 +384,7 @@ extension _WorkoutLibrarySurface on _BilWorkoutRoutinesPageState {
                 onToggleSaved: _toggleRoutine,
               ),
             )
-          else if (_tabs.index != 3)
+          else if (exploring)
             SliverPadding(
               padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 0, 40),
               sliver: SliverToBoxAdapter(

@@ -84,7 +84,7 @@ class CoachDailyBriefEngine {
       );
     }
 
-    final remaining = context.nutritionRemainingFor(now);
+    final remaining = context.nutritionRemainingForDiaryDay(now);
     final targets = context.computedHealth['dailyTargets'];
     if (remaining != null && targets is Map) {
       final proteinTarget = (targets['proteinG'] as num?)?.toDouble() ?? 0;

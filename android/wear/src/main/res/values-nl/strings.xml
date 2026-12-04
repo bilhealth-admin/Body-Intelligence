@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_wear_name">BIL</string>
+    <string name="bil_wear_pair">Koppelen met BIL</string>
+    <string name="bil_wear_refresh">Vandaag vernieuwen</string>
+    <string name="bil_wear_retry">Opnieuw proberen</string>
+    <string name="bil_wear_log_amount">%1$s ml registreren</string>
+    <string name="bil_wear_today_water">Water vandaag: %1$s ml</string>
+    <string name="bil_wear_pair_prompt">Sta koppelen toe in BIL op je telefoon.</string>
+    <string name="bil_wear_refresh_prompt">Vernieuw om het water van vandaag in BIL te zien.</string>
+    <string name="bil_wear_pending">Wachten op bevestiging van je telefoon.</string>
+    <string name="bil_wear_stored">Water geregistreerd.</string>
+    <string name="bil_wear_rejected">Je telefoon heeft het verzoek afgewezen.</string>
+    <string name="bil_wear_reopen_diary">Open deze dag opnieuw in BIL op je telefoon.</string>
+    <string name="bil_wear_check_clock">Controleer de datum en tijd op je horloge.</string>
+    <string name="bil_wear_waiting_connection">Verzoek bewaard. Probeer het opnieuw dichtbij je telefoon.</string>
+    <string name="bil_wear_paired">Gekoppeld met BIL.</string>
+    <string name="bil_wear_phone_unreachable">BIL op je telefoon is niet bereikbaar.</string>
+    <string name="bil_wear_multiple_phones">Er zijn meerdere telefoons met BIL beschikbaar.</string>
+    <string name="bil_wear_local_unavailable">Het verzoek kon niet worden voorbereid.</string>
+    <string name="bil_wear_remaining">Nog %1$s kcal</string>
+    <string name="bil_wear_carbs">Koolhydraten %1$s g</string>
+    <string name="bil_wear_protein">Eiwit %1$s g</string>
+    <string name="bil_wear_fat">Vet %1$s g</string>
+    <string name="bil_wear_quick_calories">Calorieën</string>
+    <string name="bil_wear_calorie_amount">Bedrag</string>
+    <string name="bil_wear_meal_type">Maaltijd soort</string>
+    <string name="bil_wear_breakfast">Ontbijt</string>
+    <string name="bil_wear_lunch">Lunchen</string>
+    <string name="bil_wear_dinner">Diner</string>
+    <string name="bil_wear_snack">Tussendoortje</string>
+    <string name="bil_wear_confirm">Bevestig</string>
+    <string name="bil_wear_cancel">Annuleer</string>
+    <string name="bil_wear_save">Opslaan</string>
+    <string name="bil_wear_calories_stored">Opgeslagen</string>
+    <string name="bil_wear_calorie_value">%1$s kcal</string>
+    <string name="bil_wear_open_diary">Dagboek openen</string>
+    <string name="bil_wear_familiar_foods">Eerder gelogde voeding</string>
+    <string name="bil_wear_food_changed">Het voedingsmiddel is gewijzigd. Vernieuw de gegevens van vandaag.</string>
+    <string name="bil_wear_food_portion">%1$s %2$s</string>
+</resources>

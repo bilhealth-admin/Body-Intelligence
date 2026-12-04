@@ -4,6 +4,7 @@ import 'package:body_intelligence_log/app/localization/app_localizations.dart';
 import 'package:body_intelligence_log/app/services/health_storage_privacy.dart';
 import 'package:body_intelligence_log/features/startup/premium_splash_experience.dart';
 import 'package:body_intelligence_log/main.dart' as application;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,6 +36,86 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  testWidgets(
+    'bootstrap renders before Android window replies and keeps iOS privacy',
+    (tester) async {
+      final isAndroid = defaultTargetPlatform == TargetPlatform.android;
+      final windowRequests = <MethodCall>[];
+      final edgeReply = Completer<void>();
+      final orientationReply = Completer<void>();
+      var launchCalls = 0;
+      var privacyCalls = 0;
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+        messenger.setMockMethodCallHandler(_privacyChannel, null);
+        messenger.setMockMethodCallHandler(_launchChannel, null);
+      });
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        switch (call.method) {
+          case 'SystemChrome.setEnabledSystemUIMode':
+            windowRequests.add(call);
+            await edgeReply.future;
+          case 'SystemChrome.setPreferredOrientations':
+            windowRequests.add(call);
+            await orientationReply.future;
+        }
+        return null;
+      });
+      messenger.setMockMethodCallHandler(_launchChannel, (call) async {
+        expect(call.method, 'ready');
+        launchCalls++;
+        return null;
+      });
+      messenger.setMockMethodCallHandler(_privacyChannel, (call) async {
+        expect(call.method, 'protectHealthStorage');
+        privacyCalls++;
+        return _protected;
+      });
+
+      await tester.pumpWidget(
+        application.bilBootstrapForTesting(
+          healthStoragePrivacy: BilHealthStoragePrivacy(
+            isIos: !isAndroid,
+            channel: _privacyChannel,
+          ),
+          readyChild: const MaterialApp(
+            home: Scaffold(body: Text('Ready', key: _readyKey)),
+          ),
+        ),
+      );
+      if (isAndroid) {
+        expect(find.byKey(_readyKey), findsOneWidget);
+        expect(windowRequests.map((call) => call.method), [
+          'SystemChrome.setEnabledSystemUIMode',
+          'SystemChrome.setPreferredOrientations',
+        ]);
+        expect(windowRequests.first.arguments, 'SystemUiMode.edgeToEdge');
+        expect(
+          windowRequests.last.arguments,
+          DeviceOrientation.values.map((orientation) => orientation.toString()),
+        );
+        expect(edgeReply.isCompleted, isFalse);
+        expect(orientationReply.isCompleted, isFalse);
+        edgeReply.completeError(PlatformException(code: 'test-window-error'));
+        await _flushFrames(tester);
+        expect(find.byKey(_readyKey), findsOneWidget);
+        expect(orientationReply.isCompleted, isFalse);
+        orientationReply.complete();
+      }
+      await _flushFrames(tester);
+      expect(find.byKey(_readyKey), findsOneWidget);
+      expect(launchCalls, 1);
+      expect(privacyCalls, isAndroid ? 0 : 1);
+      if (!isAndroid) expect(windowRequests, isEmpty);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
 
   for (final language in ['en', 'ar']) {
     final retry = language == 'ar' ? 'حاول مرة أخرى' : 'Try again';

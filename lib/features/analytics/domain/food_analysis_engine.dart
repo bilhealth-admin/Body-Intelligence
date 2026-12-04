@@ -1,3 +1,4 @@
+import '../../../data/database/meal_food_evidence.dart';
 import '../../../data/database/nutrient_evidence.dart';
 
 enum FoodAnalysisCoverage { none, partial, complete }
@@ -11,6 +12,29 @@ class FoodAnalysisItemSnapshot {
     required this.source,
     required this.verified,
   });
+
+  factory FoodAnalysisItemSnapshot.fromMealEvidence(
+    MealFoodEvidence evidence, {
+    required String legacyFoodName,
+  }) {
+    final values = <TrackedNutrient, double>{};
+    var mask = 0;
+    for (final nutrient in TrackedNutrient.values) {
+      final value = evidence.value(nutrient);
+      if (value == null) continue;
+      values[nutrient] = value;
+      mask |= NutrientEvidenceMask.bit(nutrient);
+    }
+    final item = evidence.item;
+    return FoodAnalysisItemSnapshot(
+      foodId: item.foodId,
+      foodName: evidence.foodName ?? legacyFoodName,
+      nutrientEvidenceMask: mask,
+      values: Map.unmodifiable(values),
+      source: item.foodSourceSnapshot,
+      verified: evidence.isValid && item.foodVerifiedSnapshot,
+    );
+  }
 
   final int foodId;
   final String foodName;

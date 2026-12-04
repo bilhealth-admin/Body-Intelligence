@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../domain/cloud_identity_models.dart';
@@ -171,15 +172,50 @@ CREATE TABLE IF NOT EXISTS cloud_audit(
     CloudSyncOperation operation, {
     DateTime? nextAttemptAt,
   }) async {
-    _db.execute('INSERT OR REPLACE INTO cloud_outbox VALUES(?,?,?,?,?,?)', [
-      operation.operationId,
-      jsonEncode(_operationToJson(operation)),
-      operation.attempt,
-      operation.disposition.name,
-      operation.lastError,
-      (nextAttemptAt ?? operation.createdAt).toUtc().toIso8601String(),
-    ]);
+    _db.execute(
+      'INSERT OR REPLACE INTO cloud_outbox VALUES(?,?,?,?,?,?)',
+      _operationValues(operation, nextAttemptAt ?? operation.createdAt),
+    );
   }
+
+  @override
+  Future<void> saveOperationOnce(
+    CloudSyncOperation operation,
+  ) async => _atomic(() {
+    final id = operation.operationId;
+    if (_hasIdempotencyKey(id)) return;
+    // A previous app version could exit after the outbox insert but
+    // before its receipt. Keep that original ciphertext and retry state.
+    _db.execute(
+      'INSERT INTO cloud_outbox VALUES(?,?,?,?,?,?) '
+      'ON CONFLICT(operation_id) DO NOTHING',
+      _operationValues(operation, operation.createdAt),
+    );
+    final payload =
+        _db.select(
+              "SELECT json_extract(payload, '\$.record.payload') AS encrypted_payload "
+              'FROM cloud_outbox WHERE operation_id = ?',
+              [id],
+            ).single['encrypted_payload']
+            as String;
+    _db.execute('INSERT INTO cloud_idempotency VALUES(?,?,?)', [
+      id,
+      sha256.convert(utf8.encode(payload)).toString(),
+      operation.createdAt.toUtc().toIso8601String(),
+    ]);
+  });
+
+  static List<Object?> _operationValues(
+    CloudSyncOperation operation,
+    DateTime nextAttemptAt,
+  ) => [
+    operation.operationId,
+    jsonEncode(_operationToJson(operation)),
+    operation.attempt,
+    operation.disposition.name,
+    operation.lastError,
+    nextAttemptAt.toUtc().toIso8601String(),
+  ];
 
   @override
   Future<List<CloudSyncOperation>> readReadyOperations({
@@ -204,33 +240,60 @@ CREATE TABLE IF NOT EXISTS cloud_audit(
 
   @override
   Future<void> acknowledgeOperations(Iterable<String> ids) async {
-    for (final id in ids) {
-      _db.execute('DELETE FROM cloud_outbox WHERE operation_id = ?', [id]);
-    }
+    if (ids.isEmpty) return;
+    _atomic(() {
+      for (final id in ids) {
+        _db.execute('DELETE FROM cloud_outbox WHERE operation_id = ?', [id]);
+        _db.execute('DELETE FROM cloud_dead_letters WHERE operation_id = ?', [
+          id,
+        ]);
+      }
+    });
   }
 
   @override
   Future<void> markRetry(
     CloudSyncOperation operation,
     DateTime nextAttemptAt,
-  ) => saveOperation(operation, nextAttemptAt: nextAttemptAt);
+  ) async => _db.execute(
+    '''UPDATE cloud_outbox SET payload = ?, attempt = ?, disposition = ?,
+         last_error = ?, next_attempt_at = ?
+       WHERE operation_id = ? AND attempt < ? AND disposition != 'blocked' ''',
+    [
+      jsonEncode(_operationToJson(operation)),
+      operation.attempt,
+      operation.disposition.name,
+      operation.lastError,
+      nextAttemptAt.toUtc().toIso8601String(),
+      operation.operationId,
+      operation.attempt,
+    ],
+  );
 
   @override
-  Future<void> moveToDeadLetter(CloudDeadLetter deadLetter) async {
-    // Retain the encrypted operation for diagnosis/recovery. Exhausting a
-    // network retry budget must not discard its only durable payload.
-    _db.execute('BEGIN IMMEDIATE');
-    try {
+  Future<void> moveToDeadLetter(CloudDeadLetter deadLetter) async => _atomic(
+    () {
+      // Retain the encrypted operation for diagnosis/recovery. Exhausting a
+      // network retry budget must not discard its only durable payload.
       _db.execute(
-        "UPDATE cloud_outbox SET disposition = 'blocked' WHERE operation_id = ?",
-        [deadLetter.operationId],
+        '''UPDATE cloud_outbox SET disposition = 'blocked'
+         WHERE operation_id = ? AND attempt < ? AND disposition != 'blocked' ''',
+        [deadLetter.operationId, deadLetter.attempts],
       );
+      if (_db.updatedRows == 0) return;
       _db.execute('INSERT OR REPLACE INTO cloud_dead_letters VALUES(?,?,?,?)', [
         deadLetter.operationId,
         deadLetter.reason,
         deadLetter.attempts,
         deadLetter.failedAt.toIso8601String(),
       ]);
+    },
+  );
+
+  void _atomic(void Function() write) {
+    _db.execute('BEGIN IMMEDIATE');
+    try {
+      write();
       _db.execute('COMMIT');
     } catch (_) {
       _db.execute('ROLLBACK');
@@ -348,18 +411,12 @@ CREATE TABLE IF NOT EXISTS cloud_audit(
   ]);
 
   @override
-  Future<bool> hasIdempotencyKey(String key) async => _db.select(
+  Future<bool> hasIdempotencyKey(String key) async => _hasIdempotencyKey(key);
+
+  bool _hasIdempotencyKey(String key) => _db.select(
     'SELECT 1 FROM cloud_idempotency WHERE idempotency_key = ?',
     [key],
   ).isNotEmpty;
-
-  @override
-  Future<void> saveIdempotencyReceipt(CloudIdempotencyReceipt receipt) async =>
-      _db.execute('INSERT OR IGNORE INTO cloud_idempotency VALUES(?,?,?)', [
-        receipt.key,
-        receipt.payloadDigest,
-        receipt.recordedAt.toIso8601String(),
-      ]);
 
   @override
   Future<void> saveBackup(CloudBackupArtifact backup) async =>
@@ -468,9 +525,17 @@ CREATE TABLE IF NOT EXISTS cloud_audit(
       (_db.select('SELECT COUNT(*) AS c FROM cloud_dead_letters').first['c']
           as int);
   @override
-  Future<int> conflictCount() async =>
-      (_db.select('SELECT COUNT(*) AS c FROM cloud_conflicts').first['c']
-          as int);
+  Future<int> conflictCount({String? ownerId}) async => ownerId == null
+      ? (_db.select('SELECT COUNT(*) AS c FROM cloud_conflicts').first['c']
+            as int)
+      : (_db
+                .select(
+                  '''SELECT COUNT(*) AS c FROM cloud_conflicts
+                 WHERE substr(stable_key, 1, length(?) + 1) = ? || ':' ''',
+                  [ownerId, ownerId],
+                )
+                .first['c']
+            as int);
 
   static Map<String, Object?> _revisionToJson(CloudRevision r) => {
     'deviceId': r.deviceId,

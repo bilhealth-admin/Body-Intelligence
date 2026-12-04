@@ -45,6 +45,7 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+/android/wear-standalone/build/
 
 # BIL local backup markers
 .bil_*.txt

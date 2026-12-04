@@ -3,18 +3,21 @@ import 'package:body_intelligence_log/app/localization/app_localizations.dart';
 import 'package:body_intelligence_log/features/analytics/weekly_report_page.dart';
 import 'package:body_intelligence_log/features/analytics/weekly_report_provider.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:body_intelligence_log/shared/widgets/calendar/bil_crystal_date_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:body_intelligence_log/data/database/app_database.dart';
+import 'package:body_intelligence_log/data/database/database_provider.dart';
 import 'package:body_intelligence_log/data/repositories/preferences_repository.dart';
 import 'package:body_intelligence_log/features/profile/providers/user_profile_provider.dart';
 import 'package:body_intelligence_log/features/commerce/domain/free_plan.dart';
 import 'package:body_intelligence_log/features/commerce/domain/commerce_plan.dart';
 import 'package:body_intelligence_log/features/commerce/domain/subscription_state.dart';
 import 'package:body_intelligence_log/features/commerce/providers/commerce_providers.dart';
+import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 
 import 'visual_closure/visual_evidence_font.dart';
@@ -146,8 +149,7 @@ void main() {
     DateTime? accountCreatedAt,
     PreferencesRepository? preferences,
   }) async {
-    final effectiveDatabase =
-        database ?? AppDatabase.forTesting(NativeDatabase.memory());
+    final effectiveDatabase = database ?? _testReportDatabase();
     if (database == null) addTearDown(effectiveDatabase.close);
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -204,16 +206,83 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
   }
 
+  final reportList = find.descendant(
+    of: find.byType(WeeklyReportPage),
+    matching: find.byType(ListView),
+  );
+
+  bool isInReportViewport(WidgetTester tester, Finder target) {
+    return target.evaluate().length == 1 &&
+        tester.getRect(reportList).overlaps(tester.getRect(target));
+  }
+
+  Future<void> revealReportSection(WidgetTester tester, Key key) async {
+    final target = find.byKey(key);
+    await tester.scrollUntilVisible(
+      target,
+      320,
+      scrollable: find.descendant(
+        of: reportList,
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await Scrollable.ensureVisible(tester.element(target), alignment: .03);
+    await tester.pumpAndSettle();
+    expect(
+      isInReportViewport(tester, target),
+      isTrue,
+      reason: '$key must be in frame',
+    );
+  }
+
+  Future<void> expectReportGolden(
+    WidgetTester tester,
+    String name, {
+    bool requireCover = false,
+  }) async {
+    final cover = find.byKey(const Key('weekly-nutrition-cover'));
+    final coverVisible = isInReportViewport(tester, cover);
+    if (requireCover) {
+      expect(coverVisible, isTrue, reason: 'Cover must be in frame');
+    }
+    if (coverVisible) {
+      final provider = tester.widget<Image>(cover).image;
+      final coverContext = tester.element(cover);
+      Object? decodeError;
+      await tester.runAsync(() async {
+        await precacheImage(
+          provider,
+          coverContext,
+          onError: (error, _) => decodeError = error,
+        ).timeout(const Duration(seconds: 8));
+      });
+      expect(decodeError, isNull, reason: 'Visible cover failed to decode');
+      await tester.pumpAndSettle();
+      final raw = find.descendant(of: cover, matching: find.byType(RawImage));
+      expect(raw, findsOneWidget);
+      final renderedCover = tester.renderObject<RenderImage>(raw);
+      expect(
+        renderedCover.image,
+        isNotNull,
+        reason: 'Visible cover must paint decoded pixels',
+      );
+      expect(renderedCover.debugNeedsPaint, isFalse);
+      expect(isInReportViewport(tester, raw), isTrue);
+    }
+    expect(tester.takeException(), isNull);
+    await expectLater(
+      find.byType(WeeklyReportPage),
+      matchesGoldenFile('goldens/epic8_weekly_report_$name.png'),
+    );
+  }
+
   testWidgets('weekly report phone LTR light golden', (tester) async {
     await pumpReport(
       tester,
       locale: const Locale('en'),
       brightness: Brightness.light,
     );
-    await expectLater(
-      find.byType(WeeklyReportPage),
-      matchesGoldenFile('goldens/epic8_weekly_report_phone_ltr_light.png'),
-    );
+    await expectReportGolden(tester, 'phone_ltr_light', requireCover: true);
   });
 
   testWidgets(
@@ -270,7 +339,7 @@ void main() {
   testWidgets('weekly report controls expose actions and feedback persists', (
     tester,
   ) async {
-    final persistenceDatabase = AppDatabase.forTesting(NativeDatabase.memory());
+    final persistenceDatabase = _testReportDatabase();
     addTearDown(persistenceDatabase.close);
     final persistenceRepository = PreferencesRepository(persistenceDatabase);
     await pumpReport(
@@ -286,9 +355,7 @@ void main() {
     expect(find.byType(BilCrystalDatePickerDialog), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(
-      find.byKey(const Key('weekly-food-feedback-up')),
-    );
+    await revealReportSection(tester, const Key('weekly-food-feedback-up'));
     await tester.pump();
     await tester.tap(find.byKey(const Key('weekly-food-feedback-up')));
     await tester.pump(const Duration(milliseconds: 100));
@@ -308,9 +375,7 @@ void main() {
       report: emptySnapshot,
       database: persistenceDatabase,
     );
-    await tester.ensureVisible(
-      find.byKey(const Key('weekly-food-feedback-up')),
-    );
+    await revealReportSection(tester, const Key('weekly-food-feedback-up'));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Feedback saved'), findsOneWidget);
     await tester.tap(find.byKey(const Key('weekly-report-previous')));
@@ -321,7 +386,7 @@ void main() {
   testWidgets('weekly feedback read and write failures stay recoverable', (
     tester,
   ) async {
-    final readDb = AppDatabase.forTesting(NativeDatabase.memory());
+    final readDb = _testReportDatabase();
     addTearDown(readDb.close);
     await pumpReport(
       tester,
@@ -330,13 +395,13 @@ void main() {
       database: readDb,
       preferences: _FailingWeeklyPreferences(readDb, failRead: true),
     );
-    final feedback = find.byKey(const Key('weekly-food-feedback-actions'));
-    await tester.ensureVisible(feedback);
+    const feedback = Key('weekly-food-feedback-actions');
+    await revealReportSection(tester, feedback);
     await tester.pumpAndSettle();
     expect(find.text('Feedback could not be saved or loaded.'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
 
-    final writeDb = AppDatabase.forTesting(NativeDatabase.memory());
+    final writeDb = _testReportDatabase();
     addTearDown(writeDb.close);
     final failingWrites = _FailingWeeklyPreferences(writeDb);
     await pumpReport(
@@ -346,7 +411,7 @@ void main() {
       database: writeDb,
       preferences: failingWrites,
     );
-    await tester.ensureVisible(feedback);
+    await revealReportSection(tester, feedback);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('weekly-food-feedback-up')));
     await tester.pumpAndSettle();
@@ -365,7 +430,7 @@ void main() {
   testWidgets('weekly report keyed CTAs navigate to owned routes', (
     tester,
   ) async {
-    final database = AppDatabase.forTesting(NativeDatabase.memory());
+    final database = _testReportDatabase();
     addTearDown(database.close);
     final router = GoRouter(
       initialLocation: '/weekly-report',
@@ -470,6 +535,9 @@ void main() {
     testWidgets(
       'weekly responsive ${scenario.$1.width} scale${scenario.$2} ${scenario.$3.languageCode}',
       (tester) async {
+        final database = _testReportDatabase();
+        addTearDown(database.close);
+        addTearDown(tester.view.reset);
         tester.view.physicalSize = scenario.$1;
         tester.view.devicePixelRatio = 1;
         await tester.pumpWidget(
@@ -477,6 +545,7 @@ void main() {
             data: MediaQueryData(textScaler: TextScaler.linear(scenario.$2)),
             child: ProviderScope(
               overrides: [
+                databaseProvider.overrideWithValue(database),
                 weeklyReportProvider.overrideWith((ref) async => emptySnapshot),
                 userProfileProvider.overrideWith((ref) => Stream.value(null)),
                 verifiedSubscriptionStateProvider.overrideWithValue(
@@ -500,12 +569,14 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 300));
         expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
       },
     );
   }
 
   for (final anchor in <(String, Key)>[
-    ('calories_anchor', Key('weekly-glance-anchor')),
+    ('calories_anchor', Key('weekly-calories-section')),
     ('frequent_anchor', Key('weekly-frequent-section')),
     ('macros_anchor', Key('weekly-macros-section')),
     ('exercise_anchor', Key('weekly-exercise-section')),
@@ -518,47 +589,33 @@ void main() {
         brightness: Brightness.light,
         report: emptySnapshot,
       );
-      await tester.scrollUntilVisible(
-        find.byKey(anchor.$2),
-        500,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(tester.takeException(), isNull);
-      await expectLater(
-        find.byType(WeeklyReportPage),
-        matchesGoldenFile('goldens/epic8_weekly_report_${anchor.$1}.png'),
-      );
+      await revealReportSection(tester, anchor.$2);
+      if (anchor.$1 == 'calories_anchor') {
+        expect(
+          isInReportViewport(tester, find.text('No foods logged')),
+          isTrue,
+        );
+      }
+      await expectReportGolden(tester, anchor.$1);
     });
   }
 
   testWidgets('weekly report macro tooltip evidence', (tester) async {
-    tester.view.physicalSize = const Size(430, 932);
     await pumpReport(
       tester,
       locale: const Locale('en'),
       brightness: Brightness.light,
       report: emptySnapshot,
     );
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('weekly-macros-section')),
-      500,
-      scrollable: find.byType(Scrollable).first,
-    );
-    final macroChart = find.byKey(const Key('weekly-macro-chart'));
-    await tester.scrollUntilVisible(
-      macroChart,
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
+    const day = Key('weekly-macro-day-2026-08-01');
+    await revealReportSection(tester, day);
+    await tester.tap(find.byKey(day).hitTestable());
     await tester.pumpAndSettle();
-    await tester.tap(macroChart);
-    await tester.pump();
-    expect(find.byKey(const Key('weekly-macro-tooltip')), findsOneWidget);
-    await expectLater(
-      find.byType(WeeklyReportPage),
-      matchesGoldenFile('goldens/epic8_weekly_report_macro_tooltip.png'),
+    expect(
+      isInReportViewport(tester, find.byKey(const Key('weekly-macro-tooltip'))),
+      isTrue,
     );
+    await expectReportGolden(tester, 'macro_tooltip');
   });
 
   testWidgets('weekly report phone RTL dark golden', (tester) async {
@@ -567,10 +624,7 @@ void main() {
       locale: const Locale('ar'),
       brightness: Brightness.dark,
     );
-    await expectLater(
-      find.byType(WeeklyReportPage),
-      matchesGoldenFile('goldens/epic8_weekly_report_phone_rtl_dark.png'),
-    );
+    await expectReportGolden(tester, 'phone_rtl_dark', requireCover: true);
   });
 
   testWidgets('weekly report evidence and limits golden', (tester) async {
@@ -579,12 +633,11 @@ void main() {
       locale: const Locale('en'),
       brightness: Brightness.light,
     );
-    await tester.drag(find.byType(ListView), const Offset(0, -900));
-    await tester.pump(const Duration(milliseconds: 300));
-    await expectLater(
-      find.byType(WeeklyReportPage),
-      matchesGoldenFile('goldens/epic8_weekly_report_evidence_phone.png'),
-    );
+    await revealReportSection(tester, const Key('weekly-evidence-deck'));
+    for (final key in ['weekly-evidence-0', 'weekly-evidence-5']) {
+      expect(isInReportViewport(tester, find.byKey(Key(key))), isTrue);
+    }
+    await expectReportGolden(tester, 'evidence_phone');
   });
 
   testWidgets('weekly report honest empty state golden', (tester) async {
@@ -594,18 +647,38 @@ void main() {
       brightness: Brightness.light,
       report: emptySnapshot,
     );
-    await tester.drag(find.byType(ListView), const Offset(0, -1100));
-    await tester.pump(const Duration(milliseconds: 300));
-    await expectLater(
-      find.byType(WeeklyReportPage),
-      matchesGoldenFile('goldens/epic8_weekly_report_empty_phone.png'),
+    await revealReportSection(tester, const Key('weekly-food-insights-hero'));
+    expect(
+      isInReportViewport(
+        tester,
+        find.byKey(const Key('weekly-food-insights-empty')),
+      ),
+      isTrue,
     );
+    await expectReportGolden(tester, 'empty_phone');
   });
 
-  for (final section in <(String, double)>[
-    ('nutrition', -430),
-    ('coverage', -720),
-    ('sources', -1180),
+  for (final section in <(String, Key, List<Key>)>[
+    (
+      'nutrition',
+      Key('weekly-food-insights-hero'),
+      [
+        Key('weekly-food-category-0'),
+        Key('weekly-food-category-1'),
+        Key('weekly-food-category-2'),
+        Key('weekly-food-category-3'),
+      ],
+    ),
+    (
+      'coverage',
+      Key('weekly-calories-section'),
+      [Key('weekly-calorie-coverage')],
+    ),
+    (
+      'sources',
+      Key('weekly-exercise-section'),
+      [Key('weekly-connected-health-cta')],
+    ),
   ]) {
     testWidgets('weekly report ${section.$1} production section golden', (
       tester,
@@ -615,15 +688,25 @@ void main() {
         locale: const Locale('en'),
         brightness: Brightness.light,
       );
-      await tester.drag(find.byType(ListView), Offset(0, section.$2));
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(tester.takeException(), isNull);
-      await expectLater(
-        find.byType(WeeklyReportPage),
-        matchesGoldenFile(
-          'goldens/epic8_weekly_report_${section.$1}_phone.png',
-        ),
-      );
+      await revealReportSection(tester, section.$2);
+      for (final key in section.$3) {
+        expect(
+          isInReportViewport(tester, find.byKey(key)),
+          isTrue,
+          reason: '$key',
+        );
+      }
+      if (section.$1 == 'sources') {
+        expect(
+          find.byKey(const Key('weekly-report-health-sources')).hitTestable(),
+          findsOneWidget,
+        );
+      }
+      await expectReportGolden(tester, '${section.$1}_phone');
     });
   }
 }
+
+AppDatabase _testReportDatabase() => AppDatabase.forTesting(
+  DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true),
+);

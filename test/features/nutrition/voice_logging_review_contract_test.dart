@@ -67,6 +67,67 @@ void main() {
     },
   );
 
+  test('Android voice callbacks are fenced by recognizer attempt identity', () {
+    final android = File(
+      'android/app/src/main/kotlin/com/bilhealth/bodyintelligencelog/BILSpeechBridge.kt',
+    ).readAsStringSync();
+    final listener = android
+        .split('private fun listenerFor')
+        .last
+        .split('private fun handleRecognitionError')
+        .first;
+    final reset = android
+        .split('private fun resetRecognizer')
+        .last
+        .split('private fun finishPendingListen')
+        .first;
+    expect(
+      android,
+      contains('setRecognitionListener(listenerFor(activeRecognizer))'),
+    );
+    expect(listener, contains('recognizer === attempt && sessionActive'));
+    expect(listener, contains('if (isCurrent()) emitResults(results, true)'));
+    expect(
+      listener,
+      contains('if (isCurrent()) emitResults(partialResults, false)'),
+    );
+    expect(
+      listener,
+      contains('if (isCurrent()) handleRecognitionError(error)'),
+    );
+    expect(
+      reset.indexOf('recognizer = null'),
+      allOf(
+        isNonNegative,
+        lessThan(reset.indexOf('staleRecognizer?.cancel()')),
+      ),
+    );
+  });
+
+  test(
+    'iOS enumerates only exact on-device speech locales and scopes startup',
+    () {
+      final bridge = File(
+        'ios/Runner/BILSpeechBridge.swift',
+      ).readAsStringSync();
+      final localeCase = bridge
+          .split('case "locales":')
+          .last
+          .split('case "listen":')
+          .first;
+      expect(localeCase, contains('recognizer.supportsOnDeviceRecognition'));
+      expect(localeCase, contains('matchesLocale(recognizer.locale, locale)'));
+      expect(bridge, contains('request.requiresOnDeviceRecognition = true'));
+      expect(bridge, contains('startGeneration == generation'));
+      final startupFailure = bridge
+          .split('private func fail(')
+          .last
+          .split('private func finishPendingStart')
+          .first;
+      expect(startupFailure, contains('finishPendingStart(FlutterError'));
+      expect(startupFailure, isNot(contains('eventSink?')));
+    },
+  );
   testWidgets('each meal voice capture releases its speech subscription', (
     tester,
   ) async {

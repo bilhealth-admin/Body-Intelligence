@@ -16,6 +16,10 @@ enum FoodSearchTextMatchTier {
 
 enum FoodSearchTextField { primaryName, arabicName, category, keyword }
 
+enum _RicePreparation { cooked, uncooked }
+
+enum _MilkFat { low, whole }
+
 class FoodSearchTextMatch {
   const FoodSearchTextMatch({
     this.tier = FoodSearchTextMatchTier.none,
@@ -75,6 +79,16 @@ class FoodSearchTextMatcher {
 
     final primary = FoodSearchNormalizer.normalize(primaryName);
     final arabic = FoodSearchNormalizer.normalize(arabicName ?? '');
+    if (variants.any(_standaloneBananaQueries.contains) &&
+        (_bananaPepperName.hasMatch(primary) ||
+            _bananaPepperName.hasMatch(arabic))) {
+      return const FoodSearchTextMatch();
+    }
+    final ricePreparation = _genericRicePreparation(variants);
+    if (ricePreparation != null &&
+        !_matchesRiceGrain(primary, arabic, ricePreparation)) {
+      return const FoodSearchTextMatch();
+    }
     final normalizedCategory = FoodSearchNormalizer.normalize(category ?? '');
     final normalizedKeywords = keywords
         .map(FoodSearchNormalizer.normalize)
@@ -106,7 +120,142 @@ class FoodSearchTextMatcher {
         );
       }
     }
+    final milkFat = variants.map(_milkFat).nonNulls.firstOrNull;
+    if ((ricePreparation != null &&
+            _riceNames.contains(_tokens(primary).firstOrNull)) ||
+        (milkFat != null && _isPrimaryMilk(primaryName, primary, milkFat))) {
+      // A catalog label can state the exact identity in source order, such as
+      // "Milk, whole, ..." or "Rice, brown, ..., cooked".
+      return _better(
+        best,
+        const FoodSearchTextMatch(
+          tier: FoodSearchTextMatchTier.exact,
+          field: FoodSearchTextField.primaryName,
+          completesQueryTokens: true,
+          closesIncompleteTokenPrefixes: true,
+        ),
+      );
+    }
     return best;
+  }
+
+  // Banana describes the variety of pepper, not the fruit.
+  static const _standaloneBananaQueries = {
+    'banana',
+    'bananas',
+    'م',
+    'مو',
+    'موز',
+    'الموز',
+  };
+  static final _bananaPepperName = RegExp(
+    r'^(?:peppers? banana|banana peppers?|فلفل (?:موز|الموز))(?: |$)',
+  );
+
+  static const _riceNames = {'rice', 'ارز', 'رز', 'الارز', 'الرز'};
+
+  static const _riceDerivedForms = {
+    'noodle',
+    'noodles',
+    'flour',
+    'pasta',
+    'bran',
+    'cake',
+    'cakes',
+    'cracker',
+    'crackers',
+    'pudding',
+    'puddings',
+    'mix',
+    'mixes',
+    'starch',
+    'syrup',
+    'cereal',
+    'beverage',
+    'milk',
+    'دقيق',
+    'طحين',
+    'شعيرية',
+    'شعرية',
+    'مكرونة',
+    'معكرونة',
+    'نشا',
+    'حليب',
+  };
+
+  _RicePreparation? _genericRicePreparation(Set<String> variants) {
+    for (final query in variants) {
+      final tokens = _tokens(query);
+      if (tokens.length != 2 || !tokens.contains('rice')) continue;
+      final preparation = tokens[0] == 'rice' ? tokens[1] : tokens[0];
+      switch (preparation) {
+        case 'cooked':
+          return _RicePreparation.cooked;
+        case 'raw' || 'uncooked' || 'dry':
+          return _RicePreparation.uncooked;
+      }
+    }
+    return null;
+  }
+
+  bool _matchesRiceGrain(
+    String primary,
+    String arabic,
+    _RicePreparation preparation,
+  ) {
+    // A prepared grain query is not a query for a flour, noodle or drink.
+    // Product identity and preparation must come from the name, not metadata.
+    final name = {..._tokens(primary), ..._tokens(arabic)};
+    if (name.any(_riceDerivedForms.contains)) return false;
+    if (!name.any(_riceNames.contains)) return false;
+    final cooked = name.any(
+      const {'cooked', 'مطبوخ', 'مطهو', 'المطبوخ', 'المطهو'}.contains,
+    );
+    final uncooked = name.any(
+      const {
+        'raw',
+        'uncooked',
+        'dry',
+        'جاف',
+        'الجاف',
+        'ني',
+        'نيء',
+        'نيئ',
+      }.contains,
+    );
+    return switch (preparation) {
+      _RicePreparation.cooked => cooked && !uncooked,
+      _RicePreparation.uncooked => uncooked && !cooked,
+    };
+  }
+
+  _MilkFat? _milkFat(String normalized) => switch (normalized) {
+    'low fat milk' ||
+    'milk low fat' ||
+    'lowfat milk' ||
+    'milk lowfat' ||
+    'حليب قليل الدسم' ||
+    'الحليب قليل الدسم' => _MilkFat.low,
+    'whole milk' ||
+    'milk whole' ||
+    'full fat milk' ||
+    'milk full fat' ||
+    'حليب كامل الدسم' ||
+    'الحليب كامل الدسم' => _MilkFat.whole,
+    _ => null,
+  };
+
+  bool _isPrimaryMilk(String title, String normalized, _MilkFat fat) {
+    final head = FoodSearchNormalizer.normalize(title.split(',').first);
+    if (_milkFat(head) == fat) return true;
+    if (head != 'milk') return false;
+    final qualifier = switch (fat) {
+      _MilkFat.low => const ['milk lowfat', 'milk low fat'],
+      _MilkFat.whole => const ['milk whole', 'milk full fat'],
+    };
+    return qualifier.any(
+      (phrase) => normalized == phrase || normalized.startsWith('$phrase '),
+    );
   }
 
   FoodSearchTextMatch _matchNamedField(

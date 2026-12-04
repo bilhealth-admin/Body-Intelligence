@@ -11,8 +11,10 @@ extension _CoachMediaConfirmation on _IntelligenceCenterPageState {
     if (!await _mediaRequestCurrent(request) || !mounted) return;
     initialReview.checkOwner(request.attempt.ownerScope);
     var review = initialReview;
-    final selectedDay = ref.read(selectedLogDateProvider);
-    var day = DateTime(selectedDay.year, selectedDay.month, selectedDay.day);
+    final selectedDay = request.diaryDay;
+    final occurredAt = request.occurredAt;
+    if (selectedDay == null || occurredAt == null) return;
+    var day = selectedDay;
     // A visible, editable review bucket; no claim about meal timing is inferred
     // from an image or barcode.
     var mealType = 'snack';
@@ -205,6 +207,7 @@ extension _CoachMediaConfirmation on _IntelligenceCenterPageState {
                                           date: day,
                                           mealType: mealType,
                                           review: review,
+                                          occurredAt: occurredAt,
                                         );
                                         final result = await request
                                             .owner
@@ -443,8 +446,10 @@ extension _CoachMediaConfirmation on _IntelligenceCenterPageState {
       // Navigation is authorized only by a current receipt callback. A late
       // dialog result after owner/visit disposal cannot open another route.
       if (openDailyLog && await _mediaRequestCurrent(request) && mounted) {
-        ref.read(selectedLogDateProvider.notifier).state = day;
-        await context.push('/daily-log');
+        await context.push(
+          '/daily-log',
+          extra: DiaryRouteDay(date: day, database: request.owner.database),
+        );
       }
     } finally {
       refreshReview = null;

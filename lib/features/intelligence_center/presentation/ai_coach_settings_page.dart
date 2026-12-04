@@ -82,12 +82,13 @@ class _AiCoachSettingsPageState extends ConsumerState<AiCoachSettingsPage>
   StreamSubscription<AuthState>? _ownerSubscription;
   ModalRoute<dynamic>? _usageRoute;
   CommunityAttentionController? _attention;
-  (String?, int)? _rewardStamp;
+  (String?, int, int)? _rewardStamp;
 
   void _rewardChanged() {
     final next = (
       _attention?.owner,
       _attention?.value.activityUnseenByKind['reward_earned'] ?? 0,
+      _attention?.rewardRevision ?? 0,
     );
     final previous = _rewardStamp;
     _rewardStamp = next;
@@ -238,6 +239,14 @@ class _AiCoachSettingsPageState extends ConsumerState<AiCoachSettingsPage>
         !mounted ||
         !identical(ref.read(preferencesRepositoryProvider), preferences)) {
       throw StateError('authentication_required');
+    }
+    if (AiCoachUsageCredits.hasFundingFields(result) &&
+        AiCoachUsageCredits.fromStatus(result) == null) {
+      if (loadVersion == _usageLoadVersion) {
+        _verifiedUsageOwnerId = null;
+        _lastVerifiedUsage = null;
+      }
+      throw InvalidAiCoachFunding();
     }
     result['_qualityOwnerId'] = ownerId;
     if (mounted && loadVersion == _usageLoadVersion) {

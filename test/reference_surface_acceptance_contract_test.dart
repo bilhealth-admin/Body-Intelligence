@@ -49,7 +49,7 @@ void main() {
     );
 
     test('Diary summary and food rows stay intentionally compact', () {
-      final page = source('lib/features/daily_log/daily_log_page.dart');
+      final page = source('lib/features/daily_log/daily_log_page_layout.dart');
       final meals = [
         'lib/features/daily_log/presentation/daily_log_meals_list.dart',
         'lib/features/daily_log/presentation/daily_log_meal_detail_items.dart',
@@ -57,19 +57,26 @@ void main() {
       final row = between(
         meals,
         'class _DiaryFoodRow',
-        'class _DiaryEmptyMeals',
+        'String _diaryFoodName(',
       );
 
       expect(page, contains("Key('daily-log-today-summary')"));
       expect(page, contains("'daily-log-action-copy'"));
       expect(page, contains("'daily-log-action-edit'"));
-      expect(row, contains('final serving = _servingText('));
+      expect(row, contains('_diaryServingText('));
+      expect(row, contains('item.servingUnitSnapshot'));
+      expect(row, contains('count == null ? mass'));
+      expect(row, contains('MediaQuery.textScalerOf(context).scale(16) >= 24'));
+      expect(row, contains('maxLines: largeText ? null : 1'));
+      expect(row, contains('TextOverflow.ellipsis'));
+      expect(row, contains('if (showFoodInsights)'));
       expect(row, contains('MealFoodEvidence.read(item, ownerKey: ownerKey)'));
       expect(row, contains('.value(TrackedNutrient.calories)'));
       expect(row, contains("'—'"));
       expect(row, isNot(contains('food.source')));
       expect(row, isNot(contains('Nutrition Facts')));
-      expect(row, isNot(contains('MealItemEvidencePresenter')));
+      expect(row, contains('MealItemEvidencePresenter.documentedCountLabel('));
+      expect(row, isNot(contains('MealItemEvidencePresenter(')));
     });
 
     test(
@@ -138,8 +145,21 @@ void main() {
         expect(quickAdd, isNot(contains('vision=capture&from=\$origin')));
         expect(diary, contains("case 'barcode':"));
         expect(diary, contains('await _scanBarcode();'));
-        expect(diary, contains("case 'voice':"));
-        expect(diary, contains('await _captureMealVoice();'));
+        expect(
+          between(diary, "case 'voice':", "case 'photo':"),
+          contains('await _captureMealPhrase();'),
+        );
+        final capture = source(
+          'lib/features/daily_log/daily_log_capture_actions.dart',
+        );
+        expect(
+          between(
+            capture,
+            'Future<void> _captureMealPhrase',
+            'Future<void> _analyzeMealImage',
+          ),
+          contains('MealVoiceInputService(SpeechToText()).capture('),
+        );
         expect(diary, contains("case 'photo':"));
         expect(
           diary,
@@ -147,7 +167,9 @@ void main() {
             'await _analyzeMealImage(directCamera: widget.directPhotoCapture);',
           ),
         );
-        expect(tile, contains('food.calories.round()'));
+        expect(tile, contains('NutrientEvidenceMask.contains('));
+        expect(tile, contains('food.knownValue(FoodNutrient.calories)'));
+        expect(tile, contains('calories.round()'));
         expect(tile, contains('servingSize'));
         expect(tile, isNot(contains('food.protein')));
         expect(tile, isNot(contains('food.carbs')));
@@ -155,14 +177,18 @@ void main() {
         // Source provenance is input to the required translation badge,
         // never an extra visible nutrition field in the compact result.
         expect(tile, contains('GoogleFoodNameText('));
-        expect(tile, contains('source: food.source'));
+        expect(tile, contains('source: food.sourceLabel'));
+        expect(tile, contains("Key('daily-search-verified-food-badge')"));
         expect(tile, isNot(contains('Text(food.source')));
         expect(tile, isNot(contains('verifiedSource')));
       },
     );
 
     test('Add Food owns controls, calorie macros, then Nutrition Facts', () {
-      final entry = source('lib/features/daily_log/daily_log_meal_entry.dart');
+      final entry = [
+        'lib/features/daily_log/daily_log_meal_entry.dart',
+        'lib/features/daily_log/daily_log_nutrition_fact_controls.dart',
+      ].map(source).join('\n');
       final details = between(
         entry,
         'Widget _selectedFoodNutritionPreview',
@@ -170,16 +196,20 @@ void main() {
       );
 
       final serving = details.indexOf("_mealCopy('servingSize')");
-      final unit = details.indexOf(
-        "for (final unit in const ['g', 'oz', 'kg', 'lb'])",
-      );
+      final unit = details.indexOf("Key('daily-log-serving-unit-field')");
+      expect(details, contains("const ['g', 'oz', 'kg', 'lb']"));
+      expect(details, contains('documentedCountServingLabel('));
       final ring = details.indexOf('DailyLogCalorieMacroRing(');
-      final facts = details.indexOf("Key('daily-log-nutrition-facts')");
+      final facts = details.indexOf('_NutritionFactsToggle(');
       expect(serving, greaterThanOrEqualTo(0));
       expect(unit, greaterThan(serving));
       expect(ring, greaterThan(unit));
       expect(facts, greaterThan(ring));
-      expect(details, contains("Key('daily-log-nutrition-facts')"));
+      final toggle = entry.substring(
+        entry.indexOf('class _NutritionFactsToggle'),
+      );
+      expect(toggle, contains("Key('daily-log-nutrition-facts')"));
+      expect(toggle, contains('key: toggleKey'));
     });
 
     test('Water is a focused route instead of a full inline diary editor', () {
@@ -189,6 +219,7 @@ void main() {
       final shell = source('lib/app/router/responsive_app_shell.dart');
       final diary = [
         'lib/features/daily_log/daily_log_page.dart',
+        'lib/features/daily_log/daily_log_page_layout.dart',
         'lib/features/daily_log/daily_log_navigation_actions.dart',
       ].map(source).join('\n');
       final water = source('lib/features/daily_log/daily_water_page.dart');
@@ -198,7 +229,15 @@ void main() {
         shell,
         isNot(contains("context.go('/daily-log/water?from=\$origin')")),
       );
-      expect(diary, contains("context.go('/daily-log/water?from=\$origin')"));
+      expect(
+        diary,
+        matches(
+          RegExp(
+            r"context\.go\(\s*'/daily-log/water\?from=\$origin',"
+            r"\s*extra: DiaryRouteDay\.fromSelection\(context, ref\),",
+          ),
+        ),
+      );
       expect(diary, contains('DailyWaterShortcut('));
       expect(diary, isNot(contains('DailyWaterSection(')));
       expect(water, contains("Key('daily-water-page')"));
@@ -235,7 +274,7 @@ void main() {
   group('plans and premium route acceptance', () {
     test('Plans keeps a crown and metadata-backed store truth', () {
       final plans = source(
-        'lib/features/commerce/presentation/bil_store_plans_page.dart',
+        'lib/features/commerce/presentation/bil_store_plans_render.dart',
       );
       final components = source(
         'lib/features/commerce/presentation/bil_dynamic_store_components.dart',
@@ -265,7 +304,7 @@ void main() {
       );
     });
 
-    test('route glass paints real content, blurs it, and blocks its input', () {
+    test('locked route uses Plans film and keeps protected content private', () {
       final root = source(
         'lib/features/commerce/presentation/premium_route_glass_gate.dart',
       );
@@ -282,23 +321,38 @@ void main() {
         retainedCoach,
         contains("part of 'premium_route_glass_gate.dart';"),
       );
-      final glass =
-          retainedCoach +
-          root +
-          source(
-            'lib/features/commerce/presentation/premium_route_glass_gate_components.dart',
-          ) +
-          card;
-
-      expect(glass, contains('AbsorbPointer('));
-      expect(glass, contains('BackdropFilter('));
-      expect(glass, contains('ImageFilter.blur(sigmaX: 8, sigmaY: 8)'));
-      expect(glass, contains('PremiumCrownEmblem('));
-      expect(glass, contains("ValueKey('premium-route-upgrade-cta')"));
+      final components = source(
+        'lib/features/commerce/presentation/premium_route_glass_gate_components.dart',
+      );
+      final plans = source(
+        'lib/features/commerce/presentation/bil_dynamic_store_offers.dart',
+      );
+      expect(plans, contains('StoreHeroBackdrop('));
+      expect(card, contains("ValueKey('premium-feature-blue-glass')"));
+      expect(card, contains('for (final benefit in benefits)'));
+      expect(card, contains('_PremiumFeatureAction('));
+      expect(components, contains("ValueKey('premium-route-upgrade-cta')"));
       expect(retainedCoach, contains('class _RetainedAiCoachSurfaceState'));
       final gateStart = root.indexOf('class _PremiumRouteGateContents');
       expect(gateStart, greaterThanOrEqualTo(0));
-      final upgradeGate = root.substring(gateStart);
+      final route = root.substring(gateStart);
+      final lockedRoute = between(
+        route,
+        'if (hasAccess) return child;',
+        '_PremiumGateContent _contentFor(',
+      );
+      expect(lockedRoute, contains('TweenAnimationBuilder<double>('));
+      expect(lockedRoute, contains('StoreHeroBackdrop('));
+      expect(lockedRoute, contains("ValueKey('premium-feature-plans-film')"));
+      expect(
+        lockedRoute.indexOf('sheet,'),
+        greaterThan(lockedRoute.indexOf('StoreHeroBackdrop(')),
+      );
+      final lockedFrame = lockedRoute.substring(
+        lockedRoute.indexOf('return _PremiumRoutePageFrame('),
+      );
+      expect(lockedFrame, isNot(contains('child: child')));
+      expect(lockedFrame, isNot(contains('BackdropFilter(')));
       expect(retainedCoach, contains('AbsorbPointer('));
       expect(retainedCoach, contains('absorbing: !allowed'));
       expect(retainedCoach, contains('Opacity('));
@@ -316,8 +370,8 @@ void main() {
           ),
         ),
       );
-      expect(upgradeGate, isNot(contains('Opacity(')));
-      expect(upgradeGate, isNot(contains('ImageFiltered(')));
+      expect(lockedRoute, isNot(contains('Opacity(')));
+      expect(lockedRoute, isNot(contains('ImageFiltered(')));
     });
   });
 }

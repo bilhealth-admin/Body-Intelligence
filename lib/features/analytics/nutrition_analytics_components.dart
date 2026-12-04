@@ -5,13 +5,13 @@ class _DayHeader extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selected = ref.watch(selectedLogDateProvider);
-    final today = DateUtils.dateOnly(DateTime.now());
+    final today = DateUtils.dateOnly(
+      ref.watch(currentDiaryDayResolverProvider)().localDisplayDate,
+    );
     final day = DateUtils.dateOnly(selected);
     final isToday = DateUtils.isSameDay(day, today);
     void select(DateTime value) {
-      ref.read(selectedLogDateProvider.notifier).state = DateUtils.dateOnly(
-        value,
-      );
+      selectDiaryDate(ref, value);
     }
 
     return Semantics(
@@ -22,8 +22,9 @@ class _DayHeader extends ConsumerWidget {
       child: Row(
         children: [
           IconButton(
+            key: const Key('nutrition-previous-day'),
             tooltip: _t(context, 'Previous day'),
-            onPressed: () => select(day.subtract(const Duration(days: 1))),
+            onPressed: () => select(DateTime(day.year, day.month, day.day - 1)),
             icon: BilNavigationFeedback(
               child: Icon(
                 Directionality.of(context) == TextDirection.rtl
@@ -35,15 +36,22 @@ class _DayHeader extends ConsumerWidget {
           ),
           Expanded(
             child: InkWell(
+              key: const Key('nutrition-day-calendar'),
               borderRadius: BorderRadius.circular(14),
               onTap: () async {
+                final visit = ref.read(diaryDateVisitProvider);
                 final picked = await showBilCrystalDatePicker(
                   context: context,
-                  initialDate: day,
+                  initialDate: day.isAfter(today) ? today : day,
                   firstDate: DateTime(2000),
                   lastDate: today,
+                  currentDate: today,
                 );
-                if (picked != null) select(picked);
+                if (context.mounted &&
+                    picked != null &&
+                    identical(visit, ref.read(diaryDateVisitProvider))) {
+                  select(picked);
+                }
               },
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
@@ -67,10 +75,11 @@ class _DayHeader extends ConsumerWidget {
             ),
           ),
           IconButton(
+            key: const Key('nutrition-next-day'),
             tooltip: _t(context, 'Next day'),
-            onPressed: isToday
-                ? null
-                : () => select(day.add(const Duration(days: 1))),
+            onPressed: day.isBefore(today)
+                ? () => select(DateTime(day.year, day.month, day.day + 1))
+                : null,
             icon: BilNavigationFeedback(
               child: Icon(
                 Directionality.of(context) == TextDirection.rtl

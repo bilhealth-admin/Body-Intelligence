@@ -86,6 +86,54 @@ void main() {
     expect(await manager.installed(), isEmpty);
   });
 
+  test(
+    'a stale remove preserves upgrades and same-version reinstalls',
+    () async {
+      final root = await Directory.systemTemp.createTemp('bil_catalog_pack_');
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        request.response.add(utf8.encode(request.uri.path));
+        await request.response.close();
+      });
+      addTearDown(() async {
+        await server.close(force: true);
+        await root.delete(recursive: true);
+      });
+
+      CatalogPack pack(String version, String path) {
+        final bytes = utf8.encode(path);
+        return CatalogPack(
+          id: 'egypt',
+          version: version,
+          title: 'Egypt',
+          downloadUri: Uri.http('127.0.0.1:${server.port}', path),
+          sha256: sha256.convert(bytes).toString(),
+          sizeBytes: bytes.length,
+          access: CatalogPackAccess.free,
+        );
+      }
+
+      CatalogPackManager manager() => CatalogPackManager(
+        rootResolver: () async => root,
+        allowLoopbackHttpForTesting: true,
+      );
+
+      final original = await manager().install(pack('1', '/first'));
+      final staleUpgrade = await manager().install(pack('2', '/upgraded'));
+      await manager().remove(original);
+      expect((await manager().installed()).single.version, '2');
+
+      final current = await manager().install(pack('2', '/reinstalled'));
+      await manager().remove(staleUpgrade);
+      final active = (await manager().installed()).single;
+      expect(active.databaseSha256, current.databaseSha256);
+      expect(await File(active.path).readAsString(), '/reinstalled');
+      await manager().remove(active);
+      expect(await manager().installed(), isEmpty);
+      expect(await File(active.path).exists(), isFalse);
+    },
+  );
+
   test('gzip catalog is streamed, expanded, and verified', () async {
     final root = await Directory.systemTemp.createTemp('bil_catalog_gzip_');
     final databaseBytes = utf8.encode('SQLite format 3\u0000verified catalog');
@@ -121,6 +169,11 @@ void main() {
 
     expect(await File(installed.path).readAsBytes(), databaseBytes);
     expect(installed.sizeBytes, databaseBytes.length);
+    expect(installed.databaseSha256, sha256.convert(databaseBytes).toString());
+    final reopened = (await CatalogPackManager(
+      rootResolver: () async => root,
+    ).installed()).single;
+    expect(reopened.databaseSha256, sha256.convert(databaseBytes).toString());
     expect(File('${installed.path}.download').existsSync(), isFalse);
   });
 

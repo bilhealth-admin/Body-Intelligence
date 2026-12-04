@@ -8,9 +8,11 @@ import 'coach_date_resolver.dart';
 final class LocalCoachCalorieCommand {
   const LocalCoachCalorieCommand({
     this.dateResolver = const CoachDateResolver(),
+    this.deferImplicitDiaryDate = false,
   });
 
   final CoachDateResolver dateResolver;
+  final bool deferImplicitDiaryDate;
 
   static const _number = r'(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?';
   static const _units =
@@ -81,6 +83,7 @@ final class LocalCoachCalorieCommand {
         calories > 10000) {
       return null;
     }
+    final needsDiaryAssignment = deferImplicitDiaryDate && date == null;
     final day =
         date ?? DateTime(reference.year, reference.month, reference.day);
     final dayText =
@@ -103,12 +106,17 @@ final class LocalCoachCalorieCommand {
       id: 'calorie-only-$dayText-$meal-$amount',
       toolId: 'quick_add_macros',
       type: IntelligenceActionType.quickAddMacros,
-      label: '$quickAdd · $calorieLabel: $amount kcal · $mealLabel · $dayText',
+      label: [
+        quickAdd,
+        '$calorieLabel: $amount kcal',
+        mealLabel,
+        if (!needsDiaryAssignment) dayText,
+      ].join(' · '),
       requiresConfirmation: true,
       requiresFreshConfirmation: true,
       payload: Map<String, Object?>.unmodifiable({
         'mealType': meal,
-        'date': dayText,
+        if (!needsDiaryAssignment) 'date': dayText,
         'calories': calories,
       }),
     );

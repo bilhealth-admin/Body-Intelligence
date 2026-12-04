@@ -36,12 +36,16 @@ void main() {
     expect(settings, contains('.runOnce()'));
     final moreSync = more.substring(more.indexOf('class _CloudSyncRow'));
     expect(moreSync, contains('.runOnce()'));
+    expect(moreSync, contains('onTap: status.isSyncing ? null : _runSync'));
     expect(
       moreSync,
       isNot(contains("context.push('/settings/sharing-privacy')")),
     );
     expect(more, contains("copy('Sharing & Privacy')"));
-    expect(more, contains("label: copy('Sync now')"));
+    expect(
+      more,
+      contains("_CloudSyncRow(label: copy('Sync'), status: cloudSyncStatus)"),
+    );
     expect(more, isNot(contains("copy('Delete account')")));
 
     expect(providers, contains('cloudManualSyncServiceProvider'));

@@ -4,6 +4,7 @@ import 'package:body_intelligence_log/app/localization/app_localizations.dart';
 import 'package:body_intelligence_log/app/localization/bil_locale_policy.dart';
 import 'package:body_intelligence_log/app/localization/runtime_copy.dart';
 import 'package:body_intelligence_log/app/localization/runtime_copy_extended.dart';
+import 'package:body_intelligence_log/features/daily_log/water_volume_unit.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -82,11 +83,22 @@ void main() {
     final coordinator = File(
       'lib/features/daily_log/water_mutation_coordinator.dart',
     ).readAsStringSync();
+    expect(waterPage, contains('if (saving) return;'));
     expect(
       waterPage,
-      contains('if (saving || !await ensureDiaryOpen()) return;'),
+      contains('canWrite: () => ensureDiaryOpen(date, repository, diaryVisit)'),
     );
-    expect(waterPage, contains('amount > 5000'));
+    expect(
+      waterPage,
+      contains('canWrite: () => ensureDiaryOpen(date, repository, visit)'),
+    );
+    expect(waterPage, contains('isCurrent: current'));
+    expect(coordinator, contains('if (canWrite != null && !await canWrite())'));
+    expect(WaterVolumeUnit.milliliters.toMilliliters(0), isNull);
+    expect(WaterVolumeUnit.milliliters.toMilliliters(5001), isNull);
+    expect(WaterVolumeUnit.milliliters.toMilliliters(5000), 5000);
+    expect(WaterVolumeUnit.liters.toMilliliters(5), 5000);
+    expect(WaterVolumeUnit.liters.toMilliliters(5.01), isNull);
     expect(coordinator, contains('if (_busy) return'));
     expect(coordinator, contains('onBusyChanged(true)'));
     expect(coordinator, contains('onBusyChanged(false)'));

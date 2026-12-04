@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../../../app/services/portable_workout_record.dart';
+
 /// One saved occurrence. Exercise ids and names are not unique log ids.
 final class DailyStructuredExerciseEntry {
   const DailyStructuredExerciseEntry({
@@ -7,12 +9,14 @@ final class DailyStructuredExerciseEntry {
     required this.encodedLine,
     required this.displayName,
     this.recordedAt,
+    this.importedDetails,
   });
 
   final int sourceLineIndex;
   final String encodedLine;
   final String displayName;
   final DateTime? recordedAt;
+  final Map<String, double>? importedDetails;
 }
 
 final class DailyExerciseNotesView {
@@ -109,6 +113,7 @@ abstract final class DailyExerciseNotesCodec {
               recordedAt: recordedAt is String
                   ? DateTime.tryParse(recordedAt)
                   : null,
+              importedDetails: _importedDetails(decoded),
             ),
           );
         }
@@ -141,6 +146,36 @@ abstract final class DailyExerciseNotesCodec {
     } on Object {
       return null;
     }
+  }
+
+  static Map<String, double>? _importedDetails(Map<String, Object?> value) {
+    if (PortableWorkoutRecord.readStored(value) case final portable?) {
+      // The saved original payload remains evidence, not a native calorie
+      // credit or library identity. Retain only the existing, explicit MFP
+      // scalar provenance; arbitrary arrays and MET estimates are not totals.
+      return _importedDetails(
+            jsonDecode(portable.payloadJson) as Map<String, Object?>,
+          ) ??
+          const {};
+    }
+    if (value['schema'] != 'bil.progress.workout.v1' ||
+        value['source'] != 'myfitnesspal_csv' ||
+        value['values'] is! Map<String, Object?>) {
+      return null;
+    }
+    final details = value['values']! as Map<String, Object?>;
+    return Map.unmodifiable({
+      for (final key in const [
+        'durationMinutes',
+        'energyKcal',
+        'sets',
+        'repsPerSet',
+        'weightKg',
+      ])
+        if (details[key] case final num number
+            when number.isFinite && number >= 0)
+          key: number.toDouble(),
+    });
   }
 
   static String? _displayName(Map<String, Object?> value) {

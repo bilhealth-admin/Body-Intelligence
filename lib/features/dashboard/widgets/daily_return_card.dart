@@ -1,10 +1,12 @@
-import '../../../shared/widgets/bil_navigation_feedback.dart';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/premium_design_tokens.dart';
 import '../../../engine/daily_return_engine.dart';
 import '../../../engine/data_honesty_engine.dart';
+import '../../../shared/widgets/bil_navigation_feedback.dart';
 import '../../../shared/widgets/premium_surface.dart';
 import '../dashboard_five_locale_copy.dart';
 
@@ -61,12 +63,18 @@ class DailyReturnCard extends StatelessWidget {
   Widget build(BuildContext context) {
     String tr(String en, String ar) => dashboardFiveLocaleText(en, ar);
     final compactLayout = DashboardDailyReturnLayout.of(context);
+    // The fitness widget places its watch above the summaries at this scale.
+    final largeText =
+        compactLayout != null &&
+        MediaQuery.textScalerOf(context).scale(1) > 1.35;
     final items = [
       _FollowDayCard(
         key: const Key('dashboard-summary-weight'),
         compact: compactLayout != null,
+        largeText: largeText,
         value: report.hasWeight ? compactLayout?.weightValue : null,
         icon: Icons.monitor_weight_outlined,
+        compactAccent: const Color(0xFF59459A),
         label: tr('Weight', 'الوزن'),
         recorded: report.hasWeight,
         recordedText: tr('Today’s weight is recorded.', 'تم تسجيل وزن اليوم.'),
@@ -79,7 +87,9 @@ class DailyReturnCard extends StatelessWidget {
       _FollowDayCard(
         key: const Key('dashboard-summary-meals'),
         compact: compactLayout != null,
+        largeText: largeText,
         icon: Icons.restaurant_outlined,
+        compactAccent: const Color(0xFF905631),
         label: tr('Meals', 'الوجبات'),
         recorded: report.hasMeals,
         recordedText: tr(
@@ -95,7 +105,9 @@ class DailyReturnCard extends StatelessWidget {
       _FollowDayCard(
         key: const Key('dashboard-summary-water'),
         compact: compactLayout != null,
+        largeText: largeText,
         icon: Icons.water_drop_outlined,
+        compactAccent: const Color(0xFF165CF2),
         label: tr('Water', 'الماء'),
         recorded: report.hasWater,
         recordedText: tr(
@@ -113,19 +125,25 @@ class DailyReturnCard extends StatelessWidget {
     return Semantics(
       container: true,
       label: tr('Your Path Today', 'مسارك اليوم'),
-      child: compactLayout != null
+      child: largeText
+          ? _largeTextGroup(items)
+          : compactLayout != null
           ? Align(
               alignment: Alignment.centerRight,
-              child: IntrinsicWidth(
-                child: Column(
-                  key: const Key('dashboard-fitness-summary-column'),
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var i = 0; i < items.length; i++) ...[
-                      items[i],
-                      if (i != items.length - 1) const SizedBox(height: 6),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 120),
+                child: IntrinsicWidth(
+                  child: Column(
+                    key: const Key('dashboard-fitness-summary-column'),
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < items.length; i++) ...[
+                        items[i],
+                        if (i != items.length - 1)
+                          const SizedBox(height: PremiumDesignTokens.spaceXs),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             )
@@ -144,6 +162,59 @@ class DailyReturnCard extends StatelessWidget {
                 ),
               ],
             ),
+    );
+  }
+
+  Widget _largeTextGroup(List<_FollowDayCard> items) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const gap = 6.0;
+        final widths = [
+          for (final item in items) item.largeTextMinimumWidth(context),
+        ];
+        bool fits(int start, int count) {
+          final cardWidth = widths.skip(start).take(count).reduce(math.max);
+          return cardWidth * count + gap * (count - 1) <= constraints.maxWidth;
+        }
+
+        final rows = switch ((fits(0, 3), fits(0, 2), fits(1, 2))) {
+          (true, _, _) => [items],
+          (_, true, _) => [
+            items.sublist(0, 2),
+            [items.last],
+          ],
+          (_, _, true) => [
+            [items.first],
+            items.sublist(1),
+          ],
+          _ => [
+            for (final item in items) [item],
+          ],
+        };
+        return Column(
+          key: const Key('dashboard-fitness-summary-large-text'),
+          children: [
+            for (var index = 0; index < rows.length; index++) ...[
+              if (index > 0) const SizedBox(height: gap),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (
+                      var column = 0;
+                      column < rows[index].length;
+                      column++
+                    ) ...[
+                      if (column > 0) const SizedBox(width: gap),
+                      Expanded(child: rows[index][column]),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 
@@ -168,93 +239,183 @@ class _FollowDayCard extends StatelessWidget {
   const _FollowDayCard({
     super.key,
     required this.icon,
+    required this.compactAccent,
     required this.label,
     required this.recorded,
     required this.recordedText,
     required this.missingText,
     this.onTap,
     this.compact = false,
+    this.largeText = false,
     this.value,
   });
 
   final IconData icon;
+  final Color compactAccent;
   final String label;
   final bool recorded;
   final String recordedText;
   final String missingText;
   final VoidCallback? onTap;
   final bool compact;
+  final bool largeText;
   final String? value;
 
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    if (compact) {
-      return Semantics(
-        label: '$label. ${recorded ? recordedText : missingText}',
-        button: onTap != null,
-        child: Material(
-          color: scheme.surfaceContainerHighest.withValues(alpha: .65),
-          borderRadius: BorderRadius.circular(14),
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(14),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
-              child: Row(
+  TextStyle? _compactLabelStyle(BuildContext context) => Theme.of(
+    context,
+  ).textTheme.labelSmall?.copyWith(fontSize: 12, fontWeight: FontWeight.w700);
+
+  TextStyle? _compactValueStyle(BuildContext context) => Theme.of(
+    context,
+  ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w800, fontSize: 14);
+
+  double largeTextMinimumWidth(BuildContext context) {
+    final painter = TextPainter(textScaler: MediaQuery.textScalerOf(context));
+    try {
+      painter
+        ..text = TextSpan(text: label, style: _compactLabelStyle(context))
+        ..textDirection = Directionality.of(context)
+        ..layout();
+      var width = math.max(30.0, painter.width);
+      if (value != null) {
+        painter
+          ..text = TextSpan(text: value, style: _compactValueStyle(context))
+          ..textDirection = TextDirection.ltr
+          ..layout();
+        width = math.max(width, painter.width);
+      }
+      return width.ceilToDouble() + 16;
+    } finally {
+      painter.dispose();
+    }
+  }
+
+  Widget _buildCompact(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final accent = dark
+        ? Color.alphaBlend(Colors.white.withValues(alpha: .30), compactAccent)
+        : compactAccent;
+    final radius = BorderRadius.circular(PremiumDesignTokens.radiusLg);
+    final highContrast = MediaQuery.highContrastOf(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final rowHeight = (scaler.scale(12) + scaler.scale(14)) * 1.2 + 16;
+    final leadingIcon = BilNavigationFeedback(
+      child: Icon(icon, size: 18, color: accent),
+    );
+    final status = Icon(
+      recorded ? Icons.check_circle_rounded : Icons.circle_outlined,
+      key: const Key('dashboard-fitness-action-status'),
+      size: 12,
+      color: recorded
+          ? (dark ? const Color(0xFF63DCC0) : const Color(0xFF168067))
+          : scheme.onSurfaceVariant.withValues(alpha: .76),
+    );
+    final reading = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: largeText
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          textAlign: largeText ? TextAlign.center : null,
+          style: _compactLabelStyle(context),
+        ),
+        if (value != null)
+          Text(
+            value!,
+            textDirection: TextDirection.ltr,
+            textAlign: largeText ? TextAlign.center : null,
+            style: _compactValueStyle(context),
+          ),
+      ],
+    );
+    return Semantics(
+      label: '$label. ${recorded ? recordedText : missingText}',
+      value: value,
+      button: onTap != null,
+      child: Material(
+        color: scheme.surfaceContainerLowest,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(
+            color: highContrast
+                ? scheme.onSurfaceVariant
+                : PremiumDesignTokens.cardBorderColor(theme.brightness),
+            width: highContrast
+                ? PremiumDesignTokens.dashboardCardHighContrastBorderWidth
+                : PremiumDesignTokens.dashboardCardBorderWidth,
+          ),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: radius,
+          child: ExcludeSemantics(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: largeText
+                    ? 48
+                    : math.max(48.0, rowHeight.ceilToDouble()),
+              ),
+              child: Stack(
+                alignment: Alignment.center,
                 children: [
-                  Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: scheme.primary.withValues(alpha: .1),
-                      shape: BoxShape.circle,
-                    ),
-                    child: BilNavigationFeedback(
-                      child: Icon(icon, size: 18, color: scheme.primary),
+                  PositionedDirectional(
+                    start: largeText ? 5 : 8,
+                    top: 8,
+                    bottom: 8,
+                    width: 3,
+                    child: DecoratedBox(
+                      key: const Key('dashboard-fitness-action-accent'),
+                      decoration: BoxDecoration(
+                        color: accent,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          label,
-                          style: Theme.of(
-                            context,
-                          ).textTheme.labelSmall?.copyWith(fontSize: 12),
-                        ),
-                        if (value != null)
-                          Text(
-                            value!,
-                            textDirection: TextDirection.ltr,
-                            style: Theme.of(context).textTheme.labelMedium
-                                ?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 14,
-                                ),
+                  Padding(
+                    padding: EdgeInsetsDirectional.fromSTEB(
+                      largeText ? 8 : 20,
+                      8,
+                      8,
+                      8,
+                    ),
+                    child: largeText
+                        ? Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              leadingIcon,
+                              const SizedBox(height: 4),
+                              reading,
+                            ],
                           )
-                        else
-                          Icon(
-                            recorded
-                                ? Icons.check_circle_rounded
-                                : Icons.cancel_rounded,
-                            size: 16,
-                            color: recorded
-                                ? const Color(0xFF24B989)
-                                : const Color(0xFFE05A67),
+                        : Row(
+                            children: [
+                              leadingIcon,
+                              const SizedBox(width: 7),
+                              Expanded(child: reading),
+                              const SizedBox(width: 7),
+                              status,
+                            ],
                           ),
-                      ],
-                    ),
                   ),
+                  if (largeText)
+                    PositionedDirectional(end: 8, top: 8, child: status),
                 ],
               ),
             ),
           ),
         ),
-      );
-    }
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (compact) return _buildCompact(context);
+    final scheme = Theme.of(context).colorScheme;
     return Semantics(
       label: '$label. ${recorded ? recordedText : missingText}',
       button: onTap != null,

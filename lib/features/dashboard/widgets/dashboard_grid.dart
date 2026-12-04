@@ -23,6 +23,7 @@ import '../../exercise_calorie_controls/providers/exercise_calorie_providers.dar
 import '../../ai_platform/providers/product_intelligence_provider.dart';
 import '../../profile/providers/user_profile_provider.dart';
 import '../../daily_log/providers/daily_log_provider.dart';
+import '../../daily_log/providers/diary_capture_day.dart';
 import '../../life_context/providers/life_context_provider.dart';
 import '../../nutrition/domain/macro_gram_goals.dart';
 import '../../nutrition/providers/nutrition_goal_snapshot_provider.dart';
@@ -39,6 +40,7 @@ import '../domain/dashboard_step_trend.dart';
 import '../domain/nutrient_dashboard.dart';
 import '../presentation/dashboard_intelligence_localizer.dart';
 import '../presentation/dashboard_body_twin_copy.dart';
+import '../presentation/dashboard_diary_navigation.dart';
 import '../providers/dashboard_provider.dart';
 import '../providers/dashboard_preferences_provider.dart';
 import '../providers/dashboard_retry.dart';
@@ -89,6 +91,8 @@ class DashboardGrid extends ConsumerWidget {
     final allContextsAsync = ref.watch(insightLifeContextProvider);
     final memoriesAsync = ref.watch(decisionMemoriesProvider);
     final clock = ref.watch(dashboardClockProvider);
+    final diaryDay = ref.watch(dashboardDiaryDayProvider);
+    final diaryDate = diaryDay.localDisplayDate;
     final verifiedSubscription = ref.watch(verifiedSubscriptionAccessProvider);
     // Today is local-first. A slow/offline commerce refresh must never hide
     // weight, meals, water, goals, or other SQLite-backed dashboard truth.
@@ -134,9 +138,8 @@ class DashboardGrid extends ConsumerWidget {
     final system =
         ref.watch(measurementSystemProvider).value ?? MeasurementSystem.metric;
     final hydrationCommand = DashboardHydrationCommand(
-      onAddWater: (occurredAt, amountMl) => ref
-          .read(waterRepositoryProvider)
-          .add(occurredAt: occurredAt, amountMl: amountMl),
+      onAddWater: (occurredAt, amountMl) =>
+          _saveDashboardWater(ref, occurredAt, amountMl),
       clock: clock,
     );
     final runtimeState = DashboardRuntimeState.fromRequired([
@@ -200,7 +203,10 @@ class DashboardGrid extends ConsumerWidget {
     }
     final weights = weightsAsync.value ?? const [];
     final meals = (mealsAsync.value ?? const [])
-        .where((meal) => meal.items.isNotEmpty)
+        .where(
+          (meal) =>
+              meal.meal.dayKey == diaryDay.dayKey && meal.items.isNotEmpty,
+        )
         .toList(growable: false);
     final todayMealItems = meals.expand((meal) => meal.items).toList();
     final nutrientDashboardPreset = ref
@@ -228,7 +234,9 @@ class DashboardGrid extends ConsumerWidget {
     final persistedFiberGoal = nutrientGoals[DashboardNutrientGoalIds.fiber];
     final persistedPotassiumGoal =
         nutrientGoals[DashboardNutrientGoalIds.potassium];
-    final waterRows = waterAsync.value ?? const [];
+    final waterRows = (waterAsync.value ?? const [])
+        .where((row) => row.dayKey == diaryDay.dayKey)
+        .toList(growable: false);
     final allMeals = allMealsAsync.value ?? const [];
     final allWater = allWaterAsync.value ?? const [];
     final dailyLogs = dailyLogsAsync.value ?? const [];
@@ -246,10 +254,11 @@ class DashboardGrid extends ConsumerWidget {
     final goalSchedule =
         ref.watch(nutritionGoalScheduleProvider).value ??
         const NutritionGoalSchedule();
-    final scheduledTarget = goalSchedule.targetFor(now);
+    final scheduledTarget = goalSchedule.targetFor(diaryDate);
     final dashboardSnapshot = const DashboardIntelligenceComposer().compose(
       const DashboardIntelligenceInputAdapter().adapt(
         now: now,
+        diaryDate: diaryDate,
         profile: profile,
         weights: weights,
         todayMeals: meals,
@@ -310,11 +319,11 @@ class DashboardGrid extends ConsumerWidget {
         const ExerciseCaloriePreferences();
     final exerciseEnergy = authoritativeExerciseEnergyForDay(
       connectedHealthSnapshot,
-      now,
+      diaryDate,
     );
     final exerciseAdjustedTargets = ExerciseCaloriePolicy.calculate(
       preferences: exercisePreferences,
-      day: now,
+      day: diaryDate,
       baseCalorieGoal:
           percentageGoals?.calories ?? effectiveTargets.calories.toDouble(),
       consumedCalories: calories,
@@ -479,25 +488,12 @@ class DashboardGrid extends ConsumerWidget {
                           canonicalAction.id,
                         ))
                 : dailyReturn.hasPrimaryAction
-                ? () {
-                    switch (bestAction.type) {
-                      case BestActionType.weighIn:
-                        context.push('/daily-check-in');
-                      case BestActionType.completeLogging:
-                      case BestActionType.protein:
-                        context.go('/daily-log?foodLog=1&from=%2Fdashboard');
-                      case BestActionType.hydration:
-                        _addDashboardWater(
-                          context: context,
-                          command: hydrationCommand,
-                          tr: tr,
-                          amountMl: 250,
-                        );
-                      case BestActionType.holdPlan:
-                      case BestActionType.none:
-                        break;
-                    }
-                  }
+                ? () => _openDashboardFallbackAction(
+                    context,
+                    bestAction.type,
+                    hydrationCommand,
+                    tr,
+                  )
                 : null,
             dailyIntelligence: DailyReturnCard(
               report: dailyReturn,
@@ -515,10 +511,14 @@ class DashboardGrid extends ConsumerWidget {
                     ),
               onPrimaryAction: null,
               onWeightTap: () => context.push('/daily-check-in'),
-              onMealsTap: () =>
-                  context.go('/daily-log?foodLog=1&from=%2Fdashboard'),
-              onWaterTap: () =>
-                  context.go('/daily-log/water?from=%2Fdashboard'),
+              onMealsTap: () => openDashboardDiaryToday(
+                context,
+                '/daily-log?foodLog=1&from=%2Fdashboard',
+              ),
+              onWaterTap: () => openDashboardDiaryToday(
+                context,
+                '/daily-log/water?from=%2Fdashboard',
+              ),
             ),
             connectedHealth: ConnectedHealthCard(
               languageCode: Localizations.localeOf(context).languageCode,

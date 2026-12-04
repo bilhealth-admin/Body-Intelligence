@@ -110,6 +110,14 @@ final class CoachMessagePlainCopy {
         CoachFoodSourceKind.calculatedRecipe,
       ),
       'declared_unit' => tr('Recorded serving', 'الحصة المسجلة'),
+      'confirmed_printed_label' => tr(
+        'Confirmed package label',
+        'ملصق العبوة المؤكّد',
+      ),
+      'frozen_printed_label_day' => tr(
+        'Saved day net carbs with label evidence',
+        'صافي كربوهيدرات اليوم المحفوظ مع بيانات الملصق',
+      ),
       'legacy_recorded' => tr('Saved record', 'السجل المحفوظ'),
       'estimated_portion' => food.estimatedPortion,
       'unavailable_evidence' => tr('Source unavailable', 'المصدر غير متاح'),

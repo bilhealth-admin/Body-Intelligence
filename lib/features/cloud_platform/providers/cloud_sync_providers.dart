@@ -25,6 +25,7 @@ import '../services/app_database_cloud_inbox_applier.dart';
 import '../services/startup_cloud_profile_restore_service.dart';
 import '../services/supabase_startup_cloud_profile_reader.dart';
 import 'cloud_restore_providers.dart';
+import 'diary_event_sync_provider.dart';
 
 /// Bootstrap input deliberately excludes credentials. Supabase owns its
 /// ephemeral session and the payload cipher owns its key material.
@@ -151,8 +152,11 @@ final localDataAccountBindingProvider =
       if (!AppEnvironment.supabaseRuntimeReady) {
         return null;
       }
+      // Subscribe even when signed out, so a cached guest result cannot
+      // survive the transition to the authenticated database namespace.
+      final database = ref.watch(databaseProvider);
       final user = Supabase.instance.client.auth.currentUser;
-      if (user == null) return null;
+      if (user == null || database.localOwnerId != user.id) return null;
       return ref
           .watch(localDataAccountBoundaryProvider)
           .bindAuthenticatedOwner(user.id);
@@ -171,6 +175,7 @@ final cloudManualSyncServiceProvider = Provider<CloudManualSyncService>((ref) {
     database: ref.watch(databaseProvider),
     accountBoundary: ref.watch(localDataAccountBoundaryProvider),
     restoreConsent: ref.watch(cloudRestoreConsentRepositoryProvider),
+    diaryEvents: ref.watch(diaryEventSyncRuntimeProvider),
   );
 });
 

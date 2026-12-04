@@ -1,5 +1,7 @@
 part of 'food_repository.dart';
 
+enum FoodLogPopularSort { frequent, recent, alphabetical, reverseAlphabetical }
+
 extension FoodRepositoryRanking on FoodRepository {
   /// Returns foods selected at least four times, ordered by actual usage.
   ///
@@ -39,6 +41,98 @@ extension FoodRepositoryRanking on FoodRepository {
     return List<Food>.unmodifiable(popular.take(limit));
   }
 
+  /// The Food Log browser keeps the same popularity threshold across scopes.
+  /// A meal-filtered view uses only active, committed entries in that meal
+  /// for membership, frequency and the most recent logging time.
+  Stream<List<Food>> watchPopularFoods({
+    required FoodLogPopularSort sort,
+    String? mealType,
+    String Function(Food)? displayName,
+    int minimumUseCount = 4,
+    int limit = 30,
+  }) {
+    if (limit <= 0) return Stream.value(const <Food>[]);
+    final foods = _database.foods;
+    final recents = _database.recentFoods;
+    final meals = _database.meals;
+    final items = _database.mealItems;
+    final uses = mealType == null ? recents.useCount : items.id.count();
+    final lastUsed = mealType == null
+        ? recents.lastUsedAt
+        : items.createdAt.max();
+    final query =
+        _database.select(foods).join([
+            innerJoin(
+              recents,
+              recents.foodId.equalsExp(foods.id),
+              useColumns: false,
+            ),
+            if (mealType != null) ...[
+              innerJoin(
+                items,
+                items.foodId.equalsExp(foods.id),
+                useColumns: false,
+              ),
+              innerJoin(
+                meals,
+                meals.id.equalsExp(items.mealId),
+                useColumns: false,
+              ),
+            ],
+          ])
+          ..where(
+            _discoverableFood(foods) &
+                recents.useCount.isBiggerOrEqualValue(
+                  minimumUseCount < 1 ? 1 : minimumUseCount,
+                ),
+          )
+          ..addColumns([uses, lastUsed]);
+    if (mealType != null) {
+      query
+        ..where(
+          meals.type.equals(mealType) &
+              meals.deletedAt.isNull() &
+              items.deletedAt.isNull(),
+        )
+        ..groupBy([foods.id]);
+    }
+    return query.watch().map((rows) {
+      final sorted = [
+        for (final row in rows)
+          (
+            food: row.readTable(foods),
+            count: row.read(uses)!,
+            lastUsed: row.read(lastUsed)!,
+          ),
+      ];
+      String label(Food food) =>
+          FoodSearchNormalizer.normalize(displayName?.call(food) ?? food.name);
+      sorted.sort((left, right) {
+        final byCount = right.count.compareTo(left.count);
+        final byTime = right.lastUsed.compareTo(left.lastUsed);
+        final byName = label(left.food).compareTo(label(right.food));
+        final result = switch (sort) {
+          FoodLogPopularSort.frequent =>
+            byCount != 0
+                ? byCount
+                : byTime != 0
+                ? byTime
+                : byName,
+          FoodLogPopularSort.recent =>
+            byTime != 0
+                ? byTime
+                : byCount != 0
+                ? byCount
+                : byName,
+          FoodLogPopularSort.alphabetical => byName,
+          FoodLogPopularSort.reverseAlphabetical => -byName,
+        };
+        return result == 0 ? left.food.id.compareTo(right.food.id) : result;
+      });
+      return List<Food>.unmodifiable(sorted.take(limit).map((row) => row.food));
+    });
+  }
+
   /// Uses SQLite to cheaply narrow ordinary ASCII searches before adapting
   /// and ranking rows in Dart. The full in-memory path remains the fallback
   /// for non-ASCII normalization and for queries without a literal candidate,
@@ -67,7 +161,7 @@ extension FoodRepositoryRanking on FoodRepository {
               row.barcode.like(pattern);
         }
 
-        var predicate = row.deletedAt.isNull();
+        var predicate = _discoverableFood(row);
         if (customOnly) predicate = predicate & row.isCustom.equals(true);
         for (final token in tokens) {
           predicate = predicate & matchesToken(token);

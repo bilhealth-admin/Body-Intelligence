@@ -2,6 +2,7 @@ import '../../smart_plan/services/bil_smart_plan_catalog.dart';
 import '../../smart_plan/data/bil_smart_plan_repository.dart';
 import '../../smart_plan/services/bil_smart_plan_coach.dart';
 import '../../commerce/providers/commerce_providers.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'coach_memory_sync_protocol.dart';
 import '../../../data/repositories/preferences_repository.dart';
@@ -17,12 +18,16 @@ import '../../../data/database/database_provider.dart';
 import '../../../engine/body_profile.dart';
 import '../../../engine/plan_engine.dart';
 import '../../daily_log/providers/daily_log_provider.dart';
+import '../../daily_log/domain/diary_day_policy.dart';
+import '../../daily_log/providers/diary_day_policy_provider.dart';
 import '../../daily_log/domain/daily_body_context_codec.dart';
 import '../../connected_health/connected_health_model.dart';
 import '../../connected_health/providers/connected_health_provider.dart';
 import '../../foods/providers/food_provider.dart';
 import '../../profile/providers/user_profile_provider.dart';
 import '../../weight/providers/weight_provider.dart';
+import '../../ai_platform/domain/local_intelligence_runtime.dart'
+    show ProductIntelligenceOutput;
 import '../../ai_platform/providers/product_intelligence_provider.dart';
 import '../../life_context/providers/life_context_provider.dart';
 import '../../exercise_calorie_controls/domain/exercise_calorie_policy.dart';
@@ -40,7 +45,50 @@ import '../../nutrition/providers/nutrition_goal_snapshot_provider.dart';
 import 'coach_health_tools.dart';
 
 part 'coach_context_assembly.dart';
+part 'coach_context_analytics.dart';
 part 'coach_context_smart_plan.dart';
+
+/// A first read can precede the policy stream's initial value. Read from the
+/// same owner store in that case, so a configured rule never becomes a
+/// device-calendar assignment during startup.
+final coachDiaryPolicyProvider = FutureProvider<DiaryDayPolicy>((ref) async {
+  final preferences = ref.watch(preferencesRepositoryProvider);
+  DiaryDayPolicy? selected;
+  var settled = false;
+
+  // The initial read and first stream event describe the same owner policy.
+  // Do not retire in-flight consent/owner reads just for that confirmation.
+  ref.listen(diaryDayPolicyProvider, (previous, next) {
+    if (!settled || next.isLoading) return;
+    final policy = next.asData?.value;
+    final errorChanged = next.hasError && previous?.hasError != true;
+    final policyChanged =
+        policy != null &&
+        (policy.zoneId != selected?.zoneId ||
+            policy.cutoffMinutes != selected?.cutoffMinutes);
+    if (errorChanged || policyChanged) {
+      ref.invalidateSelf();
+    }
+  });
+
+  try {
+    final ready = ref.read(diaryDayPolicyProvider).asData?.value;
+    if (ready != null) return selected = ready;
+
+    final raw = await preferences.get(diaryDayPolicyPreferenceKey);
+    final confirmed = ref.read(diaryDayPolicyProvider).asData?.value;
+    if (confirmed != null) return selected = confirmed;
+    const calendar = DiaryDayPolicy.calendar();
+    if (raw == null || raw == calendar.encode()) return selected = calendar;
+
+    final zones = await ref.read(diaryDayTimeZonesProvider.future);
+    final loaded = ref.read(diaryDayPolicyProvider).asData?.value;
+    return selected =
+        loaded ?? DiaryDayPolicy.decode(raw, locationForId: zones.get);
+  } finally {
+    settled = true;
+  }
+}, retry: (_, _) => null);
 
 // A voice turn starts reading this snapshot only after recording has stopped.
 // Keep the provider alive while its asynchronous repository reads complete;
@@ -56,7 +104,8 @@ final coachContextSnapshotProvider = FutureProvider<CoachContextSnapshot>((
   ref.watch(insightLifeContextProvider);
   final planOwner = ref.watch(verifiedEntitlementOwnerIdProvider);
   final connectedHealth = ref.watch(connectedHealthProvider).value;
-  final preferences = ref.read(preferencesRepositoryProvider);
+  final preferences = ref.watch(preferencesRepositoryProvider);
+  final diaryPolicyFuture = ref.watch(coachDiaryPolicyProvider.future);
 
   // Start independent repository reads together. They used to run one after
   // another, so a few healthy four-second guards could make one Coach turn
@@ -297,13 +346,22 @@ final coachContextSnapshotProvider = FutureProvider<CoachContextSnapshot>((
   final macroNeedsReview = NutritionGoalSnapshot.macroKeys.any(
     (key) => goalSnapshot.goals[key]!.needsReview,
   );
-  final hasTargetContext =
-      percentageGoals != null || goalSchedule.targetFor(DateTime.now()) != null;
+  final diaryPolicy = await diaryPolicyFuture;
+  final now = DateTime.now();
+  final diaryDay = diaryPolicy.resolve(occurredAt: now);
+  final diaryBoundary = Timer(
+    diaryDay.nextBoundaryInstant.difference(now),
+    ref.invalidateSelf,
+  );
+  ref.onDispose(diaryBoundary.cancel);
+  final civil = diaryDay.civilDate;
+  final day = DateTime(civil.year, civil.month, civil.day);
+  final scheduled = goalSchedule.targetFor(day);
+  final hasTargetContext = percentageGoals != null || scheduled != null;
   final targetResolution =
-      hasTargetContext &&
-          (!macroNeedsReview || goalSchedule.targetFor(DateTime.now()) != null)
+      hasTargetContext && (!macroNeedsReview || scheduled != null)
       ? CoachNutritionGoalResolver.resolveWithSources(
-          localDay: DateTime.now(),
+          localDay: day,
           schedule: goalSchedule,
           percentageGoals: percentageGoals,
           gramGoals: gramGoals,
@@ -336,24 +394,23 @@ final coachContextSnapshotProvider = FutureProvider<CoachContextSnapshot>((
           },
         )
       : null;
-  final now = DateTime.now();
-  final todayKey = _coachLocalDayKey(now);
+  final todayKey = diaryDay.dayKey;
   final todayNutrition = nutrition
       .where((day) => day.day == todayKey)
       .firstOrNull;
   final consumedCalories = todayNutrition?.knownCalories;
   final todayWaterMl = water
-      .where((entry) {
-        final local = entry.occurredAt.toLocal();
-        return local.year == now.year &&
-            local.month == now.month &&
-            local.day == now.day;
-      })
+      .where((entry) => entry.dayKey == todayKey)
       .fold<int>(0, (sum, entry) => sum + entry.amountMl);
-  final verifiedEnergy = authoritativeExerciseEnergyForDay(
-    connectedHealth,
-    now,
-  );
+  // Device energy is a calendar-day aggregate. Only the same real interval
+  // can contribute to the diary's calorie allowance.
+  final deviceDay = const DiaryDayPolicy.calendar().resolve(occurredAt: now);
+  final sameEnergyWindow =
+      diaryDay.dayStartInstant == deviceDay.dayStartInstant &&
+      diaryDay.nextBoundaryInstant == deviceDay.nextBoundaryInstant;
+  final verifiedEnergy = sameEnergyWindow
+      ? authoritativeExerciseEnergyForDay(connectedHealth, now)
+      : null;
   final resolvedTargets = targetResolution?.targets;
   final exerciseResult = ExerciseCaloriePolicy.calculate(
     preferences: exercisePreferences,
@@ -548,6 +605,7 @@ final coachContextSnapshotProvider = FutureProvider<CoachContextSnapshot>((
         ? CoachWeightReadStatus.verified
         : CoachWeightReadStatus.unavailable,
     generatedAt: DateTime.now(),
+    diaryDayKey: todayKey,
     profile: profile == null
         ? <String, Object?>{
             'selectedGoals': selectedGoalNames,
@@ -605,60 +663,9 @@ final coachContextSnapshotProvider = FutureProvider<CoachContextSnapshot>((
               )
               .toList(growable: false),
     computedHealth: scopedHealth,
-    canonicalIntelligence: !includeAnalytics || canonicalOutput == null
-        ? const <String, Object?>{'status': 'unavailable', 'canPresent': false}
-        : <String, Object?>{
-            'status': canonicalOutput.brainResult.status.name,
-            'canPresent': canonicalOutput.canPresent,
-            'primaryMessage': canonicalOutput.primaryMessage,
-            'explanation': canonicalOutput.explanation.take(6).toList(),
-            'confidence': canonicalOutput.brainResult.confidence,
-            'evidenceIds': canonicalOutput.brainResult.evidenceIds
-                .take(12)
-                .toList(),
-            'missingData': canonicalOutput.brainResult.reconciliationIssues
-                .take(8)
-                .toList(),
-            'bodyTwin': <String, Object?>{
-              'status': canonicalOutput.bodyTwinResult.status.name,
-              'canProceed': canonicalOutput.bodyTwinResult.canProceed,
-              'integrityIssues': canonicalOutput.bodyTwinResult.integrityIssues
-                  .take(8)
-                  .toList(),
-            },
-            'adaptiveTdeeKcal': canonicalOutput.adaptiveTdeeKcal,
-            'plateauRisk': canonicalOutput.plateauRisk,
-            'physiologicalNoise': <String, Object?>{
-              'observedScaleChangeKg':
-                  canonicalOutput.noiseEstimate.observedScaleChangeKg,
-              'estimatedTissueChangeKg':
-                  canonicalOutput.noiseEstimate.estimatedTissueChangeKg,
-              'waterAndGlycogenNoiseKg':
-                  canonicalOutput.noiseEstimate.waterAndGlycogenNoiseKg,
-              'confidence': canonicalOutput.noiseEstimate.confidence,
-            },
-            'forecast': canonicalOutput.forecast
-                .take(4)
-                .map(
-                  (point) => <String, Object?>{
-                    'days': point.days,
-                    'projectedWeightKg': point.projectedWeightKg,
-                    'projectedTissueChangeKg': point.projectedTissueChangeKg,
-                    'confidence': point.confidence,
-                  },
-                )
-                .toList(growable: false),
-            if (canonicalOutput.brainResult.selectedAction case final action?)
-              'oneBestAction': <String, Object?>{
-                'id': action.id,
-                'title': action.title,
-                'rationale': action.rationale,
-                'confidence': action.confidence,
-                'expectedBenefit': action.expectedBenefit,
-                'burden': action.burden,
-                'evidenceIds': action.evidenceIds.take(8).toList(),
-              },
-          },
+    canonicalIntelligence: _coachCanonicalIntelligence(
+      includeAnalytics ? canonicalOutput : null,
+    ),
     decisionMemory: !includeAnalytics
         ? const <Map<String, Object?>>[]
         : compactCoachDecisionMemories(decisionMemories),
@@ -671,26 +678,8 @@ final coachContextSnapshotProvider = FutureProvider<CoachContextSnapshot>((
     bodyContextHistory: includeHabits
         ? bodyContextHistory.take(42).toList(growable: false)
         : const <Map<String, Object?>>[],
-    personalExperiments: !includeAnalytics
-        ? const <Map<String, Object?>>[]
-        : personalExperiments
-              .take(6)
-              .map(
-                (experiment) => <String, Object?>{
-                  'id': experiment.uuid,
-                  'hypothesis': experiment.hypothesis,
-                  'changedVariable': experiment.changedVariable,
-                  'requiredData': experiment.requiredData,
-                  'startedAt': experiment.startedAt.toUtc().toIso8601String(),
-                  'endsAt': experiment.endsAt.toUtc().toIso8601String(),
-                  'status': experiment.status,
-                  if (experiment.adherence != null)
-                    'adherence': experiment.adherence,
-                  if (experiment.result != null) 'result': experiment.result,
-                  'confidence': experiment.confidence,
-                  'limitations': experiment.limitations,
-                },
-              )
-              .toList(growable: false),
+    personalExperiments: includeAnalytics
+        ? _coachPersonalExperiments(personalExperiments)
+        : const <Map<String, Object?>>[],
   );
 }, dependencies: [connectedHealthProvider]);

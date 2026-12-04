@@ -119,10 +119,34 @@ void main() {
     });
     await tester.pumpAndSettle();
     final section = find.byKey(const Key('daily-log-exercise-section'));
-    await tester.ensureVisible(section);
-    await tester.pump(const Duration(milliseconds: 350));
-    await tester.tap(section);
-    await tester.pump(const Duration(milliseconds: 350));
+    final dayScroll = find.descendant(
+      of: find.byKey(const ValueKey('daily-log-today-scroll')),
+      matching: find.byType(Scrollable),
+    );
+    final header = find.descendant(
+      of: section,
+      matching: find.widgetWithText(
+        ListTile,
+        language == 'ar' ? 'التمرين' : 'Exercise',
+      ),
+    );
+    await tester.scrollUntilVisible(header, 220, scrollable: dayScroll);
+    await tester.pumpAndSettle();
+    await Scrollable.ensureVisible(tester.element(header), alignment: .5);
+    await tester.pumpAndSettle();
+
+    final headerBounds = tester.getRect(header);
+    expect(headerBounds.intersect(tester.getRect(dayScroll)), headerBounds);
+    final tappableHeader = header.hitTestable();
+    expect(tappableHeader, findsOneWidget);
+    final notes = find.descendant(
+      of: section,
+      matching: find.byKey(const Key('daily-log-exercise-notes')),
+    );
+    expect(notes, findsNothing);
+    await tester.tap(tappableHeader);
+    await tester.pumpAndSettle();
+    expect(notes, findsOneWidget);
   }
 
   Future<DailyLog> read(WidgetTester tester, [DateTime? day]) async =>

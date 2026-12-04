@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_wear_name">BIL</string>
+    <string name="bil_wear_pair">与 BIL 配对</string>
+    <string name="bil_wear_refresh">刷新今日数据</string>
+    <string name="bil_wear_retry">重试请求</string>
+    <string name="bil_wear_log_amount">记录 %1$s 毫升</string>
+    <string name="bil_wear_today_water">今日饮水：%1$s 毫升</string>
+    <string name="bil_wear_pair_prompt">请在手机上的 BIL 中允许配对。</string>
+    <string name="bil_wear_refresh_prompt">刷新以查看 BIL 中的今日饮水量。</string>
+    <string name="bil_wear_pending">正在等待手机确认。</string>
+    <string name="bil_wear_stored">饮水已记录。</string>
+    <string name="bil_wear_rejected">手机拒绝了此请求。</string>
+    <string name="bil_wear_reopen_diary">请在手机上的 BIL 中重新打开这一天。</string>
+    <string name="bil_wear_check_clock">请检查手表的日期和时间。</string>
+    <string name="bil_wear_waiting_connection">请求已保留。请靠近手机后重试。</string>
+    <string name="bil_wear_paired">已与 BIL 配对。</string>
+    <string name="bil_wear_phone_unreachable">无法访问手机上的 BIL。</string>
+    <string name="bil_wear_multiple_phones">有多部装有 BIL 的手机可用。</string>
+    <string name="bil_wear_local_unavailable">无法准备请求。</string>
+    <string name="bil_wear_remaining">剩余 %1$s 千卡</string>
+    <string name="bil_wear_carbs">碳水化合物 %1$s 克</string>
+    <string name="bil_wear_protein">蛋白质 %1$s 克</string>
+    <string name="bil_wear_fat">脂肪 %1$s 克</string>
+    <string name="bil_wear_quick_calories">卡路里</string>
+    <string name="bil_wear_calorie_amount">金额</string>
+    <string name="bil_wear_meal_type">膳食类型</string>
+    <string name="bil_wear_breakfast">早餐</string>
+    <string name="bil_wear_lunch">午餐</string>
+    <string name="bil_wear_dinner">晚餐</string>
+    <string name="bil_wear_snack">小吃</string>
+    <string name="bil_wear_confirm">确认</string>
+    <string name="bil_wear_cancel">取消</string>
+    <string name="bil_wear_save">保存</string>
+    <string name="bil_wear_calories_stored">已保存</string>
+    <string name="bil_wear_calorie_value">%1$s 千卡</string>
+    <string name="bil_wear_open_diary">打开日记</string>
+    <string name="bil_wear_familiar_foods">以前记录的食物</string>
+    <string name="bil_wear_food_changed">食物信息已变更，请刷新今日数据。</string>
+    <string name="bil_wear_food_portion">%1$s %2$s</string>
+</resources>

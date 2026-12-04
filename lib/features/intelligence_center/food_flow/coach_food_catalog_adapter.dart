@@ -17,12 +17,31 @@ final class CoachFoodCatalogAdapter {
   Future<List<CoachFoodCatalogEntry>> exactMatches(
     String concept, {
     required String ownerKey,
+  }) async => (await matchesForPortion(
+    concept,
+    ownerKey: ownerKey,
+    includePersonalRuleIdentity: false,
+  )).matches;
+
+  /// Conservative identity for reusing a rule when its alias was not typed.
+  /// Substring matches can still guide normal review, but cannot apply a rule.
+  Future<
+    ({List<CoachFoodCatalogEntry> matches, CoachFoodCatalogEntry? ruleIdentity})
+  >
+  matchesForPortion(
+    String concept, {
+    required String ownerKey,
+    required bool includePersonalRuleIdentity,
   }) async {
     final wanted = normalizeFoodConcept(concept);
-    if (wanted.isEmpty) return const [];
+    if (wanted.isEmpty) {
+      return (matches: const <CoachFoodCatalogEntry>[], ruleIdentity: null);
+    }
     final rows = await _foods.getFoods();
     final exact = <CoachFoodCatalogEntry>[];
     final contained = <CoachFoodCatalogEntry>[];
+    final exactRuleNames = <CoachFoodCatalogEntry>[];
+    final ruleName = _withoutArabicArticle(wanted);
     for (final row in rows) {
       final names = <String>{
         row.name,
@@ -31,8 +50,12 @@ final class CoachFoodCatalogAdapter {
       final normalized = names
           .map(normalizeFoodConcept)
           .where((v) => v.isNotEmpty);
-      final entry = _entry(row, ownerKey: ownerKey);
+      final entry = entryFor(row, ownerKey: ownerKey);
       if (entry == null) continue;
+      if (includePersonalRuleIdentity &&
+          normalized.any((name) => _withoutArabicArticle(name) == ruleName)) {
+        exactRuleNames.add(entry);
+      }
       if (normalized.any((name) => name == wanted)) {
         exact.add(entry);
       } else if (wanted.length >= 3 &&
@@ -42,7 +65,27 @@ final class CoachFoodCatalogAdapter {
         contained.add(entry);
       }
     }
-    return _dedupe(exact.isNotEmpty ? exact : contained);
+    final matches = _dedupe(exact.isNotEmpty ? exact : contained);
+    final ruleMatches = _dedupe(exactRuleNames);
+    final ruleIdentity =
+        matches.length == 1 &&
+            ruleMatches.length == 1 &&
+            _evidenceKey(matches.single) == _evidenceKey(ruleMatches.single)
+        ? matches.single
+        : null;
+    return (matches: matches, ruleIdentity: ruleIdentity);
+  }
+
+  static final _article = RegExp(r'^ال(?=[\u0621-\u064a]{3})', unicode: true);
+
+  static String _withoutArabicArticle(String value) =>
+      value.replaceFirst(_article, '');
+
+  static String _evidenceKey(CoachFoodCatalogEntry entry) {
+    final snapshot = entry.snapshot;
+    return snapshot == null
+        ? 'row:${entry.row.uuid}'
+        : 'snapshot:${snapshot.digest}';
   }
 
   static List<CoachFoodCatalogEntry> _dedupe(
@@ -50,16 +93,12 @@ final class CoachFoodCatalogAdapter {
   ) {
     final byEvidence = <String, CoachFoodCatalogEntry>{};
     for (final entry in entries) {
-      final snapshot = entry.snapshot;
-      final key = snapshot == null
-          ? 'row:${entry.row.uuid}'
-          : 'snapshot:${snapshot.digest}';
-      byEvidence.putIfAbsent(key, () => entry);
+      byEvidence.putIfAbsent(_evidenceKey(entry), () => entry);
     }
     return List.unmodifiable(byEvidence.values);
   }
 
-  CoachFoodCatalogEntry? _entry(Food row, {required String ownerKey}) {
+  static CoachFoodCatalogEntry? entryFor(Food row, {required String ownerKey}) {
     final evidence = FoodBasisEvidence.read(row, ownerKey: ownerKey);
     if (!evidence.isValid) return null;
     final modern = evidence.snapshot;

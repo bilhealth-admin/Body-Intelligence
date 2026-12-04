@@ -19,11 +19,19 @@
         <item name="android:windowBackground">@color/bil_launch_background</item>
         <item name="android:windowDisablePreview">false</item>
     </style>
-    <style name="HealthPermissionRationaleTheme" parent="@android:style/Theme.Material.NoActionBar">
+    <color name="bil_health_rationale_background">#030405</color>
+    <style name="HealthPermissionRationaleBaseTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowNoTitle">true</item>
-        <item name="android:windowBackground">#030405</item>
+        <item name="android:windowBackground">@color/bil_health_rationale_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:colorAccent">#0A84FF</item>
+    </style>
+    <!-- Before API 35, keep system bars legible on the dark rationale surface. -->
+    <style name="HealthPermissionRationaleTheme" parent="@style/HealthPermissionRationaleBaseTheme">
+        <item name="android:statusBarColor">@color/bil_health_rationale_background</item>
+        <item name="android:navigationBarColor">@color/bil_health_rationale_background</item>
     </style>
 </resources>

@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/repositories/daily_log_repository.dart';
+import 'package:body_intelligence_log/data/repositories/diary_day_evidence_store.dart';
 import 'package:body_intelligence_log/features/daily_log/domain/daily_exercise_notes_codec.dart';
+import 'package:body_intelligence_log/features/daily_log/domain/diary_day_evidence.dart';
+import 'package:body_intelligence_log/features/daily_log/domain/diary_day_policy.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -59,10 +63,11 @@ void main() {
     DailyLogRepository? through,
     bool Function()? isCurrent,
     String? expectedUuid,
+    int entryIndex = 1,
   }) {
     final entry = DailyExerciseNotesCodec.decode(
       expected.exerciseNotes,
-    ).entries[1];
+    ).entries[entryIndex];
     return (through ?? repository).saveNotesAtomically(
       date: day,
       expectedRecordUuid: expectedUuid ?? expected.uuid,
@@ -96,6 +101,62 @@ void main() {
         (await repository.getForDay(neighbour))!.toJson(),
         otherBefore.toJson(),
       );
+    },
+  );
+
+  test(
+    'deleting a recorded exercise retires its evidence in the same write',
+    () async {
+      final occurredAt = DateTime.utc(2026, 11, 17, 8);
+      final evidence = DiaryDayEvidence.capture(
+        const DiaryDayPolicy.calendar().resolve(
+          occurredAt: occurredAt,
+          selectedDate: day,
+        ),
+      );
+      await repository.appendRecordedExerciseNotes(
+        date: day,
+        encodedEntries: const [_first, _first],
+        evidence: evidence,
+        isCurrent: () => true,
+      );
+      final before = (await repository.getForDay(day))!;
+      final entries = DailyExerciseNotesCodec.decode(
+        before.exerciseNotes,
+      ).entries;
+      String idAt(int index) =>
+          (jsonDecode(entries[index].encodedLine) as Map)['eventUuid']
+              as String;
+      final removedId = idAt(2);
+      final retainedId = idAt(3);
+      final store = DiaryDayEvidenceStore(database);
+      Future<DiaryDayEvidence?> read(String id) =>
+          store.read(DiaryDayEvidenceKind.exercise, id);
+      expect(await read(removedId), isNotNull);
+      expect(await read(retainedId), isNotNull);
+
+      var current = true;
+      interceptor.onWrite = () => current = false;
+      interceptor.enabled = true;
+      await expectLater(
+        remove(before, entryIndex: 2, isCurrent: () => current),
+        throwsStateError,
+      );
+      expect(interceptor.triggered, isTrue);
+      expect(
+        (await repository.getForDay(day))!.exerciseNotes,
+        before.exerciseNotes,
+      );
+      expect(await read(removedId), isNotNull);
+
+      interceptor.enabled = false;
+      await remove(before, entryIndex: 2);
+      expect(
+        (await repository.getForDay(day))!.exerciseNotes,
+        '$_raw\n${entries[3].encodedLine}',
+      );
+      expect(await read(removedId), isNull);
+      expect((await read(retainedId))?.encode(), evidence.encode());
     },
   );
 

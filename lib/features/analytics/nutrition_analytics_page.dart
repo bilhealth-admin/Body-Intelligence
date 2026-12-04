@@ -5,6 +5,7 @@ import '../../shared/widgets/bil_pearl_material.dart';
 import '../../shared/widgets/bil_striped_progress.dart';
 import '../../shared/widgets/bil_navigation_feedback.dart';
 import '../nutrition/domain/unified_food.dart';
+import '../nutrition/presentation/printed_carbohydrate_review_copy.dart';
 import '../../data/database/meal_food_evidence.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,8 +13,12 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/localization/app_localizations.dart';
 
+import '../../data/database/database_provider.dart';
+import '../../data/database/date_keys.dart';
+import '../../data/repositories/daily_log_repository.dart';
 import '../../data/repositories/meal_repository.dart';
 import '../../data/repositories/nutrition_goal_schedule_repository.dart';
+import '../../data/repositories/preferences_repository.dart';
 import '../../data/database/app_database.dart';
 import '../../data/database/nutrient_evidence.dart';
 import '../../engine/body_profile.dart';
@@ -21,7 +26,9 @@ import '../../engine/daily_targets.dart';
 import '../../engine/plan_engine.dart';
 import '../../shared/widgets/secondary_page_app_bar.dart';
 import '../daily_log/food_log_page.dart';
+import '../daily_log/presentation/diary_route_day_scope.dart';
 import '../daily_log/providers/daily_log_provider.dart';
+import '../foods/providers/food_provider.dart';
 import '../profile/providers/user_profile_provider.dart';
 import '../weight/providers/weight_provider.dart';
 import '../dashboard/domain/nutrient_dashboard.dart';
@@ -38,6 +45,12 @@ part 'nutrition_analytics_nutrients.dart';
 part 'nutrition_analytics_macros.dart';
 part 'nutrition_analytics_components.dart';
 
+final _closedPrintedNutritionLedgerProvider = FutureProvider.autoDispose
+    .family<AuthoritativeDailyLedger, DailyLog>((ref, log) {
+      final repository = ref.watch(dailyLogRepositoryProvider);
+      return repository.readLedger(DateTime.parse(log.dayKey));
+    });
+
 class NutritionAnalyticsPage extends ConsumerWidget {
   const NutritionAnalyticsPage({super.key, this.initialTab = 0});
 
@@ -46,6 +59,7 @@ class NutritionAnalyticsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final meals = ref.watch(dailyMealsProvider);
+    final database = ref.watch(databaseProvider);
     final profileState = ref.watch(userProfileProvider);
     final effectiveCurrentWeight = ref.watch(effectiveCurrentWeightProvider);
     final latestBodyMeasurement = ref
@@ -150,9 +164,8 @@ class NutritionAnalyticsPage extends ConsumerWidget {
       );
     }
     final goalSchedule = scheduleState.value ?? const NutritionGoalSchedule();
-    final selectedDayTarget = goalSchedule.targetFor(
-      ref.watch(selectedLogDateProvider),
-    );
+    final selectedDate = ref.watch(selectedLogDateProvider);
+    final selectedDayTarget = goalSchedule.targetFor(selectedDate);
     final scheduledTargets = selectedDayTarget == null
         ? null
         : _NutritionTargets(
@@ -175,6 +188,47 @@ class NutritionAnalyticsPage extends ConsumerWidget {
                 fats: percentageGoals.fatGrams,
                 fiber: fiberGoal,
               ));
+    final dayLog = ref.watch(selectedDailyLogProvider).asData?.value;
+    final hasClosedPrintedNet =
+        dayLog?.dayKey == dayKeyFor(selectedDate) &&
+        dayLog?.lifecycleState == 'closed' &&
+        dayLog?.finalPrintedLabelNetJson != null;
+    final closedLedger = hasClosedPrintedNet
+        ? ref
+              .watch(_closedPrintedNutritionLedgerProvider(dayLog!))
+              .asData
+              ?.value
+        : null;
+    final closedNet = closedLedger?.state == DayLifecycleState.closed
+        ? closedLedger?.netCarbohydrates
+        : null;
+    late final totals = NutritionAnalyticsTotals.fromMeals(
+      meals.requireValue,
+      closedPrintedDayNet: hasClosedPrintedNet
+          ? EvidencedNutrientValue(
+              value: closedNet,
+              complete: closedNet != null,
+            )
+          : null,
+    );
+    Widget dailyTab(
+      Widget Function(List<MealWithItems>) buildTab, {
+      bool showClosedPrintedNet = false,
+    }) => meals.when(
+      skipLoadingOnRefresh: true,
+      skipLoadingOnReload: true,
+      loading: () => const Center(child: BilFeatureWelcomeStatus()),
+      error: (_, _) => Center(
+        child: FilledButton(
+          onPressed: () => ref.invalidate(dailyMealsProvider),
+          child: Text(_t(context, 'Try again')),
+        ),
+      ),
+      data: (value) =>
+          !showClosedPrintedNet && value.every((meal) => meal.items.isEmpty)
+          ? _NutritionEmptyDay(onLogFood: () => _openNutritionFoodLog(context))
+          : buildTab(value),
+    );
     return BilCalmVisualScope(
       builder: (context) => DefaultTabController(
         length: 4,
@@ -218,49 +272,36 @@ class NutritionAnalyticsPage extends ConsumerWidget {
                 ],
               ),
               Expanded(
-                child: meals.when(
-                  skipLoadingOnRefresh: true,
-                  skipLoadingOnReload: true,
-                  loading: () => const Center(child: BilFeatureWelcomeStatus()),
-                  error: (_, _) => Center(
-                    child: FilledButton(
-                      onPressed: () => ref.invalidate(dailyMealsProvider),
-                      child: Text(_t(context, 'Try again')),
+                child: TabBarView(
+                  children: [
+                    dailyTab(
+                      (value) => _CaloriesTab(
+                        meals: value,
+                        totals: totals,
+                        goal: targets.calories,
+                      ),
                     ),
-                  ),
-                  data: (value) {
-                    final totals = NutritionAnalyticsTotals.fromMeals(value);
-                    final evidence = _dashboardEvidence(value);
-                    if (value.every((meal) => meal.items.isEmpty)) {
-                      return _NutritionEmptyDay(
-                        onLogFood: () => _openNutritionFoodLog(context),
-                      );
-                    }
-                    return TabBarView(
-                      children: [
-                        _CaloriesTab(
-                          meals: value,
-                          totals: totals,
-                          goal: targets.calories,
+                    dailyTab(
+                      (value) => _NutrientsTab(
+                        totals: totals,
+                        targets: targets,
+                        preset: nutrientPreset,
+                        evidence: _dashboardEvidence(value),
+                        goals: NutrientDashboardGoalSet(
+                          sodiumMg: sodiumGoal,
+                          fiberG: fiberGoal,
+                          potassiumMg: potassiumGoal,
+                          carbohydratesG: targets.carbs,
+                          sugarG: sugarGoal,
                         ),
-                        _NutrientsTab(
-                          totals: totals,
-                          targets: targets,
-                          preset: nutrientPreset,
-                          evidence: evidence,
-                          goals: NutrientDashboardGoalSet(
-                            sodiumMg: sodiumGoal,
-                            fiberG: fiberGoal,
-                            potassiumMg: potassiumGoal,
-                            carbohydratesG: targets.carbs,
-                            sugarG: sugarGoal,
-                          ),
-                        ),
-                        _MacrosTab(totals: totals, targets: targets),
-                        _FoodAnalysisTab(meals: value),
-                      ],
-                    );
-                  },
+                      ),
+                      showClosedPrintedNet: hasClosedPrintedNet,
+                    ),
+                    dailyTab(
+                      (_) => _MacrosTab(totals: totals, targets: targets),
+                    ),
+                    _FoodAnalysisTab(key: ObjectKey(database)),
+                  ],
                 ),
               ),
             ],
@@ -277,7 +318,10 @@ Future<void> _openNutritionFoodLog(BuildContext context) =>
         settings: const RouteSettings(
           name: '/daily-log?foodLog=1&from=/analytics/nutrition',
         ),
-        builder: (_) => const FoodLogPage(preferNavigatorPop: true),
+        builder: (_) => DiaryRouteDay.inheritForOverlay(
+          context,
+          const FoodLogPage(preferNavigatorPop: true),
+        ),
       ),
     );
 

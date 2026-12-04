@@ -13,6 +13,8 @@ import 'package:body_intelligence_log/data/repositories/preferences_repository.d
 import 'package:body_intelligence_log/data/repositories/user_profile_repository.dart';
 import 'package:body_intelligence_log/data/repositories/water_repository.dart';
 import 'package:body_intelligence_log/data/repositories/weight_repository.dart';
+import 'package:body_intelligence_log/features/daily_log/domain/diary_day_policy.dart';
+import 'package:body_intelligence_log/features/daily_log/providers/diary_day_policy_provider.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/coach_action_permission.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/coach_context_snapshot.dart';
 import 'package:body_intelligence_log/features/intelligence_center/presentation/intelligence_center_page.dart';
@@ -21,11 +23,24 @@ import 'package:body_intelligence_log/features/intelligence_center/services/inte
 import 'package:body_intelligence_log/features/intelligence_center/services/local_model_gateway.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const timeZoneChannel = MethodChannel('flutter_timezone');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  setUp(() {
+    messenger.setMockMethodCallHandler(timeZoneChannel, (call) async {
+      expect(call.method, 'getLocalTimezone');
+      return {'identifier': 'Asia/Amman'};
+    });
+  });
+  tearDown(() => messenger.setMockMethodCallHandler(timeZoneChannel, null));
+
   for (final prompt in ['Log water 375 ml', 'سجل ٣٧٥ مل ماء']) {
     testWidgets('read only blocks deterministic water: $prompt', (
       tester,
@@ -321,7 +336,8 @@ void main() {
           'addWater-log_water',
         );
         expect(find.bySubtype<AlertDialog>(), findsOneWidget);
-        await _acceptIfVisible(tester);
+        await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
+        await tester.pumpAndSettle();
       }
       final receipts = await fixture.committedReceipts();
       expect(
@@ -475,6 +491,9 @@ Future<_Fixture> _mount(
           fixture.gateway,
         ),
         coachActionPermissionModeProvider.overrideWith((ref) => mode),
+        diaryDayPolicyProvider.overrideWithValue(
+          const AsyncData(DiaryDayPolicy.calendar()),
+        ),
         coachContextSnapshotProvider.overrideWith(
           (ref) async => CoachContextSnapshot.empty(),
         ),

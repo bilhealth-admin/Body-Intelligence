@@ -11,6 +11,8 @@ import '../../../app/services/health_storage_directory_native.dart';
 
 import '../domain/catalog_pack.dart';
 import 'catalog_file_safety.dart';
+import 'catalog_pack_digest_coalescer.dart';
+import 'food_search_request_scope.dart';
 
 typedef CatalogSupportRootResolver = Future<Directory> Function();
 
@@ -29,6 +31,7 @@ class CatalogPackManager {
   final bool allowLoopbackHttpForTesting;
   final Duration transferTimeout;
   static final _rootMutations = <String, Future<void>>{};
+  static final _lookupDigests = CatalogPackDigestCoalescer();
   static const maximumManifestBytes = 1024 * 1024;
   static const productionManifestUrl =
       'https://tgmanzhqulksykhslrzb.supabase.co/storage/v1/object/public/'
@@ -83,6 +86,7 @@ class CatalogPackManager {
     if (entries.length > 200) return const [];
     final packs = <InstalledCatalogPack>[];
     for (final entry in entries) {
+      _checkLookupCurrent();
       // Invalid optional-pack metadata cannot escape the app root or disable core.
       if (entry is! Map<String, dynamic>) continue;
       try {
@@ -95,10 +99,21 @@ class CatalogPackManager {
           continue;
         }
         final size = entry['size_bytes'] as int;
-        if (size <= 0 ||
-            size > CatalogPack.maximumInstalledBytes ||
-            !await file.exists()) {
+        if (size <= 0 || size > CatalogPack.maximumInstalledBytes) {
           continue;
+        }
+        final expectedHash = entry['database_sha256'];
+        if (entry.containsKey('database_sha256')) {
+          // A damaged receipt must never fall back to the legacy size check.
+          if (expectedHash is! String ||
+              !RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(expectedHash)) {
+            continue;
+          }
+          await _verify(file, size, expectedHash, lookup: true);
+        } else {
+          // Keep historical installs readable without inventing an integrity
+          // attestation for bytes whose original digest was not persisted.
+          await _fileIdentity(file, size);
         }
         packs.add(
           InstalledCatalogPack(
@@ -107,8 +122,11 @@ class CatalogPackManager {
             path: file.path,
             sizeBytes: size,
             installedAt: DateTime.parse(entry['installed_at'] as String),
+            databaseSha256: (expectedHash as String?)?.toLowerCase(),
           ),
         );
+      } on CatalogPackVerificationCancelled {
+        rethrow;
       } on Object {
         // Preserve untrusted entries on disk; never read or delete their paths.
       }
@@ -117,7 +135,9 @@ class CatalogPackManager {
   }
 
   Future<T> _mutate<T>(Future<T> Function(Directory root) action) async {
-    final root = await _rootResolver();
+    final requestedRoot = await _rootResolver();
+    await requestedRoot.create(recursive: true);
+    final root = Directory(await requestedRoot.resolveSymbolicLinks());
     final key = p.normalize(p.absolute(root.path));
     final previous = _rootMutations[key] ?? Future<void>.value();
     final result = previous.then((_) => action(root));
@@ -142,6 +162,12 @@ class CatalogPackManager {
     Directory root,
   ) async {
     pack.validate(allowLoopbackHttp: allowLoopbackHttpForTesting);
+    final databaseSize = pack.compression == 'gzip'
+        ? pack.installedSizeBytes!
+        : pack.sizeBytes;
+    final databaseHash =
+        (pack.compression == 'gzip' ? pack.databaseSha256! : pack.sha256)
+            .toLowerCase();
     final destination = await _packFile(
       root,
       pack.id,
@@ -174,17 +200,23 @@ class CatalogPackManager {
         ready = expanded;
       }
       await replaceCatalogFile(ready, destination);
+      // The persisted expectation comes from the verified manifest, never
+      // from observing potentially changed destination bytes after an await.
+      await _verify(destination, databaseSize, databaseHash);
       final installedPack = InstalledCatalogPack(
         id: pack.id,
         version: pack.version,
         path: destination.path,
-        sizeBytes: await destination.length(),
+        sizeBytes: databaseSize,
         installedAt: DateTime.now().toUtc(),
+        databaseSha256: databaseHash,
       );
-      final packs =
-          (await installed()).where((item) => item.id != pack.id).toList()
-            ..add(installedPack);
-      await _writeRegistry(root, packs);
+      await _writeRegistry(root, [
+        installedPack,
+      ], replaces: (entry) => entry['id'] == pack.id);
+      // Publish awaits cannot turn a replaced file into a successful install.
+      // Enumeration independently checks the same expectation on every reopen.
+      await _verify(destination, databaseSize, databaseHash);
       return installedPack;
     } finally {
       for (final file in [temporary, expanded]) {
@@ -206,14 +238,65 @@ class CatalogPackManager {
     'catalog.sqlite$suffix',
   ], createParents: createParents);
 
-  Future<void> _verify(File file, int size, String expectedHash) async {
-    if (await file.length() != size) {
-      throw StateError('Catalog size verification failed');
+  void _checkLookupCurrent() {
+    if (FoodSearchRequestScope.current?.isRetired ?? false) {
+      throw const CatalogPackVerificationCancelled();
     }
-    final digest = await sha256.bind(file.openRead()).first;
-    if (digest.toString() != expectedHash.toLowerCase()) {
+  }
+
+  Future<void> _verify(
+    File file,
+    int size,
+    String expectedHash, {
+    bool lookup = false,
+  }) async {
+    final scope = lookup ? FoodSearchRequestScope.current : null;
+    if (lookup) _checkLookupCurrent();
+    final before = await _fileIdentity(file, size);
+    final digest = lookup
+        ? await _lookupDigests.read(
+            file,
+            canonicalPath: before.path,
+            identity: before,
+            size: size,
+            expectedSha256: expectedHash,
+            retired: scope?.retired,
+            isRetired: scope == null ? null : () => scope.isRetired,
+          )
+        : await sha256.bind(file.openRead()).first;
+    if (lookup) _checkLookupCurrent();
+    final after = await _fileIdentity(file, size);
+    if (lookup) _checkLookupCurrent();
+    if (before != after || digest.toString() != expectedHash.toLowerCase()) {
       throw StateError('Catalog integrity verification failed');
     }
+  }
+
+  Future<
+    ({String path, int size, DateTime modified, DateTime changed, int mode})
+  >
+  _fileIdentity(File file, int size) async {
+    final expectedPath = p.normalize(p.absolute(file.path));
+    if (await FileSystemEntity.type(file.path, followLinks: false) !=
+        FileSystemEntityType.file) {
+      throw StateError('Catalog is not a regular file');
+    }
+    final canonical = p.normalize(await file.resolveSymbolicLinks());
+    final stat = await file.stat();
+    if (!p.equals(expectedPath, canonical) ||
+        stat.type != FileSystemEntityType.file ||
+        stat.size != size) {
+      throw StateError('Catalog path or size verification failed');
+    }
+    // This stamp only detects changes during this one digest read. It is not
+    // cached across opens and is never persisted as proof of file contents.
+    return (
+      path: canonical,
+      size: stat.size,
+      modified: stat.modified,
+      changed: stat.changed,
+      mode: stat.mode,
+    );
   }
 
   Future<void> remove(InstalledCatalogPack pack) => _mutate((root) async {
@@ -221,11 +304,28 @@ class CatalogPackManager {
     if (p.normalize(p.absolute(pack.path)) != file.path) {
       throw StateError('Unsafe installed catalog path');
     }
-    final remaining = (await installed())
-        .where((item) => item.id != pack.id)
-        .toList();
-    await _writeRegistry(root, remaining);
-    if (await file.exists()) await file.delete();
+    final removed = await _writeRegistry(
+      root,
+      const [],
+      replaces: (entry) {
+        final path = entry['path'];
+        final installedAt = entry['installed_at'];
+        final digest = entry['database_sha256'];
+        return entry['id'] == pack.id &&
+            entry['version'] == pack.version &&
+            path is String &&
+            p.normalize(p.absolute(path)) == file.path &&
+            entry['size_bytes'] == pack.sizeBytes &&
+            installedAt is String &&
+            DateTime.tryParse(
+                  installedAt,
+                )?.isAtSameMomentAs(pack.installedAt) ==
+                true &&
+            (digest is String ? digest.toLowerCase() : digest) ==
+                pack.databaseSha256;
+      },
+    );
+    if (removed && await file.exists()) await file.delete();
   });
 
   Future<HttpClientResponse> _response(HttpClient client, Uri uri) async {
@@ -392,33 +492,65 @@ class CatalogPackManager {
     }
   }
 
-  Future<void> _writeRegistry(
+  Future<bool> _writeRegistry(
     Directory root,
-    List<InstalledCatalogPack> packs,
-  ) async {
+    List<InstalledCatalogPack> packs, {
+    required bool Function(Map<String, dynamic>) replaces,
+  }) async {
     final registry = await safeCatalogFile(root, [
       'catalog_packs.json',
     ], createParents: true);
     final temporary = await safeCatalogFile(root, [
       'catalog_packs.json.writing',
     ]);
-    await temporary.writeAsString(
-      jsonEncode({
-        'schema_version': 1,
-        'packs': [
-          for (final pack in packs)
-            {
-              'id': pack.id,
-              'version': pack.version,
-              'path': pack.path,
-              'size_bytes': pack.sizeBytes,
-              'installed_at': pack.installedAt.toIso8601String(),
-            },
-        ],
-      }),
-      flush: true,
-    );
+    // An unrelated install/removal must not erase a legacy or rejected entry.
+    // Preserve its raw metadata without treating it as an installed catalog.
+    final retained = <Object?>[];
+    var replaced = false;
+    if (await registry.exists()) {
+      if (await registry.length() > maximumManifestBytes) {
+        throw StateError('Catalog registry requires recovery');
+      }
+      final decoded = jsonDecode(await registry.readAsString());
+      if (decoded is! Map<String, dynamic> ||
+          decoded['packs'] is! List ||
+          (decoded['packs'] as List).length > 200) {
+        throw const FormatException('Invalid catalog registry');
+      }
+      for (final entry in decoded['packs'] as List) {
+        if (entry is Map<String, dynamic> && replaces(entry)) {
+          replaced = true;
+        } else {
+          retained.add(entry);
+        }
+      }
+    }
+    if (!replaced && packs.isEmpty) return false;
+    if (retained.length + packs.length > 200) {
+      throw StateError('Too many installed catalog entries');
+    }
+    final encoded = jsonEncode({
+      'schema_version': 1,
+      'packs': [
+        ...retained,
+        for (final pack in packs)
+          {
+            'id': pack.id,
+            'version': pack.version,
+            'path': pack.path,
+            'size_bytes': pack.sizeBytes,
+            'installed_at': pack.installedAt.toIso8601String(),
+            if (pack.databaseSha256 != null)
+              'database_sha256': pack.databaseSha256,
+          },
+      ],
+    });
+    if (utf8.encode(encoded).length > maximumManifestBytes) {
+      throw StateError('Catalog registry is too large');
+    }
+    await temporary.writeAsString(encoded, flush: true);
     await replaceCatalogFile(temporary, registry);
+    return replaced;
   }
 }
 

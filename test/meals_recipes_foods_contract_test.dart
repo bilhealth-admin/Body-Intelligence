@@ -23,8 +23,10 @@ void main() {
       "Key('my-recipes-tab')",
       'FoodPage(embedded: true, userOwnedOnly: true)',
       'myMealHistoryProvider',
-      'createTemplateFromHistoricalMeal',
-      'instantiateTemplate',
+      'builder: (_) => MealCopyPage(',
+      'await _repository.copyHistoricalMealToDates(',
+      "Key('confirm-copy-selected-meal')",
+      'await _repository.undoHistoricalMealCopy(receipt)',
       "context.push('/wellness/recipes')",
       "context.push('/nutrition/recipes/import?recipeId=\${savedRecipe.id}')",
       "value: '_edit'",
@@ -34,6 +36,15 @@ void main() {
     ]) {
       expect(source, contains(contract));
     }
+    final mealCopyRepository = File(
+      'lib/data/repositories/meal_repository_copying.dart',
+    ).readAsStringSync();
+    expect(mealCopyRepository, contains('createTemplateFromHistoricalMeal('));
+    expect(mealCopyRepository, contains('await _instantiateTemplate('));
+    expect(
+      mealCopyRepository,
+      contains('Future<void> undoHistoricalMealCopy('),
+    );
     expect(router, contains("path: '/nutrition'"));
     expect(router, contains('const MealsRecipesFoodsPage()'));
     expect(router, contains("path: '/foods'"));

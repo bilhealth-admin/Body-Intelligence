@@ -10,6 +10,7 @@ import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../app/environment/app_environment.dart';
+import 'email_auth_challenge.dart';
 import 'apple_sign_in_cancellation.dart';
 import 'auth_entry_locale_copy.dart';
 import 'auth_error_localizer.dart';
@@ -41,7 +42,7 @@ class _LoginPageState extends State<LoginPage> {
   // Apple derives its title size from the button height (43%). Keep the
   // provider group on the same 44pt / 18.92pt scale on iOS instead of pairing
   // a 24pt Apple title with 15.5pt Google/Facebook titles in 56pt buttons.
-  double get _oauthFontSize => _usesNativeAppleButton ? 44 * .43 : 15.5;
+  double get _oauthFontSize => _usesNativeAppleButton ? 44 * .43 : 15;
 
   double _oauthHeight(BuildContext context) {
     final baseHeight = _usesNativeAppleButton ? 44.0 : 56.0;
@@ -63,8 +64,13 @@ class _LoginPageState extends State<LoginPage> {
     try {
       await SupabaseAuthService(
         Supabase.instance.client,
-      ).sendEmailOtp(normalized);
-      if (mounted) context.push('/verify-email', extra: normalized);
+      ).sendEmailOtp(normalized, shouldCreateUser: true);
+      if (mounted) {
+        context.push(
+          '/verify-email',
+          extra: BilEmailChallenge(normalized, BilEmailChallengeKind.otp),
+        );
+      }
     } on AuthException catch (error) {
       if (mounted) setState(() => status = localizedAuthError(context, error));
     } catch (_) {
@@ -199,7 +205,9 @@ class _LoginPageState extends State<LoginPage> {
   @override
   Widget build(BuildContext context) {
     final configured = AppEnvironment.cloudConfigured;
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final actionFontFamily = theme.textTheme.labelLarge?.fontFamily;
     final dark = scheme.brightness == Brightness.dark;
     final pageBackground = dark ? scheme.surface : Colors.white;
     final mediaQuery = MediaQuery.of(context);
@@ -244,7 +252,7 @@ class _LoginPageState extends State<LoginPage> {
                                   style: TextStyle(
                                     color: scheme.onSurfaceVariant,
                                     fontSize: 13.5,
-                                    fontWeight: FontWeight.w700,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
                                 const SizedBox(height: 8),
@@ -311,8 +319,9 @@ class _LoginPageState extends State<LoginPage> {
                                       borderRadius: BorderRadius.circular(12),
                                     ),
                                     elevation: 0,
-                                    textStyle: const TextStyle(
-                                      fontSize: 17,
+                                    textStyle: TextStyle(
+                                      fontFamily: actionFontFamily,
+                                      fontSize: 16,
                                       fontWeight: FontWeight.w700,
                                       letterSpacing: -.15,
                                     ),
@@ -442,7 +451,8 @@ class _LoginPageState extends State<LoginPage> {
                                         horizontal: 12,
                                         vertical: 9,
                                       ),
-                                      textStyle: const TextStyle(
+                                      textStyle: TextStyle(
+                                        fontFamily: actionFontFamily,
                                         fontSize: 12.5,
                                         fontWeight: FontWeight.w600,
                                       ),
@@ -526,8 +536,10 @@ class _LoginPageState extends State<LoginPage> {
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: enabled ? () => submitOAuth(provider) : null,
-        child: SizedBox(
-          height: _oauthHeight(context),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: _usesNativeAppleButton ? _oauthHeight(context) : 52,
+          ),
           child: Stack(
             alignment: Alignment.center,
             children: [
@@ -541,18 +553,27 @@ class _LoginPageState extends State<LoginPage> {
                     : SizedBox(width: 28, child: Center(child: brand)),
               ),
               Padding(
-                padding: const EdgeInsetsDirectional.only(start: 48, end: 48),
+                padding: EdgeInsetsDirectional.fromSTEB(
+                  48,
+                  _usesNativeAppleButton ? 0 : 10,
+                  48,
+                  _usesNativeAppleButton ? 0 : 10,
+                ),
                 child: Text(
                   label,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: _usesNativeAppleButton ? 2 : null,
+                  overflow: _usesNativeAppleButton
+                      ? TextOverflow.ellipsis
+                      : null,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: enabled
                         ? scheme.onSurface
                         : scheme.onSurfaceVariant.withValues(alpha: .7),
                     fontSize: _oauthFontSize,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: _usesNativeAppleButton
+                        ? FontWeight.w700
+                        : FontWeight.w600,
                     height: 1.15,
                   ),
                 ),

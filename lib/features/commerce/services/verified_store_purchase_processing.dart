@@ -31,6 +31,8 @@ extension _VerifiedStorePurchaseProcessing on VerifiedStorePurchaseService {
         }
         continue;
       }
+      // This callback may have queued while its terminal event was verifying.
+      if (_isVerifiedPendingReplay(purchase, update.visit.ownerId)) continue;
       checkoutTrace?.mark(StorePurchaseStage.nativeCallback);
       final origin = _purchaseEventOriginFor(purchase);
       switch (purchase.status) {
@@ -122,7 +124,18 @@ extension _VerifiedStorePurchaseProcessing on VerifiedStorePurchaseService {
           verification == _StoreReceiptVerificationResult.verifiedActive;
       final verifiedReceipt =
           verification == _StoreReceiptVerificationResult.verifiedActive ||
-          verification == _StoreReceiptVerificationResult.verifiedInactive;
+          verification == _StoreReceiptVerificationResult.verifiedInactive ||
+          verification ==
+              _StoreReceiptVerificationResult.verifiedInactiveExpired;
+      if (verifiedReceipt) {
+        final key = _pendingReplayKey(purchase, ownerId);
+        if (key != null) {
+          _verifiedPendingReplayKeys.add(key);
+          if (_verifiedPendingReplayKeys.length > 128) {
+            _verifiedPendingReplayKeys.remove(_verifiedPendingReplayKeys.first);
+          }
+        }
+      }
       // A durable, owner-checked benefit is ready before native finish. Finish
       // is an acknowledgement lane, not an entitlement or credit authority.
       if (verifiedActive) {
@@ -137,7 +150,9 @@ extension _VerifiedStorePurchaseProcessing on VerifiedStorePurchaseService {
         messageCode = boost ? 'ai_boost_verified' : 'subscription_verified';
         notifyListeners();
       } else if (verification ==
-          _StoreReceiptVerificationResult.verifiedInactive) {
+              _StoreReceiptVerificationResult.verifiedInactive ||
+          verification ==
+              _StoreReceiptVerificationResult.verifiedInactiveExpired) {
         _recordBenefit(purchase, ownerId, active: false);
         notifyListeners();
       }
@@ -191,7 +206,45 @@ extension _VerifiedStorePurchaseProcessing on VerifiedStorePurchaseService {
           state = products.isEmpty
               ? VerifiedStoreState.unavailable
               : VerifiedStoreState.ready;
-          messageCode = 'no_restorable_purchases';
+          messageCode = origin == _StorePurchaseEventOrigin.restore
+              ? 'restore_inactive'
+              : 'no_restorable_purchases';
+        case _StoreReceiptVerificationResult.verifiedInactiveExpired:
+          _recordBenefit(purchase, ownerId, active: false);
+          lastVerifiedProductId = purchase.productID;
+          state = products.isEmpty
+              ? VerifiedStoreState.unavailable
+              : VerifiedStoreState.ready;
+          messageCode = origin == _StorePurchaseEventOrigin.restore
+              ? 'restore_expired'
+              : 'no_restorable_purchases';
+        case _StoreReceiptVerificationResult.marketPlanMismatch:
+          final restore = _restoreAttempt;
+          if (origin == _StorePurchaseEventOrigin.restore &&
+              restore != null &&
+              _isCurrentRestoreAttempt(restore)) {
+            restore.marketPlanMismatch = true;
+          }
+          if (_restoring &&
+              (_hasOwnedActiveRestoreProof() || _restoreOwnershipConflict)) {
+            break;
+          }
+          state = VerifiedStoreState.failed;
+          final passiveReplay =
+              origin == _StorePurchaseEventOrigin.reconciliation &&
+              !_checkoutPreflightInFlight &&
+              !waitForNativeFinish;
+          messageCode = passiveReplay
+              ? 'reconciliation_verification_failed'
+              : 'market_plan_mismatch';
+          if (!passiveReplay) {
+            final authorityKey =
+                transactionAttempt?.receiptAuthorityKey ??
+                _receiptAuthorityKey(purchase);
+            _reportedMarketMismatch = authorityKey == null
+                ? null
+                : (visit: _storeVisit.capture(), authorityKey: authorityKey);
+          }
         case _StoreReceiptVerificationResult.awaitingCanonicalProof:
           // A trusted active verification with three successful empty reads
           // is unresolved canonical proof, not a backend rejection or benefit.
@@ -279,13 +332,18 @@ extension _VerifiedStorePurchaseProcessing on VerifiedStorePurchaseService {
 
   Future<void> _enqueuePurchaseUpdates(List<PurchaseDetails> purchases) {
     if (_disposed || purchases.isEmpty) return Future<void>.value();
-    if (purchases.any(isAndroidReceiptObservation)) {
+    final ownerId = _currentStoreOwnerId();
+    final currentPurchases = purchases.where(
+      (purchase) => !_isVerifiedPendingReplay(purchase, ownerId),
+    );
+    if (currentPurchases.any(isAndroidReceiptObservation)) {
       _androidReceiptObservationEpoch++;
     }
     final updates = <_QueuedStorePurchaseUpdate>[];
     var cooledDownReplaySuppressed = false;
+    var onlyReportedMarketMismatchReplayed = true;
     var verifiedFinishReplay = false;
-    for (final purchase in purchases) {
+    for (final purchase in currentPurchases) {
       if (_observeUnscopedAndroidCheckout(purchase)) continue;
       if ((!handlesBoost &&
               purchase.productID == StoreCatalogConfiguration.aiBoost) ||
@@ -316,6 +374,12 @@ extension _VerifiedStorePurchaseProcessing on VerifiedStorePurchaseService {
           case _StoreTransactionReservation.cooledDown:
             _retainUnresolvedReceipt(purchase);
             cooledDownReplaySuppressed = true;
+            final mismatch = _reportedMarketMismatch;
+            onlyReportedMarketMismatchReplayed &=
+                mismatch != null &&
+                mismatch.authorityKey ==
+                    transactionAttempt.receiptAuthorityKey &&
+                _storeVisit.isCurrent(mismatch.visit);
             continue;
         }
       }
@@ -330,7 +394,9 @@ extension _VerifiedStorePurchaseProcessing on VerifiedStorePurchaseService {
     if (updates.isEmpty) {
       if (verifiedFinishReplay) unawaited(continueVerification());
       if (cooledDownReplaySuppressed) {
-        _reportCooledDownReplay();
+        _reportCooledDownReplay(
+          preserveMarketMismatch: onlyReportedMarketMismatchReplayed,
+        );
       }
       return Future<void>.value();
     }
@@ -365,96 +431,6 @@ extension _VerifiedStorePurchaseProcessing on VerifiedStorePurchaseService {
     });
   }
 
-  _StoreTransactionAttempt? _transactionAttemptFor(PurchaseDetails purchase) {
-    if (purchase.status != PurchaseStatus.purchased &&
-        purchase.status != PurchaseStatus.restored) {
-      return null;
-    }
-    final fingerprint = _transactionFingerprint(purchase);
-    if (fingerprint == null) return null;
-    final cooldownKey = _transactionCooldownKey(fingerprint);
-    return _StoreTransactionAttempt(
-      queueKey: cooldownKey ?? fingerprint,
-      cooldownKey: cooldownKey,
-      replayKey: _settledReplayKey(purchase),
-      ownershipKey: _ownershipReplayKey(purchase),
-    );
-  }
-
-  _StoreTransactionReservation _reserveTransactionAttempt(
-    _StoreTransactionAttempt attempt,
-  ) {
-    if (!_queuedTransactionKeys.add(attempt.queueKey)) {
-      return _StoreTransactionReservation.alreadyQueued;
-    }
-    if (_wasOwnershipRejected(attempt.ownershipKey) ||
-        StoreVerificationRequestPolicy.shared.isBackedOff(
-          _currentStoreOwnerId(),
-        )) {
-      _queuedTransactionKeys.remove(attempt.queueKey);
-      return _StoreTransactionReservation.cooledDown;
-    }
-    if (_restoring) {
-      // A Restore tap may deliberately retry a prior failure, but a second
-      // StoreKit callback for that same transaction during this one tap must
-      // not consume another verification/rate-limit slot.
-      if (!_explicitRestoreTransactionKeys.add(attempt.queueKey)) {
-        _queuedTransactionKeys.remove(attempt.queueKey);
-        return _StoreTransactionReservation.alreadyQueued;
-      }
-      return _StoreTransactionReservation.accepted;
-    }
-    final replayKey = attempt.replayKey;
-    if (replayKey != null &&
-        StoreVerificationRequestPolicy.shared.isSettledReplay(replayKey)) {
-      _queuedTransactionKeys.remove(attempt.queueKey);
-      return _StoreTransactionReservation.alreadySettled;
-    }
-    final cooldownKey = attempt.cooldownKey;
-    if (cooldownKey == null) {
-      return _StoreTransactionReservation.accepted;
-    }
-    final now = DateTime.now().toUtc();
-    _VerifiedStorePurchaseProcessing._pruneExpiredTransactionCooldowns(now);
-    final expiresAt =
-        VerifiedStorePurchaseService._failedTransactionCooldowns[cooldownKey];
-    if (expiresAt != null && expiresAt.isAfter(now)) {
-      _queuedTransactionKeys.remove(attempt.queueKey);
-      return _StoreTransactionReservation.cooledDown;
-    }
-    return _StoreTransactionReservation.accepted;
-  }
-
-  void _finishTransactionAttempt(
-    _StoreTransactionAttempt attempt, {
-    required bool settled,
-    bool acknowledged = false,
-  }) {
-    if (!_queuedTransactionKeys.remove(attempt.queueKey)) return;
-    final cooldownKey = attempt.cooldownKey;
-    if (cooldownKey == null) return;
-    final now = DateTime.now().toUtc();
-    _VerifiedStorePurchaseProcessing._pruneExpiredTransactionCooldowns(now);
-    if (settled) {
-      // Only failed attempts are remembered. A verified transaction is not a
-      // local entitlement and must never be cached as one.
-      VerifiedStorePurchaseService._failedTransactionCooldowns.remove(
-        cooldownKey,
-      );
-      if (acknowledged && attempt.replayKey != null) {
-        StoreVerificationRequestPolicy.shared.rememberSettled(
-          attempt.replayKey!,
-        );
-      }
-    } else {
-      VerifiedStorePurchaseService._failedTransactionCooldowns[cooldownKey] =
-          now.add(
-            VerifiedStorePurchaseService._failedTransactionReplayCooldown,
-          );
-      _VerifiedStorePurchaseProcessing._pruneExpiredTransactionCooldowns(now);
-    }
-  }
-
   void _retainUnresolvedReceipt(PurchaseDetails purchase) {
     if (StoreCatalogConfiguration.bindingForProduct(purchase.productID) !=
         null) {
@@ -472,6 +448,29 @@ extension _VerifiedStorePurchaseProcessing on VerifiedStorePurchaseService {
     _unresolvedVerificationReceipts[key] = purchase;
   }
 
+  bool _isVerifiedPendingReplay(PurchaseDetails purchase, String? ownerId) {
+    if (purchase.status != PurchaseStatus.pending) return false;
+    final key = _pendingReplayKey(purchase, ownerId);
+    return key != null && _verifiedPendingReplayKeys.contains(key);
+  }
+
+  String? _pendingReplayKey(PurchaseDetails purchase, String? ownerId) {
+    final id = purchase.purchaseID;
+    final proof = purchase.verificationData.serverVerificationData;
+    // A product ID or a shared receipt alone cannot identify a pending charge.
+    if (ownerId == null || id == null || id.trim().isEmpty || proof.isEmpty) {
+      return null;
+    }
+    return storeReceiptReplayKey(
+      ownerId: ownerId,
+      source: purchase.verificationData.source,
+      productId: purchase.productID,
+      purchaseId: id,
+      status: PurchaseStatus.pending.name,
+      verificationData: proof,
+    );
+  }
+
   String? _settledReplayKey(PurchaseDetails purchase) {
     final owner = _currentStoreOwnerId();
     if (owner == null) return null;
@@ -485,7 +484,7 @@ extension _VerifiedStorePurchaseProcessing on VerifiedStorePurchaseService {
     );
   }
 
-  void _reportCooledDownReplay() {
+  void _reportCooledDownReplay({bool preserveMarketMismatch = false}) {
     if (_disposed) return;
     // An old StoreKit replay must never replace the pending state for a new
     // explicit checkout. Its eventual native update still owns that checkout.
@@ -494,6 +493,14 @@ extension _VerifiedStorePurchaseProcessing on VerifiedStorePurchaseService {
       return;
     }
     if (_preserveKnownOwnershipPresentation()) return;
+    // A suppressed duplicate has no new proof. Preserve only the currently
+    // displayed explicit reason for the same signed receipt and owner visit.
+    if (preserveMarketMismatch &&
+        !_restoring &&
+        !_purchaseInitiatedByThisService &&
+        messageCode == 'market_plan_mismatch') {
+      return;
+    }
     _storeStartupFaultBeforeCatalog = false;
     _purchaseEventGeneration++;
     final origin = _restoring
@@ -653,39 +660,8 @@ enum _StoreReceiptVerificationResult {
   failed,
   awaitingCanonicalProof,
   ownershipConflict,
+  marketPlanMismatch,
   verifiedInactive,
+  verifiedInactiveExpired,
   verifiedActive,
-}
-
-enum _StoreTransactionReservation {
-  accepted,
-  alreadyQueued,
-  alreadySettled,
-  cooledDown,
-}
-
-final class _QueuedStorePurchaseUpdate {
-  const _QueuedStorePurchaseUpdate({
-    required this.purchase,
-    required this.transactionAttempt,
-    required this.visit,
-  });
-
-  final PurchaseDetails purchase;
-  final _StoreTransactionAttempt? transactionAttempt;
-  final StoreAccountSnapshot visit;
-}
-
-final class _StoreTransactionAttempt {
-  const _StoreTransactionAttempt({
-    required this.queueKey,
-    required this.cooldownKey,
-    required this.replayKey,
-    required this.ownershipKey,
-  });
-
-  final String queueKey;
-  final String? cooldownKey;
-  final String? replayKey;
-  final String? ownershipKey;
 }

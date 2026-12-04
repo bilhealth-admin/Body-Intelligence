@@ -1,9 +1,14 @@
 import 'dart:convert';
 
+import 'package:uuid/uuid.dart';
+
 import '../../../data/database/app_database.dart';
 import '../../../data/database/date_keys.dart';
 import '../../../data/repositories/daily_log_repository.dart';
 import '../../../data/repositories/weight_repository.dart';
+import '../../daily_log/domain/diary_day_evidence.dart';
+import '../../daily_log/domain/diary_day_observation.dart';
+import '../../daily_log/domain/diary_day_policy.dart';
 import '../../wellness/domain/exercise_energy_engine.dart';
 import 'coach_activity_catalog.dart';
 import 'coach_health_adapter.dart';
@@ -19,11 +24,13 @@ final class CoachActivityCommandAdapter implements CoachHealthCommandAdapter {
     required this.dailyLogs,
     required this.restoreDailyLog,
     this.weights,
+    this.diaryPolicy,
   });
 
   final DailyLogRepository dailyLogs;
   final CoachActivityDailyLogRestorer restoreDailyLog;
   final WeightRepository? weights;
+  final Future<DiaryDayPolicy>? diaryPolicy;
 
   @override
   bool supports(String toolId) => toolId == 'log_exercise';
@@ -57,18 +64,31 @@ final class CoachActivityCommandAdapter implements CoachHealthCommandAdapter {
       throw ArgumentError('Use an exact workout and 5–120 whole minutes');
     }
     final today = healthCivilDay(now.toLocal());
-    final date = arguments['date'] == null
-        ? today
+    final selectedDate = arguments['date'] == null
+        ? null
         : parseHealthDay(arguments['date']);
-    if (date.isAfter(today)) {
+    if (selectedDate?.isAfter(today) == true) {
       throw ArgumentError('A completed exercise cannot have a future date');
     }
+    final hasEventTime = selectedDate == null || selectedDate == today;
+    final policy = hasEventTime ? diaryPolicy : null;
+    final assignment = policy == null
+        ? null
+        : (await checkedHealthAwait(
+            () => policy,
+            checkAccess,
+          )).resolve(occurredAt: now, selectedDate: selectedDate);
+    final date = selectedDate ?? assignment?.localDisplayDate ?? today;
 
-    // The existing history reader uses recordedAt as the exercise day. A
-    // historical date-only entry therefore uses that civil day's midnight;
-    // the receipt explicitly retains day precision instead of claiming a time.
-    final isToday = date == today;
-    final recordedAt = (isToday ? now : date).toUtc().toIso8601String();
+    // An undated entry is current even if the diary boundary assigns it to the
+    // previous day. Historical date-only entries keep their original precision.
+    final recordedAt = (hasEventTime ? now : date).toUtc().toIso8601String();
+    final evidence = assignment != null
+        ? await checkedHealthAwait(
+            () => captureLocalDiaryDayEvidence(assignment, occurredAt: now),
+            checkAccess,
+          )
+        : null;
     Map<String, Object?>? energyEstimate;
     final weightRepository = weights;
     if (weightRepository != null) {
@@ -109,7 +129,11 @@ final class CoachActivityCommandAdapter implements CoachHealthCommandAdapter {
           'nameAr': workout.nameAr,
           'minutes': minutes,
           'recordedAt': recordedAt,
-          'timePrecision': isToday ? 'recordedAt' : 'day',
+          'timePrecision': hasEventTime ? 'recordedAt' : 'day',
+          if (evidence != null) ...{
+            'eventUuid': const Uuid().v4(),
+            'diaryDayEvidence': evidence.encode(),
+          },
           'energyEstimate': energyEstimate,
         })
         as Map<String, Object?>;
@@ -175,12 +199,33 @@ final class CoachActivityCommandAdapter implements CoachHealthCommandAdapter {
     if (prior?.lifecycleState == 'closed' || prior?.closedAt != null) {
       throw StateError('Reopen this day before logging exercise');
     }
-    final encoded = jsonEncode(_activityEntry(resolved));
-    await checkedHealthAwait(
-      () =>
-          dailyLogs.appendExerciseNotes(date: date, encodedEntries: [encoded]),
-      checkAccess,
-    );
+    final entry = _activityEntry(resolved);
+    final encoded = jsonEncode(entry);
+    final evidence = resolved['diaryDayEvidence'];
+    if (evidence case final String raw) {
+      final fields = {...entry}..remove('eventUuid');
+      await checkedHealthAwait(
+        () => dailyLogs.appendRecordedExerciseNotes(
+          date: date,
+          encodedEntries: [jsonEncode(fields)],
+          evidence: DiaryDayEvidence.decode(raw),
+          singleEventUuid: entry['eventUuid']! as String,
+          isCurrent: () {
+            checkAccess();
+            return true;
+          },
+        ),
+        checkAccess,
+      );
+    } else {
+      await checkedHealthAwait(
+        () => dailyLogs.appendExerciseNotes(
+          date: date,
+          encodedEntries: [encoded],
+        ),
+        checkAccess,
+      );
+    }
     final saved = await checkedHealthAwait(
       () => dailyLogs.getForDay(date),
       checkAccess,
@@ -247,13 +292,16 @@ Map<String, Object?> _activityEntry(Map<String, Object?> resolved) {
   final workout = coachActivityForExactId(resolved['workoutId']);
   final minutes = resolved['minutes'];
   final recordedAt = resolved['recordedAt'];
+  final eventUuid = resolved['eventUuid'];
   if (workout == null ||
       resolved['name'] != workout.name ||
       minutes is! int ||
       minutes < 5 ||
       minutes > 120 ||
       recordedAt is! String ||
-      DateTime.tryParse(recordedAt) == null) {
+      DateTime.tryParse(recordedAt) == null ||
+      (eventUuid != null && eventUuid is! String) ||
+      ((eventUuid != null) != (resolved['diaryDayEvidence'] is String))) {
     throw ArgumentError('Invalid resolved exercise entry');
   }
   return {
@@ -261,6 +309,7 @@ Map<String, Object?> _activityEntry(Map<String, Object?> resolved) {
     'name': workout.name,
     'minutes': minutes,
     'recordedAt': recordedAt,
+    'eventUuid': ?eventUuid,
   };
 }
 

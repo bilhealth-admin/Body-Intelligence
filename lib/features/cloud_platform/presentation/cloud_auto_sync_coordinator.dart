@@ -9,7 +9,9 @@ import '../../../app/environment/app_environment.dart';
 import '../../../data/database/database_provider.dart';
 import '../../../data/database/app_database.dart';
 import '../providers/cloud_sync_providers.dart';
+import '../providers/diary_event_sync_provider.dart';
 import '../services/cloud_manual_sync_service.dart';
+import '../services/diary_event_capture.dart';
 
 /// The guarded production service remains the sole transport implementation.
 /// Keeping its trigger as a provider lets isolated SQLite scheduling tests hold
@@ -103,6 +105,9 @@ class _CloudAutoSyncCoordinatorState
       unawaited(subscription.cancel());
     }
     _subscriptions.clear();
+    // Open the local capture lease before the first edit. The provider does
+    // not contact the service or enable a scope that was never approved.
+    ref.read(diaryEventSyncRuntimeProvider);
     _watch(database.select(database.userProfile).watch());
     _watch(database.select(database.weightEntries).watch());
     _watch(database.select(database.waterEntries).watch());
@@ -142,7 +147,8 @@ class _CloudAutoSyncCoordinatorState
                 (r) =>
                     r.key.startsWith('goal.') ||
                     r.key == 'goals.nutritionSchedule.v1' ||
-                    r.key == 'nutrition.trustedRecipes.v1',
+                    r.key == 'nutrition.trustedRecipes.v1' ||
+                    DiaryEventCapture.isCapturePreferenceKey(r.key),
               ))
                 row.key: row.value,
             },

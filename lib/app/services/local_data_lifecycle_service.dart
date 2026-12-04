@@ -1,8 +1,14 @@
 import 'dart:convert';
 
 import '../../data/database/app_database.dart';
+import '../../data/database/database_scope.dart';
+import '../../data/database/date_keys.dart';
 import '../../data/database/meal_food_evidence.dart';
+import '../../data/repositories/daily_log_repository.dart';
+import '../../features/daily_log/domain/diary_meal_slot.dart';
 import '../../features/nutrition/domain/unified_food.dart';
+import '../analytics/bil_local_launch_qa_store.dart';
+import 'portable_workout_record.dart';
 
 class LocalDataLifecycleService {
   const LocalDataLifecycleService(this.database);
@@ -17,6 +23,9 @@ class LocalDataLifecycleService {
       'goals': database.select(database.goals).get(),
       'planSettings': database.select(database.planSettings).get(),
       'weights': database.select(database.weightEntries).get(),
+      'bodyMeasurements': database
+          .select(database.bodyMeasurementEntries)
+          .get(),
       'dailyLogs': database.select(database.dailyLogs).get(),
       'foods': database.select(database.foods).get(),
       'favorites': database.select(database.favorites).get(),
@@ -33,14 +42,22 @@ class LocalDataLifecycleService {
           .select(database.personalExperiments)
           .get(),
       'challenges': database.select(database.challenges).get(),
-      'preferences': database.select(database.preferences).get(),
+      'preferences':
+          (database.select(database.preferences)..where(
+                (row) => row.key.isNotValue(BilLocalLaunchQaStore.storageKey),
+              ))
+              .get(),
     };
     final resolved = <String, Object?>{};
     for (final entry in tables.entries) {
       final rows = await entry.value;
-      resolved[entry.key] = rows
-          .map((row) => (row as dynamic).toJson() as Map<String, dynamic>)
-          .toList();
+      resolved[entry.key] = [
+        for (final row in rows)
+          if (row is WeightEntry)
+            row.toJson()..remove('progressPhotoPath')
+          else
+            (row as dynamic).toJson() as Map<String, dynamic>,
+      ];
     }
     return const JsonEncoder.withIndent('  ').convert({
       'format': 'BIL local export v3',
@@ -59,25 +76,28 @@ class LocalDataLifecycleService {
   }
 
   /// Produces the three portable CSV datasets promised by the export screen.
-  /// Values come directly from the local evidence tables; no health values are
-  /// inferred or reformatted beyond RFC-4180 escaping.
+  /// Item values come from local evidence. Closed nutrition rows carry the
+  /// authoritative day net separately from the meal-item observations.
   Future<Map<String, String>> exportCsvFiles({
     DateTime? from,
     DateTime? to,
-  }) async {
+  }) => database.transaction(() async {
     final range = LocalExportDateRange(from: from, to: to);
+    final ownerKey = LocalDatabaseScope.keyForOwner(database.localOwnerId);
     final weights = (await database.select(database.weightEntries).get())
         .where((row) => row.deletedAt == null && range.contains(row.date))
         .toList(growable: false);
     final meals = (await database.select(database.meals).get())
-        .where((row) => row.deletedAt == null && range.contains(row.date))
+        .where(
+          (row) => row.deletedAt == null && range.containsDayKey(row.dayKey),
+        )
         .toList(growable: false);
     final mealIds = meals.map((row) => row.id).toSet();
     final mealItems = (await database.select(database.mealItems).get())
         .where((row) => row.deletedAt == null && mealIds.contains(row.mealId))
         .toList(growable: false);
     final dailyLogs = (await database.select(database.dailyLogs).get())
-        .where((row) => range.contains(row.date))
+        .where((row) => range.containsDayKey(row.dayKey))
         .toList(growable: false);
 
     return {
@@ -106,74 +126,8 @@ class LocalDataLifecycleService {
               'mealName': row.name,
             },
           ),
-          ...mealItems.map(
-            (row) => {
-              'recordType': 'mealItem',
-              'mealId': row.mealId,
-              'foodId': row.foodId,
-              'quantity': row.quantity,
-              'calories': MealFoodEvidence.read(
-                row,
-              ).fullValue(FoodNutrient.calories),
-              'proteinG': MealFoodEvidence.read(
-                row,
-              ).fullValue(FoodNutrient.protein),
-              'carbohydratesG': MealFoodEvidence.read(
-                row,
-              ).fullValue(FoodNutrient.carbohydrates),
-              'fatG': MealFoodEvidence.read(row).fullValue(FoodNutrient.fat),
-              'fiberG': MealFoodEvidence.read(
-                row,
-              ).fullValue(FoodNutrient.fiber),
-              'sodiumMg': MealFoodEvidence.read(
-                row,
-              ).fullValue(FoodNutrient.sodium),
-              'sugarG': MealFoodEvidence.read(
-                row,
-              ).fullValue(FoodNutrient.sugar),
-              'potassiumMg': MealFoodEvidence.read(
-                row,
-              ).fullValue(FoodNutrient.potassium),
-              'calciumMg': MealFoodEvidence.read(
-                row,
-              ).fullValue(FoodNutrient.calcium),
-              'ironMg': MealFoodEvidence.read(row).fullValue(FoodNutrient.iron),
-              'magnesiumMg': MealFoodEvidence.read(
-                row,
-              ).fullValue(FoodNutrient.magnesium),
-              'phosphorusMg': MealFoodEvidence.read(
-                row,
-              ).fullValue(FoodNutrient.phosphorus),
-              'vitaminCMg': MealFoodEvidence.read(
-                row,
-              ).fullValue(FoodNutrient.vitaminC),
-              'saturatedFatG': MealFoodEvidence.read(
-                row,
-              ).fullValue(FoodNutrient.saturatedFat),
-              'polyunsaturatedFatG': MealFoodEvidence.read(
-                row,
-              ).fullValue(FoodNutrient.polyunsaturatedFat),
-              'monounsaturatedFatG': MealFoodEvidence.read(
-                row,
-              ).fullValue(FoodNutrient.monounsaturatedFat),
-              'transFatG': MealFoodEvidence.read(
-                row,
-              ).fullValue(FoodNutrient.transFat),
-              'cholesterolMg': MealFoodEvidence.read(
-                row,
-              ).fullValue(FoodNutrient.cholesterol),
-              'vitaminAMcgRae': MealFoodEvidence.read(
-                row,
-              ).fullValue(FoodNutrient.vitaminA),
-              'quantityUnit': row.servingUnitSnapshot,
-              'foodName': MealFoodEvidence.read(row).foodName,
-              'foodEvidenceJson': row.foodEvidenceJson,
-              'nutrientEvidenceMask': row.nutrientEvidenceMask,
-              'foodSource': row.foodSourceSnapshot,
-              'foodVerified': row.foodVerifiedSnapshot,
-              'loggedAt': row.createdAt,
-            },
-          ),
+          for (final row in mealItems) _mealItemCsvRow(row, ownerKey),
+          ...await _closedDayNutritionCsvRows(dailyLogs),
         ],
         const [
           'recordType',
@@ -209,6 +163,12 @@ class LocalDataLifecycleService {
           'foodSource',
           'foodVerified',
           'loggedAt',
+          'printedLabelNutritionJson',
+          'carbohydrateBasis',
+          'carbohydratesExcludingFiberG',
+          'printedPolyolsG',
+          'netCarbohydratesG',
+          'netCarbohydrateSource',
         ],
       ),
       'BIL-exercise.csv': _csvForRows(
@@ -225,6 +185,190 @@ class LocalDataLifecycleService {
         const ['recordType', 'date', 'exerciseNotes', 'steps'],
       ),
     };
+  });
+
+  Future<List<Map<String, Object?>>> _closedDayNutritionCsvRows(
+    List<DailyLog> logs,
+  ) async {
+    final repository = DailyLogRepository(database);
+    final rows = <Map<String, Object?>>[];
+    for (final log in logs) {
+      if (log.lifecycleState != 'closed' ||
+          log.finalPrintedLabelNetJson == null) {
+        continue;
+      }
+      final date = DateTime.tryParse(log.dayKey);
+      if (date == null || dayKeyFor(date) != log.dayKey) continue;
+      final ledger = await repository.readLedger(date);
+      rows.add({
+        'recordType': 'closedDayNutrition',
+        'date': log.dayKey,
+        'netCarbohydratesG': ledger.netCarbohydrates,
+        'netCarbohydrateSource': 'closedDaySnapshot',
+      });
+    }
+    return rows;
+  }
+
+  Map<String, Object?> _mealItemCsvRow(MealItem row, String ownerKey) {
+    final evidence = MealFoodEvidence.read(row, ownerKey: ownerKey);
+    final net = evidence.netCarbohydrateObservation();
+    return {
+      'recordType': 'mealItem',
+      'mealId': row.mealId,
+      'foodId': row.foodId,
+      'quantity': row.quantity,
+      'calories': evidence.fullValue(FoodNutrient.calories),
+      'proteinG': evidence.fullValue(FoodNutrient.protein),
+      'carbohydratesG': evidence.fullValue(FoodNutrient.carbohydrates),
+      'fatG': evidence.fullValue(FoodNutrient.fat),
+      'fiberG': evidence.fullValue(FoodNutrient.fiber),
+      'sodiumMg': evidence.fullValue(FoodNutrient.sodium),
+      'sugarG': evidence.fullValue(FoodNutrient.sugar),
+      'potassiumMg': evidence.fullValue(FoodNutrient.potassium),
+      'calciumMg': evidence.fullValue(FoodNutrient.calcium),
+      'ironMg': evidence.fullValue(FoodNutrient.iron),
+      'magnesiumMg': evidence.fullValue(FoodNutrient.magnesium),
+      'phosphorusMg': evidence.fullValue(FoodNutrient.phosphorus),
+      'vitaminCMg': evidence.fullValue(FoodNutrient.vitaminC),
+      'saturatedFatG': evidence.fullValue(FoodNutrient.saturatedFat),
+      'polyunsaturatedFatG': evidence.fullValue(
+        FoodNutrient.polyunsaturatedFat,
+      ),
+      'monounsaturatedFatG': evidence.fullValue(
+        FoodNutrient.monounsaturatedFat,
+      ),
+      'transFatG': evidence.fullValue(FoodNutrient.transFat),
+      'cholesterolMg': evidence.fullValue(FoodNutrient.cholesterol),
+      'vitaminAMcgRae': evidence.fullValue(FoodNutrient.vitaminA),
+      'quantityUnit': row.servingUnitSnapshot,
+      'foodName': evidence.foodName,
+      'foodEvidenceJson': row.foodEvidenceJson,
+      'nutrientEvidenceMask': row.nutrientEvidenceMask,
+      'foodSource': row.foodSourceSnapshot,
+      'foodVerified': row.foodVerifiedSnapshot,
+      'loggedAt': row.createdAt,
+      'printedLabelNutritionJson': row.printedLabelNutritionJson,
+      'carbohydrateBasis':
+          evidence.confirmedPrintedLabel?.carbohydrateBasis?.name,
+      'carbohydratesExcludingFiberG': evidence.carbohydratesExcludingFiber,
+      'printedPolyolsG': evidence.printedPolyolsGrams,
+      'netCarbohydratesG': net?.grams,
+      'netCarbohydrateSource': net?.source.name,
+    };
+  }
+
+  /// Versions an owner-selected meal summary for data transfer. This is a
+  /// record of what BIL knew for the meal, not a food/catalog evidence export.
+  Future<String> exportPortableMealSummariesCsv({
+    DateTime? from,
+    DateTime? to,
+  }) => database.transaction(() async {
+    final range = LocalExportDateRange(from: from, to: to);
+    final firstDay = range.from == null ? null : dayKeyFor(range.from!);
+    final lastDay = range.to == null ? null : dayKeyFor(range.to!);
+    final ownerKey = LocalDatabaseScope.keyForOwner(database.localOwnerId);
+    final meals =
+        (await database.select(database.meals).get())
+            .where(
+              (meal) =>
+                  meal.deletedAt == null &&
+                  !isCustomDiaryMealSlotId(meal.type) &&
+                  (firstDay == null || meal.dayKey.compareTo(firstDay) >= 0) &&
+                  (lastDay == null || meal.dayKey.compareTo(lastDay) <= 0),
+            )
+            .toList()
+          ..sort((a, b) {
+            final day = a.dayKey.compareTo(b.dayKey);
+            return day == 0 ? a.uuid.compareTo(b.uuid) : day;
+          });
+    final mealIds = meals.map((meal) => meal.id).toSet();
+    final recorded = <int, List<MealFoodEvidence>>{};
+    if (mealIds.isNotEmpty) {
+      for (final item in await database.select(database.mealItems).get()) {
+        if (!mealIds.contains(item.mealId) || item.deletedAt != null) continue;
+        (recorded[item.mealId] ??= []).add(
+          MealFoodEvidence.read(item, ownerKey: ownerKey),
+        );
+      }
+    }
+    return _csvForRows(
+      [
+        for (final meal in meals)
+          if (recorded[meal.id] case final items?)
+            {
+              'summarySchema': 'bil-meal-summary-v1',
+              'mealUuid': meal.uuid,
+              'dayKey': meal.dayKey,
+              'mealDateUtc': meal.date,
+              'mealType':
+                  const {
+                    'breakfast',
+                    'lunch',
+                    'dinner',
+                    'snack',
+                  }.contains(meal.type)
+                  ? meal.type
+                  : 'other',
+              'itemCount': items.length,
+              'caloriesKcal': _completeMealTotal(items, FoodNutrient.calories),
+              'proteinG': _completeMealTotal(items, FoodNutrient.protein),
+              'carbohydratesG': _completeMealTotal(
+                items,
+                FoodNutrient.carbohydrates,
+              ),
+              'fatG': _completeMealTotal(items, FoodNutrient.fat),
+            },
+      ],
+      const [
+        'summarySchema',
+        'mealUuid',
+        'dayKey',
+        'mealDateUtc',
+        'mealType',
+        'itemCount',
+        'caloriesKcal',
+        'proteinG',
+        'carbohydratesG',
+        'fatG',
+      ],
+    );
+  });
+
+  /// Additive opt-in format. Legacy exercise CSV headers and manual-note
+  /// semantics remain unchanged; structured occurrences retain their own day.
+  Future<String> exportPortableWorkoutsCsv({DateTime? from, DateTime? to}) =>
+      database.transaction(() async {
+        final range = LocalExportDateRange(from: from, to: to);
+        final logs =
+            (await database.select(database.dailyLogs).get())
+                .where((log) => range.containsDayKey(log.dayKey))
+                .toList()
+              ..sort((a, b) => a.dayKey.compareTo(b.dayKey));
+        return _csvForRows([
+          for (final log in logs)
+            for (final record in PortableWorkoutRecord.fromNotes(
+              dailyLogUuid: log.uuid,
+              dayKey: log.dayKey,
+              notes: log.exerciseNotes,
+            ))
+              record.cells,
+        ], PortableWorkoutRecord.columns);
+      });
+
+  /// Any missing item value means the meal total is unknown. A reported
+  /// zero stays zero only when every active item supports that total.
+  static double? _completeMealTotal(
+    List<MealFoodEvidence> items,
+    FoodNutrient nutrient,
+  ) {
+    var total = 0.0;
+    for (final item in items) {
+      final value = item.fullValue(nutrient);
+      if (value == null || !value.isFinite || value < 0) return null;
+      total += value;
+    }
+    return total.isFinite ? total : null;
   }
 
   String _csvForRows(List<Map<String, dynamic>> rows, List<String> ordered) {
@@ -258,6 +402,7 @@ class LocalDataLifecycleService {
     await database.delete(database.planSettings).go();
     await database.delete(database.goals).go();
     await database.delete(database.weightEntries).go();
+    await database.delete(database.bodyMeasurementEntries).go();
     await database.delete(database.dailyLogs).go();
     await database.delete(database.userProfile).go();
     await database.delete(database.foods).go();
@@ -283,4 +428,9 @@ class LocalExportDateRange {
   bool contains(DateTime value) =>
       (from == null || !value.isBefore(from!)) &&
       (to == null || !value.isAfter(to!));
+
+  /// Diary exports select persisted civil days without reassigning event times.
+  bool containsDayKey(String value) =>
+      (from == null || value.compareTo(dayKeyFor(from!)) >= 0) &&
+      (to == null || value.compareTo(dayKeyFor(to!)) <= 0);
 }

@@ -1,5 +1,7 @@
 import 'package:body_intelligence_log/features/community/data/community_repository.dart';
+import 'package:body_intelligence_log/features/community/domain/community_attention.dart';
 import 'package:body_intelligence_log/features/community/domain/community_rewards.dart';
+import 'package:body_intelligence_log/features/community/presentation/community_attention_scope.dart';
 import 'package:body_intelligence_log/features/community/presentation/community_rewards_page.dart';
 import 'package:body_intelligence_log/features/community/presentation/community_gold_balance_action.dart';
 import 'package:go_router/go_router.dart';
@@ -14,19 +16,23 @@ final class _RewardsRepository extends CommunityRepository {
   String get currentUserId => '11111111-1111-4111-8111-111111111111';
 
   int claimCalls = 0;
+  int balanceReads = 0;
   int balance = 50;
   bool claimed = false;
+  List<CommunityGoldLedgerEntry> history = const [];
 
   @override
-  Future<CommunityGoldBalance> loadGoldBalance() async =>
-      CommunityGoldBalance(balance: balance);
+  Future<CommunityGoldBalance> loadGoldBalance() async {
+    balanceReads++;
+    return CommunityGoldBalance(balance: balance);
+  }
 
   @override
   Future<List<CommunityGoldLedgerEntry>> loadGoldHistory({
     DateTime? beforeCreatedAt,
     int? beforeId,
     int limit = 30,
-  }) async => const <CommunityGoldLedgerEntry>[];
+  }) async => history;
 
   @override
   Future<List<CommunityQuest>> loadCommunityQuests() async => [
@@ -125,87 +131,125 @@ void main() {
       expect(find.text('Claimed'), findsOneWidget);
     },
   );
-  testWidgets(
-    'Coach coin opens balance and history before explicit post action',
-    (tester) async {
-      final repository = _RewardsRepository(client);
-      var composerVisits = 0;
-      final router = GoRouter(
-        routes: [
-          GoRoute(
-            path: '/',
-            builder: (_, _) => Scaffold(
-              body: CommunityGoldBalanceAction(
-                compact: true,
-                showEarn: false,
-                repository: repository,
-              ),
+  testWidgets('Gold history distinguishes post earnings, holds and releases', (
+    tester,
+  ) async {
+    final date = DateTime.utc(2026, 11, 29);
+    CommunityGoldLedgerEntry row(int id, String source, int delta) =>
+        CommunityGoldLedgerEntry(
+          id: id,
+          delta: delta,
+          balanceAfter: 50,
+          sourceKind: source,
+          copyKey: source,
+          createdAt: date,
+        );
+    final repository = _RewardsRepository(client)
+      ..history = [
+        row(4, 'coach_gold_release', 25),
+        row(3, 'coach_gold_capture', -5),
+        row(2, 'coach_gold_hold', -30),
+        row(1, 'community_post_reward', 5),
+      ];
+    await tester.pumpWidget(
+      MaterialApp(home: CommunityRewardsPage(repository: repository)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('History'));
+    await tester.pumpAndSettle();
+    expect(find.text('Approved post reward'), findsOneWidget);
+    expect(find.text('Gold reserved for AI Coach'), findsOneWidget);
+    expect(find.text('Gold returned from AI Coach'), findsOneWidget);
+    expect(find.text('AI Coach usage'), findsOneWidget);
+
+    await tester.tap(find.text('Earned'));
+    await tester.pumpAndSettle();
+    expect(find.text('Approved post reward'), findsOneWidget);
+    expect(find.text('Gold returned from AI Coach'), findsNothing);
+
+    await tester.tap(find.text('Debits'));
+    await tester.pumpAndSettle();
+    expect(find.text('Gold reserved for AI Coach'), findsOneWidget);
+    expect(find.text('AI Coach usage'), findsOneWidget);
+    expect(find.text('Gold returned from AI Coach'), findsNothing);
+  });
+
+  testWidgets('Coach coin shows Gold only after opening the wallet', (
+    tester,
+  ) async {
+    final repository = _RewardsRepository(client);
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => Scaffold(
+            body: CommunityGoldBalanceAction(
+              iconOnly: true,
+              repository: repository,
             ),
           ),
-          GoRoute(
-            path: '/community/rewards',
-            builder: (_, _) => CommunityRewardsPage(repository: repository),
-          ),
-          GoRoute(
-            path: '/settings/ai-coach',
-            builder: (_, _) =>
-                const Scaffold(body: Text('Coach balance fixture')),
-          ),
-          GoRoute(
-            path: '/community/compose',
-            builder: (_, state) {
-              composerVisits++;
-              expect(state.uri.queryParameters['origin'], 'earn');
-              return const Scaffold(body: Text('Explicit post composer'));
-            },
-          ),
-        ],
-      );
-      addTearDown(router.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('ai-coach-earn-post')), findsNothing);
-      await tester.tap(find.byKey(const Key('ai-coach-bil-gold')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('community-gold-balance')), findsOneWidget);
-      expect(find.text('50'), findsOneWidget);
-      expect(find.text('History'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('community-gold-open-ai-tokens')));
-      await tester.pumpAndSettle();
-      expect(find.text('Coach balance fixture'), findsOneWidget);
-      expect(repository.balance, 50);
-      expect(repository.claimCalls, 0);
-      router.pop();
-      await tester.pumpAndSettle();
-      expect(find.text('50'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('community-ai-reward-notice')),
-        250,
-        scrollable: find
-            .descendant(
-              of: find.byType(ListView).first,
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      expect(
-        find.byKey(const Key('community-ai-reward-notice')),
-        findsOneWidget,
-      );
-      expect(find.textContaining('AI tokens are not BIL Gold'), findsOneWidget);
-      expect(composerVisits, 0);
-      expect(repository.claimCalls, 0);
-      await tester.ensureVisible(
-        find.byKey(const Key('community-earn-create-post')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('community-earn-create-post')));
-      await tester.pumpAndSettle();
-      expect(find.text('Explicit post composer'), findsOneWidget);
-      expect(composerVisits, 1);
-      expect(repository.claimCalls, 0);
-      expect(repository.balance, 50);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
+        ),
+        GoRoute(
+          path: '/community/rewards',
+          builder: (_, _) => CommunityRewardsPage(repository: repository),
+        ),
+        GoRoute(
+          path: '/plans',
+          builder: (_, state) {
+            expect(state.uri.queryParameters['focus'], 'boost');
+            return const Scaffold(body: Text('AI Boost purchase page'));
+          },
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ai-coach-earn-post')), findsNothing);
+    expect(find.text('50'), findsNothing);
+    expect(repository.balanceReads, 0);
+    await tester.tap(find.byKey(const Key('ai-coach-bil-gold')));
+    await tester.pumpAndSettle();
+    expect(find.text('50'), findsOneWidget);
+    expect(find.text('History'), findsOneWidget);
+    expect(find.byKey(const Key('community-ai-reward-notice')), findsNothing);
+    await tester.tap(find.byKey(const Key('community-wallet-buy-ai-boost')));
+    await tester.pumpAndSettle();
+    expect(find.text('AI Boost purchase page'), findsOneWidget);
+    expect(repository.claimCalls, 0);
+    expect(repository.balance, 50);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a reward signal reloads the current owner’s Gold balance', (
+    tester,
+  ) async {
+    final repository = _RewardsRepository(client);
+    final attention = CommunityAttentionController(
+      () async => const CommunityAttention(),
+    )..setOwner(repository.currentUserId);
+    addTearDown(attention.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CommunityAttentionScope(
+          controller: attention,
+          child: CommunityRewardsPage(repository: repository),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('50'), findsOneWidget);
+    repository.balance = 57;
+    attention.invalidateRewards('22222222-2222-4222-8222-222222222222');
+    await tester.pumpAndSettle();
+    expect(find.text('50'), findsOneWidget);
+    expect(repository.balanceReads, 1);
+    attention.invalidateRewards(repository.currentUserId);
+    await tester.pumpAndSettle();
+    expect(find.text('57'), findsOneWidget);
+    expect(find.text('50'), findsNothing);
+    expect(repository.balanceReads, 2);
+    expect(repository.claimCalls, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

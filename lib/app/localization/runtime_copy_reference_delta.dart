@@ -3,8 +3,17 @@ import 'bil_locale_policy.dart';
 /// Copy introduced by the reference-parity and Coach starter surfaces.
 /// Rows use the same order as sources; no missing row falls back to English.
 abstract final class ReferenceDeltaRuntimeCopy {
+  static const nextFocusStarter =
+      "Based on my selected BIL context, what is the single best thing to focus on next and why?";
+  static const explainSleepStarter =
+      "Explain my recorded sleep trend and what it may mean for today, without inventing missing data.";
+  static const reviewDayStarter =
+      "Review my day from my saved BIL data and tell me the most useful next step.";
+  static const reviewNutritionStarter =
+      "Review today’s nutrition from my saved BIL data. What stands out and what should I focus on next?";
+
   static const sources = <String>[
-    "Based on my selected BIL context, what is the single best thing to focus on next and why?",
+    nextFocusStarter,
     "Check nutrition",
     "Choose a starting point. The Coach uses only the context available to it.",
     "Circle",
@@ -12,13 +21,13 @@ abstract final class ReferenceDeltaRuntimeCopy {
     "Community profile and actions",
     "Community reward task",
     "Creator rewards",
-    "Explain my recorded sleep trend and what it may mean for today, without inventing missing data.",
+    explainSleepStarter,
     "Explain sleep",
     "Media",
     "Next best focus",
     "Open rewards",
-    "Review my day from my saved BIL data and tell me the most useful next step.",
-    "Review today’s nutrition from my saved BIL data. What stands out and what should I focus on next?",
+    reviewDayStarter,
+    reviewNutritionStarter,
     "Start with your real BIL data",
     "Topics you might like",
     "over",

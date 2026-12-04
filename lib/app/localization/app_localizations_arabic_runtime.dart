@@ -1,6 +1,7 @@
 part of 'app_localizations.dart';
 
 const _appLocaleArabicRuntime = {
+  'Recipe library': 'مكتبة الوصفات',
   'Measured': 'تاريخ القياس',
   'Last 30 days': 'آخر ٣٠ يومًا',
   'Body context': 'سياق الجسم',
@@ -53,6 +54,7 @@ const _appLocaleArabicRuntime = {
   'System': 'النظام',
   'Light': 'فاتح',
   'Dark': 'داكن',
+  'Unit': 'الوحدة',
   'Units': 'الوحدات',
   'Metric (kg, cm)': 'متري (كجم، سم)',
   'Imperial (lb, in)': 'إمبراطوري (رطل، بوصة)',
@@ -200,10 +202,14 @@ const _appLocaleArabicRuntime = {
   'BIL will not invent a match. Create a custom food from verified label evidence.':
       'لن يختلق BIL نتيجة. أنشئ طعامًا مخصصًا من بيانات الملصق الموثوقة.',
   'Browse all foods': 'تصفح كل الأطعمة',
+  'Add Food': 'إضافة طعام',
+  'Daily goal': 'الهدف اليومي',
+  'Macronutrients': 'المغذيات الكبرى',
   'Add food from label': 'أضف طعامًا من الملصق',
   'Gender (male/female)': 'الجنس البيولوجي (ذكر/أنثى)',
   'I understand BIL provides general information, not medical advice.':
       'أفهم أن BIL يقدم معلومات عامة وليس نصيحة طبية.',
+  'Preference': 'تفضيل',
   'Goal': 'الهدف',
   'Lose weight': 'خسارة الوزن',
   'Maintain weight': 'الحفاظ على الوزن',

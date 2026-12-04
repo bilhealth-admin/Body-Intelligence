@@ -11,6 +11,7 @@
 // Extended attestations still require an allowed version and app category.
 // Certificate runtime compatibility patch: cert-runtime-v1.
 // Preserve every existing trust check; only replace an unsupported primitive.
+import { isBilIsolatedQaOrigin } from "../_shared/managed_qa_origin.ts";
 import { p256, p384, p521 } from "npm:@noble/curves@1.9.7/nist.js";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import {
@@ -646,6 +647,21 @@ function configuration() {
     legacySetting !== "false"
   ) {
     throw new AppAttestFailure("invalid_legacy_attestation_configuration", 503);
+  }
+  const origin = env("SUPABASE_URL").replace(/\/$/, "");
+  const bundle = appId.slice(11); // The configured ten-character App ID prefix is independently signed.
+  if (isBilIsolatedQaOrigin(origin)) {
+    if (
+      bundle !== "com.bilhealth.bodyintelligencelog.adqa" ||
+      environments.size !== 1 || legacySetting === "true"
+    ) {
+      throw new AppAttestFailure("app_attest_qa_configuration_mismatch", 503);
+    }
+  } else if (
+    origin !== "https://tgmanzhqulksykhslrzb.supabase.co" ||
+    bundle !== "com.bilhealth.bodyintelligencelog"
+  ) {
+    throw new AppAttestFailure("app_attest_project_identity_mismatch", 503);
   }
   return {
     appId,

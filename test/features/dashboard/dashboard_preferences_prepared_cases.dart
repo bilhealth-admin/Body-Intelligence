@@ -166,8 +166,12 @@ void _registerPreparedFixtureCases() {
       final package = Directory.fromUri(
         configFile.uri.resolve(flutter['rootUri'] as String),
       );
-      final executable =
-          '${package.parent.parent.path}/bin/flutter${Platform.isWindows ? '.bat' : ''}';
+      final flutterRoot = package.parent.parent.path;
+      final dartSuffix = Platform.isWindows ? '.exe' : '';
+      final dart = File('$flutterRoot/bin/cache/dart-sdk/bin/dart$dartSuffix');
+      final flutterTool = File('$flutterRoot/bin/cache/flutter_tools.snapshot');
+      expect(dart.existsSync(), isTrue, reason: 'Pinned Flutter Dart VM');
+      expect(flutterTool.existsSync(), isTrue, reason: 'Pinned Flutter tool');
       // The parent already loaded sqlite3.dll. The child owns distinct
       // build/hooks/native-assets directories in this temporary project.
       final childProject = Directory.systemTemp.createTempSync(
@@ -249,6 +253,7 @@ void _registerPreparedFixtureCases() {
       ).writeAsStringSync(jsonEncode(graph));
       final childEnvironment = <String, String>{
         'FLUTTER_SUPPRESS_ANALYTICS': 'true',
+        'FLUTTER_ROOT': flutterRoot,
         'TMPDIR': childTemporaryRoot.absolute.path,
         'TEMP': childTemporaryRoot.absolute.path,
         'TMP': childTemporaryRoot.absolute.path,
@@ -266,8 +271,9 @@ void _registerPreparedFixtureCases() {
             '${binary.parent.path};${Platform.environment['PATH'] ?? ''}';
       }
       final process = await Process.start(
-        executable,
+        dart.path,
         [
+          flutterTool.path,
           '--suppress-analytics',
           'test',
           '--no-pub',
@@ -277,7 +283,6 @@ void _registerPreparedFixtureCases() {
           '--dart-define=BIL_PREFERENCES_DEADLINE_PROBE=true',
           'test/features/dashboard/dashboard_preferences_release_matrix_test.dart',
         ],
-        runInShell: Platform.isWindows,
         workingDirectory: childProject.path,
         environment: childEnvironment,
       );

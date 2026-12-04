@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bil_today_widget_day">Сьогодні</string>
+    <string name="bil_today_widget_water">Вода</string>
+    <string name="bil_today_widget_remaining">Залишилося %1$s ккал</string>
+    <string name="bil_today_widget_carbs">Вуглеводи %1$s г</string>
+    <string name="bil_today_widget_protein">Білки %1$s г</string>
+    <string name="bil_today_widget_fat">Жири %1$s г</string>
+    <string name="bil_today_widget_water_ml">Вода %1$s мл</string>
+    <string name="bil_today_widget_water_fl_oz">Вода %1$s рідк. унц.</string>
+    <string name="bil_today_widget_updated">Оновлено о %1$s</string>
+    <string name="bil_today_widget_details">Відкрийте BIL, щоб переглянути дані за сьогодні</string>
+</resources>

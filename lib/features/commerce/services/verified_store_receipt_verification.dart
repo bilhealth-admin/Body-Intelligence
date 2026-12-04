@@ -44,7 +44,8 @@ extension _VerifiedStoreReceiptVerification on VerifiedStorePurchaseService {
           status: response.status,
           body: data,
         );
-        return _verificationFailure(data);
+        await _refreshCanonicalAccessAfterRateLimit(ownerId, response.status);
+        return _verificationFailure(data, status: response.status);
       }
       _acceptDelivery(
         StoreBenefitDelivery.parse(
@@ -112,6 +113,8 @@ extension _VerifiedStoreReceiptVerification on VerifiedStorePurchaseService {
         // entitlement instead of reporting an obsolete empty restore.
         return entitlement?.grantsPaidAccess == true
             ? _StoreReceiptVerificationResult.verifiedActive
+            : '${data['lifecycle'] ?? ''}'.trim().toLowerCase() == 'expired'
+            ? _StoreReceiptVerificationResult.verifiedInactiveExpired
             : _StoreReceiptVerificationResult.verifiedInactive;
       }
       return _StoreReceiptVerificationResult.failed;
@@ -121,7 +124,8 @@ extension _VerifiedStoreReceiptVerification on VerifiedStorePurchaseService {
         status: error.status,
         body: error.details,
       );
-      return _verificationFailure(error.details);
+      await _refreshCanonicalAccessAfterRateLimit(ownerId, error.status);
+      return _verificationFailure(error.details, status: error.status);
     } on Object {
       return _StoreReceiptVerificationResult.failed;
     }
@@ -168,24 +172,43 @@ extension _VerifiedStoreReceiptVerification on VerifiedStorePurchaseService {
       );
       return response.status == 200 && data is Map && data['verified'] == true
           ? _StoreReceiptVerificationResult.verifiedActive
-          : _verificationFailure(data);
+          : _verificationFailure(data, status: response.status);
     } on FunctionException catch (error) {
       StoreVerificationRequestPolicy.shared.observeFailure(
         ownerId: ownerId,
         status: error.status,
         body: error.details,
       );
-      return _verificationFailure(error.details);
+      return _verificationFailure(error.details, status: error.status);
     } on Object {
       return _StoreReceiptVerificationResult.failed;
     }
   }
 
-  _StoreReceiptVerificationResult _verificationFailure(Object? data) {
+  _StoreReceiptVerificationResult _verificationFailure(
+    Object? data, {
+    required int status,
+  }) {
     // Allowlist the server's public code; never render raw error/receipt data
     // or the identity of the other account in the storefront.
-    return data is Map && data['error'] == 'purchase_owned_by_another_account'
-        ? _StoreReceiptVerificationResult.ownershipConflict
-        : _StoreReceiptVerificationResult.failed;
+    return switch (data) {
+      {'error': 'purchase_owned_by_another_account'} =>
+        _StoreReceiptVerificationResult.ownershipConflict,
+      {'error': 'market_plan_mismatch', 'verified': false} when status == 400 =>
+        _StoreReceiptVerificationResult.marketPlanMismatch,
+      _ => _StoreReceiptVerificationResult.failed,
+    };
+  }
+
+  Future<void> _refreshCanonicalAccessAfterRateLimit(
+    String ownerId,
+    int status,
+  ) async {
+    if (status != 429 || !_isCurrentStoreOwner(ownerId)) return;
+    // A throttled receipt request is not proof that this owner lacks access.
+    // Read only the canonical entitlement row so a benefit already settled by
+    // the server can appear without replaying the receipt endpoint. The exact
+    // native receipt remains unresolved and cannot be acknowledged here.
+    await _refreshCanonicalEntitlement();
   }
 }

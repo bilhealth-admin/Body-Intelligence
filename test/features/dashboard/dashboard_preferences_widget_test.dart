@@ -124,6 +124,13 @@ void main() {
         AppLocalizations.isRtl(locale) ? TextDirection.rtl : TextDirection.ltr,
         reason: 'direction for $locale',
       );
+      final backButton = find.byKey(const Key('dashboard-preferences-back'));
+      expect(backButton, findsOneWidget, reason: 'back control for $locale');
+      expect(
+        tester.widget<IconButton>(backButton).tooltip,
+        MaterialLocalizations.of(tester.element(backButton)).backButtonTooltip,
+        reason: 'back control has a localized accessible name for $locale',
+      );
       expect(tester.takeException(), isNull, reason: 'render for $locale');
       if (!const {'ar', 'en', 'fr', 'es', 'tr'}.contains(locale.languageCode)) {
         final translated = RuntimeCopy.resolve(
@@ -353,7 +360,7 @@ void main() {
     await database.close();
   });
 
-  testWidgets('free nutrient-card crown opens preview then plans', (
+  testWidgets('free nutrient-card lock opens preview then plans', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(600, 2200);
@@ -373,12 +380,19 @@ void main() {
       ProviderScope(
         overrides: [
           databaseProvider.overrideWithValue(database),
-          // Verified access belongs to this synthetic authenticated owner.
           verifiedEntitlementOwnerIdProvider.overrideWithValue(
             'synthetic-entitlement-owner',
           ),
           verifiedSubscriptionStateProvider.overrideWithValue(
-            AsyncData(FreePlan.createState()),
+            AsyncData(
+              SubscriptionState(
+                plan: CommercePlan.free,
+                entitlements: const {},
+                authority: EntitlementAuthority.verifiedServer,
+                isPurchasable: true,
+                canRestorePurchases: true,
+              ),
+            ),
           ),
         ],
         child: MaterialApp.router(
@@ -392,11 +406,36 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    final premiumPreset = find.byKey(const Key('dashboard-preset-macros'));
+    await tester.scrollUntilVisible(
+      premiumPreset,
+      180,
+      scrollable: find.byType(Scrollable).at(1),
+    );
+    expect(
+      find.descendant(
+        of: premiumPreset,
+        matching: find.byIcon(Icons.lock_outline_rounded),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(premiumPreset);
+    await tester.pumpAndSettle();
+    expect(find.text('plans-target'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
     final trigger = find.byKey(const Key('dashboard-add-nutrient-goal-cards'));
     await tester.scrollUntilVisible(
       trigger,
       500,
       scrollable: find.byType(Scrollable).first,
+    );
+    expect(
+      find.descendant(
+        of: trigger,
+        matching: find.byIcon(Icons.lock_outline_rounded),
+      ),
+      findsOneWidget,
     );
     await tester.tap(trigger);
     await tester.pumpAndSettle();
@@ -453,12 +492,35 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    final premiumPreset = find.byKey(const Key('dashboard-preset-macros'));
+    await tester.scrollUntilVisible(
+      premiumPreset,
+      180,
+      scrollable: find.byType(Scrollable).at(1),
+    );
+    expect(
+      find.descendant(
+        of: premiumPreset,
+        matching: find.byIcon(Icons.lock_open_rounded),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(premiumPreset);
+    await tester.pumpAndSettle();
+    expect(await repository.get('dashboard.preset'), 'macros');
     final trigger = find.byKey(const Key('dashboard-add-nutrient-goal-cards'));
     await tester.scrollUntilVisible(
       trigger,
       500,
       scrollable: find.byType(Scrollable).first,
     );
+    final openLock = tester.widget<Icon>(
+      find.descendant(
+        of: trigger,
+        matching: find.byIcon(Icons.lock_open_rounded),
+      ),
+    );
+    expect(openLock.color, const Color(0xFF354654));
     await tester.tap(trigger);
     await tester.pumpAndSettle();
     expect(

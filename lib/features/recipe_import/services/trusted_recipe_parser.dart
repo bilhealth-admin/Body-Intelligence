@@ -1,7 +1,9 @@
 import 'dart:convert';
 
+import '../../nutrition/domain/serving_measure.dart';
 import '../domain/trusted_recipe.dart';
 import '../../nutrition/domain/unified_food.dart';
+import '../../nutrition/services/food_search_normalizer.dart';
 
 final class TrustedRecipeParseException implements Exception {
   const TrustedRecipeParseException(this.code);
@@ -10,7 +12,15 @@ final class TrustedRecipeParseException implements Exception {
   String toString() => code;
 }
 
+typedef PastedRecipeIngredient = ({
+  String original,
+  String name,
+  double? quantity,
+  String? unit,
+});
+
 abstract final class TrustedRecipeParser {
+  static const ingredientLimit = 100;
   static const allowedUnits = <String>{
     'g',
     'kg',
@@ -24,6 +34,142 @@ abstract final class TrustedRecipeParser {
     'slice',
     'oz',
   };
+
+  static const _pastedUnits = {
+    'gram': 'g',
+    'grams': 'g',
+    'غ': 'g',
+    'غم': 'g',
+    'جم': 'g',
+    'غرام': 'g',
+    'جرام': 'g',
+    'غرامات': 'g',
+    'جرامات': 'g',
+    'kilogram': 'kg',
+    'kilograms': 'kg',
+    'كغ': 'kg',
+    'كيلوغرام': 'kg',
+    'milligram': 'mg',
+    'milligrams': 'mg',
+    'ملغ': 'mg',
+    'مليغرام': 'mg',
+    'milliliter': 'ml',
+    'milliliters': 'ml',
+    'millilitre': 'ml',
+    'millilitres': 'ml',
+    'مل': 'ml',
+    'مليلتر': 'ml',
+    'ملليلتر': 'ml',
+    'liter': 'l',
+    'liters': 'l',
+    'litre': 'l',
+    'litres': 'l',
+    'لتر': 'l',
+    'teaspoon': 'tsp',
+    'teaspoons': 'tsp',
+    'ملعقة صغيرة': 'tsp',
+    'ملاعق صغيرة': 'tsp',
+    'tablespoon': 'tbsp',
+    'tablespoons': 'tbsp',
+    'ملعقة كبيرة': 'tbsp',
+    'ملاعق كبيرة': 'tbsp',
+    'cups': 'cup',
+    'كوب': 'cup',
+    'أكواب': 'cup',
+    'pieces': 'piece',
+    'قطعة': 'piece',
+    'قطع': 'piece',
+    'slices': 'slice',
+    'شريحة': 'slice',
+    'شرائح': 'slice',
+    'ounce': 'oz',
+    'ounces': 'oz',
+    'أونصة': 'oz',
+    'اونصة': 'oz',
+  };
+  static final _pastedLine = RegExp(
+    r'^((?:[0-9٠-٩۰-۹]+[ \t]+)?[0-9٠-٩۰-۹]+[ \t]*[/⁄][ \t]*[0-9٠-٩۰-۹]+'
+    r'|[0-9٠-٩۰-۹]*[½¼¾]|[0-9٠-٩۰-۹]+(?:[.,٫][0-9٠-٩۰-۹]+)?)'
+    r'[ \t]*(\p{L}.*)$',
+    unicode: true,
+  );
+  static final _editorDigits = RegExp(r'[٠-٩۰-۹]');
+
+  /// Read an explicitly measured line. Preserve ambiguous lines for the user
+  /// to fill in, including brands whose names start with a number.
+  static List<PastedRecipeIngredient> pasteIngredientLines(
+    String input, {
+    required int availableRows,
+  }) {
+    final rows = <PastedRecipeIngredient>[];
+    for (final raw in const LineSplitter().convert(input)) {
+      if (raw.trim().isEmpty) continue;
+      if (rows.length >= availableRows || rows.length >= ingredientLimit) {
+        throw const TrustedRecipeParseException('too_many_pasted_ingredients');
+      }
+      final line = raw.trim().replaceFirst(RegExp(r'^[-•*]\s+'), '');
+      final match = _pastedLine.firstMatch(line);
+      if (match != null) {
+        final amount = _pastedIngredientAmount(match[1]!);
+        var remainder = match[2]!;
+        final tokens = RegExp(
+          r'^(\S+)(?:\s+(\S+))?\s+(.+)$',
+        ).firstMatch(remainder);
+        if (amount != null && tokens != null) {
+          final first = tokens[1]!.toLowerCase();
+          final second = tokens[2];
+          final combined = second == null
+              ? null
+              : _pastedUnits['$first ${second.toLowerCase()}'];
+          final unit =
+              combined ??
+              (allowedUnits.contains(first) ? first : _pastedUnits[first]);
+          if (unit != null) {
+            remainder = combined == null && second != null
+                ? '$second ${tokens[3]!}'
+                : tokens[3]!;
+            rows.add((
+              original: raw,
+              name: remainder,
+              quantity: amount,
+              unit: unit,
+            ));
+            continue;
+          }
+        }
+      }
+      rows.add((original: raw, name: line, quantity: null, unit: null));
+    }
+    return List.unmodifiable(rows);
+  }
+
+  static double? _pastedIngredientAmount(String raw) {
+    final normalized = raw
+        .replaceAllMapped(
+          _editorDigits,
+          (match) => FoodSearchNormalizer.normalizeBarcode(match[0]!),
+        )
+        .replaceAll('٫', '.')
+        .replaceAll('⁄', '/');
+    // A comma followed by exactly three digits could be a grouping mark.
+    if (RegExp(r',\d{3}$').hasMatch(normalized)) return null;
+    final fraction = RegExp(
+      r'^(?:(\d+) +)?(\d+) */ *(\d+)$',
+    ).firstMatch(normalized);
+    final last = normalized[normalized.length - 1];
+    final unicode = const {'½': .5, '¼': .25, '¾': .75}[last];
+    final amount = fraction != null
+        ? (double.tryParse(fraction[1] ?? '0') ?? double.nan) +
+              double.parse(fraction[2]!) / double.parse(fraction[3]!)
+        : unicode != null
+        ? (double.tryParse(normalized.substring(0, normalized.length - 1)) ??
+                  0) +
+              unicode
+        : double.tryParse(normalized.replaceAll(',', '.'));
+    return amount != null && amount.isFinite && amount > 0 && amount <= 100000
+        ? amount
+        : null;
+  }
 
   static TrustedRecipeDraft parse(String input) {
     final trimmed = input.trim();
@@ -51,7 +197,12 @@ abstract final class TrustedRecipeParser {
       'ingredients',
       'steps',
     };
-    const allowedRoot = {...required, 'sourceUrl', 'nutrition'};
+    const allowedRoot = {
+      ...required,
+      'sourceUrl',
+      'nutrition',
+      'cookedWeightGrams',
+    };
     if (!decoded.keys.toSet().containsAll(required)) {
       throw const TrustedRecipeParseException('missing_required_field');
     }
@@ -80,7 +231,7 @@ abstract final class TrustedRecipeParser {
     final rawIngredients = decoded['ingredients'];
     if (rawIngredients is! List ||
         rawIngredients.isEmpty ||
-        rawIngredients.length > 100) {
+        rawIngredients.length > ingredientLimit) {
       throw const TrustedRecipeParseException('invalid_ingredients');
     }
     final ingredients = <TrustedRecipeIngredient>[];
@@ -93,6 +244,7 @@ abstract final class TrustedRecipeParser {
             'quantity',
             'unit',
             'sourceRecordId',
+            'reviewedCup',
           }).isNotEmpty ||
           !raw.keys.toSet().containsAll(const {'name', 'quantity', 'unit'})) {
         throw const TrustedRecipeParseException('invalid_ingredient');
@@ -117,14 +269,23 @@ abstract final class TrustedRecipeParser {
       if (!allowedUnits.contains(unit)) {
         throw const TrustedRecipeParseException('unsupported_ingredient_unit');
       }
+      final sourceRecordId = raw['sourceRecordId'] == null
+          ? null
+          : _sourceRecordId(raw['sourceRecordId']);
       ingredients.add(
         TrustedRecipeIngredient(
           name: ingredientName,
           quantity: quantity.toDouble(),
           unit: unit,
-          sourceRecordId: raw['sourceRecordId'] == null
+          sourceRecordId: sourceRecordId,
+          reviewedCup: raw['reviewedCup'] == null
               ? null
-              : _sourceRecordId(raw['sourceRecordId']),
+              : _reviewedCup(
+                  raw['reviewedCup'],
+                  sourceRecordId: sourceRecordId,
+                  ingredientQuantity: quantity.toDouble(),
+                  ingredientUnit: unit,
+                ),
         ),
       );
     }
@@ -149,9 +310,18 @@ abstract final class TrustedRecipeParser {
     final nutrition = decoded['nutrition'] == null
         ? null
         : _nutrition(decoded['nutrition']);
+    final weight = decoded['cookedWeightGrams'];
+    if (decoded.containsKey('cookedWeightGrams') &&
+        (weight is! num ||
+            !weight.isFinite ||
+            weight < .001 ||
+            weight > 100000)) {
+      throw const TrustedRecipeParseException('invalid_cooked_weight');
+    }
     return TrustedRecipeDraft(
       name: name,
       servings: servings,
+      cookedWeightGrams: (weight as num?)?.toDouble(),
       prepMinutes: prep,
       cookMinutes: cook,
       ingredients: List.unmodifiable(ingredients),
@@ -168,6 +338,58 @@ abstract final class TrustedRecipeParser {
       throw const TrustedRecipeParseException('invalid_ingredient');
     }
     return result;
+  }
+
+  static ReviewedRecipeCup _reviewedCup(
+    Object? raw, {
+    required String? sourceRecordId,
+    required double ingredientQuantity,
+    required String ingredientUnit,
+  }) {
+    const error = TrustedRecipeParseException('invalid_reviewed_recipe_cup');
+    const fields = {
+      'portionId',
+      'catalogVersion',
+      'definition',
+      'cups',
+      'gramsPerCup',
+    };
+    if (raw is! Map<String, dynamic> ||
+        raw.length != fields.length ||
+        !raw.keys.toSet().containsAll(fields)) {
+      throw error;
+    }
+    final portionId = raw['portionId'];
+    final version = raw['catalogVersion'];
+    final definition = raw['definition'];
+    final cups = raw['cups'];
+    final gramsPerCup = raw['gramsPerCup'];
+    if (sourceRecordId == null ||
+        portionId is! String ||
+        !isDocumentedUsdaCupReference(portionId) ||
+        !portionId.startsWith('$sourceRecordId:cup:') ||
+        version is! String ||
+        !RegExp(r'^[A-Za-z0-9._-]{1,80}$').hasMatch(version) ||
+        definition is! String ||
+        !RegExp(r'^cup(?: \(\d+(?:\.\d+)? fl oz\))?$').hasMatch(definition) ||
+        cups is! num ||
+        !cups.isFinite ||
+        cups <= 0 ||
+        gramsPerCup is! num ||
+        !gramsPerCup.isFinite ||
+        gramsPerCup < .001 ||
+        gramsPerCup > 100000 ||
+        ingredientUnit != 'g' ||
+        ingredientQuantity != cups.toDouble() * gramsPerCup.toDouble()) {
+      throw error;
+    }
+    return (
+      portionId: portionId,
+      catalogVersion: version,
+      definition: definition,
+      cups: cups.toDouble(),
+      gramsPerCup: gramsPerCup.toDouble(),
+    );
   }
 
   static TrustedRecipeNutrition _nutrition(Object? raw) {

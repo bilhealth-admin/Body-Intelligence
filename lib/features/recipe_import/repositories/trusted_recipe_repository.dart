@@ -35,12 +35,26 @@ final class TrustedRecipeRepository {
         final savedAt = row['savedAt'] is String
             ? DateTime.tryParse(row['savedAt'] as String)
             : null;
+        final rawImportedAt = row['importedAt'];
+        final importedAt = rawImportedAt is String
+            ? DateTime.tryParse(rawImportedAt)?.toUtc()
+            : null;
         final id = row['id'];
-        if (id is! String || id.isEmpty || savedAt == null || !ids.add(id)) {
+        if (id is! String ||
+            id.isEmpty ||
+            savedAt == null ||
+            !ids.add(id) ||
+            (rawImportedAt != null &&
+                (importedAt == null || recipe.sourceUrl == null))) {
           throw const RecipeCollectionUnavailable();
         }
         recipes.add(
-          SavedTrustedRecipe(id: id, savedAt: savedAt, recipe: recipe),
+          SavedTrustedRecipe(
+            id: id,
+            savedAt: savedAt,
+            recipe: recipe,
+            importedAt: importedAt,
+          ),
         );
       }
       return List.unmodifiable(recipes);
@@ -54,8 +68,14 @@ final class TrustedRecipeRepository {
   Stream<List<SavedTrustedRecipe>> watch() =>
       _preferences.watch(storageKey).map(_decode);
 
-  Future<T> _change<T>(T Function(List<SavedTrustedRecipe>) change) async {
+  Future<T> _change<T>(
+    T Function(List<SavedTrustedRecipe>) change, {
+    bool Function()? isCurrent,
+  }) async {
     for (var attempt = 0; attempt < 4; attempt++) {
+      if (isCurrent?.call() == false) {
+        throw StateError('Recipe editor is no longer current.');
+      }
       final before = await _preferences.get(storageKey);
       final rows = _decode(before).toList();
       final result = change(rows);
@@ -63,6 +83,7 @@ final class TrustedRecipeRepository {
       if (await _preferences.mutateIfUnchanged(
         expected: {storageKey: before},
         set: {storageKey: after},
+        isCurrent: isCurrent,
       )) {
         return result;
       }
@@ -72,8 +93,15 @@ final class TrustedRecipeRepository {
     );
   }
 
-  Future<SavedTrustedRecipe> saveReviewed(TrustedRecipeDraft recipe) {
+  Future<SavedTrustedRecipe> saveReviewed(
+    TrustedRecipeDraft recipe, {
+    DateTime? importedAt,
+    bool Function()? isCurrent,
+  }) {
     final checked = TrustedRecipeParser.parse(jsonEncode(recipe.toJson()));
+    if (importedAt != null && checked.sourceUrl == null) {
+      throw ArgumentError('An imported recipe requires a source URL.');
+    }
     return _change((rows) {
       if (rows.any((item) => item.recipe.fingerprint == checked.fingerprint)) {
         throw const DuplicateRecipeException();
@@ -82,16 +110,18 @@ final class TrustedRecipeRepository {
         id: 'recipe-${checked.fingerprint}',
         savedAt: DateTime.now().toUtc(),
         recipe: checked,
+        importedAt: importedAt?.toUtc(),
       );
       rows.insert(0, saved);
       return saved;
-    });
+    }, isCurrent: isCurrent);
   }
 
   Future<SavedTrustedRecipe> replaceReviewed(
     String id,
-    TrustedRecipeDraft recipe,
-  ) {
+    TrustedRecipeDraft recipe, {
+    bool Function()? isCurrent,
+  }) {
     final checked = TrustedRecipeParser.parse(jsonEncode(recipe.toJson()));
     return _change((rows) {
       final index = rows.indexWhere((item) => item.id == id);
@@ -102,14 +132,18 @@ final class TrustedRecipeRepository {
       )) {
         throw const DuplicateRecipeException();
       }
+      final previous = rows[index];
       final saved = SavedTrustedRecipe(
         id: id,
-        savedAt: rows[index].savedAt,
+        savedAt: previous.savedAt,
         recipe: checked,
+        importedAt: checked.sourceUrl == previous.recipe.sourceUrl
+            ? previous.importedAt
+            : null,
       );
       rows[index] = saved;
       return saved;
-    });
+    }, isCurrent: isCurrent);
   }
 
   Future<void> delete(String id) => _change<void>((rows) {

@@ -1,8 +1,14 @@
 import 'package:body_intelligence_log/app/localization/app_localizations.dart';
 import 'package:body_intelligence_log/app/router/bil_quick_add_presenter.dart';
 import 'package:body_intelligence_log/app/router/bil_quick_add_sheet.dart';
+import 'package:body_intelligence_log/data/database/app_database.dart';
+import 'package:body_intelligence_log/data/database/database_provider.dart';
+import 'package:body_intelligence_log/features/daily_log/domain/diary_day_policy.dart';
+import 'package:body_intelligence_log/features/daily_log/providers/diary_day_policy_provider.dart';
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
@@ -39,6 +45,24 @@ Widget _app(GoRouter router) => MaterialApp.router(
     GlobalCupertinoLocalizations.delegate,
   ],
 );
+
+Future<void> _mountApp(WidgetTester tester, GoRouter router) async {
+  final database = AppDatabase.forTesting(NativeDatabase.memory());
+  addTearDown(database.close);
+  addTearDown(router.dispose);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        diaryDayPolicyProvider.overrideWithValue(
+          const AsyncData(DiaryDayPolicy.calendar()),
+        ),
+      ],
+      child: _app(router),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
 
 GoRouter _router({
   String initial = '/community',
@@ -133,9 +157,7 @@ void main() {
             }
           },
         );
-        addTearDown(router.dispose);
-        await tester.pumpWidget(_app(router));
-        await tester.pumpAndSettle();
+        await _mountApp(tester, router);
         await tester.tap(find.byKey(const Key('open-quick-add')));
         await tester.pumpAndSettle();
         expect(find.byType(BilQuickAddSheet), findsOneWidget);
@@ -160,9 +182,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final router = _router(initial: '/community', origin: '/community');
-      addTearDown(router.dispose);
-      await tester.pumpWidget(_app(router));
-      await tester.pumpAndSettle();
+      await _mountApp(tester, router);
       await tester.tap(find.byKey(const Key('open-quick-add')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('quick-add-primary-3')));
@@ -202,11 +222,10 @@ void main() {
       tester,
     ) async {
       final router = _router(initial: origin, origin: origin);
-      addTearDown(router.dispose);
-      await tester.pumpWidget(_app(router));
-      await tester.pumpAndSettle();
+      await _mountApp(tester, router);
       await tester.tap(find.byKey(const Key('open-quick-add')));
       await tester.pumpAndSettle();
+      expect(find.byType(BilQuickAddSheet), findsOneWidget);
       await tester.tapAt(const Offset(12, 30));
       await tester.pumpAndSettle();
       expect(find.byType(BilQuickAddSheet), findsNothing);
@@ -222,9 +241,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final router = _router(initial: '/nutrition', origin: '/settings');
-      addTearDown(router.dispose);
-      await tester.pumpWidget(_app(router));
-      await tester.pumpAndSettle();
+      await _mountApp(tester, router);
       await tester.tap(find.byKey(const Key('open-quick-add')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('quick-add-secondary-2')));

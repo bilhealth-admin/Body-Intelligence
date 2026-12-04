@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/dart_library_source.dart';
+
 void main() {
   test('Health Hub empty state is complete and truthful', () {
     final card = File(
@@ -50,9 +52,9 @@ void main() {
   });
 
   test('connected state keeps carousel and source management', () {
-    final card = File(
+    final card = readDartLibrarySource(
       'lib/features/connected_health/widgets/connected_health_card.dart',
-    ).readAsStringSync();
+    );
 
     expect(card, contains('DashboardCarousel('));
     expect(card, contains("tr('Manage sources', '"));

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -68,24 +69,29 @@ Future<void> _loadRobotoIntoTestFamily() async {
     '${Platform.pathSeparator}fonts${Platform.pathSeparator}'
     'NotoNaskhArabic-Bold.ttf',
   );
-  final loader = FontLoader('RobotoEvidence')..addFont(bytes(font));
+  final robotoRegular = font;
   final robotoMedium = File('${fontDirectory.path}/Roboto-Medium.ttf');
   final robotoBold = File('${fontDirectory.path}/Roboto-Bold.ttf');
-  if (robotoMedium.existsSync()) loader.addFont(bytes(robotoMedium));
-  if (robotoBold.existsSync()) loader.addFont(bytes(robotoBold));
-  loader
-    ..addFont(bytes(projectArabicRegular))
-    ..addFont(bytes(projectArabicBold));
-  // Widget tests install Ahem as the implicit fallback. A number of legacy
-  // production controls intentionally inherit the platform family instead of
-  // the Material text theme, so they otherwise render as Ahem rectangles in
-  // visual evidence. Register the real UI face for that fallback family too.
-  final fallback = FontLoader('Ahem')..addFont(bytes(font));
-  if (robotoMedium.existsSync()) fallback.addFont(bytes(robotoMedium));
-  if (robotoBold.existsSync()) fallback.addFont(bytes(robotoBold));
-  fallback
-    ..addFont(bytes(projectArabicRegular))
-    ..addFont(bytes(projectArabicBold));
+  FontLoader platformFace(String family) {
+    final loader = FontLoader(family)..addFont(bytes(robotoRegular));
+    if (robotoMedium.existsSync()) loader.addFont(bytes(robotoMedium));
+    if (robotoBold.existsSync()) loader.addFont(bytes(robotoBold));
+    return loader
+      ..addFont(bytes(projectArabicRegular))
+      ..addFont(bytes(projectArabicBold));
+  }
+
+  // The hosted test engine lacks the native Cupertino faces. More uses
+  // Cupertino typography directly, outside the Material text-theme override.
+  final platformLoaders = [
+    for (final family in const [
+      'RobotoEvidence',
+      'Ahem',
+      'CupertinoSystemText',
+      'CupertinoSystemDisplay',
+    ])
+      platformFace(family),
+  ];
   final materialIcons = File('${fontDirectory.path}/MaterialIcons-Regular.otf');
   final icons = FontLoader('MaterialIcons');
   if (materialIcons.existsSync()) icons.addFont(bytes(materialIcons));
@@ -125,8 +131,7 @@ Future<void> _loadRobotoIntoTestFamily() async {
       ),
     );
   await Future.wait([
-    loader.load(),
-    fallback.load(),
+    for (final platformLoader in platformLoaders) platformLoader.load(),
     arabic.load(),
     productionArabic.load(),
     bilDisplay.load(),
@@ -251,7 +256,18 @@ ThemeData visualEvidenceTheme(
     );
   }
 
+  final cupertino = MaterialBasedCupertinoThemeData(materialTheme: theme);
+  // More reads this native text role directly. The host's synthetic
+  // Cupertino alias can otherwise select a Latin-only face for Arabic.
   return theme.copyWith(
+    cupertinoOverrideTheme: fontFamily == 'NotoArabicEvidence'
+        ? (theme.cupertinoOverrideTheme ?? const NoDefaultCupertinoThemeData())
+              .copyWith(
+                textTheme: cupertino.textTheme.copyWith(
+                  textStyle: face(cupertino.textTheme.textStyle),
+                ),
+              )
+        : null,
     textTheme: theme.textTheme.apply(fontFamily: fontFamily),
     primaryTextTheme: theme.primaryTextTheme.apply(fontFamily: fontFamily),
     appBarTheme: theme.appBarTheme.copyWith(

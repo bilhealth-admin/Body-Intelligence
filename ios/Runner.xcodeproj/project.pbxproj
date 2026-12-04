@@ -36,6 +36,35 @@
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		B1A2C3D41F00000100000002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B1A2C3D41F00000100000001 /* PrivacyInfo.xcprivacy */; };
 		B1A2C3D41F00000100000004 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = B1A2C3D41F00000100000003 /* InfoPlist.strings */; };
+		B12312030000000000000001 /* BILTodayWidgetBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B12312030000000000000002 /* BILTodayWidgetBridge.swift */; };
+		B12312030000000000000003 /* BILTodayWidgetStore.swift in Runner Sources */ = {isa = PBXBuildFile; fileRef = B12312030000000000000004 /* BILTodayWidgetStore.swift */; };
+		B12312030000000000000005 /* BILTodayWidgetStore.swift in Widget Sources */ = {isa = PBXBuildFile; fileRef = B12312030000000000000004 /* BILTodayWidgetStore.swift */; };
+		B12312030000000000000006 /* BILTodayWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = B12312030000000000000007 /* BILTodayWidget.swift */; };
+		B12312030000000000000008 /* BILTodayWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = B12312030000000000000009 /* BILTodayWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B12412030000000000000101 /* BILWearableDiaryProtocol.swift in Runner Sources */ = {isa = PBXBuildFile; fileRef = B12412030000000000000001 /* BILWearableDiaryProtocol.swift */; };
+		B12412030000000000000102 /* BILWearableDiaryStore.swift in Runner Sources */ = {isa = PBXBuildFile; fileRef = B12412030000000000000002 /* BILWearableDiaryStore.swift */; };
+		B12412030000000000000103 /* BILWearableDiaryQueues.swift in Runner Sources */ = {isa = PBXBuildFile; fileRef = B12412030000000000000003 /* BILWearableDiaryQueues.swift */; };
+		B12412030000000000000104 /* BILWearableDiaryPhoneSession.swift in Runner Sources */ = {isa = PBXBuildFile; fileRef = B12412030000000000000004 /* BILWearableDiaryPhoneSession.swift */; };
+		B12412030000000000000105 /* BILWearableDiaryBridge.swift in Runner Sources */ = {isa = PBXBuildFile; fileRef = B12412030000000000000005 /* BILWearableDiaryBridge.swift */; };
+		B124120300000000000009A2 /* BILAppLockBridge.swift in Runner Sources */ = {isa = PBXBuildFile; fileRef = B124120300000000000009A1 /* BILAppLockBridge.swift */; };
+		B12412030000000000000201 /* BILWearableDiaryProtocol.swift in Watch Sources */ = {isa = PBXBuildFile; fileRef = B12412030000000000000001 /* BILWearableDiaryProtocol.swift */; };
+		B12412030000000000000202 /* BILWearableDiaryStore.swift in Watch Sources */ = {isa = PBXBuildFile; fileRef = B12412030000000000000002 /* BILWearableDiaryStore.swift */; };
+		B12412030000000000000203 /* BILWearableDiaryQueues.swift in Watch Sources */ = {isa = PBXBuildFile; fileRef = B12412030000000000000003 /* BILWearableDiaryQueues.swift */; };
+		B12412030000000000000206 /* BILWatchSession.swift in Watch Sources */ = {isa = PBXBuildFile; fileRef = B12412030000000000000006 /* BILWatchSession.swift */; };
+		B12412030000000000000207 /* BILWatchApp.swift in Watch Sources */ = {isa = PBXBuildFile; fileRef = B12412030000000000000007 /* BILWatchApp.swift */; };
+		B12412030000000000000301 /* BILWearableDiaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1241203000000000000000D /* BILWearableDiaryTests.swift */; };
+		B12412030000000000000413 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B1241203000000000000000A /* Assets.xcassets */; };
+		B12412030000000000000414 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = B1241203000000000000000B /* Localizable.strings */; };
+		B12412030000000000000415 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B1241203000000000000000E /* PrivacyInfo.xcprivacy */; };
+		B12412030000000000000416 /* BILWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = B1241203000000000000000C /* BILWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B12512030000000000000101 /* BILWatchDiaryWidget.swift in Widget Sources */ = {isa = PBXBuildFile; fileRef = B12512030000000000000001 /* BILWatchDiaryWidget.swift */; };
+		B12512030000000000000102 /* BILWatchDiaryLaunch.swift in Widget Sources */ = {isa = PBXBuildFile; fileRef = B12512030000000000000002 /* BILWatchDiaryLaunch.swift */; };
+		B12512030000000000000103 /* BILWatchDiaryLaunch.swift in Watch Sources */ = {isa = PBXBuildFile; fileRef = B12512030000000000000002 /* BILWatchDiaryLaunch.swift */; };
+		B12512030000000000000104 /* BILWatchDiaryLaunch.swift in Test Sources */ = {isa = PBXBuildFile; fileRef = B12512030000000000000002 /* BILWatchDiaryLaunch.swift */; };
+		B12512030000000000000105 /* BILWatchDiaryLaunchTests.swift in Test Sources */ = {isa = PBXBuildFile; fileRef = B12512030000000000000008 /* BILWatchDiaryLaunchTests.swift */; };
+		B12512030000000000000106 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = B12512030000000000000006 /* Localizable.strings */; };
+		B12512030000000000000107 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B12512030000000000000004 /* PrivacyInfo.xcprivacy */; };
+		B12512030000000000000108 /* BILWatchDiaryWidget.appex in Embed Watch Diary Widget */ = {isa = PBXBuildFile; fileRef = B12512030000000000000007 /* BILWatchDiaryWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -45,6 +74,27 @@
 			proxyType = 1;
 			remoteGlobalIDString = 97C146ED1CF9000F007C117D;
 			remoteInfo = Runner;
+		};
+		B1231203000000000000000F /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B12312030000000000000010;
+			remoteInfo = BILTodayWidget;
+		};
+		B12412030000000000000406 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D;
+			proxyType = 1;
+			remoteGlobalIDString = B12412030000000000000400;
+			remoteInfo = BILWatch;
+		};
+		B12512030000000000000406 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D;
+			proxyType = 1;
+			remoteGlobalIDString = B12512030000000000000400;
+			remoteInfo = BILWatchDiaryWidget;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -57,6 +107,39 @@
 			files = (
 			);
 			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B1231203000000000000000E /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				B12312030000000000000008 /* BILTodayWidget.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B12412030000000000000405 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			name = "Embed Watch Content";
+			files = (
+				B12412030000000000000416 /* BILWatch.app in Embed Watch Content */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B12512030000000000000405 /* Embed Watch Diary Widget */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			name = "Embed Watch Diary Widget";
+			files = (
+				B12512030000000000000108 /* BILWatchDiaryWidget.appex in Embed Watch Diary Widget */,
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -123,6 +206,84 @@
 		B1A2C3D41F0000010000001B /* pl */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = pl; path = pl.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		B1A2C3D41F0000010000001C /* nl */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = nl; path = nl.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		B1A2C3D41F0000010000001D /* uk */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = uk; path = uk.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		B12312030000000000000002 /* BILTodayWidgetBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BILTodayWidgetBridge.swift; sourceTree = "<group>"; };
+		B12312030000000000000004 /* BILTodayWidgetStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BILTodayWidgetStore.swift; sourceTree = "<group>"; };
+		B12312030000000000000007 /* BILTodayWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BILTodayWidget.swift; sourceTree = "<group>"; };
+		B12312030000000000000009 /* BILTodayWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BILTodayWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B1231203000000000000000A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B1231203000000000000000B /* BILTodayWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BILTodayWidget.entitlements; sourceTree = "<group>"; };
+		B1231203000000000000000C /* TodayWidget.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Flutter/TodayWidget.xcconfig; sourceTree = SOURCE_ROOT; };
+		B12412030000000000000001 /* BILWearableDiaryProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BILWearableDiaryProtocol.swift; sourceTree = "<group>"; };
+		B12412030000000000000002 /* BILWearableDiaryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BILWearableDiaryStore.swift; sourceTree = "<group>"; };
+		B12412030000000000000003 /* BILWearableDiaryQueues.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BILWearableDiaryQueues.swift; sourceTree = "<group>"; };
+		B12412030000000000000004 /* BILWearableDiaryPhoneSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BILWearableDiaryPhoneSession.swift; sourceTree = "<group>"; };
+		B12412030000000000000005 /* BILWearableDiaryBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BILWearableDiaryBridge.swift; sourceTree = "<group>"; };
+		B124120300000000000009A1 /* BILAppLockBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BILAppLockBridge.swift; sourceTree = "<group>"; };
+		B12412030000000000000006 /* BILWatchSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BILWatchSession.swift; sourceTree = "<group>"; };
+		B12412030000000000000007 /* BILWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BILWatchApp.swift; sourceTree = "<group>"; };
+		B12412030000000000000008 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B12412030000000000000009 /* Watch.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Flutter/Watch.xcconfig; sourceTree = "<group>"; };
+		B1241203000000000000000A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B1241203000000000000000D /* BILWearableDiaryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BILWearableDiaryTests.swift; sourceTree = "<group>"; };
+		B1241203000000000000000E /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		B1241203000000000000000C /* BILWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BILWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B12412030000000000000600 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "en"; path = "en.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12412030000000000000601 /* ar */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ar"; path = "ar.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12412030000000000000602 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "fr"; path = "fr.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12412030000000000000603 /* es */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "es"; path = "es.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12412030000000000000604 /* tr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "tr"; path = "tr.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12412030000000000000605 /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "de"; path = "de.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12412030000000000000606 /* it */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "it"; path = "it.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12412030000000000000607 /* pt-PT */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "pt-PT"; path = "pt-PT.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12412030000000000000608 /* pt-BR */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "pt-BR"; path = "pt-BR.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12412030000000000000609 /* ur */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ur"; path = "ur.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B1241203000000000000060A /* fa */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "fa"; path = "fa.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B1241203000000000000060B /* hi */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "hi"; path = "hi.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B1241203000000000000060C /* id */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "id"; path = "id.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B1241203000000000000060D /* ms */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ms"; path = "ms.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B1241203000000000000060E /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ja"; path = "ja.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B1241203000000000000060F /* ko */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ko"; path = "ko.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12412030000000000000610 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12412030000000000000611 /* zh-Hant */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "zh-Hant.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12412030000000000000612 /* vi */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "vi"; path = "vi.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12412030000000000000613 /* th */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "th"; path = "th.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12412030000000000000614 /* nl */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "nl"; path = "nl.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12412030000000000000615 /* pl */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "pl"; path = "pl.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12412030000000000000616 /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ru"; path = "ru.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12412030000000000000617 /* uk */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "uk"; path = "uk.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12412030000000000000618 /* bn */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "bn"; path = "bn.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12512030000000000000001 /* BILWatchDiaryWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BILWatchDiaryWidget.swift; sourceTree = "<group>"; };
+		B12512030000000000000002 /* BILWatchDiaryLaunch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BILWatchDiaryLaunch.swift; sourceTree = "<group>"; };
+		B12512030000000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B12512030000000000000004 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		B12512030000000000000005 /* WatchDiaryWidget.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Flutter/WatchDiaryWidget.xcconfig; sourceTree = "<group>"; };
+		B12512030000000000000008 /* BILWatchDiaryLaunchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BILWatchDiaryLaunchTests.swift; sourceTree = "<group>"; };
+		B12512030000000000000007 /* BILWatchDiaryWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BILWatchDiaryWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B12512030000000000000300 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "en"; path = "en.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12512030000000000000301 /* ar */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ar"; path = "ar.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12512030000000000000302 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "fr"; path = "fr.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12512030000000000000303 /* es */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "es"; path = "es.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12512030000000000000304 /* tr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "tr"; path = "tr.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12512030000000000000305 /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "de"; path = "de.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12512030000000000000306 /* it */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "it"; path = "it.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12512030000000000000307 /* pt-PT */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "pt-PT"; path = "pt-PT.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12512030000000000000308 /* pt-BR */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "pt-BR"; path = "pt-BR.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12512030000000000000309 /* ur */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ur"; path = "ur.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B1251203000000000000030A /* fa */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "fa"; path = "fa.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B1251203000000000000030B /* hi */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "hi"; path = "hi.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B1251203000000000000030C /* id */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "id"; path = "id.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B1251203000000000000030D /* ms */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ms"; path = "ms.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B1251203000000000000030E /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ja"; path = "ja.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B1251203000000000000030F /* ko */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ko"; path = "ko.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12512030000000000000310 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12512030000000000000311 /* zh-Hant */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "zh-Hant.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12512030000000000000312 /* vi */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "vi"; path = "vi.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12512030000000000000313 /* th */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "th"; path = "th.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12512030000000000000314 /* nl */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "nl"; path = "nl.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12512030000000000000315 /* pl */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "pl"; path = "pl.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12512030000000000000316 /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ru"; path = "ru.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12512030000000000000317 /* uk */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "uk"; path = "uk.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		B12512030000000000000318 /* bn */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "bn"; path = "bn.lproj/Localizable.strings"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -134,12 +295,28 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B12412030000000000000404 /* Watch Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B12512030000000000000404 /* Watch Widget Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		331C8082294A63A400263BE5 /* RunnerTests */ = {
 			isa = PBXGroup;
 			children = (
+				B12512030000000000000008 /* BILWatchDiaryLaunchTests.swift */,
+				B1241203000000000000000D /* BILWearableDiaryTests.swift */,
 				331C807B294A618700263BE5 /* RunnerTests.swift */,
 			);
 			path = RunnerTests;
@@ -148,6 +325,8 @@
 		9740EEB11CF90186004384FC /* Flutter */ = {
 			isa = PBXGroup;
 			children = (
+				B12512030000000000000005 /* WatchDiaryWidget.xcconfig */,
+				B12412030000000000000009 /* Watch.xcconfig */,
 				78E0A7A72DC9AD7400C4905E /* FlutterGeneratedPluginSwiftPackage */,
 				3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */,
 				9740EEB21CF90195004384FC /* Debug.xcconfig */,
@@ -160,7 +339,11 @@
 		97C146E51CF9000F007C117D = {
 			isa = PBXGroup;
 			children = (
+				B12512030000000000000408 /* BILWatchDiaryWidget */,
+				B12412030000000000000408 /* BILWatch */,
+				B12412030000000000000409 /* WearableDiaryShared */,
 				9740EEB11CF90186004384FC /* Flutter */,
+				B1231203000000000000000D /* BILTodayWidget */,
 				97C146F01CF9000F007C117D /* Runner */,
 				97C146EF1CF9000F007C117D /* Products */,
 				331C8082294A63A400263BE5 /* RunnerTests */,
@@ -170,6 +353,9 @@
 		97C146EF1CF9000F007C117D /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				B12512030000000000000007 /* BILWatchDiaryWidget.appex */,
+				B1241203000000000000000C /* BILWatch.app */,
+				B12312030000000000000009 /* BILTodayWidget.appex */,
 				97C146EE1CF9000F007C117D /* Runner.app */,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
 			);
@@ -179,6 +365,9 @@
 		97C146F01CF9000F007C117D /* Runner */ = {
 			isa = PBXGroup;
 			children = (
+				B12412030000000000000004 /* BILWearableDiaryPhoneSession.swift */,
+				B12412030000000000000005 /* BILWearableDiaryBridge.swift */,
+				B124120300000000000009A1 /* BILAppLockBridge.swift */,
 				97C146FA1CF9000F007C117D /* Main.storyboard */,
 				97C146FD1CF9000F007C117D /* Assets.xcassets */,
 				97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */,
@@ -187,6 +376,7 @@
 				B1A2C3D41F00000100000003 /* InfoPlist.strings */,
 				1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */,
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
+				B12312030000000000000002 /* BILTodayWidgetBridge.swift */,
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				B11611160000000000000001 /* BILStoreSubscriptionBlockerRecoveryBridge.swift */,
 				B11511150000000000000001 /* BILFacebookOAuthBridge.swift */,
@@ -210,6 +400,53 @@
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
+			sourceTree = "<group>";
+		};
+		B1231203000000000000000D /* BILTodayWidget */ = {
+			isa = PBXGroup;
+			children = (
+				B12312030000000000000007 /* BILTodayWidget.swift */,
+				B12312030000000000000004 /* BILTodayWidgetStore.swift */,
+				B1231203000000000000000A /* Info.plist */,
+				B1231203000000000000000B /* BILTodayWidget.entitlements */,
+				B1231203000000000000000C /* TodayWidget.xcconfig */,
+			);
+			path = BILTodayWidget;
+			sourceTree = "<group>";
+		};
+		B12412030000000000000408 /* BILWatch */ = {
+			isa = PBXGroup;
+			children = (
+				B12412030000000000000007 /* BILWatchApp.swift */,
+				B12412030000000000000006 /* BILWatchSession.swift */,
+				B12412030000000000000008 /* Info.plist */,
+				B1241203000000000000000A /* Assets.xcassets */,
+				B1241203000000000000000E /* PrivacyInfo.xcprivacy */,
+				B1241203000000000000000B /* Localizable.strings */,
+			);
+			path = BILWatch;
+			sourceTree = "<group>";
+		};
+		B12412030000000000000409 /* WearableDiaryShared */ = {
+			isa = PBXGroup;
+			children = (
+				B12412030000000000000001 /* BILWearableDiaryProtocol.swift */,
+				B12412030000000000000002 /* BILWearableDiaryStore.swift */,
+				B12412030000000000000003 /* BILWearableDiaryQueues.swift */,
+			);
+			path = WearableDiaryShared;
+			sourceTree = "<group>";
+		};
+		B12512030000000000000408 /* BILWatchDiaryWidget */ = {
+			isa = PBXGroup;
+			children = (
+				B12512030000000000000001 /* BILWatchDiaryWidget.swift */,
+				B12512030000000000000002 /* BILWatchDiaryLaunch.swift */,
+				B12512030000000000000003 /* Info.plist */,
+				B12512030000000000000004 /* PrivacyInfo.xcprivacy */,
+				B12512030000000000000006 /* Localizable.strings */,
+			);
+			path = BILWatchDiaryWidget;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -247,6 +484,70 @@
 			name = InfoPlist.strings;
 			sourceTree = "<group>";
 		};
+		B1241203000000000000000B /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				B12412030000000000000600 /* en */,
+				B12412030000000000000601 /* ar */,
+				B12412030000000000000602 /* fr */,
+				B12412030000000000000603 /* es */,
+				B12412030000000000000604 /* tr */,
+				B12412030000000000000605 /* de */,
+				B12412030000000000000606 /* it */,
+				B12412030000000000000607 /* pt-PT */,
+				B12412030000000000000608 /* pt-BR */,
+				B12412030000000000000609 /* ur */,
+				B1241203000000000000060A /* fa */,
+				B1241203000000000000060B /* hi */,
+				B1241203000000000000060C /* id */,
+				B1241203000000000000060D /* ms */,
+				B1241203000000000000060E /* ja */,
+				B1241203000000000000060F /* ko */,
+				B12412030000000000000610 /* zh-Hans */,
+				B12412030000000000000611 /* zh-Hant */,
+				B12412030000000000000612 /* vi */,
+				B12412030000000000000613 /* th */,
+				B12412030000000000000614 /* nl */,
+				B12412030000000000000615 /* pl */,
+				B12412030000000000000616 /* ru */,
+				B12412030000000000000617 /* uk */,
+				B12412030000000000000618 /* bn */,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+		B12512030000000000000006 /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				B12512030000000000000300 /* en */,
+				B12512030000000000000301 /* ar */,
+				B12512030000000000000302 /* fr */,
+				B12512030000000000000303 /* es */,
+				B12512030000000000000304 /* tr */,
+				B12512030000000000000305 /* de */,
+				B12512030000000000000306 /* it */,
+				B12512030000000000000307 /* pt-PT */,
+				B12512030000000000000308 /* pt-BR */,
+				B12512030000000000000309 /* ur */,
+				B1251203000000000000030A /* fa */,
+				B1251203000000000000030B /* hi */,
+				B1251203000000000000030C /* id */,
+				B1251203000000000000030D /* ms */,
+				B1251203000000000000030E /* ja */,
+				B1251203000000000000030F /* ko */,
+				B12512030000000000000310 /* zh-Hans */,
+				B12512030000000000000311 /* zh-Hant */,
+				B12512030000000000000312 /* vi */,
+				B12512030000000000000313 /* th */,
+				B12512030000000000000314 /* nl */,
+				B12512030000000000000315 /* pl */,
+				B12512030000000000000316 /* ru */,
+				B12512030000000000000317 /* uk */,
+				B12512030000000000000318 /* bn */,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
 /* End PBXVariantGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -271,16 +572,20 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 97C147051CF9000F007C117D /* Build configuration list for PBXNativeTarget "Runner" */;
 			buildPhases = (
+				B12412030000000000000405 /* Embed Watch Content */,
 				9740EEB61CF901F6004384FC /* Run Script */,
 				97C146EA1CF9000F007C117D /* Sources */,
 				97C146EB1CF9000F007C117D /* Frameworks */,
 				97C146EC1CF9000F007C117D /* Resources */,
 				9705A1C41CF9048500538489 /* Embed Frameworks */,
+				B1231203000000000000000E /* Embed App Extensions */,
 				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				B12412030000000000000407 /* PBXTargetDependency */,
+				B12312030000000000000013 /* PBXTargetDependency */,
 			);
 			name = Runner;
 			packageProductDependencies = (
@@ -289,6 +594,54 @@
 			productName = Runner;
 			productReference = 97C146EE1CF9000F007C117D /* Runner.app */;
 			productType = "com.apple.product-type.application";
+		};
+		B12312030000000000000010 /* BILTodayWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B12312030000000000000011 /* Build configuration list for BILTodayWidget */;
+			buildPhases = (
+				B12312030000000000000012 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = BILTodayWidget;
+			productName = BILTodayWidget;
+			productReference = B12312030000000000000009 /* BILTodayWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		B12412030000000000000400 /* BILWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B12412030000000000000401 /* Build configuration list for BILWatch */;
+			buildPhases = (
+				B12412030000000000000402 /* Watch Sources */,
+				B12412030000000000000404 /* Watch Frameworks */,
+				B12412030000000000000403 /* Watch Resources */,
+				B12512030000000000000405 /* Embed Watch Diary Widget */,
+			);
+			buildRules = ();
+			dependencies = (
+				B12512030000000000000407 /* PBXTargetDependency */,
+			);
+			name = BILWatch;
+			productName = BILWatch;
+			productReference = B1241203000000000000000C /* BILWatch.app */;
+			productType = "com.apple.product-type.application";
+		};
+		B12512030000000000000400 /* BILWatchDiaryWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B12512030000000000000401 /* Build configuration list for BILWatchDiaryWidget */;
+			buildPhases = (
+				B12512030000000000000402 /* Watch Widget Sources */,
+				B12512030000000000000404 /* Watch Widget Frameworks */,
+				B12512030000000000000403 /* Watch Widget Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = BILWatchDiaryWidget;
+			productName = BILWatchDiaryWidget;
+			productReference = B12512030000000000000007 /* BILWatchDiaryWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -365,7 +718,10 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				B12512030000000000000400 /* BILWatchDiaryWidget */,
+				B12412030000000000000400 /* BILWatch */,
 				97C146ED1CF9000F007C117D /* Runner */,
+				B12312030000000000000010 /* BILTodayWidget */,
 				331C8080294A63A400263BE5 /* RunnerTests */,
 			);
 		};
@@ -391,6 +747,25 @@
 				B1A2C3D41F00000100000004 /* InfoPlist.strings in Resources */,
 				C1D2E3F41F00000100000004 /* bil_mic_open_vibration.wav in Resources */,
 				C1D2E3F41F00000100000006 /* bil_mic_end_vibration.wav in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B12412030000000000000403 /* Watch Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B12412030000000000000413 /* Assets.xcassets in Resources */,
+				B12412030000000000000414 /* Localizable.strings in Resources */,
+				B12412030000000000000415 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B12512030000000000000403 /* Watch Widget Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B12512030000000000000106 /* Localizable.strings in Resources */,
+				B12512030000000000000107 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -435,6 +810,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B12512030000000000000104 /* BILWatchDiaryLaunch.swift in Test Sources */,
+				B12512030000000000000105 /* BILWatchDiaryLaunchTests.swift in Test Sources */,
+				B12412030000000000000301 /* BILWearableDiaryTests.swift in Sources */,
 				331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -443,6 +821,14 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B12412030000000000000101 /* BILWearableDiaryProtocol.swift in Runner Sources */,
+				B12412030000000000000102 /* BILWearableDiaryStore.swift in Runner Sources */,
+				B12412030000000000000103 /* BILWearableDiaryQueues.swift in Runner Sources */,
+				B12412030000000000000104 /* BILWearableDiaryPhoneSession.swift in Runner Sources */,
+				B12412030000000000000105 /* BILWearableDiaryBridge.swift in Runner Sources */,
+				B124120300000000000009A2 /* BILAppLockBridge.swift in Runner Sources */,
+				B12312030000000000000001 /* BILTodayWidgetBridge.swift in Sources */,
+				B12312030000000000000003 /* BILTodayWidgetStore.swift in Runner Sources */,
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				B11611160000000000000002 /* BILStoreSubscriptionBlockerRecoveryBridge.swift in Sources */,
 				B11511150000000000000002 /* BILFacebookOAuthBridge.swift in Sources */,
@@ -465,6 +851,37 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B12312030000000000000012 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B12312030000000000000006 /* BILTodayWidget.swift in Sources */,
+				B12312030000000000000005 /* BILTodayWidgetStore.swift in Widget Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B12412030000000000000402 /* Watch Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B12512030000000000000103 /* BILWatchDiaryLaunch.swift in Watch Sources */,
+				B12412030000000000000201 /* BILWearableDiaryProtocol.swift in Watch Sources */,
+				B12412030000000000000202 /* BILWearableDiaryStore.swift in Watch Sources */,
+				B12412030000000000000203 /* BILWearableDiaryQueues.swift in Watch Sources */,
+				B12412030000000000000206 /* BILWatchSession.swift in Watch Sources */,
+				B12412030000000000000207 /* BILWatchApp.swift in Watch Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B12512030000000000000402 /* Watch Widget Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B12512030000000000000101 /* BILWatchDiaryWidget.swift in Widget Sources */,
+				B12512030000000000000102 /* BILWatchDiaryLaunch.swift in Widget Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -472,6 +889,21 @@
 			isa = PBXTargetDependency;
 			target = 97C146ED1CF9000F007C117D /* Runner */;
 			targetProxy = 331C8085294A63A400263BE5 /* PBXContainerItemProxy */;
+		};
+		B12312030000000000000013 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B12312030000000000000010 /* BILTodayWidget */;
+			targetProxy = B1231203000000000000000F /* PBXContainerItemProxy */;
+		};
+		B12412030000000000000407 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B12412030000000000000400 /* BILWatch */;
+			targetProxy = B12412030000000000000406 /* PBXContainerItemProxy */;
+		};
+		B12512030000000000000407 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B12512030000000000000400 /* BILWatchDiaryWidget */;
+			targetProxy = B12512030000000000000406 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -775,6 +1207,215 @@
 			};
 			name = Release;
 		};
+		B12312030000000000000014 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = B1231203000000000000000C /* TodayWidget.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = BILTodayWidget/BILTodayWidget.entitlements;
+				DEFINES_MODULE = YES;
+				INFOPLIST_FILE = BILTodayWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.bilhealth.bodyintelligencelog.TodayWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		B12312030000000000000015 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = B1231203000000000000000C /* TodayWidget.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = BILTodayWidget/BILTodayWidget.entitlements;
+				DEFINES_MODULE = YES;
+				INFOPLIST_FILE = BILTodayWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.bilhealth.bodyintelligencelog.TodayWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		B12312030000000000000016 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = B1231203000000000000000C /* TodayWidget.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = BILTodayWidget/BILTodayWidget.entitlements;
+				DEFINES_MODULE = YES;
+				INFOPLIST_FILE = BILTodayWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.bilhealth.bodyintelligencelog.TodayWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Profile;
+		};
+		B12412030000000000000410 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = B12412030000000000000009 /* Watch.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = "";
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				ENABLE_BITCODE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BILWatch/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.bilhealth.bodyintelligencelog.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 9.0;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		B12412030000000000000411 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = B12412030000000000000009 /* Watch.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = "";
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				ENABLE_BITCODE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BILWatch/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.bilhealth.bodyintelligencelog.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 9.0;
+			};
+			name = Release;
+		};
+		B12412030000000000000412 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = B12412030000000000000009 /* Watch.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = "";
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				ENABLE_BITCODE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BILWatch/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.bilhealth.bodyintelligencelog.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 9.0;
+			};
+			name = Profile;
+		};
+		B12512030000000000000410 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = B12512030000000000000005 /* WatchDiaryWidget.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = "";
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BILWatchDiaryWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.bilhealth.bodyintelligencelog.watchkitapp.DiaryWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 9.0;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		B12512030000000000000411 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = B12512030000000000000005 /* WatchDiaryWidget.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = "";
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BILWatchDiaryWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.bilhealth.bodyintelligencelog.watchkitapp.DiaryWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 9.0;
+			};
+			name = Release;
+		};
+		B12512030000000000000412 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = B12512030000000000000005 /* WatchDiaryWidget.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = "";
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BILWatchDiaryWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.bilhealth.bodyintelligencelog.watchkitapp.DiaryWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 9.0;
+			};
+			name = Profile;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -804,6 +1445,36 @@
 				97C147061CF9000F007C117D /* Debug */,
 				97C147071CF9000F007C117D /* Release */,
 				249021D4217E4FDB00AE95B9 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B12312030000000000000011 /* Build configuration list for BILTodayWidget */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B12312030000000000000014 /* Debug */,
+				B12312030000000000000015 /* Release */,
+				B12312030000000000000016 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B12412030000000000000401 /* Build configuration list for BILWatch */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B12412030000000000000410 /* Debug */,
+				B12412030000000000000411 /* Release */,
+				B12412030000000000000412 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B12512030000000000000401 /* Build configuration list for BILWatchDiaryWidget */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B12512030000000000000410 /* Debug */,
+				B12512030000000000000411 /* Release */,
+				B12512030000000000000412 /* Profile */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

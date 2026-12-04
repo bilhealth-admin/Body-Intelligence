@@ -9,6 +9,106 @@ abstract interface class ConnectedHealthGateway {
   Future<void> openSystemSettings();
 }
 
+/// The weight database and health authorization must belong to the same BIL
+/// identity, including while the database provider retires an old session.
+NativeOwnedWeightBridge? ownedAppleWeightBridgeFor(
+  ConnectedHealthGateway gateway,
+  String? localOwnerId,
+) => switch (gateway) {
+  final NativeConnectedHealthGateway native
+      when _matchesHealthDatabaseOwner(native.ownerId, localOwnerId) =>
+    native,
+  final DeferredConnectedHealthGateway deferred
+      when _matchesHealthDatabaseOwner(deferred.ownerId, localOwnerId) =>
+    deferred,
+  _ => null,
+};
+
+bool _matchesHealthDatabaseOwner(String gatewayOwner, String? localOwnerId) {
+  final databaseOwner = localOwnerId?.trim() ?? '';
+  final expected = databaseOwner.isEmpty
+      ? OwnerScopedHealthStore.localDeviceOwner
+      : databaseOwner;
+  return gatewayOwner == expected;
+}
+
+/// Matches calendar days from owner-scoped local workout evidence only.
+/// Null means eligible workout history is unavailable, never zero workouts.
+Future<Set<String>?> readCachedConnectedWorkoutDays(
+  ConnectedHealthGateway gateway,
+  Set<String> candidateDays,
+) async {
+  if (candidateDays.isEmpty) return const <String>{};
+  final native = switch (gateway) {
+    final NativeConnectedHealthGateway direct => direct,
+    final DeferredConnectedHealthGateway deferred =>
+      deferred._nativeGateway ??
+          switch (GlobalNativeIntegrationHost.instance.productFlows) {
+            final flows? => NativeConnectedHealthGateway(
+              flows,
+              ownerId: deferred.ownerId,
+              currentOwnerId: deferred.currentOwnerId,
+            ),
+            null => null,
+          },
+    _ => null,
+  };
+  final source = native?._source;
+  if (native == null ||
+      native._capability?.available != true ||
+      source == null ||
+      !native._store.isOwnerCurrent ||
+      !connectedHealthReadTypesForPlatform(
+        defaultTargetPlatform,
+      ).contains(HealthDataType.workout) ||
+      !native._mayProjectType('workout')) {
+    return null;
+  }
+
+  try {
+    final consent = await native._store.get('connected_health_consent', source);
+    if (consent?['readRequested'] != true) return null;
+    final tombstones = await native._loadTombstones();
+    final matches = <String>{};
+    var hasWorkoutEvidence = false;
+    for (final row in await native._store.list('health_signals')) {
+      if (row['key'] != 'workout' || row['deleted'] == true) continue;
+      final GlobalHealthSignal signal;
+      try {
+        signal = GlobalHealthSignal.fromMap(row);
+      } on Object {
+        continue;
+      }
+      final seconds = signal.canonicalValue;
+      final start = signal.provenance.observedAt.toLocal();
+      if (signal.canonicalUnit != 's' ||
+          !seconds.isFinite ||
+          seconds <= 0 ||
+          seconds > 172800 ||
+          start.year < 1900 ||
+          start.year > 9999 ||
+          !native._isEvidenceFromNativeBridge(signal) ||
+          await native._isTombstoned(signal, tombstones: tombstones)) {
+        continue;
+      }
+      hasWorkoutEvidence = true;
+      final end = start.add(Duration(milliseconds: (seconds * 1000).ceil()));
+      for (
+        var day = DateTime(start.year, start.month, start.day);
+        day.isBefore(end);
+        day = DateTime(day.year, day.month, day.day + 1)
+      ) {
+        final key = day.toIso8601String().split('T').first;
+        if (candidateDays.contains(key)) matches.add(key);
+      }
+    }
+    if (!hasWorkoutEvidence || !native._store.isOwnerCurrent) return null;
+    return Set<String>.unmodifiable(matches);
+  } on Object {
+    return null;
+  }
+}
+
 /// Bounded activity totals and recent iOS heart/sleep measurements. No
 /// permission prompts, historical import, anchor reset, or remote transfer.
 abstract interface class ConnectedHealthDailyActivityGateway {
@@ -22,7 +122,8 @@ abstract interface class ConnectedHealthForegroundSyncGateway {
   );
 }
 
-/// Local, consented native evidence only; never waits for OS status or reads.
+/// Local, consented native evidence only; Android rechecks OS grants but never
+/// prompts or reads health records here.
 abstract interface class ConnectedHealthCachedSnapshotGateway {
   Future<ConnectedHealthSnapshot> loadCachedSnapshot();
 }
@@ -41,6 +142,30 @@ abstract interface class ConnectedHealthCancellableSyncGateway {
 }
 
 extension _NativeConnectedHealthGatewayHelpers on NativeConnectedHealthGateway {
+  Set<String> _androidGrants(Map<String, bool> permissions) => {
+    for (final type in connectedHealthReadTypesForPlatform(
+      TargetPlatform.android,
+    ))
+      if (permissions[type.name] == true) type.name,
+  };
+
+  bool _mayProjectType(String key) =>
+      !_isAndroid || _androidReadTypes?.contains(key) == true;
+
+  bool _canReadAndroidSnapshot(ConnectedHealthSnapshot snapshot) =>
+      _androidReadTypes?.isNotEmpty == true &&
+      (snapshot.status == ConnectedHealthStatus.ready ||
+          snapshot.status == ConnectedHealthStatus.synchronized);
+
+  Future<bool> _androidPermissionsChanged(Set<String>? initial) async {
+    final grants = _androidGrants(
+      await _bridge.permissions().timeout(const Duration(seconds: 8)),
+    );
+    final changed = !setEquals(initial, grants);
+    _androidReadTypes = grants;
+    return changed;
+  }
+
   Future<ConnectedHealthSnapshot> _loadSnapshot({
     required bool cachedOnly,
   }) async {
@@ -53,6 +178,7 @@ extension _NativeConnectedHealthGatewayHelpers on NativeConnectedHealthGateway {
       return const ConnectedHealthSnapshot.unavailable();
     }
 
+    bool? bilReadRequestRecorded;
     try {
       final availability =
           !cachedOnly && _bridge is NativeHealthCapabilityBridge
@@ -61,6 +187,7 @@ extension _NativeConnectedHealthGatewayHelpers on NativeConnectedHealthGateway {
                 .timeout(const Duration(seconds: 8))
           : const <String, Object?>{'available': true};
       if (availability['available'] != true) {
+        if (_isAndroid) _androidReadTypes = null;
         final status = availability['status']?.toString();
         return ConnectedHealthSnapshot(
           status: status == '2'
@@ -75,13 +202,22 @@ extension _NativeConnectedHealthGatewayHelpers on NativeConnectedHealthGateway {
           availabilityStatus: status,
         );
       }
-      final permissions = cachedOnly
+      final permissions = cachedOnly && !_isAndroid
           ? const <String, bool>{}
           : await _bridge.permissions().timeout(const Duration(seconds: 8));
+      if (_isAndroid) {
+        _androidReadTypes = _androidGrants(permissions);
+      }
       final consentState = await _store.get('connected_health_consent', source);
       final explicitlyRequested = consentState?['readRequested'] == true;
+      bilReadRequestRecorded = explicitlyRequested;
       if (cachedOnly && !explicitlyRequested) {
-        return const ConnectedHealthSnapshot.unavailable();
+        return ConnectedHealthSnapshot.unavailable(
+          bilReadRequestRecorded: false,
+          androidReadPermissionGranted: _isAndroid
+              ? _androidReadTypes?.isNotEmpty
+              : null,
+        );
       }
       final stored = explicitlyRequested
           ? await _store.get('connected_health_ui', 'snapshot')
@@ -111,6 +247,7 @@ extension _NativeConnectedHealthGatewayHelpers on NativeConnectedHealthGateway {
         if (!_isEvidenceFromNativeBridge(signal)) continue;
         if (signal.deleted ||
             !readTypes.contains(signal.key) ||
+            !_mayProjectType(signal.key) ||
             await _isTombstoned(signal, tombstones: tombstones)) {
           removedOutOfScopeSignal = true;
           continue;
@@ -126,6 +263,10 @@ extension _NativeConnectedHealthGatewayHelpers on NativeConnectedHealthGateway {
           final signal = GlobalHealthSignal.fromMap(
             Map<String, Object?>.from(raw),
           );
+          if (!_mayProjectType(signal.key)) {
+            removedOutOfScopeSignal = true;
+            continue;
+          }
           if (signal.key != 'steps' ||
               !_isEvidenceFromNativeBridge(signal) ||
               signal.deleted ||
@@ -146,6 +287,10 @@ extension _NativeConnectedHealthGatewayHelpers on NativeConnectedHealthGateway {
           final signal = GlobalHealthSignal.fromMap(
             Map<String, Object?>.from(raw),
           );
+          if (!readTypes.contains(signal.key) || !_mayProjectType(signal.key)) {
+            removedOutOfScopeSignal = true;
+            continue;
+          }
           if (!const {
                 'heartRate',
                 'restingHeartRate',
@@ -182,7 +327,7 @@ extension _NativeConnectedHealthGatewayHelpers on NativeConnectedHealthGateway {
       final granted =
           explicitlyRequested &&
           !_isIos &&
-          permissions.values.any((value) => value);
+          _androidReadTypes?.isNotEmpty == true;
       final lastSyncRaw = stored?['lastSyncAt'] as String?;
       return ConnectedHealthSnapshot(
         status: cachedOnly && hasVerifiedNativeEvidence
@@ -220,6 +365,10 @@ extension _NativeConnectedHealthGatewayHelpers on NativeConnectedHealthGateway {
             asOf: DateTime.now(),
           ),
         ).map(ConnectedHealthSignalView.fromSignal).toList(growable: false),
+        bilReadRequestRecorded: explicitlyRequested,
+        androidReadPermissionGranted: _isAndroid
+            ? _androidReadTypes?.isNotEmpty
+            : null,
       );
     } catch (_) {
       if (!_store.isOwnerCurrent) {
@@ -231,6 +380,7 @@ extension _NativeConnectedHealthGatewayHelpers on NativeConnectedHealthGateway {
           failureCode: 'native_health_status_unavailable',
         );
       }
+      if (_isAndroid) _androidReadTypes = null;
       return ConnectedHealthSnapshot(
         status: ConnectedHealthStatus.degraded,
         platformSource: source,
@@ -239,6 +389,7 @@ extension _NativeConnectedHealthGatewayHelpers on NativeConnectedHealthGateway {
         importedCount: 0,
         lastSyncAt: null,
         failureCode: 'native_health_status_unavailable',
+        bilReadRequestRecorded: bilReadRequestRecorded,
       );
     }
   }
@@ -263,6 +414,7 @@ extension _NativeConnectedHealthGatewayHelpers on NativeConnectedHealthGateway {
         );
         if (!signal.deleted &&
             allowed.contains(signal.key) &&
+            _mayProjectType(signal.key) &&
             _isEvidenceFromNativeBridge(signal) &&
             !await _isTombstoned(signal, tombstones: deletedIds)) {
           result.add(signal);

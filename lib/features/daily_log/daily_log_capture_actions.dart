@@ -2,13 +2,8 @@ part of 'daily_log_page.dart';
 
 extension _DailyLogCaptureActions on _DailyLogPageState {
   void _initializeEntryCapture() {
-    if (const {
-      'breakfast',
-      'lunch',
-      'dinner',
-      'snack',
-    }.contains(widget.initialMealType)) {
-      mealType = widget.initialMealType!;
+    if (widget.initialMealType case final type? when isDiaryMealSlotId(type)) {
+      mealType = type;
     }
     if (widget.focusMealEntry) {
       mealSearchActive = true;
@@ -40,180 +35,181 @@ extension _DailyLogCaptureActions on _DailyLogPageState {
     }
   }
 
-  Future<bool> _ensureCameraPermission() async {
-    final policy = ref.read(dailyLogRuntimePermissionPolicyProvider);
-    final current = await policy.status(BilRuntimeCapability.camera);
-    if (current == BilRuntimePermissionState.granted) return true;
-    if (!mounted) return false;
-    if (current == BilRuntimePermissionState.permanentlyDenied ||
-        current == BilRuntimePermissionState.restricted) {
-      final open = await showBilPearlPermissionDecision(
-        context,
-        title: context.strings.text('Camera access is off'),
-        description: context.strings.text(
-          'BIL only uses the camera after you choose barcode or meal-photo capture. Enable camera access in system settings, or continue with manual entry.',
-        ),
-        cancelLabel: context.strings.text('Not now'),
-        confirmLabel: context.strings.text('Open system settings'),
-      );
-      if (open && mounted) await policy.openSettings();
-      return false;
-    }
-    final result = await policy.request(BilRuntimeCapability.camera);
-    return mounted && result == BilRuntimePermissionState.granted;
-  }
+  Future<FoodCameraPermissionResult> _foodCameraPermission({
+    required bool Function() isCurrent,
+    String? galleryLabel,
+  }) => requestFoodCameraPermission(
+    context,
+    policy: ref.read(dailyLogRuntimePermissionPolicyProvider),
+    isCurrent: isCurrent,
+    galleryLabel: galleryLabel,
+  );
 
-  Future<void> _resolveBarcode(String rawBarcode) async {
-    final barcodeCopy = BarcodeRuntimeCopy.of(
-      Localizations.localeOf(context).toLanguageTag(),
+  Future<void> _resolveBarcode(
+    String rawBarcode, {
+    required bool Function() isCurrent,
+  }) async {
+    final authority = ref.read(foodRuntimeSearchAuthorityProvider);
+    final customFoodRepository = ref.read(foodRepositoryProvider);
+    final outcome = await authority.lookupBarcodeJourney(rawBarcode);
+    if (!mounted || !isCurrent()) return;
+    final reviewed = await showDiaryBarcodeLookupReview(
+      context,
+      outcome: outcome,
+      isCurrent: isCurrent,
+      customFoodRepository: customFoodRepository,
     );
-    final outcome = await ref
-        .read(foodRuntimeSearchAuthorityProvider)
-        .lookupBarcodeJourney(rawBarcode);
-    if (!mounted) return;
+    if (reviewed == null || !isCurrent()) return;
 
-    if (outcome.invalid) {
-      await showDialog<void>(
-        context: context,
-        builder: (context) => BilPearlAlertDialog(
-          title: Text(barcodeCopy.invalidTitle),
-          content: Text(barcodeCopy.invalidBody),
-          actions: [
-            FilledButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(context.strings.text('OK')),
-            ),
-          ],
-        ),
-      );
-      return;
-    }
-
-    if (outcome.foods.isNotEmpty) {
-      final reviewed = await showBarcodeFoodReviewDialog(
-        context,
-        barcode: outcome.normalizedBarcode,
-        candidates: outcome.foods,
-        ingredients: outcome.ingredients,
-      );
-      if (reviewed == null || !mounted) return;
-      _updateState(() => selectedFood = reviewed);
-      foodSearch.text = reviewed.name;
-      return;
-    }
-
-    if (outcome.product != null) {
-      final submitReview = await showDialog<bool>(
-        context: context,
-        builder: (context) => BilPearlAlertDialog(
-          title: Text(
-            productKindLabel(
-              outcome.product!.kind,
-              arabic: _arabic,
-              languageCode: Localizations.localeOf(context).languageCode,
-            ),
-          ),
-          content: Text(
-            [
-              productIdentityExplanation(
-                outcome.product!,
-                arabic: _arabic,
-                languageCode: Localizations.localeOf(context).languageCode,
-              ),
-              if (outcome.ingredients?.trim().isNotEmpty == true)
-                '${_tr('Ingredients', 'المكونات')}: ${outcome.ingredients!.trim()}',
-            ].join('\n\n'),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(_tr('Submit for review', 'إرسال للمراجعة')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(context.strings.text('OK')),
-            ),
-          ],
-        ),
-      );
-      if (submitReview == true && mounted) {
-        await showProductReviewSubmissionDialog(
-          context,
-          barcode: outcome.normalizedBarcode,
-          suggestedProduct: outcome.product,
-        );
+    voiceDraft.invalidate();
+    pendingResultReturn = null;
+    selectedResultOffset = 0;
+    final lookup = _prepareFoodSelection(
+      reviewed,
+      barcodeServingMl: outcome.volume?.servingMl,
+    );
+    foodSearch.text = reviewed.name;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (isCurrent() && identical(lookup, countServingLookup)) {
+        _focusMealEntry();
       }
-      return;
-    }
-
-    final submitReview = await showDialog<bool>(
-      context: context,
-      builder: (context) => BilPearlAlertDialog(
-        title: Text(
-          context.strings.text(
-            outcome.degraded
-                ? barcodeCopy.unavailableTitle
-                : barcodeCopy.notFoundTitle,
-          ),
-        ),
-        content: Text(
-          outcome.degraded
-              ? barcodeCopy.unavailableBody
-              : barcodeCopy.notFoundBody,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(_tr('Submit for review', 'إرسال للمراجعة')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.strings.text('OK')),
-          ),
-        ],
-      ),
-    );
-    if (submitReview == true && mounted) {
-      await showProductReviewSubmissionDialog(
-        context,
-        barcode: outcome.normalizedBarcode,
-      );
-    }
+    });
+    await _loadDocumentedCountServing(reviewed, authority, lookup);
   }
 
   Future<void> _scanBarcode() async {
-    if (!await requestPremiumBarcodeAccess(context, ref) || !mounted) return;
-    if (!await _ensureCameraPermission() || !mounted) return;
+    final authority = ref.read(foodRuntimeSearchAuthorityProvider);
+    final repository = ref.read(mealRepositoryProvider);
+    final customFoodRepository = ref.read(foodRepositoryProvider);
+    final diaryVisit = ref.read(diaryDateVisitProvider);
+    final date = ref.read(selectedLogDateProvider);
+    final destination = mealType;
+    bool current() =>
+        mounted &&
+        identical(repository, ref.read(mealRepositoryProvider)) &&
+        identical(customFoodRepository, ref.read(foodRepositoryProvider)) &&
+        identical(authority, ref.read(foodRuntimeSearchAuthorityProvider)) &&
+        identical(diaryVisit, ref.read(diaryDateVisitProvider)) &&
+        date == ref.read(selectedLogDateProvider) &&
+        destination == mealType;
+
+    if (!await requestPremiumBarcodeAccess(context, ref) || !current()) return;
+    final camera = await _foodCameraPermission(isCurrent: current);
+    if (camera != FoodCameraPermissionResult.camera || !mounted || !current()) {
+      return;
+    }
     final barcode = await ref.read(dailyLogBarcodeScannerLauncherProvider)(
       context,
     );
-    if (barcode != null && mounted) await _resolveBarcode(barcode);
+    if (barcode != null && current()) {
+      await _resolveBarcode(barcode, isCurrent: current);
+    }
   }
 
-  Future<void> _captureMealVoice() async {
+  Future<void> _captureMealPhrase({bool typed = false}) async {
+    if (mealPhraseBusy) return;
+    mealPhraseBusy = true;
     final authority = ref.read(foodRuntimeSearchAuthorityProvider);
-    final service = MealVoiceInputService(SpeechToText());
-    final result = await service.capture(
-      context: context,
-      // Preserve script/region variants so Portuguese and Chinese select the
-      // intended on-device recognizer instead of collapsing to pt/zh.
-      localeId: BilLocalePolicy.canonicalTag(Localizations.localeOf(context)),
-      arabic: _arabic,
+    final voiceRevision = voiceDraft.beginCapture();
+    final date = ref.read(selectedLogDateProvider);
+    final diaryVisit = ref.read(diaryDateVisitProvider);
+    final destination = mealType;
+    final repository = ref.read(mealRepositoryProvider);
+    var committedItems = <SavedMealFoodSummary>[];
+    final localeTag = BilLocalePolicy.canonicalTag(
+      Localizations.localeOf(context),
     );
-    if (!mounted ||
-        result == null ||
-        result.foodQuery.isEmpty ||
-        !identical(authority, ref.read(foodRuntimeSearchAuthorityProvider))) {
-      return;
-    }
+    bool current() =>
+        mounted &&
+        voiceDraft.isCurrent(voiceRevision) &&
+        identical(diaryVisit, ref.read(diaryDateVisitProvider)) &&
+        identical(repository, ref.read(mealRepositoryProvider)) &&
+        identical(authority, ref.read(foodRuntimeSearchAuthorityProvider)) &&
+        date == ref.read(selectedLogDateProvider) &&
+        destination == mealType;
+    Future<bool> review(MealVoiceCandidate result) => showVoiceMealReview(
+      context,
+      candidate: result,
+      date: date,
+      mealType: destination,
+      repository: repository,
+      isCurrent: current,
+      captureDayEvidence: () => captureSelectedDiaryDayEvidence(
+        ref,
+        diaryDate: date,
+        occurredAt: ref.read(dailyLogCalendarClockProvider)(),
+      ),
+      onCommitted: (items) {
+        committedItems = [
+          for (final item in items)
+            _savedFoodSummary(
+              item.food,
+              portion:
+                  '${formatNutritionPortionInput(item.amount)} ${FoodPresentationLocalizer.servingUnit(item.unit, localeTag)}',
+              item: item.committedItem,
+            ),
+        ];
+      },
+    );
+    try {
+      var useTyped = typed;
+      String? typedDraft;
+      final result = typed
+          ? null
+          : await MealVoiceInputService(SpeechToText()).capture(
+              context: context,
+              // Keep the script and region for on-device recognition.
+              localeId: BilLocalePolicy.canonicalTag(
+                Localizations.localeOf(context),
+              ),
+              arabic: _arabic,
+              onUnavailable: (draft) {
+                useTyped = true;
+                typedDraft = draft;
+              },
+            );
+      if (!mounted || !current()) return;
+      if (useTyped || result?.hasMealReview == true) {
+        final saved = useTyped
+            ? await showTypedMealReview(
+                context,
+                initialText: typedDraft ?? foodSearch.text,
+                isCurrent: current,
+                review: review,
+              )
+            : await review(result!);
+        if (saved && mounted && current()) {
+          if (useTyped && foodSearch.isAttached && foodSearch.isOpen) {
+            foodSearch.closeView(null);
+          }
+          ref.invalidate(selectedDailyLedgerProvider);
+          ref.invalidate(dailyMealsProvider);
+          _showSavedMealReceipt(
+            date: date,
+            mealType: destination,
+            items: committedItems,
+          );
+          await FirstMealCelebration.showIfPending(
+            context,
+            ref.read(preferencesRepositoryProvider),
+            ownerIsCurrent: current,
+          );
+        }
+        return;
+      }
+      if (result == null || result.foodQuery.isEmpty) return;
 
-    foodSearch.text = result.foodQuery;
-    _updateState(() {
-      selectedFood = null;
-      mealSearchActive = true;
-    });
-    // Spoken food queries enter the very same inline search as typing.
-    _openFoodSearchAfterBuild();
+      foodSearch.text = result.foodQuery;
+      voiceDraft.accept(voiceRevision, result);
+      _updateState(() {
+        selectedFood = null;
+        mealSearchActive = true;
+      });
+      // Spoken food queries enter the very same inline search as typing.
+      _openFoodSearchAfterBuild();
+    } finally {
+      mealPhraseBusy = false;
+    }
   }
 
   Future<void> _analyzeMealImage({
@@ -221,21 +217,22 @@ extension _DailyLogCaptureActions on _DailyLogPageState {
     bool directCamera = false,
   }) async {
     if (mealImageBusy) return;
-    final estimateDatabase =
-        const bool.fromEnvironment('BIL_GEMINI_PHOTO_ESTIMATES_V2')
-        ? ref.read(databaseProvider)
-        : null;
-    final estimateVisit = estimateDatabase == null
-        ? null
-        : MealVisionEstimateVisit.capture(
-            database: estimateDatabase,
-            isCurrentDatabase: () =>
-                mounted &&
-                identical(ref.read(databaseProvider), estimateDatabase),
-          );
-    if (estimateDatabase != null && estimateVisit == null) return;
+    final estimateDatabase = ref.read(databaseProvider);
     final estimateDay = ref.read(selectedLogDateProvider);
     final estimateMealType = mealType;
+    final diaryVisit = ref.read(diaryDateVisitProvider);
+    final estimateVisit = MealVisionEstimateVisit.capture(
+      database: estimateDatabase,
+      isCurrentDatabase: () =>
+          mounted &&
+          identical(ref.read(databaseProvider), estimateDatabase) &&
+          identical(ref.read(diaryDateVisitProvider), diaryVisit) &&
+          mealType == estimateMealType,
+    );
+    if (const bool.fromEnvironment('BIL_GEMINI_PHOTO_ESTIMATES_V2') &&
+        estimateVisit == null) {
+      return;
+    }
     _updateState(() => mealImageBusy = true);
     try {
       final visionCopy = MealVisionUiCopy.ofLocale(
@@ -275,13 +272,15 @@ extension _DailyLogCaptureActions on _DailyLogPageState {
         );
         return;
       }
+      if (!mounted || estimateVisit == null || !estimateVisit.current) return;
       final consent = service.usesGeminiEstimates
           ? await ensureMealVisionEstimateConsent(
               context,
-              isCurrent: () => estimateVisit?.current == true,
+              isCurrent: () => estimateVisit.current,
             )
           : await ensureMealVisionConsent(context);
-      if (!consent || (!mounted || estimateVisit?.current == false)) return;
+      if (!consent || !mounted || !estimateVisit.current) return;
+      bool currentPhoto() => estimateVisit.current;
       XFile? image;
       try {
         if (recoveredOnly) {
@@ -291,97 +290,52 @@ extension _DailyLogCaptureActions on _DailyLogPageState {
           image = await BilRecoverableImagePicker.instance.takeRecoveredImage(
             BilImagePickerPurpose.mealPhoto,
           );
-        } else if (directCamera) {
-          if (!await _ensureCameraPermission() ||
-              (!mounted || estimateVisit?.current == false)) {
-            return;
-          }
-          image = await Navigator.of(context).push<XFile>(
-            MaterialPageRoute<XFile>(
-              builder: (_) => BilCameraCapturePage(
-                title: visionCopy.text('take'),
-                captureLabel: visionCopy.text('take'),
-              ),
-            ),
-          );
         } else {
-          final imageSource = await showBilModalBottomSheet<ImageSource>(
-            context: context,
-            showDragHandle: true,
-            builder: (sheetContext) => SafeArea(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ListTile(
-                    leading: const BilSemanticIconBadge(
-                      kind: BilSemanticIconKind.mealPhoto,
-                      iconOverride: Icons.photo_camera_rounded,
-                      appleIconOverride: Icons.photo_camera_rounded,
-                    ),
-                    title: Text(visionCopy.text('take')),
-                    onTap: () =>
-                        Navigator.pop(sheetContext, ImageSource.camera),
-                  ),
-                  ListTile(
-                    leading: const BilSemanticIconBadge(
-                      kind: BilSemanticIconKind.mealPhoto,
-                      iconOverride: Icons.photo_library_rounded,
-                      appleIconOverride: Icons.photo_library_rounded,
-                    ),
-                    title: Text(visionCopy.text('choose')),
-                    onTap: () =>
-                        Navigator.pop(sheetContext, ImageSource.gallery),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.close_rounded),
-                    title: Text(visionCopy.text('cancel')),
-                    onTap: () => Navigator.pop(sheetContext),
-                  ),
-                ],
-              ),
-            ),
-          );
-          if (imageSource == null ||
-              (!mounted || estimateVisit?.current == false)) {
-            return;
-          }
-          if (imageSource == ImageSource.camera &&
-              (!await _ensureCameraPermission() ||
-                  (!mounted || estimateVisit?.current == false))) {
-            return;
-          }
-          image = imageSource == ImageSource.camera
-              ? await Navigator.of(context).push<XFile>(
-                  MaterialPageRoute<XFile>(
-                    builder: (_) => BilCameraCapturePage(
-                      title: visionCopy.text('take'),
-                      captureLabel: visionCopy.text('take'),
-                    ),
-                  ),
-                )
-              : await BilRecoverableImagePicker.instance.pickImage(
-                  purpose: BilImagePickerPurpose.mealPhoto,
-                  source: imageSource,
-                  imageQuality: 88,
-                  maxWidth: 1800,
+          final selectedSource = directCamera
+              ? ImageSource.camera
+              : await showBilModalBottomSheet<ImageSource>(
+                  context: context,
+                  showDragHandle: true,
+                  isScrollControlled: true,
+                  useSafeArea: true,
+                  builder: (_) => const MealPhotoSourceChoices(),
                 );
+          if (selectedSource == null || !mounted || !currentPhoto()) return;
+          var imageSource = selectedSource;
+          if (imageSource == ImageSource.camera) {
+            final access = await _foodCameraPermission(
+              isCurrent: currentPhoto,
+              galleryLabel: visionCopy.text('choose'),
+            );
+            if (!mounted ||
+                !currentPhoto() ||
+                access == FoodCameraPermissionResult.cancelled) {
+              return;
+            }
+            if (access == FoodCameraPermissionResult.gallery) {
+              imageSource = ImageSource.gallery;
+            }
+          }
+          image = await openMealPhotoDraft(
+            context,
+            source: imageSource,
+            isCurrent: currentPhoto,
+          );
         }
       } catch (_) {
-        if ((!mounted || estimateVisit?.current == false)) return;
+        if (!mounted || !currentPhoto()) return;
         _message(visionCopy.text('camera_failed'));
         return;
       }
-      if (image == null || (!mounted || estimateVisit?.current == false)) {
+      if (image == null || !mounted || !currentPhoto()) {
         return;
       }
       try {
-        final analysis = service.usesGeminiEstimates
-            ? await service.analyzeForOwner(
-                image,
-                isCurrent: () => estimateVisit?.current == true,
-              )
-            : await service.analyze(image);
-        if ((!mounted || estimateVisit?.current == false)) return;
+        final analysis = await service.analyzeForOwner(
+          image,
+          isCurrent: currentPhoto,
+        );
+        if (!mounted || !currentPhoto()) return;
         if (analysis.candidates.isEmpty) {
           ScaffoldMessenger.of(
             context,
@@ -389,7 +343,8 @@ extension _DailyLogCaptureActions on _DailyLogPageState {
           return;
         }
         if (analysis.schemaVersion == 2) {
-          if (estimateVisit == null || !estimateVisit.current) return;
+          if (!mounted || !estimateVisit.current) return;
+          var estimateReceipt = <SavedMealFoodSummary>[];
           final saved = await reviewGeminiVisionForDiary(
             context,
             analysis: analysis,
@@ -398,11 +353,23 @@ extension _DailyLogCaptureActions on _DailyLogPageState {
             mealType: estimateMealType,
             imagePath: image.path,
             beforeSave: _ensureDiaryOpen,
+            onSaved: (items, rows) {
+              estimateReceipt = [
+                for (final (index, item) in items.indexed)
+                  _geminiEstimateSummary(
+                    item,
+                    rows.length == items.length ? rows[index] : null,
+                  ),
+              ];
+            },
           );
           if (saved && mounted && estimateVisit.current) {
             ref.invalidate(selectedDailyLedgerProvider);
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(visionCopy.text('confirmed_added'))),
+            ref.invalidate(dailyMealsProvider);
+            _showSavedMealReceipt(
+              date: estimateDay,
+              mealType: estimateMealType,
+              items: estimateReceipt,
             );
           }
           return;
@@ -411,16 +378,25 @@ extension _DailyLogCaptureActions on _DailyLogPageState {
           context,
           analysis: analysis,
           imagePath: image.path,
-          mealType: mealType,
+          mealType: estimateMealType,
           photographedAt: DateTime.now(),
+          lifetime: estimateVisit.lifetime,
         );
         if (selections == null ||
             selections.isEmpty ||
-            (!mounted || estimateVisit?.current == false)) {
+            !mounted ||
+            !currentPhoto()) {
           return;
         }
         final confirmed =
-            <({Food food, double quantity, bool quantityInGrams})>[];
+            <
+              ({
+                Food food,
+                double quantity,
+                bool quantityInGrams,
+                String portionLabel,
+              })
+            >[];
         for (final selection in selections) {
           final authority = ref.read(foodRuntimeSearchAuthorityProvider);
           final exactId = selection.candidate.verifiedFoodRecordId;
@@ -438,7 +414,7 @@ extension _DailyLogCaptureActions on _DailyLogPageState {
                   selection.candidate.name,
                   limit: 10,
                 )).where((food) => food.verified).toList(growable: false);
-          if ((!mounted || estimateVisit?.current == false)) return;
+          if (!mounted || !currentPhoto()) return;
           if (foods.isEmpty) {
             foodSearch.text = selection.candidate.name;
             ScaffoldMessenger.of(context).showSnackBar(
@@ -456,9 +432,10 @@ extension _DailyLogCaptureActions on _DailyLogPageState {
             foods: foods,
             reviewedAmount: selection.amount,
             reviewedUnit: selection.unit,
+            lifetime: estimateVisit.lifetime,
             imagePath: image.path,
           );
-          if ((!mounted || estimateVisit?.current == false)) return;
+          if (!mounted || !currentPhoto()) return;
           if (reviewed != null) {
             final portion = mealImageReviewedQuantity(
               amount: reviewed.amount,
@@ -482,15 +459,27 @@ extension _DailyLogCaptureActions on _DailyLogPageState {
               food: reviewed.food,
               quantity: portion.quantity,
               quantityInGrams: portion.quantityInGrams,
+              portionLabel:
+                  '${formatNutritionPortionInput(reviewed.amount)} ${reviewed.unit}',
             ));
           }
         }
-        if (confirmed.isEmpty || !await _ensureDiaryOpen()) return;
+        if (confirmed.isEmpty || !currentPhoto()) return;
+        if (!await _ensureDiaryOpen() || !currentPhoto()) return;
         final repository = ref.read(mealRepositoryProvider);
-        await repository.addReviewedVisionItemsAtomically(
-          date: ref.read(selectedLogDateProvider),
-          mealType: mealType,
+        final foodRepository = ref.read(foodRepositoryProvider);
+        final evidence = await captureSelectedDiaryDayEvidence(
+          ref,
+          diaryDate: estimateDay,
+          occurredAt: ref.read(dailyLogCalendarClockProvider)(),
+        );
+        if (!mounted || !currentPhoto()) return;
+        final mealId = await repository.addReviewedVisionItemsAtomically(
+          date: estimateDay,
+          mealType: estimateMealType,
           visionRequestId: analysis.requestId,
+          isCurrent: currentPhoto,
+          dayEvidence: evidence,
           items: [
             for (final item in confirmed)
               (
@@ -501,21 +490,40 @@ extension _DailyLogCaptureActions on _DailyLogPageState {
           ],
         );
         for (final item in confirmed) {
+          if (!mounted || !currentPhoto()) return;
           try {
-            await ref.read(foodRepositoryProvider).recordRecent(item.food.id);
+            await foodRepository.recordRecent(item.food.id);
           } on Object {
             // The atomic diary commit already succeeded. Recency is a
             // best-effort ranking signal and must never make a saved meal look
             // like a failed operation that the user should repeat.
           }
         }
+        if (!mounted || !currentPhoto()) return;
         ref.invalidate(selectedDailyLedgerProvider);
-        if ((!mounted || estimateVisit?.current == false)) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(visionCopy.text('confirmed_added'))),
+        ref.invalidate(dailyMealsProvider);
+        final savedItems = await readSavedMealReceiptItems(
+          repository,
+          mealId,
+          expectedCount: confirmed.length,
+        );
+        if (!mounted || !currentPhoto()) return;
+        _showSavedMealReceipt(
+          date: estimateDay,
+          mealType: estimateMealType,
+          items: [
+            for (final (index, item) in confirmed.indexed)
+              _savedFoodSummary(
+                item.food,
+                portion: item.portionLabel,
+                item: savedItems[index]?.foodId == item.food.id
+                    ? savedItems[index]
+                    : null,
+              ),
+          ],
         );
       } on MealImageAnalysisException catch (error) {
-        if ((!mounted || estimateVisit?.current == false)) return;
+        if (!mounted || !currentPhoto()) return;
         if (error.failure == MealImageAnalysisFailure.boostRequired) {
           ref.invalidate(aiVisionCreditStateProvider);
           ref.invalidate(aiBoostVisionAccessProvider);
@@ -533,7 +541,7 @@ extension _DailyLogCaptureActions on _DailyLogPageState {
           ),
         );
       } catch (_) {
-        if ((!mounted || estimateVisit?.current == false)) return;
+        if (!mounted || !currentPhoto()) return;
         const failure = MealImageAnalysisException(
           MealImageAnalysisFailure.serviceUnavailable,
         );

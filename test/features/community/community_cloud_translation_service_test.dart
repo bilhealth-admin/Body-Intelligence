@@ -172,6 +172,26 @@ void main() {
       );
     },
   );
+  test('an unrelated transport error remains a Functions error', () async {
+    final offline = http.ClientException('synthetic offline');
+    final client = await clientFor((_) async => throw offline);
+    addTearDown(client.dispose);
+    await expectLater(
+      CloudCommunityTranslation(client: client).translate(
+        requestId: 'offline',
+        texts: {'body': 'Hello'},
+        targetTag: 'ar',
+      ),
+      throwsA(
+        isA<FunctionsFetchException>().having(
+          (error) => error.details,
+          'original transport error',
+          same(offline),
+        ),
+      ),
+    );
+  });
+
   test('signed-out client does not contact the provider', () async {
     var calls = 0;
     final client = SupabaseClient(

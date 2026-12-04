@@ -1,7 +1,11 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
+
 import '../../../shared/widgets/bil_page_heading.dart';
 import '../../../shared/widgets/bil_pinned_header_body.dart';
 import '../../../shared/widgets/bil_pearl_feature_welcome.dart';
-import 'package:flutter/material.dart';
 
 import '../domain/community_food_input.dart';
 import '../domain/community_models.dart';
@@ -28,6 +32,8 @@ class _CommunityFoodSubmissionSheetState
   };
   bool _submitting = false;
   String? _failure;
+  String? _lastForm;
+  String? _requestId;
 
   Map<CommunityFoodField, String> get _input => {
     for (final entry in _controllers.entries) entry.key: entry.value.text,
@@ -83,7 +89,15 @@ class _CommunityFoodSubmissionSheetState
     if (_submitting) return;
     setState(() => _failure = null);
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    final result = validateCommunityFoodInput(_input);
+    final values = _input;
+    final form = jsonEncode(
+      values.values.map((value) => value.trim()).toList(growable: false),
+    );
+    if (form != _lastForm) {
+      _lastForm = form;
+      _requestId = const Uuid().v4();
+    }
+    final result = validateCommunityFoodInput(values, requestId: _requestId);
     if (!result.isValid) return;
     FocusScope.of(context).unfocus();
     setState(() => _submitting = true);
@@ -141,8 +155,8 @@ class _CommunityFoodSubmissionSheetState
               const SizedBox(height: 8),
               Text(
                 _text(
-                  'Enter all nutrition values for this serving, not per 100 g.',
-                  'أدخل جميع القيم الغذائية لهذه الحصة، وليس لكل 100 غرام.',
+                  'Enter the nutrition for the serving shown. Once approved, this food can appear in other members’ searches.',
+                  'أدخل القيم الغذائية للحصة الموضّحة. بعد الاعتماد، يمكن للأعضاء العثور على هذا الصنف في البحث.',
                 ),
               ),
               const SizedBox(height: 16),

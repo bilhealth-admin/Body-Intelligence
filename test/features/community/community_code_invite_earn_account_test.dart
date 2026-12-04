@@ -421,7 +421,12 @@ void main() {
         find.byKey(const Key('community-ai-reward-notice')),
         findsOneWidget,
       );
-      expect(find.textContaining('+5 AI tokens only when'), findsOneWidget);
+      expect(
+        find.text(
+          'Quality, moderation, and meaningful engagement are checked first.',
+        ),
+        findsOneWidget,
+      );
       expect(repository.accepts, isEmpty);
       expect(repository.requests, isEmpty);
       expect(repository.rotations, isEmpty);

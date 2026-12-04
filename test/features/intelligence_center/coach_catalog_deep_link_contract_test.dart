@@ -43,14 +43,29 @@ void main() {
     // Actual delayed server-repository route tests cover Premium/Free behavior.
     // A raw plan check would mistake unresolved access for Free and ignore
     // expiry; deep links and manual detail opens must share the verified gate.
-    expect(recipes, contains('builder: (context) => PremiumRouteGlassGate('));
-    expect(recipes, contains("ValueKey('recipe-detail-access-gate')"));
-    expect(recipes, contains('feature: PremiumGateFeature.recipeLibrary'));
+    expect(
+      recipes,
+      matches(
+        RegExp(
+          r'builder: \([^)]*\) => PremiumRouteGlassGate\(\s*'
+          r"key: const ValueKey\('recipe-detail-access-gate'\),\s*"
+          r'feature: PremiumGateFeature\.recipeLibrary,\s*'
+          r'child: _RecipeLibraryDetailVisit\(',
+        ),
+      ),
+    );
+    expect(recipes, contains('ownerVisit: openingVisit'));
+    expect(recipes, contains('load: () => _repository.loadDetail(summary)'));
     expect(gate, contains('verifiedSubscriptionAccessProvider'));
     expect(recipes, isNot(contains('subscription.plan == CommercePlan.free')));
     expect(recipes, contains('_open(recipe);'));
     expect(workouts, contains('item.stableId == requested'));
-    expect(workouts, contains('_openDetails(item);'));
+    expect(workouts, contains('unawaited(_openInitialItemDetails(item));'));
+    expect(workouts, contains('await _openDetails(item);'));
+    expect(
+      workouts,
+      contains('latest?.authority != EntitlementAuthority.verifiedServer'),
+    );
     expect(
       workouts,
       contains(

@@ -1,7 +1,12 @@
 part of 'cloud_restore_v2_engine.dart';
 
+typedef _RestoreRecord = ({
+  CloudNutritionSnapshot snapshot,
+  CloudPrintedLabelAttachment? printedLabel,
+});
+
 extension _CloudRestoreApplication on CloudRestoreV2Engine {
-  Future<CloudNutritionSnapshot> _decodeRecord(
+  Future<_RestoreRecord> _decodeRecord(
     Map<String, Object?> record,
     String scope,
   ) async {
@@ -45,7 +50,12 @@ extension _CloudRestoreApplication on CloudRestoreV2Engine {
       throw const _RestoreFailure('cipher_binding_mismatch');
     }
     codec.validateIncomingSnapshot(snapshot);
-    return snapshot;
+    final printedLabel = CloudPrintedLabelAttachment.decode(
+      clear[_printedLabelEnvelopeKey],
+      snapshot: snapshot,
+      ownerId: ownerId,
+    );
+    return (snapshot: snapshot, printedLabel: printedLabel);
   }
 
   /// A day attachment is shared by its meals. A newly downloaded meal must
@@ -78,7 +88,8 @@ extension _CloudRestoreApplication on CloudRestoreV2Engine {
         recordType: 'meal',
         recordId: meal.uuid,
       );
-      final sibling = snapshots.single;
+      final sibling = snapshots.singleOrNull;
+      if (sibling == null) continue;
       final sameLifecycle =
           jsonEncode(_canonical(sibling.data['visionDayLifecycle'])) ==
           lifecycle;
@@ -166,7 +177,12 @@ extension _CloudRestoreApplication on CloudRestoreV2Engine {
   }
 
   Future<bool> _installRecord(Map<String, Object?> record, String scope) async {
-    final snapshot = await _decodeRecord(record, scope);
+    final incoming = await _decodeRecord(record, scope);
+    final snapshot = incoming.snapshot;
+    final acceptedLabels = await _filterClearedFoodLabels(
+      snapshot,
+      incoming.printedLabel,
+    );
     final row =
         await journal.entry(snapshot.key) ??
         RestoreJournalEntry(
@@ -201,30 +217,43 @@ extension _CloudRestoreApplication on CloudRestoreV2Engine {
                   ),
           );
     final incomingFingerprint = snapshotFingerprint(snapshot);
+    final localPrintedLabel = local == null
+        ? null
+        : (await codec.capturePrintedLabels(local))?.fingerprint;
+    final remotePrintedLabel = acceptedLabels?.fingerprint;
+    final samePrintedLabel =
+        acceptedLabels == null || localPrintedLabel == remotePrintedLabel;
     if (row.conflict == null &&
         revision == row.revision &&
         row.baseline == incomingFingerprint &&
-        localFingerprint != incomingFingerprint) {
+        (localFingerprint != incomingFingerprint ||
+            (!samePrintedLabel &&
+                row.printedLabelBaseline == remotePrintedLabel))) {
       // Our acknowledged upload is already the trusted base. A newer local
       // edit needs the next CAS operation, not a conflict with our own upload.
       return false;
     }
+    final pendingSnapshot = row.pendingSnapshot == null
+        ? null
+        : CloudNutritionSnapshot.fromJson(row.pendingSnapshot!);
     if (localFingerprint == incomingFingerprint &&
-        (row.pendingSnapshot == null ||
-            snapshotFingerprint(
-                  CloudNutritionSnapshot.fromJson(row.pendingSnapshot!),
-                ) ==
-                incomingFingerprint)) {
+        samePrintedLabel &&
+        (pendingSnapshot == null ||
+            (snapshotFingerprint(pendingSnapshot) == incomingFingerprint &&
+                _pendingPrintedLabel(row, pendingSnapshot)?.fingerprint ==
+                    remotePrintedLabel))) {
       // An aggregate may hydrate a dependency before its standalone record's
       // page arrives. Equal content is convergence, not a competing edit.
-      row.pending = null;
-      row.pendingSnapshot = null;
+      row.clearPending();
       row.conflict = null;
     }
+    final competingPrintedLabel =
+        !samePrintedLabel && localPrintedLabel != row.printedLabelBaseline;
     final cleanSiblings = await _cleanVisionDaySiblings(snapshot);
     if (cleanSiblings == null ||
         row.pending != null ||
         row.conflict != null ||
+        competingPrintedLabel ||
         (localFingerprint != row.baseline &&
             localFingerprint != incomingFingerprint &&
             !(local == null && row.baseline == incomingFingerprint))) {
@@ -240,19 +269,29 @@ extension _CloudRestoreApplication on CloudRestoreV2Engine {
       await codec.apply(snapshot);
       await _rebaseVisionDayProjection(snapshot, cleanSiblings);
     }
+    if (acceptedLabels case final printedLabel?) {
+      await codec.applyPrintedLabels(snapshot, printedLabel);
+    }
     _guard();
     final after = await codec.capture(
       scopes: {scope},
       recordType: snapshot.type,
       recordId: snapshot.id,
     );
-    final restored = after.where((value) => value.key == snapshot.key);
+    final restored = after
+        .where((value) => value.key == snapshot.key)
+        .firstOrNull;
     row.revision = revision;
     // The codec can retain a newer shared catalog dependency. Its immutable
     // historical item snapshots remain exact; baseline reflects actual rows.
-    row.baseline = restored.isEmpty
+    row.baseline = restored == null
         ? incomingFingerprint
-        : snapshotFingerprint(restored.single);
+        : snapshotFingerprint(restored);
+    // No attachment in an older peer's record authorizes no label change.
+    // Leave current compatible labels eligible to be re-published.
+    row.printedLabelBaseline = restored == null || acceptedLabels == null
+        ? null
+        : (await codec.capturePrintedLabels(restored))?.fingerprint;
     await journal.save(row);
     return true;
   }
@@ -261,21 +300,118 @@ extension _CloudRestoreApplication on CloudRestoreV2Engine {
 /// Explicit conflict resolution retains the local preimage for recovery. A
 /// cloud tombstone can only be accepted; re-creating is a NEW user record/ID.
 extension CloudRestoreConflictResolution on CloudRestoreV2Engine {
+  Future<
+    ({
+      CloudNutritionSnapshot remote,
+      CloudNutritionSnapshot? local,
+      String token,
+    })?
+  >
+  printedLabelConflictPreview(RestoreJournalEntry row) async {
+    if (row.scope != _printedLabelSidecarScope) return null;
+    await _authorized('nutrition');
+    return database.transaction(() async {
+      final latest = await journal.entry(row.key);
+      _PrintedLabelReview? review;
+      if (latest?.conflict != null) {
+        try {
+          review = await _readPrintedLabelReview(latest!);
+        } on FormatException {
+          // An invalid witness cannot authorize either displayed decision.
+        } on _RestoreFailure catch (error) {
+          if (error.code != 'printed_label_sidecar_binding_mismatch' &&
+              error.code != 'invalid_printed_label_sidecar_object') {
+            rethrow;
+          }
+        }
+      }
+      _guard();
+      return (
+        remote: _printedLabelReviewSnapshot(row, review, local: false),
+        local: review == null
+            ? null
+            : _printedLabelReviewSnapshot(row, review, local: true),
+        token: review?.token ?? '',
+      );
+    });
+  }
+
+  Future<
+    ({
+      CloudNutritionSnapshot remote,
+      CloudNutritionSnapshot? local,
+      String token,
+    })?
+  >
+  customDiaryConflictPreview(RestoreJournalEntry row) async {
+    if (row.scope != _customDiaryScope) return null;
+    return _previewCustomDiaryConflict(row);
+  }
+
   Future<CloudNutritionSnapshot> conflictSnapshot(
     RestoreJournalEntry row,
   ) async {
+    if (row.scope == _printedLabelSidecarScope) {
+      return (await printedLabelConflictPreview(row))!.remote;
+    }
+    if (row.scope == _closedDaySidecarScope) {
+      await _authorized('nutrition');
+      final remote = await _reviewedRemoteDay(row);
+      return _closedDayReviewSnapshot(
+        row,
+        remote.dayKey,
+        remote.mutation == 'close' ? 'closed' : 'open',
+        remote.totals,
+      );
+    }
+    if (row.scope == _customDiaryScope) {
+      return (await _previewCustomDiaryConflict(row)).remote;
+    }
     await _authorized(row.scope);
     if (row.conflict == null) {
       throw StateError('Conflict no longer exists');
     }
-    return _decodeRecord(row.conflict!, row.scope);
+    return (await _decodeRecord(row.conflict!, row.scope)).snapshot;
+  }
+
+  Future<CloudNutritionSnapshot?> conflictLocalSnapshot(
+    RestoreJournalEntry row,
+  ) async {
+    if (row.scope == _printedLabelSidecarScope) {
+      return (await printedLabelConflictPreview(row))!.local;
+    }
+    if (row.scope == _closedDaySidecarScope) {
+      await _authorized('nutrition');
+      final remote = await _reviewedRemoteDay(row);
+      return _localDayReviewSnapshot(row, await _closedDayRow(remote.dayKey));
+    }
+    if (row.scope == _customDiaryScope) {
+      return (await _previewCustomDiaryConflict(row)).local;
+    }
+    final snapshots = await codec.capture(
+      scopes: {row.scope},
+      recordType: row.type,
+      recordId: row.id,
+    );
+    return snapshots.where((value) => value.key == row.key).firstOrNull;
   }
 
   Future<String> conflictToken(RestoreJournalEntry row) async {
     _guard();
-    final current = (await codec.capture(
-      scopes: {row.scope},
-    )).where((value) => value.key == row.key).map(snapshotFingerprint).toList();
+    if (row.scope == _printedLabelSidecarScope) {
+      return (await printedLabelConflictPreview(row))!.token;
+    }
+    if (row.scope == _closedDaySidecarScope) {
+      await _authorized('nutrition');
+      return _closedDayReviewToken(row);
+    }
+    if (row.scope == _customDiaryScope) {
+      return (await _previewCustomDiaryConflict(row)).token;
+    }
+    final current = await conflictLocalSnapshot(row);
+    final printedLabel = current == null
+        ? null
+        : await codec.capturePrintedLabels(current);
     _guard();
     return sha256
         .convert(
@@ -283,7 +419,8 @@ extension CloudRestoreConflictResolution on CloudRestoreV2Engine {
             jsonEncode(
               _canonical({
                 'conflict': row.conflict,
-                'local': current,
+                'local': [if (current != null) snapshotFingerprint(current)],
+                'printed_label': printedLabel?.fingerprint,
                 'pending': row.pending,
               }),
             ),
@@ -303,6 +440,19 @@ extension CloudRestoreConflictResolution on CloudRestoreV2Engine {
       result.addAll(
         (await journal.entries(scope)).where((row) => row.conflict != null),
       );
+      if (scope == 'nutrition' && _nutritionSidecarKey != null) {
+        for (final sidecar in [
+          _closedDaySidecarScope,
+          _printedLabelSidecarScope,
+          if (transport is CloudCustomDiarySlotsTransport) _customDiaryScope,
+        ]) {
+          result.addAll(
+            (await journal.entries(
+              sidecar,
+            )).where((row) => row.conflict != null),
+          );
+        }
+      }
     }
     _guard();
     return result;
@@ -330,6 +480,30 @@ extension CloudRestoreConflictResolution on CloudRestoreV2Engine {
     final row = await journal.entry(key);
     if (row == null || row.conflict == null) {
       throw StateError('Conflict no longer exists');
+    }
+    if (row.scope == _customDiaryScope) {
+      await _resolveCustomDiaryConflict(
+        row,
+        keepLocal: keepLocal,
+        expectedToken: expectedToken,
+      );
+      return;
+    }
+    if (row.scope == _printedLabelSidecarScope) {
+      await _resolvePrintedLabelConflict(
+        row,
+        keepLocal: keepLocal,
+        expectedToken: expectedToken,
+      );
+      return;
+    }
+    if (row.scope == _closedDaySidecarScope) {
+      await _resolveClosedDayConflict(
+        row,
+        keepLocal: keepLocal,
+        expectedToken: expectedToken,
+      );
+      return;
     }
     await _authorized(row.scope);
     // A choice refers to the revision actually reviewed. Refresh the current
@@ -366,7 +540,8 @@ extension CloudRestoreConflictResolution on CloudRestoreV2Engine {
       await journal.save(row);
       throw StateError('Cloud version changed; refresh before choosing');
     }
-    final remote = await _decodeRecord(row.conflict!, row.scope);
+    final decoded = await _decodeRecord(row.conflict!, row.scope);
+    final remote = decoded.snapshot;
     if (keepLocal && remote.deleted) {
       throw StateError('Deleted identities cannot be resurrected');
     }
@@ -383,16 +558,22 @@ extension CloudRestoreConflictResolution on CloudRestoreV2Engine {
       }
       final current = (await codec.capture(
         scopes: {latest.scope},
+        recordType: latest.type,
+        recordId: latest.id,
       )).where((value) => value.key == key).toList();
+      final localPrintedLabel = current.isEmpty
+          ? null
+          : await codec.capturePrintedLabels(current.single);
       latest.recovery = {
         'local': current.map((value) => value.toJson()).toList(),
+        if (localPrintedLabel != null)
+          _printedLabelEnvelopeKey: localPrintedLabel.toJson(),
         'pending': latest.pending,
         'remote': latest.conflict,
       };
       await journal.preserve(key, latest.recovery!);
       latest.revision = latest.conflict!['server_revision']! as int;
-      latest.pending = null;
-      latest.pendingSnapshot = null;
+      latest.clearPending();
       latest.conflict = null;
       if (!keepLocal) {
         final clean = await _cleanVisionDaySiblings(
@@ -400,6 +581,9 @@ extension CloudRestoreConflictResolution on CloudRestoreV2Engine {
           requireAllClean: false,
         );
         await codec.apply(remote);
+        if (decoded.printedLabel case final printedLabel?) {
+          await codec.applyPrintedLabels(remote, printedLabel);
+        }
         await _rebaseVisionDayProjection(remote, clean!);
       }
       _guard();
@@ -416,6 +600,13 @@ extension CloudRestoreConflictResolution on CloudRestoreV2Engine {
       latest.baseline = snapshotFingerprint(
         after.isEmpty ? remote : after.single,
       );
+      latest.printedLabelBaseline = keepLocal
+          ? decoded.printedLabel?.fingerprint
+          : decoded.printedLabel == null
+          ? null
+          : (await codec.capturePrintedLabels(
+              after.isEmpty ? remote : after.single,
+            ))?.fingerprint;
       await journal.save(latest);
     });
     if (keepLocal) {

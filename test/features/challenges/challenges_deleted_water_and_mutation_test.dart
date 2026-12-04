@@ -14,6 +14,56 @@ import 'package:flutter_test/flutter_test.dart';
 import 'challenges_fixture.dart';
 
 void main() {
+  test(
+    'water challenge counts selected diary days rather than the event date',
+    () async {
+      final database = AppDatabase.forTesting(NativeDatabase.memory());
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          dashboardNutrientGoalProvider(
+            'goal.proteinGrams',
+          ).overrideWith((_) => Stream<double?>.value(null)),
+          dashboardNutrientGoalProvider(
+            'goal.fiber',
+          ).overrideWith((_) => Stream<double?>.value(null)),
+        ],
+      );
+      try {
+        final now = DateTime.now();
+        final id = await ChallengeRepository(database).start(
+          type: 'water',
+          title: 'Private test',
+          targetDays: 2,
+          startedAt: DateTime(now.year, now.month, now.day - 1),
+        );
+        for (final offset in [0, 1]) {
+          await WaterRepository(database).add(
+            occurredAt: now,
+            diaryDate: DateTime(now.year, now.month, now.day - offset),
+            amountMl: 2000,
+          );
+        }
+        final challenge = (await database.select(database.challenges).get())
+            .singleWhere((row) => row.id == id);
+        final provider = challengeProgressProvider(challenge);
+        final subscription = container.listen(provider, (_, _) {});
+        try {
+          final progress = await container
+              .read(provider.future)
+              .timeout(const Duration(seconds: 5));
+          expect(progress.qualifyingDays, 2);
+          expect(progress.complete, isTrue);
+        } finally {
+          subscription.close();
+        }
+      } finally {
+        container.dispose();
+        await database.close().timeout(const Duration(seconds: 5));
+      }
+    },
+  );
+
   for (final type in ['water', 'consistentLogging', 'return']) {
     test(
       'soft-deleted water does not qualify actual $type progress provider',

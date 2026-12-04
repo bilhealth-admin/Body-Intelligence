@@ -23,4 +23,27 @@ extension FirstFoodLegacyDiary on MealRepository {
         ? 'done'
         : preferences.get(firstMealCelebrationPreferenceKey);
   });
+
+  /// Snapshot the first-food milestone before inserting an item.
+  /// A historical (even soft-deleted) item is not a new user's first meal.
+  /// Must be called within the transaction that will persist that item.
+  Future<bool?> _firstFoodMilestoneBeforeInsert() async {
+    final preferences = PreferencesRepository(_database);
+    if (await preferences.get(firstMealCelebrationPreferenceKey) != null) {
+      return null;
+    }
+    final historicalItem = await (_database.select(
+      _database.mealItems,
+    )..limit(1)).getSingleOrNull();
+    return historicalItem == null;
+  }
+
+  /// Mark only after a real item is persisted; the outer transaction makes
+  /// item + milestone atomic across manual, recipe, and AI Coach writes.
+  Future<void> _firstFoodMilestoneAfterInsert(bool? isFirstFood) async {
+    if (isFirstFood == null) return;
+    await PreferencesRepository(
+      _database,
+    ).set(firstMealCelebrationPreferenceKey, isFirstFood ? 'ready' : 'done');
+  }
 }

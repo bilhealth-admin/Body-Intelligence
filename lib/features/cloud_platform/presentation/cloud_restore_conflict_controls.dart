@@ -1,7 +1,9 @@
 import '../../../shared/widgets/bil_pearl_feature_welcome.dart';
 import '../../../shared/widgets/bil_pearl_material.dart';
 import '../../../shared/widgets/bil_navigation_feedback.dart';
+import '../../../app/localization/cloud_custom_diary_conflict_copy.dart';
 import '../../../app/localization/runtime_copy_cloud_restore.dart';
+import '../../nutrition/presentation/printed_carbohydrate_review_copy.dart';
 import '../providers/cloud_restore_conflict_provider.dart';
 import '../providers/cloud_restore_providers.dart';
 import '../services/cloud_restore_consent_repository.dart';
@@ -10,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/cloud_manual_sync_status_provider.dart';
 import '../services/cloud_nutrition_snapshot_codec.dart';
+import 'cloud_custom_diary_conflict_details.dart';
 
 class CloudRestoreConflictControls extends ConsumerStatefulWidget {
   const CloudRestoreConflictControls({super.key});
@@ -106,8 +109,11 @@ class _ConflictControlsState
         );
         return;
       }
+      var skippedPrintedLabel = false;
+      var skippedCustomDiary = false;
       for (final choice in choices) {
         if (!mounted) return;
+        final customDiary = choice.isCustomLayout || choice.isCustomMeal;
         final keep = await showDialog<bool>(
           context: context,
           builder: (context) => BilPearlMaterialAlertDialog(
@@ -117,19 +123,33 @@ class _ConflictControlsState
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(_describe(choice.local, comparedWith: choice.remote)),
-                const SizedBox(height: 12),
-                Text(
-                  tr('Cloud: ', 'السحابة: ') +
-                      _describe(choice.remote, comparedWith: choice.local),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  tr(
-                    'Your local version is retained in recovery history before replacement.',
-                    'تُحفظ نسختك المحلية في سجل الاستعادة قبل استبدالها.',
+                if (customDiary)
+                  CloudCustomDiaryConflictDetails(
+                    local: choice.local,
+                    remote: choice.remote,
+                    canUseCloud: choice.canUseCloud,
+                  )
+                else if (choice.canUseCloud) ...[
+                  Text(_describe(choice.local, comparedWith: choice.remote)),
+                  const SizedBox(height: 12),
+                  Text(
+                    tr('Cloud: ', 'السحابة: ') +
+                        _describe(choice.remote, comparedWith: choice.local),
                   ),
-                ),
+                  const SizedBox(height: 16),
+                  Text(
+                    tr(
+                      'Your local version is retained in recovery history before replacement.',
+                      'تُحفظ نسختك المحلية في سجل الاستعادة قبل استبدالها.',
+                    ),
+                  ),
+                ] else
+                  Text(
+                    tr(
+                      'These label versions cannot be compared. Sync and review the current food or meal first.',
+                      'لا يمكن مقارنة نسختي الملصق. زامن أولًا ثم راجع الطعام أو الوجبة الحالية.',
+                    ),
+                  ),
               ],
             ),
             actionsOverflowDirection: VerticalDirection.down,
@@ -140,22 +160,33 @@ class _ConflictControlsState
               ),
               TextButton(
                 key: const Key('restore-keep-local'),
-                onPressed: choice.remote.deleted
-                    ? null
-                    : () => Navigator.pop(context, true),
+                onPressed: choice.canKeepLocal
+                    ? () => Navigator.pop(context, true)
+                    : null,
                 child: Text(
                   tr('Keep this device’s version', 'الاحتفاظ بنسخة هذا الجهاز'),
                 ),
               ),
               FilledButton(
                 key: const Key('restore-use-cloud'),
-                onPressed: () => Navigator.pop(context, false),
+                onPressed: choice.canUseCloud
+                    ? () => Navigator.pop(context, false)
+                    : null,
                 child: Text(tr('Use cloud version', 'استخدام نسخة السحابة')),
               ),
             ],
           ),
         );
-        if (keep == null || !mounted) return;
+        if (!mounted) return;
+        if (keep == null) {
+          if (choice.canUseCloud || choice.canKeepLocal) return;
+          if (customDiary) {
+            skippedCustomDiary = true;
+          } else {
+            skippedPrintedLabel = true;
+          }
+          continue;
+        }
         setState(() => busy = true);
         final result = await service.resolve(choice, keepLocal: keep);
         if (!mounted) return;
@@ -171,11 +202,21 @@ class _ConflictControlsState
         setState(() => busy = false);
       }
       if (mounted) {
+        final pendingMessages = [
+          if (skippedPrintedLabel)
+            tr(
+              'A printed label still needs review.',
+              'لا يزال هناك ملصق غذائي يحتاج إلى المراجعة.',
+            ),
+          if (skippedCustomDiary)
+            cloudCustomDiaryConflictCopy(
+              Localizations.localeOf(context),
+            ).unavailable,
+        ];
         setState(
-          () => message = tr(
-            'Saved versions verified.',
-            'تم التحقق من النسخ المحفوظة.',
-          ),
+          () => message = pendingMessages.isEmpty
+              ? tr('Saved versions verified.', 'تم التحقق من النسخ المحفوظة.')
+              : pendingMessages.join('\n'),
         );
       }
     } on Object {
@@ -200,6 +241,41 @@ class _ConflictControlsState
       return tr('Deleted record', 'سجل محذوف');
     }
     final data = snapshot.data;
+    if (snapshot.type == 'printed_label') {
+      final label = data['label']! as Map;
+      final copy = PrintedCarbohydrateReviewCopy.of(context);
+      final name =
+          data['name'] ?? tr('Printed nutrition label', 'الملصق الغذائي');
+      final day = data['dayKey'];
+      final fiber = switch (label['carbohydrateBasis']) {
+        'includesFiber' => copy.includesFiber,
+        'excludesFiber' => copy.excludesFiber,
+        _ => copy.unknown,
+      };
+      final serving = tr('Per serving', 'لكل حصة');
+      final servingGrams = label['printedServingGrams'] as num?;
+      final basis = label['printedBasis'] == 'perServing'
+          ? servingGrams != null
+                ? "$serving · ${_labelNumber(servingGrams)} ${tr('g', 'غ')}"
+                : serving
+          : "${_labelNumber(label['basisQuantity'] as num)} ${label['basisUnit']}";
+      return [
+        [name, ?day].join(' · '),
+        basis,
+        if (label['declaredCarbohydratesGrams'] case final num grams)
+          "${tr('Carbohydrate', 'الكربوهيدرات')} · ${_labelNumber(grams)} ${tr('g', 'غ')}",
+        if (label['carbohydrateBasis'] != null ||
+            label['declaredCarbohydratesGrams'] != null)
+          '${copy.basis} · $fiber',
+        if (label['netCarbohydratesGrams'] case final num grams)
+          "${copy.printedNet} · ${_labelNumber(grams)} ${tr('g', 'غ')}",
+        if (label['polyolsGrams'] case final num grams)
+          "${copy.polyols} · ${_labelNumber(grams)} ${tr('g', 'غ')}",
+        if (label['marketDeclaration'] case final String market)
+          '${copy.market} · $market',
+        if (label['preparationState'] case final String state) state,
+      ].join('\n');
+    }
     if (snapshot.type == 'food') {
       return ((data['food'] as Map?)?['name'] ?? tr('Food', 'غذاء')).toString();
     }
@@ -210,6 +286,14 @@ class _ConflictControlsState
     }
     if (snapshot.type == 'meal') {
       return '${(data['meal'] as Map?)?['dayKey']} · ${(data['meal'] as Map?)?['name']}';
+    }
+    if (snapshot.type == 'closed_day') {
+      final day = data['dayKey'];
+      if (data['lifecycleState'] != 'closed') {
+        return '$day · ${tr('Open diary', 'يومية مفتوحة')}';
+      }
+      final totals = data['totals'] as Map?;
+      return '$day · ${tr('Closed diary', 'يومية مغلقة')} · ${_goalText(totals?['calories'])} kcal';
     }
     final values = data['values'] as Map?;
     final other = comparedWith?.data['values'] as Map?;
@@ -242,6 +326,9 @@ class _ConflictControlsState
     }
     return a == b;
   }
+
+  String _labelNumber(num value) =>
+      value.toString().replaceFirst(RegExp(r'\.0$'), '');
 
   String _goalText(Object? raw) {
     final value = double.tryParse(raw?.toString() ?? '');

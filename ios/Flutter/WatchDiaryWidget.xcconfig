@@ -1,0 +1,6 @@
+#include "Generated.xcconfig"
+
+// Separate Watch WidgetKit identity; no Runner/Watch/phone-widget profile reuse.
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM = 43F9Y5Y96K
+PROVISIONING_PROFILE_SPECIFIER = $(BIL_WATCH_DIARY_WIDGET_PROFILE)

@@ -8,11 +8,13 @@ import 'package:body_intelligence_log/app/services/settings_store.dart';
 import 'package:body_intelligence_log/data/database/app_database.dart';
 import 'package:body_intelligence_log/data/database/database_provider.dart';
 import 'package:body_intelligence_log/data/repositories/daily_log_repository.dart';
+import 'package:body_intelligence_log/data/repositories/diary_day_evidence_store.dart';
 import 'package:body_intelligence_log/data/repositories/nutrition_goal_schedule_repository.dart';
 import 'package:body_intelligence_log/data/repositories/preferences_repository.dart';
 import 'package:body_intelligence_log/features/commerce/domain/commerce_entitlement.dart';
 import 'package:body_intelligence_log/features/commerce/domain/commerce_plan.dart';
 import 'package:body_intelligence_log/features/commerce/domain/subscription_state.dart';
+import 'package:body_intelligence_log/features/daily_log/domain/diary_day_policy.dart';
 import 'package:body_intelligence_log/features/daily_log/providers/daily_log_provider.dart';
 import 'package:body_intelligence_log/features/intelligence_center/app_commands/coach_fasting_commands.dart';
 import 'package:body_intelligence_log/features/intelligence_center/domain/coach_action_permission.dart';
@@ -34,6 +36,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:timezone/timezone.dart' as tz;
 import '../../support/coach_conversation_entry.dart';
 
 part 'health_coach_ui_fixture.dart';
@@ -74,6 +77,45 @@ void main() {
       }, seed: _seedHealthDaily);
     });
   }
+
+  testWidgets('log_exercise reviews and saves the current logical diary day', (
+    tester,
+  ) async {
+    final instant = DateTime.utc(2026, 10, 7, 1, 15, 42);
+    await _withHealthCoach(
+      tester,
+      (fixture) async {
+        await _sendHealthPrompt(tester, 'log exercise walk 20 minutes');
+        await _expectHealthDialog(tester);
+        expect(
+          find.textContaining('for 2026-10-06 as an exercise'),
+          findsOneWidget,
+        );
+        expect(await fixture.daily.getForDay(_healthDay), isNull);
+        await _confirmHealthDialog(tester);
+        await _waitHealthReceipts(tester, fixture, 1);
+        final saved = (await fixture.daily.getForDay(_healthDay))!;
+        final entry = jsonDecode(saved.exerciseNotes!) as Map;
+        final uuid = entry['eventUuid'] as String;
+        final data = DiaryDayEvidenceStore(fixture.database);
+        final evidence = await data.read(DiaryDayEvidenceKind.exercise, uuid);
+        expect(evidence?.eventInstant, instant);
+        expect(evidence?.dayKey, '2026-10-06');
+        expect(await fixture.daily.getForDay(DateTime(2026, 10, 7)), isNull);
+        await _undoHealthAction(tester);
+        await _waitHealthReceipts(tester, fixture, 2);
+        expect(await fixture.daily.getForDay(_healthDay), isNull);
+        expect(await data.read(DiaryDayEvidenceKind.exercise, uuid), isNull);
+        expect(fixture.gateway.calls, 0);
+      },
+      now: instant,
+      diaryPolicy: DiaryDayPolicy.custom(
+        zoneId: 'UTC',
+        cutoffMinutes: 240,
+        locationForId: (_) => tz.UTC,
+      ),
+    );
+  });
 
   testWidgets(
     'cancelling model sleep and exercise proposals changes no health data',

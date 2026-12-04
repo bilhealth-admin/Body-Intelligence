@@ -7,6 +7,11 @@ import 'package:body_intelligence_log/features/commerce/domain/free_plan.dart';
 import 'package:body_intelligence_log/features/commerce/domain/subscription_state.dart';
 import 'package:body_intelligence_log/features/commerce/presentation/premium_route_glass_gate.dart';
 import 'package:body_intelligence_log/features/commerce/providers/commerce_providers.dart';
+import 'package:body_intelligence_log/data/database/app_database.dart';
+import 'package:body_intelligence_log/data/database/database_provider.dart';
+import 'package:body_intelligence_log/features/daily_log/food_log_page.dart';
+import 'package:body_intelligence_log/features/foods/providers/food_provider.dart';
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -43,10 +48,17 @@ final class _PendingPrepaidUsage {
 // Only I/O loaders are replaced: owner visits, quota parsing, snapshot lifetime,
 // subscription observation and route access all use the production providers.
 final class _PrepaidGateFixture {
-  _PrepaidGateFixture(this.response) {
+  _PrepaidGateFixture(this.response, {AppDatabase? database}) {
     container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
+        if (database != null) ...[
+          databaseProvider.overrideWithValue(database),
+          foodsProvider.overrideWithValue(const AsyncData(<Food>[])),
+          foodLogPopularFoodsProvider.overrideWithValue(
+            const AsyncData(<Food>[]),
+          ),
+        ],
         verifiedEntitlementOwnerSeedProvider.overrideWithValue(_prepaidOwnerA),
         verifiedEntitlementOwnerProvider.overrideWith((_) => owners.stream),
         verifiedEntitlementClockProvider.overrideWithValue(() => now),
@@ -149,7 +161,8 @@ final class _PrepaidGateFixture {
     }
     await tester.pumpWidget(const SizedBox.shrink());
     container.dispose();
-    await tester.pump();
+    // Drift defers stream removal with Timer.run after the last unsubscribe.
+    await tester.pump(Duration.zero);
     await owners.close();
   }
 }
@@ -704,6 +717,78 @@ void main() {
     expect(find.text('Dashboard destination'), findsOneWidget);
     expect(find.text('Continue'), findsNothing);
   });
+
+  for (final lang in ['en', 'ar']) {
+    testWidgets(
+      'exhausted Coach opens manual Food Log in $lang without granting access',
+      (tester) async {
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        final fixture = _PrepaidGateFixture(
+          _prepaidUsage(paid: 0, total: 0),
+          database: db,
+        );
+        final router = GoRouter(
+          initialLocation: '/intelligence-center',
+          routes: [
+            GoRoute(
+              path: '/intelligence-center',
+              builder: (_, _) => const PremiumRouteGlassGate(
+                feature: PremiumGateFeature.aiCoach,
+                child: Text('Protected conversation'),
+              ),
+            ),
+            GoRoute(
+              path: '/daily-log',
+              builder: (_, state) {
+                expect(state.uri.queryParameters, {'foodLog': '1'});
+                return const FoodLogPage();
+              },
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        try {
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: fixture.container,
+              child: MaterialApp.router(
+                routerConfig: router,
+                locale: Locale(lang),
+                supportedLocales: AppLocalizations.supportedLocales,
+                localizationsDelegates: const [
+                  AppLocalizations.delegate,
+                  GlobalMaterialLocalizations.delegate,
+                  GlobalWidgetsLocalizations.delegate,
+                  GlobalCupertinoLocalizations.delegate,
+                ],
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final fallback = find.text(RuntimeCopy.resolve('Log food', lang)!);
+          expect(find.text('Protected conversation'), findsNothing);
+          final usageLoads = fixture.usageLoads;
+          expect(usageLoads, greaterThan(0));
+          await tester.ensureVisible(fallback);
+          await tester.tap(fallback);
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('food-log-search')), findsOneWidget);
+          expect(await db.select(db.mealItems).get(), isEmpty);
+          expect(fixture.usageLoads, usageLoads);
+          expect(
+            await fixture.container.read(aiCoachCreditAccessProvider.future),
+            isFalse,
+          );
+        } finally {
+          try {
+            await fixture.close(tester);
+          } finally {
+            await db.close();
+          }
+        }
+      },
+    );
+  }
 
   testWidgets('token storefront offers Boost at an exhausted balance', (
     tester,
@@ -1412,6 +1497,7 @@ void main() {
       child: const _PremiumGlassFixture(),
     );
 
+    await settleVisualAssetImages(tester);
     await expectLater(
       find.byType(PremiumRouteGlassGate),
       matchesGoldenFile('goldens/premium_route_glass_gate.png'),

@@ -944,7 +944,11 @@ void main() {
     expect(repository.foodSubmissionCalls, 1);
     expect(repository.submittedFood?.servingGrams, 100);
     expect(repository.submittedFood?.calories, 250);
-    expect(find.textContaining('Food submitted for review.'), findsOneWidget);
+    expect(
+      find.text('Food submitted. You can follow its review here.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('community-food-submit')), findsNothing);
   });
 
   testWidgets('community food submission failure keeps the form open', (

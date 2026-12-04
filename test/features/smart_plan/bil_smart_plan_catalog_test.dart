@@ -51,6 +51,7 @@ void main() {
           underMedicalReview: false,
           workoutCatalog: workouts,
           recipeCatalog: recipes.recipes,
+          recipeStyle: style,
           setup: BilPlanSetup(
             environment: BilPlanEnvironment.gym,
             experience: BilPlanExperience.beginner,
@@ -75,7 +76,9 @@ void main() {
         expect(plan.days.where((day) => day.workout != null), hasLength(3));
         expect(plan.setup!.sessionMinutes, 75);
         expect(plan.setup!.environment, BilPlanEnvironment.gym);
-        await catalog.validate(BilSmartPlan.decode(plan.encode()), dietary);
+        expect(plan.recipeStyle, style);
+        expect(BilSmartPlan.decode(plan.encode()).recipeStyle, isNull);
+        await catalog.validate(plan, dietary);
         debugPrint(
           'Reported style ${style.name}: ${recipes.recipes.length} verified choices; complete seven-day draft, three Gym sessions, no medical override.',
         );
@@ -95,6 +98,141 @@ void main() {
     },
   );
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'My Plan exposes compatible lunch recipes beyond the initial dozen',
+    () async {
+      const catalog = BilSmartPlanCatalog();
+      const dietary = DietaryPreferences(allergens: {DietaryAllergen.milk});
+      final choices = await catalog.replacementRecipes(
+        slot: BilPlanMealSlot.lunch,
+        dietary: dietary,
+        currentRecipeId: 'spinach-omelet',
+      );
+      expect(choices.length, greaterThan(12));
+      expect(choices.any((choice) => choice.id == 'spinach-omelet'), isFalse);
+      final later = await catalog.recipeDetail(choices[12].id, dietary);
+      expect(later?.summary.mealTypes, contains('lunch'));
+      expect(later!.dietaryEvidence.allows(dietary), isTrue);
+    },
+  );
+  test(
+    'My Plan replacements preserve the same preparation cap as creation',
+    () async {
+      const catalog = BilSmartPlanCatalog();
+      const limit = MealPlanPreferences();
+      const currentId = 'spinach-omelet';
+      final existing = await catalog.recipeDetail(
+        'egyptian-koshari',
+        const DietaryPreferences(),
+      );
+      // Existing saved plans and the recipe detail route still read this source.
+      expect(existing!.summary.totalMinutes, 65);
+      expect(existing.summary.mealTypes, contains('lunch'));
+      for (final dietary in const [
+        DietaryPreferences(),
+        DietaryPreferences(
+          pattern: DietaryPattern.pescatarian,
+          allergens: {DietaryAllergen.milk},
+        ),
+      ]) {
+        final created = await catalog.checkRecipeStyle(
+          MealPlanDiet.balanced,
+          dietary,
+        );
+        final replacements = await catalog.replacementRecipes(
+          slot: BilPlanMealSlot.lunch,
+          dietary: dietary,
+          currentRecipeId: currentId,
+          style: MealPlanDiet.balanced,
+        );
+        expect(replacements, isNotEmpty);
+        final ids = replacements.map((choice) => choice.id).toSet();
+        expect(ids, isNot(contains(existing.summary.id)));
+        expect(
+          ids,
+          containsAll(
+            created.recipes
+                .where(
+                  (entry) =>
+                      entry.slot == BilPlanMealSlot.lunch &&
+                      entry.id != currentId,
+                )
+                .map((entry) => entry.id),
+          ),
+        );
+        expect(
+          replacements.every(
+            (choice) => choice.totalMinutes <= limit.maxMinutes,
+          ),
+          isTrue,
+        );
+        expect(
+          catalog.allowsReplacementRecipe(
+            existing,
+            dietary,
+            slot: BilPlanMealSlot.lunch,
+          ),
+          isFalse,
+        );
+        final allowed = (await catalog.recipeDetail(
+          replacements.first.id,
+          dietary,
+        ))!;
+        expect(
+          catalog.allowsReplacementRecipe(
+            allowed,
+            dietary,
+            slot: BilPlanMealSlot.lunch,
+          ),
+          isTrue,
+        );
+      }
+    },
+  );
+  test(
+    'plan-only vegetarian and protein styles constrain replacement for an omnivore profile',
+    () async {
+      const catalog = BilSmartPlanCatalog();
+      const dietary = DietaryPreferences();
+      Future<List<RecipeCatalogSummary>> choices([MealPlanDiet? style]) =>
+          catalog.replacementRecipes(
+            slot: BilPlanMealSlot.lunch,
+            dietary: dietary,
+            currentRecipeId: 'spinach-omelet',
+            style: style,
+          );
+      final earlier = await choices();
+      expect(
+        (await choices(MealPlanDiet.balanced)).map((recipe) => recipe.id),
+        earlier.map((recipe) => recipe.id),
+      );
+      for (final style in [MealPlanDiet.vegetarian, MealPlanDiet.highProtein]) {
+        final permitted = await choices(style);
+        expect(permitted.length, greaterThan(12), reason: style.name);
+        final permittedIds = permitted.map((recipe) => recipe.id).toSet();
+        final rejected = earlier.firstWhere(
+          (recipe) => !permittedIds.contains(recipe.id),
+        );
+        final later = await catalog.recipeDetail(
+          permitted[12].id,
+          dietary,
+          style: style,
+        );
+        expect(later, isNotNull);
+        expect(
+          style == MealPlanDiet.vegetarian
+              ? later!.dietaryEvidence.dietTags.contains('vegetarian')
+              : later!.dietaryEvidence.highProtein,
+          isTrue,
+          reason: style.name,
+        );
+        await expectLater(
+          catalog.recipeDetail(rejected.id, dietary, style: style),
+          throwsStateError,
+        );
+      }
+    },
+  );
   test('saved oat exclusions screen the released index and detail', () async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
@@ -335,7 +473,10 @@ void main() {
             .map((item) => item.id)
             .toSet();
         expect(ids.length, greaterThan(1), reason: slot.name);
-        expect(ids.length, lessThanOrEqualTo(12));
+        expect(ids.length, lessThanOrEqualTo(24), reason: slot.name);
+        if (slot != BilPlanMealSlot.breakfast) {
+          expect(ids.length, greaterThan(12), reason: slot.name);
+        }
         final detail = (await catalog.recipeDetail(ids.first, dietary))!;
         expect(detail.summary.mealTypes, contains(slot.name));
         expect(detail.record['contentFingerprint'], detail.summary.fingerprint);

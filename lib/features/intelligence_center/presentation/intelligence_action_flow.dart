@@ -51,6 +51,15 @@ extension _IntelligenceActionFlow on _IntelligenceCenterPageState {
       final preparedMeal = await _prepareCoachMealAction(action);
       var preparedNative = await _prepareCoachNativeAction(action);
       if (!mounted) return false;
+      final diaryDayKey = action.payload['date'] == null
+          ? switch (action.type) {
+              IntelligenceActionType.addWater =>
+                preparedNative?.command?.resolved['diaryDate'] as String?,
+              IntelligenceActionType.quickAddMacros =>
+                preparedMeal?.command?.arguments['day'] as String?,
+              _ => null,
+            }
+          : null;
       final acceptsTypedConfirmation =
           confirmationAlreadyProvided && !action.destructive;
       final requiresConfirmation = binding.requiresConfirmation(
@@ -84,7 +93,7 @@ extension _IntelligenceActionFlow on _IntelligenceCenterPageState {
       } else if (action.type != IntelligenceActionType.smartPlan &&
           requiresConfirmation &&
           !acceptsTypedConfirmation &&
-          !await _confirmAction(action)) {
+          !await _confirmAction(action, diaryDayKey: diaryDayKey)) {
         return false;
       }
       if (!mounted) return false;
@@ -113,7 +122,9 @@ extension _IntelligenceActionFlow on _IntelligenceCenterPageState {
           final snapshot = await readCoachContextSnapshot(
             ProviderScope.containerOf(context, listen: false),
           );
-          final remaining = snapshot.nutritionRemainingFor(DateTime.now());
+          final remaining = snapshot.nutritionRemainingForDiaryDay(
+            ref.read(intelligenceConversationClockProvider)(),
+          );
           if (remaining == null) {
             throw StateError('nutrition_remaining_unavailable');
           }
@@ -153,7 +164,7 @@ extension _IntelligenceActionFlow on _IntelligenceCenterPageState {
           final safeAction = supportedActions.contains(requested)
               ? requested
               : null;
-          await _openCoachRoute(
+          await _openCoachDiaryRoute(
             Uri(
               path: '/daily-log',
               queryParameters: safeAction == null
@@ -171,12 +182,10 @@ extension _IntelligenceActionFlow on _IntelligenceCenterPageState {
             return false;
           }
         case IntelligenceActionType.reviewMeal:
-          final dayOffset = action.payload['dayOffset'];
-          if (dayOffset is int && dayOffset != 0) {
-            ref.read(selectedLogDateProvider.notifier).state = DateTime.now()
-                .add(Duration(days: dayOffset));
-          }
-          await _openCoachRoute('/daily-log?focus=meal');
+          await _openCoachDiaryRoute(
+            '/daily-log?focus=meal',
+            dayOffset: action.payload['dayOffset'] as int?,
+          );
         case IntelligenceActionType.reviewWorkout:
           await _openCoachRoute('/wellness/workouts/log', push: true);
         case IntelligenceActionType.openPlan:
@@ -516,9 +525,62 @@ extension _IntelligenceActionFlow on _IntelligenceCenterPageState {
     }
   }
 
-  Future<void> _openCoachRoute(String path, {bool push = false}) => ref.read(
-    intelligenceCenterNavigationExecutorProvider,
-  )(context, path, push);
+  Future<void> _openCoachRoute(
+    String path, {
+    bool push = false,
+    DiaryRouteDay? day,
+  }) => day == null
+      ? ref.read(intelligenceCenterNavigationExecutorProvider)(
+          context,
+          path,
+          push,
+        )
+      : ref.read(intelligenceCenterDiaryNavigationExecutorProvider)(
+          context,
+          path,
+          push,
+          day,
+        );
+
+  Future<void> _openCoachDiaryRoute(
+    String path, {
+    int? dayOffset,
+    bool push = false,
+    String? overviewDayKey,
+  }) async {
+    final owner = _captureCoachMealOwner();
+    final ownerId = owner.database.localOwnerId;
+    try {
+      owner.scope.check(ownerId);
+      final inherited = dayOffset == null && overviewDayKey == null
+          ? DiaryRouteDay.fromSelection(context, ref)
+          : null;
+      if (inherited != null) {
+        await _openCoachRoute(path, push: push, day: inherited);
+        return;
+      }
+      final enteredAt = ref.read(intelligenceConversationClockProvider)();
+      final policy = overviewDayKey == null
+          ? await ref.read(coachDiaryPolicyProvider.future)
+          : const DiaryDayPolicy.calendar();
+      owner.scope.check(ownerId);
+      final civil = policy
+          .resolve(occurredAt: enteredAt, persistedDayKey: overviewDayKey)
+          .civilDate;
+      final date = DateTime(
+        civil.year,
+        civil.month,
+        civil.day + (dayOffset ?? 0),
+      );
+      await _openCoachRoute(
+        path,
+        push: push,
+        day: DiaryRouteDay(date: date, database: owner.database),
+      );
+    } finally {
+      owner.dispose();
+    }
+  }
 
   Future<T> _runCoachPermissionBoundWrite<T>(
     Future<T> Function(bool Function() canWrite) action,
@@ -677,8 +739,6 @@ extension _IntelligenceActionFlow on _IntelligenceCenterPageState {
       'revert',
       'تراجع',
       'تراجع عن ذلك',
-      'الغاء',
-      'إلغاء',
     }.contains(normalized);
   }
 

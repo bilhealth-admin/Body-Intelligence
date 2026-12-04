@@ -57,6 +57,24 @@ extension CoachMealCommands on MealRepository {
         after.add(await _requireCoachSnapshot(id, scope));
       }
       _verifyCoachFoodReadback(command, after);
+      if (command.arguments['diaryDayEvidence'] case final String rawEvidence) {
+        final evidence = DiaryDayEvidence.decode(rawEvidence);
+        for (final snapshot in after) {
+          await _coachAwait(
+            () => _recordMealItemDay(
+              snapshot.item.id,
+              snapshot.meal.dayKey,
+              evidence,
+            ),
+            scope,
+          );
+        }
+      }
+      final event = switch (command.kind) {
+        CoachMealCommandKind.quickMacros || CoachMealCommandKind.foods =>
+          DateTime.tryParse(command.arguments['occurredAt'] as String? ?? ''),
+        _ => null,
+      };
       final journal = _CoachMealJournal(
         operationId: command.operationId,
         toolId: command.toolId,
@@ -64,6 +82,9 @@ extension CoachMealCommands on MealRepository {
         ownerScope: _coachOwnerKey,
         kind: command.kind,
         committedAt: DateTime.now(),
+        // Native entries with an actual captured instant supply UTC. The
+        // grouping date and the date-only historical entry remain independent.
+        eventInstant: event?.isUtc == true ? event : null,
         before: before,
         after: after,
         createdMeals: createdMeals,
@@ -101,7 +122,7 @@ extension _CoachMealCommandWrites on MealRepository {
     final date = DateTime.parse(day);
     final clock = args['occurredAt'] == null
         ? DateTime.now()
-        : DateTime.parse(args['occurredAt']! as String);
+        : DateTime.parse(args['occurredAt']! as String).toLocal();
     final timestamp = DateTime(
       date.year,
       date.month,
@@ -194,6 +215,7 @@ extension _CoachMealCommandWrites on MealRepository {
           item,
           _coachFoodValues(portion).copyWith(
             foodId: Value(foodId),
+            printedLabelNutritionJson: const Value(null),
             updatedAt: Value(now),
             revision: Value(item.revision + 1),
           ),
@@ -274,6 +296,7 @@ extension _CoachMealCommandWrites on MealRepository {
     required String type,
     required CoachMealOwnerScope scope,
     required List<Meal> createdMeals,
+    String? displayName,
   }) async {
     final day = dayKeyFor(date);
     final existing = await _coachAwait(
@@ -298,7 +321,7 @@ extension _CoachMealCommandWrites on MealRepository {
             MealsCompanion.insert(
               date: date,
               dayKey: day,
-              name: Value(type),
+              name: Value(displayName ?? type),
               type: Value(type),
               syncStatus: const Value('pending'),
             ),
