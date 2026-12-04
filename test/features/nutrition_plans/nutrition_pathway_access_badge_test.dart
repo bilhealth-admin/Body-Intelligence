@@ -25,8 +25,13 @@ void main() {
       ..addFont(rootBundle.load('assets/fonts/NotoNaskhArabic-Bold.ttf'));
     final display = FontLoader('BILDisplay')
       ..addFont(rootBundle.load('assets/fonts/Montserrat-Bold.ttf'));
-    await arabic.load();
-    await display.load();
+    await tester.runAsync(() async {
+      await arabic.load();
+      await display.load();
+      // Drain the engine font notification before text renderers attach.
+      await Future<void>.delayed(Duration.zero);
+    });
+    await tester.pump();
     tester.view.physicalSize = const Size(402, 874);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -82,6 +87,8 @@ void main() {
         expect(tester.takeException(), isNull, reason: '$locale / $scale');
       }
     }
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
   });
 
   testWidgets(

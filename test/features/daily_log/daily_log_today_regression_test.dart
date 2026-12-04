@@ -676,7 +676,10 @@ void main() {
     await tester.pumpAndSettle();
     final date = find.byKey(const Key('daily-log-date-picker'));
     final profile = find.byKey(const Key('daily-log-profile'));
-    expect(find.text('20/9/2026'), findsOneWidget);
+    expect(
+      find.descendant(of: date, matching: find.text('٢٠/٩/٢٠٢٦')),
+      findsOneWidget,
+    );
     expect(tester.widget<IconButton>(profile).tooltip, 'الملف الشخصي');
     expect(tester.getCenter(profile).dx, lessThan(tester.getCenter(date).dx));
     expect(tester.getSize(profile), const Size.square(48));
