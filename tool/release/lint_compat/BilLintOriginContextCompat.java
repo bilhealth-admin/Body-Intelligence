@@ -5,7 +5,7 @@ import java.util.*;
 import org.objectweb.asm.*;
 import org.objectweb.asm.tree.*;
 
-// Audit-only bridge for the pinned Lint 32.0.1 GradleDetector context defect.
+// Audit-only bridge for the pinned Lint 32.1.1 GradleDetector context defect.
 // Does not enter any APK/IPA, change an issue, or edit an official rule JAR.
 // Repro: a deferred Kotlin cookie was passed to a later Groovy file Context.
 // Bind a deferred AGP source cookie to the Context that created it.
@@ -18,7 +18,7 @@ public final class BilLintOriginContextCompat {
       original = jar.getInputStream(jar.getJarEntry(owner + ".class")).readAllBytes();
     }
     String originalHash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(original));
-    if (!originalHash.equals("f598123af6cae5b45efdbec98b846ce1f47ba45a71534b9e5892f091195c0d7f")) {
+    if (!originalHash.equals("3662b346a6f159d3f20452efca5a4db822763652cc0cfebd15dc6d2252272e8a")) {
       throw new IllegalStateException("Unreviewed Lint detector bytecode: " + originalHash);
     }
     ClassNode node = new ClassNode();
@@ -59,7 +59,7 @@ public final class BilLintOriginContextCompat {
     Path target = Path.of(args[1], owner + ".class");
     Files.createDirectories(target.getParent());
     String outputHash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(writer.toByteArray()));
-    if (!outputHash.equals("b7bfe1e781357b862a40f67df32805eaa77b03a031216834292edb5839ccd4ae")) {
+    if (!outputHash.equals("de9b9aa51b0d3e0f9bce4bcb5dff5d34623e0549f6ea1114f885bcf5445bc3c6")) {
       throw new IllegalStateException("Unexpected compatibility output: " + outputHash);
     }
     Files.write(target, writer.toByteArray());

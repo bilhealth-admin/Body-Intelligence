@@ -9,15 +9,15 @@ import org.gradle.api.tasks.JavaExec
 import org.gradle.api.tasks.testing.Test
 
 // Explicit audit entrypoint; normal AGP lint/build/release tasks are unchanged.
-// AGP 9.0.1 AndroidLintTask.kt:370-394 supplies the four model collections.
-// Lint 32.0.1 Main defaults to GLOBAL; no partial analysis/report mode is used.
+// AGP 9.1.1 AndroidLintTask supplies the four model collections.
+// Lint 32.1.1 Main defaults to GLOBAL; no partial analysis/report mode is used.
 // Invoke from android/: gradlew -I ../tool/release/bil_android_global_lint.init.gradle
 //   :app:bilPolicyLintList :app:bilPolicyLintDebug --console=plain
 // Model producers can require compilation/resources; this never runs a test,
 // signs/packages a release, publishes, or depends on an AGP lint analyzer/report.
 
-def expectedAgp = '9.0.1'
-def expectedLint = '32.0.1'
+def expectedAgp = '9.1.1'
+def expectedLint = '32.1.1'
 def expectedInsights = '0.1.5'
 def expectedInsightsSha256 = '5d40a84c35ed9664b8b3aad9abd556a23299cdb49be7ddf9b251439d5529a083'
 // All fourteen IDs were read from the pinned JAR's PolicyInsightsIssueRegistry.
@@ -168,7 +168,7 @@ gradle.projectsEvaluated {
                 new File(outputRoot, 'builtin-registry-before.tsv').setText(before, 'UTF-8')
                 new File(outputRoot, 'builtin-registry-after.tsv').setText(after, 'UTF-8')
                 evidence.compatibility = [
-                    scope: 'Pinned Lint 32.0.1 GradleDetector deferred AGP cookie uses its originating Context',
+                    scope: 'Pinned Lint 32.1.1 GradleDetector deferred AGP cookie uses its originating Context',
                     officialRuleJarsModified: false, detectorDisabled: false,
                     builtinIssueMetadataUnchanged: true, builtinIssues: before.readLines().size(),
                     registrySha256: sha256Text(before),
