@@ -150,22 +150,23 @@ void main() {
       foods,
       catalogResolver: () async => null,
     );
-    final result = await TrustedRecipeIngredientReconciler(
-      authority,
-      localeTag: 'ar',
-    ).reconcile(
-      const TrustedRecipeDraft(
-        name: 'Breakfast bowl',
-        servings: 1,
-        prepMinutes: 1,
-        cookMinutes: 1,
-        ingredients: [
-          TrustedRecipeIngredient(name: 'زبادي', quantity: 100, unit: 'g'),
-        ],
-        steps: ['Mix.'],
-        sourceUrl: null,
-      ),
-    );
+    final result =
+        await TrustedRecipeIngredientReconciler(
+          authority,
+          localeTag: 'ar',
+        ).reconcile(
+          const TrustedRecipeDraft(
+            name: 'Breakfast bowl',
+            servings: 1,
+            prepMinutes: 1,
+            cookMinutes: 1,
+            ingredients: [
+              TrustedRecipeIngredient(name: 'زبادي', quantity: 100, unit: 'g'),
+            ],
+            steps: ['Mix.'],
+            sourceUrl: null,
+          ),
+        );
     expect(result.single.status, IngredientMatchStatus.exact);
     expect(result.single.foodId, id);
   });

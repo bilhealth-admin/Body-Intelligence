@@ -14,19 +14,22 @@ void main() {
     }
   });
 
-  test('grouping and decimals use explicit separators or the supplied locale', () {
-    expect(parseLocalizedNumber('1,000', localeTag: 'en'), 1000);
-    expect(parseLocalizedNumber('1,000', localeTag: 'de'), 1);
-    expect(parseLocalizedNumber('1.000', localeTag: 'de'), 1000);
-    expect(parseLocalizedNumber('1,000.5', localeTag: 'en'), 1000.5);
-    expect(parseLocalizedNumber('1.000,5', localeTag: 'de'), 1000.5);
-    expect(parseLocalizedNumber('١٬٠٠٠٫٥'), 1000.5);
-    expect(parseLocalizedNumber('۱٬۰۰۰٫۵'), 1000.5);
-    expect(parseLocalizedNumber('١٫٠٠٠'), 1);
-    expect(parseLocalizedNumber('1,000'), isNull);
-    expect(parseLocalizedNumber('1,00,000', localeTag: 'en'), isNull);
-    expect(parseLocalizedNumber('١٬٠٠'), isNull);
-  });
+  test(
+    'grouping and decimals use explicit separators or the supplied locale',
+    () {
+      expect(parseLocalizedNumber('1,000', localeTag: 'en'), 1000);
+      expect(parseLocalizedNumber('1,000', localeTag: 'de'), 1);
+      expect(parseLocalizedNumber('1.000', localeTag: 'de'), 1000);
+      expect(parseLocalizedNumber('1,000.5', localeTag: 'en'), 1000.5);
+      expect(parseLocalizedNumber('1.000,5', localeTag: 'de'), 1000.5);
+      expect(parseLocalizedNumber('١٬٠٠٠٫٥'), 1000.5);
+      expect(parseLocalizedNumber('۱٬۰۰۰٫۵'), 1000.5);
+      expect(parseLocalizedNumber('١٫٠٠٠'), 1);
+      expect(parseLocalizedNumber('1,000'), isNull);
+      expect(parseLocalizedNumber('1,00,000', localeTag: 'en'), isNull);
+      expect(parseLocalizedNumber('١٬٠٠'), isNull);
+    },
+  );
 
   test('invalid and fractional fasting input is not coerced to an integer', () {
     for (final input in ['', 'not a number', 'NaN', 'Infinity', '١٦٫٥']) {

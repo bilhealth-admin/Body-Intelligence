@@ -21,8 +21,10 @@ final class OwnerScopedHealthStore implements GlobalDurableStore {
            .substring(0, 24);
 
   static const String localDeviceOwner = 'local-device';
+  static const String fitnessDeviceMeasurementsBucket =
+      'connected_fitness_measurements';
 
-  /// Persisted BIL-owned HealthKit/Health Connect cache families. Clearing
+  /// Persisted BIL-owned platform and Bluetooth health cache families. Clearing
   /// these buckets never calls the OS health store or removes Apple Health
   /// records. Keep this list aligned with the health runtime's store calls.
   static const List<String> accountHealthDataBuckets = <String>[
@@ -32,6 +34,7 @@ final class OwnerScopedHealthStore implements GlobalDurableStore {
     'health_anchor',
     'health_signals',
     'health_seen',
+    fitnessDeviceMeasurementsBucket,
   ];
 
   final GlobalDurableStore _inner;

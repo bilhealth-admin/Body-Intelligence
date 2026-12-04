@@ -3,18 +3,27 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:body_intelligence_log/features/nutrition/presentation/nutrition_entry_fields.dart';
 
 void main() {
-  test('shared normalization keeps the existing fractional portion grammar', () {
-    expect(canonicalNutritionNumberInput('١/٢'), '1/2');
-    expect(canonicalNutritionNumberInput('۱ ۱/۲'), '1 1/2');
-    expect(parseNutritionNumber('1,000'), isNull);
-    expect(parseNutritionNumber('1,000', localeTag: 'en'), 1000);
-  });
+  test(
+    'shared normalization keeps the existing fractional portion grammar',
+    () {
+      expect(canonicalNutritionNumberInput('١/٢'), '1/2');
+      expect(canonicalNutritionNumberInput('۱ ۱/۲'), '1 1/2');
+      expect(parseNutritionNumber('1,000'), isNull);
+      expect(parseNutritionNumber('1,000', localeTag: 'en'), 1000);
+    },
+  );
 
   test('grouped explicit grams keep magnitude; ambiguity requires review', () {
-    final grouped = FoodServingSearchIntent.parse('1,000 g rice', localeTag: 'en')!;
+    final grouped = FoodServingSearchIntent.parse(
+      '1,000 g rice',
+      localeTag: 'en',
+    )!;
     expect(grouped.foodQuery, 'rice');
     expect(grouped.amount, 1000);
-    final decimal = FoodServingSearchIntent.parse('1,000 g rice', localeTag: 'de')!;
+    final decimal = FoodServingSearchIntent.parse(
+      '1,000 g rice',
+      localeTag: 'de',
+    )!;
     expect(decimal.amount, 1);
     final ambiguous = FoodServingSearchIntent.parse('1,000 g rice')!;
     expect(ambiguous.foodQuery, 'rice');

@@ -15,9 +15,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   for (final input in ['١٦', '۱۶', '16']) {
     testWidgets('custom fasting accepts localized hours and retains invalid draft: $input', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       SharedPreferences.setMockInitialValues(const {});
       final database = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(database.close);
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      });
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -36,10 +42,23 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 700));
-      final custom = find.byKey(const Key('fasting-custom-window'));
-      await tester.scrollUntilVisible(custom, 250, scrollable: find.byType(Scrollable).last);
-      await tester.tap(find.widgetWithText(ChoiceChip, '13:11'));
+      final initialWindow = find.widgetWithText(ChoiceChip, '13:11');
+      await tester.scrollUntilVisible(
+        initialWindow,
+        250,
+        scrollable: find.byType(Scrollable).last,
+      );
       await tester.pump();
+      await tester.ensureVisible(initialWindow);
+      await tester.pump();
+      expect(initialWindow.hitTestable(), findsOneWidget);
+      await tester.tap(initialWindow);
+      await tester.pump();
+      expect(tester.widget<ChoiceChip>(initialWindow).selected, isTrue);
+      final custom = find.byKey(const Key('fasting-custom-window'));
+      await tester.ensureVisible(custom);
+      await tester.pump();
+      expect(custom.hitTestable(), findsOneWidget);
       await tester.tap(custom);
       await tester.pumpAndSettle();
       final field = find.byType(TextField);
@@ -48,12 +67,15 @@ void main() {
       await tester.pump();
       expect(tester.widget<TextField>(field).controller!.text, '١٦٫٥');
       await tester.enterText(field, input);
+      final submitted = tester.widget<TextField>(field).onSubmitted!;
       await tester.testTextInput.receiveAction(TextInputAction.done);
+      // A second queued submit must not pop the underlying fasting page.
+      submitted(input);
       await tester.pumpAndSettle();
+      expect(find.byType(FastingTimerPage), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
       expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '16:8')).selected, isTrue);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
   }
 

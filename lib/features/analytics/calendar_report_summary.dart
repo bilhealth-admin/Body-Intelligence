@@ -352,7 +352,11 @@ class _CalendarReportSummaryState
                   ),
                 ),
                 data: (report) {
-                  final metrics = _calendarReportMetrics(context, report, units);
+                  final metrics = _calendarReportMetrics(
+                    context,
+                    report,
+                    units,
+                  );
                   final recordedDays = report.days.reversed
                       .where((day) => day.hasAnyRecord)
                       .toList();

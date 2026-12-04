@@ -197,9 +197,12 @@ extension _ProgressPhotoAlbumViews on _ProgressPhotoAlbumState {
                         ),
                       ),
                       Text(
-                        MaterialLocalizations.of(context).formatMediumDate(photo.date),
+                        MaterialLocalizations.of(
+                          context,
+                        ).formatMediumDate(photo.date),
                       ),
-                      if (_linkedWeight(photo, weights, system) case final weight?)
+                      if (_linkedWeight(photo, weights, system)
+                          case final weight?)
                         Text(weight),
                       AspectRatio(aspectRatio: .75, child: _preview(photo)),
                     ],
@@ -253,13 +256,15 @@ extension _ProgressPhotoAlbumViews on _ProgressPhotoAlbumState {
 
 Future<Uint8List> _renderProgressComparison(
   List<({Uint8List pixels, String caption})> panels,
-  TextDirection direction,
+  ui.TextDirection direction,
 ) async {
   const panelWidth = 468;
   const panelHeight = 568;
   const margin = 24;
   const width = panelWidth * 2 + margin * 3;
-  final captionHeight = panels.any((panel) => panel.caption.isNotEmpty) ? 56 : 0;
+  final captionHeight = panels.any((panel) => panel.caption.isNotEmpty)
+      ? 56
+      : 0;
   final height = panelHeight + margin * 2 + captionHeight;
   final images = <ui.Image>[];
   try {
@@ -280,7 +285,7 @@ Future<Uint8List> _renderProgressComparison(
     final canvas = Canvas(recorder);
     canvas.drawColor(const Color(0xFFF5F5F8), BlendMode.src);
     for (final (index, image) in images.indexed) {
-      final column = direction == TextDirection.rtl ? 1 - index : index;
+      final column = direction == ui.TextDirection.rtl ? 1 - index : index;
       final x = (margin + column * (panelWidth + margin)).toDouble();
       final frame = Rect.fromLTWH(
         x,
@@ -310,7 +315,10 @@ Future<Uint8List> _renderProgressComparison(
       )..layout(maxWidth: frame.width);
       caption.paint(
         canvas,
-        Offset(frame.left + (frame.width - caption.width) / 2, frame.bottom + 10),
+        Offset(
+          frame.left + (frame.width - caption.width) / 2,
+          frame.bottom + 10,
+        ),
       );
       caption.dispose();
     }
@@ -320,14 +328,16 @@ Future<Uint8List> _renderProgressComparison(
       final image = await picture.toImage(width, height);
       try {
         final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-        if (bytes == null) throw StateError('progress_photo_comparison_encoding');
+        if (bytes == null)
+          throw StateError('progress_photo_comparison_encoding');
         final encoded = bytes.buffer.asUint8List(
           bytes.offsetInBytes,
           bytes.lengthInBytes,
         );
         if (imageBytesAreMetadataFree(encoded)) return encoded;
         final decoded = img.decodePng(encoded);
-        if (decoded == null) throw StateError('progress_photo_comparison_decoding');
+        if (decoded == null)
+          throw StateError('progress_photo_comparison_decoding');
         return img.encodePng(privateImagePixels(decoded, flattenAlpha: true));
       } finally {
         image.dispose();

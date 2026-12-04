@@ -62,12 +62,13 @@ Future<Food?> showCreateCustomFoodDialog(
   if (!current()) return null;
 
   final draft = initialLabelDraft;
-  final labelDraft = draft != null &&
-          draft.selectedColumn == null &&
-          draft.hasMultipleColumns
+  final labelDraft =
+      draft != null && draft.selectedColumn == null && draft.hasMultipleColumns
       ? await _choosePrintedLabelColumn(context, draft, labelLifetime)
       : draft;
-  if (!context.mounted || !isCurrent() || (draft != null && labelDraft == null)) {
+  if (!context.mounted ||
+      !isCurrent() ||
+      (draft != null && labelDraft == null)) {
     return null;
   }
 

@@ -80,9 +80,9 @@ class DocumentedFoodServingAttribution extends StatelessWidget {
 
 String canonicalNutritionNumberInput(String input, {String? localeTag}) =>
     canonicalLocalizedNumberInput(input, localeTag: localeTag) ??
-    normalizeLocalizedNumberDigits(input)
-        .replaceAll('٫', '.')
-        .replaceAll('٬', '');
+    normalizeLocalizedNumberDigits(
+      input,
+    ).replaceAll('٫', '.').replaceAll('٬', '');
 
 String formatNutritionPortionInput(double amount) =>
     intl.NumberFormat('0.##########', 'en').format(amount);

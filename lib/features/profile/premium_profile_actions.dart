@@ -289,6 +289,7 @@ extension _PremiumProfileActions on _PremiumProfilePageState {
       error.value = validate?.call(value);
       if (error.value == null) Navigator.pop(sheetContext, value);
     }
+
     final result = await showBilPearlBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -315,7 +316,10 @@ extension _PremiumProfileActions on _PremiumProfilePageState {
                 keyboardType: number
                     ? const TextInputType.numberWithOptions(decimal: true)
                     : TextInputType.text,
-                decoration: InputDecoration(labelText: title, errorText: message),
+                decoration: InputDecoration(
+                  labelText: title,
+                  errorText: message,
+                ),
                 onSubmitted: (value) => submit(sheetContext, value),
               ),
             ),

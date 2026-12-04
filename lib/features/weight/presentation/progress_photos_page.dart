@@ -309,44 +309,53 @@ class _ProgressPhotoAlbumState extends ConsumerState<_ProgressPhotoAlbum> {
           final currentStore = dialogRef.watch(progressPhotoStoreProvider);
           return StatefulBuilder(
             builder: (dialog, update) {
-            final current = identical(widget.store, currentStore) && _isCurrent();
-            return BilPearlMaterialAlertDialog(
-              title: Text(progressPhotoText(dialog, ProgressPhotoCopy.compare)),
-              content: current
-                  ? Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        CheckboxListTile(
-                          key: const Key('progress-photo-export-date'),
-                          value: includeDate,
-                          title: Text(progressPhotoText(dialog, ProgressPhotoCopy.date)),
-                          onChanged: (value) =>
-                              update(() => includeDate = value == true),
-                        ),
-                        if (canIncludeWeight)
-                          CheckboxListTile(
-                            key: const Key('progress-photo-export-weight'),
-                            value: includeWeight,
-                            title: Text(progressPhotoAction(dialog, 'Weight')),
-                            onChanged: (value) =>
-                                update(() => includeWeight = value == true),
-                          ),
-                      ],
-                    )
-                  : null,
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialog).pop(false),
-                  child: Text(MaterialLocalizations.of(dialog).cancelButtonLabel),
+              final current =
+                  identical(widget.store, currentStore) && _isCurrent();
+              return BilPearlMaterialAlertDialog(
+                title: Text(
+                  progressPhotoText(dialog, ProgressPhotoCopy.compare),
                 ),
-                if (current)
-                  FilledButton(
-                    key: const ValueKey('progress-photo-confirm-Share'),
-                    onPressed: () => Navigator.of(dialog).pop(true),
-                    child: Text(progressPhotoAction(dialog, 'Share')),
+                content: current
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CheckboxListTile(
+                            key: const Key('progress-photo-export-date'),
+                            value: includeDate,
+                            title: Text(
+                              progressPhotoText(dialog, ProgressPhotoCopy.date),
+                            ),
+                            onChanged: (value) =>
+                                update(() => includeDate = value == true),
+                          ),
+                          if (canIncludeWeight)
+                            CheckboxListTile(
+                              key: const Key('progress-photo-export-weight'),
+                              value: includeWeight,
+                              title: Text(
+                                progressPhotoAction(dialog, 'Weight'),
+                              ),
+                              onChanged: (value) =>
+                                  update(() => includeWeight = value == true),
+                            ),
+                        ],
+                      )
+                    : null,
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(dialog).pop(false),
+                    child: Text(
+                      MaterialLocalizations.of(dialog).cancelButtonLabel,
+                    ),
                   ),
-              ],
-            );
+                  if (current)
+                    FilledButton(
+                      key: const ValueKey('progress-photo-confirm-Share'),
+                      onPressed: () => Navigator.of(dialog).pop(true),
+                      child: Text(progressPhotoAction(dialog, 'Share')),
+                    ),
+                ],
+              );
             },
           );
         },

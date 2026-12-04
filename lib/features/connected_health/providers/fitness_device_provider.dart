@@ -6,7 +6,9 @@ import '../../global_platform/fitness_devices/ble_fitness_device_platform.dart';
 import '../../global_platform/fitness_devices/native_ble_fitness_bridge.dart';
 import '../../global_platform/fitness_devices/fitness_ble_release_policy.dart';
 import '../../global_platform/core/global_platform_core.dart';
+import '../../global_platform/persistence/owner_scoped_health_store.dart';
 import '../../global_platform/product/global_product_access.dart';
+import 'connected_health_provider.dart';
 
 enum FitnessDeviceConnectionStatus {
   unavailable,
@@ -51,44 +53,62 @@ final fitnessBleBridgeProvider = Provider<BleFitnessBridge>(
   (_) => MethodChannelBleFitnessBridge(),
 );
 
+final fitnessDeviceStoreProvider = Provider<GlobalDurableStore?>((ref) {
+  try {
+    return ref.read(globalProductFlowsProvider).store;
+  } on Object {
+    // The global product runtime is optional in widget tests and shells.
+    return null;
+  }
+});
+
 final fitnessDeviceProvider =
     StateNotifierProvider<FitnessDeviceController, FitnessDeviceSnapshot>((
       ref,
     ) {
-      GlobalDurableStore? store;
-      try {
-        store = ref.read(globalProductFlowsProvider).store;
-      } on Object {
-        // Widget tests and unsupported platform shells may intentionally run
-        // without the global product runtime. BLE remains honest and usable;
-        // only durable restoration is unavailable in that boundary.
-      }
       return FitnessDeviceController(
-        ref.read(fitnessBleBridgeProvider),
-        store: store,
+        ref.watch(fitnessBleBridgeProvider),
+        store: ref.watch(fitnessDeviceStoreProvider),
+        ownerVisit: ref.watch(connectedHealthOwnerVisitProvider),
       );
     });
 
 final class FitnessDeviceController
     extends StateNotifier<FitnessDeviceSnapshot> {
-  FitnessDeviceController(this._bridge, {this._store})
-    : super(
-        FitnessDeviceSnapshot(
-          status: fitnessBleAvailableOnCurrentPlatform
-              ? FitnessDeviceConnectionStatus.idle
-              : FitnessDeviceConnectionStatus.unavailable,
-        ),
-      ) {
+  FitnessDeviceController(
+    this._bridge, {
+    GlobalDurableStore? store,
+    ConnectedHealthOwnerVisit? ownerVisit,
+  }) : _store = store,
+       _ownerVisit = ownerVisit,
+       _measurementStore = store == null || ownerVisit == null
+           ? null
+           : OwnerScopedHealthStore(
+               inner: store,
+               ownerId: ownerVisit.ownerId,
+               readCurrentOwnerId: ownerVisit.requireCurrentOwnerId,
+             ),
+       super(
+         FitnessDeviceSnapshot(
+           status: fitnessBleAvailableOnCurrentPlatform
+               ? FitnessDeviceConnectionStatus.idle
+               : FitnessDeviceConnectionStatus.unavailable,
+         ),
+       ) {
     _restoreLocalRegistry();
   }
 
   final BleFitnessBridge _bridge;
   final GlobalDurableStore? _store;
+  final ConnectedHealthOwnerVisit? _ownerVisit;
+  final OwnerScopedHealthStore? _measurementStore;
+
+  bool get _isCurrent => mounted && (_ownerVisit?.isCurrent ?? true);
   final Set<String> _seenSamples = <String>{};
   final _lastReadings = <String, FitnessDeviceReading>{};
 
   FitnessDeviceReading? lastReadingFor(String deviceId) =>
-      _lastReadings[deviceId];
+      _isCurrent ? _lastReadings[deviceId] : null;
 
   bool _rememberReadings(String deviceId, Iterable<Object?> packets) {
     final previous = _lastReadings[deviceId];
@@ -98,14 +118,20 @@ final class FitnessDeviceController
       final value = packet['value'];
       final unit = packet['unit'];
       final rawTime = packet['observedAt'];
-      if (kind is! String || unit is! String || value is! num ||
-          rawTime is! String || !value.isFinite) {
+      if (kind is! String ||
+          unit is! String ||
+          value is! num ||
+          rawTime is! String ||
+          !value.isFinite) {
         continue;
       }
       final policy = BleMeasurementPolicy.supported[kind];
       final observedAt = DateTime.tryParse(rawTime);
-      if (policy == null || unit != policy.canonicalUnit ||
-          value < policy.minimum || value > policy.maximum || observedAt == null) {
+      if (policy == null ||
+          unit != policy.canonicalUnit ||
+          value < policy.minimum ||
+          value > policy.maximum ||
+          observedAt == null) {
         continue;
       }
       if (latest != null && !observedAt.isAfter(latest.observedAt)) continue;
@@ -123,8 +149,9 @@ final class FitnessDeviceController
 
   Future<void> _restoreLocalRegistry() async {
     final store = _store;
-    if (store == null || !state.supported) return;
+    if (store == null || !_isCurrent || !state.supported) return;
     final rows = await store.list('connected_fitness_devices');
+    if (!_isCurrent) return;
     final devices = <BlePeripheral>[];
     for (final row in rows) {
       final id = row['id'] as String?;
@@ -135,8 +162,17 @@ final class FitnessDeviceController
             BleFitnessProfile.values.byName('$name'),
       }.intersection(bleFitnessProfiles);
       if (profiles.isEmpty) continue;
-      final saved = await store.get('connected_fitness_measurements', id);
-      if (!mounted) return;
+      Map<String, Object?>? saved;
+      try {
+        saved = await _measurementStore?.get(
+          OwnerScopedHealthStore.fitnessDeviceMeasurementsBucket,
+          id,
+        );
+      } on StateError {
+        if (!_isCurrent) return;
+        rethrow;
+      }
+      if (!_isCurrent) return;
       final measurements = saved?['measurements'];
       if (measurements is List) _rememberReadings(id, measurements);
       devices.add(
@@ -150,7 +186,7 @@ final class FitnessDeviceController
       );
     }
     if (devices.isNotEmpty &&
-        mounted &&
+        _isCurrent &&
         state.status == FitnessDeviceConnectionStatus.idle &&
         state.devices.isEmpty) {
       state = FitnessDeviceSnapshot(
@@ -161,13 +197,14 @@ final class FitnessDeviceController
   }
 
   Future<void> scan() async {
-    if (!state.supported) return;
+    if (!_isCurrent || !state.supported) return;
     state = FitnessDeviceSnapshot(
       status: FitnessDeviceConnectionStatus.requestingPermission,
       devices: state.devices,
     );
     try {
       await _bridge.requestPermissions();
+      if (!_isCurrent) return;
       state = FitnessDeviceSnapshot(
         status: FitnessDeviceConnectionStatus.scanning,
         devices: state.devices,
@@ -183,6 +220,7 @@ final class FitnessDeviceController
               manufacturer: device.manufacturer,
             ),
       ];
+      if (!_isCurrent) return;
       final store = _store;
       if (store != null) {
         for (final device in devices) {
@@ -197,6 +235,7 @@ final class FitnessDeviceController
                     .toList(),
                 'lastSeenAt': DateTime.now().toUtc().toIso8601String(),
               });
+          if (!_isCurrent) return;
         }
       }
       state = FitnessDeviceSnapshot(
@@ -204,6 +243,7 @@ final class FitnessDeviceController
         devices: devices,
       );
     } catch (error) {
+      if (!_isCurrent) return;
       state = FitnessDeviceSnapshot(
         status: FitnessDeviceConnectionStatus.failed,
         devices: state.devices,
@@ -213,7 +253,7 @@ final class FitnessDeviceController
   }
 
   Future<void> connect(BlePeripheral peripheral) async {
-    if (!state.supported) return;
+    if (!_isCurrent || !state.supported) return;
     final profiles = peripheral.profiles.intersection(bleFitnessProfiles);
     if (profiles.isEmpty) {
       state = FitnessDeviceSnapshot(
@@ -238,12 +278,15 @@ final class FitnessDeviceController
       // Reconnecting a saved device after relaunch/revocation must also use
       // the native permission flow; a previous scan is not a lasting grant.
       await _bridge.requestPermissions();
+      if (!_isCurrent) return;
       await _bridge.pair(peripheral.id);
+      if (!_isCurrent) return;
       final bridge = _bridge;
       final managedBridge = bridge is ManagedBleFitnessBridge ? bridge : null;
       final status = managedBridge != null
           ? await managedBridge.deviceStatus(peripheral.id)
           : const <String, Object?>{};
+      if (!_isCurrent) return;
       if (managedBridge != null && status['connected'] != true) {
         throw StateError('ble_connection_not_verified');
       }
@@ -253,6 +296,7 @@ final class FitnessDeviceController
         peripheral: fitnessPeripheral,
         asOf: receivedAt,
       );
+      if (!_isCurrent) return;
       final accepted = packets
           .map((packet) => _normalizeDisplayPacket(packet, receivedAt))
           .whereType<Map<String, Object?>>()
@@ -274,9 +318,9 @@ final class FitnessDeviceController
           'connectedAt': DateTime.now().toUtc().toIso8601String(),
         },
       );
-      if (hasNewReading) {
-        await _store?.put(
-          'connected_fitness_measurements',
+      if (hasNewReading && _isCurrent) {
+        await _measurementStore?.put(
+          OwnerScopedHealthStore.fitnessDeviceMeasurementsBucket,
           peripheral.id,
           <String, Object?>{
             'lastMeasurementAt': receivedAt.toIso8601String(),
@@ -285,6 +329,7 @@ final class FitnessDeviceController
         );
       }
     } catch (error) {
+      if (!_isCurrent) return;
       state = FitnessDeviceSnapshot(
         status: FitnessDeviceConnectionStatus.failed,
         devices: state.devices,
@@ -294,7 +339,7 @@ final class FitnessDeviceController
   }
 
   Future<void> refreshMeasurements([BlePeripheral? peripheral]) async {
-    if (!state.supported) return;
+    if (!_isCurrent || !state.supported) return;
     final id = state.connectedDeviceId;
     var device = peripheral;
     if (device == null) {
@@ -312,11 +357,11 @@ final class FitnessDeviceController
         peripheral: device,
         asOf: receivedAt,
       );
+      if (!_isCurrent || state.connectedDeviceId != id) return;
       final accepted = packets
           .map((packet) => _normalizeDisplayPacket(packet, receivedAt))
           .whereType<Map<String, Object?>>()
           .toList(growable: false);
-      if (!mounted || state.connectedDeviceId != id) return;
       final hasNewReading = _rememberReadings(id, accepted);
       state = FitnessDeviceSnapshot(
         status: FitnessDeviceConnectionStatus.connected,
@@ -326,9 +371,9 @@ final class FitnessDeviceController
         lastMeasurementAt: accepted.isEmpty ? null : receivedAt,
         batteryPercent: state.batteryPercent,
       );
-      if (hasNewReading) {
-        await _store?.put(
-          'connected_fitness_measurements',
+      if (hasNewReading && _isCurrent) {
+        await _measurementStore?.put(
+          OwnerScopedHealthStore.fitnessDeviceMeasurementsBucket,
           id,
           <String, Object?>{
             'lastMeasurementAt': receivedAt.toIso8601String(),
@@ -337,7 +382,7 @@ final class FitnessDeviceController
         );
       }
     } catch (error) {
-      if (!mounted || state.connectedDeviceId != id) return;
+      if (!_isCurrent || state.connectedDeviceId != id) return;
       final failureCode = _bleFailureCode(error);
       // A failed measurement operation no longer provides evidence of a live
       // GATT connection. Never leave the device green/connected on stale data.
@@ -346,6 +391,7 @@ final class FitnessDeviceController
         'disconnectedAt': DateTime.now().toUtc().toIso8601String(),
         'failureCode': failureCode,
       });
+      if (!_isCurrent || state.connectedDeviceId != id) return;
       state = FitnessDeviceSnapshot(
         status: FitnessDeviceConnectionStatus.failed,
         devices: state.devices,
@@ -404,15 +450,17 @@ final class FitnessDeviceController
   }
 
   Future<void> disconnect() async {
-    if (!state.supported) return;
+    if (!_isCurrent || !state.supported) return;
     final id = state.connectedDeviceId;
     if (id != null) await _bridge.disconnect(id);
+    if (!_isCurrent) return;
     if (id != null) {
       await _store?.put('connected_fitness_device_state', id, <String, Object?>{
         'connected': false,
         'disconnectedAt': DateTime.now().toUtc().toIso8601String(),
       });
     }
+    if (!_isCurrent) return;
     state = FitnessDeviceSnapshot(
       status: FitnessDeviceConnectionStatus.idle,
       devices: state.devices,
@@ -420,14 +468,27 @@ final class FitnessDeviceController
   }
 
   Future<void> removeDevice(String peripheralId) async {
-    if (!state.supported) return;
-    await _bridge.disconnect(peripheralId);
-    final bridge = _bridge;
-    final managedBridge = bridge is ManagedBleFitnessBridge ? bridge : null;
-    await managedBridge?.forget(peripheralId);
-    await _store?.remove('connected_fitness_devices', peripheralId);
-    await _store?.remove('connected_fitness_device_state', peripheralId);
-    await _store?.remove('connected_fitness_measurements', peripheralId);
+    if (!_isCurrent || !state.supported) return;
+    try {
+      await _bridge.disconnect(peripheralId);
+      if (!_isCurrent) return;
+      final bridge = _bridge;
+      final managedBridge = bridge is ManagedBleFitnessBridge ? bridge : null;
+      await managedBridge?.forget(peripheralId);
+      if (!_isCurrent) return;
+      await _store?.remove('connected_fitness_devices', peripheralId);
+      if (!_isCurrent) return;
+      await _store?.remove('connected_fitness_device_state', peripheralId);
+      if (!_isCurrent) return;
+      await _measurementStore?.remove(
+        OwnerScopedHealthStore.fitnessDeviceMeasurementsBucket,
+        peripheralId,
+      );
+    } on StateError {
+      if (!_isCurrent) return;
+      rethrow;
+    }
+    if (!_isCurrent) return;
     _seenSamples.removeWhere((sample) => sample.startsWith('$peripheralId:'));
     _lastReadings.remove(peripheralId);
     state = FitnessDeviceSnapshot(

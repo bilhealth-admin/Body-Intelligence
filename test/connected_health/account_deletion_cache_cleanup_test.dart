@@ -62,10 +62,17 @@ void main() {
           await ownerB.put(bucket, 'row', {'value': 'B'});
         }
 
+        const legacyBucket =
+            OwnerScopedHealthStore.fitnessDeviceMeasurementsBucket;
+        await flows.store.put(legacyBucket, 'row', {'value': 'unowned'});
+
         await clearConnectedHealthCacheForAccountDeletion(
           ownerId: 'account-a',
           readCurrentOwnerId: () => 'account-a',
         );
+        expect(await flows.store.get(legacyBucket, 'row'), {
+          'value': 'unowned',
+        });
         for (final bucket in OwnerScopedHealthStore.accountHealthDataBuckets) {
           expect(await ownerA.get(bucket, 'row'), isNull, reason: bucket);
           expect(await ownerB.get(bucket, 'row'), {

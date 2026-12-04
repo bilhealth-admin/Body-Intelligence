@@ -4,7 +4,10 @@ import 'package:body_intelligence_log/app/localization/runtime_copy.dart';
 import 'package:body_intelligence_log/app/localization/runtime_copy_advertising_disclosure.dart';
 
 import 'package:body_intelligence_log/features/ads/advertising_privacy_page.dart';
+import 'package:body_intelligence_log/features/ads/providers/ad_providers.dart';
 import 'package:body_intelligence_log/features/ads/services/admob_ump_consent_gate.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -84,6 +87,67 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       coordinator.dispose();
     }
+  });
+
+  testWidgets('iOS distinguishes Apple tracking from Google consent', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    const channel = MethodChannel('bil/ads_privacy');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      debugDefaultTargetPlatformOverride = null;
+    });
+    for (final (locale, status, title) in const [
+      (Locale('en'), 'denied', 'Tracking is off'),
+      (Locale('ar'), 'restricted', 'التتبّع متوقف'),
+      (Locale('en'), 'authorized', 'Google advertising privacy'),
+    ]) {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'iosAdPrivacyStatus');
+        return {'trackingAuthorizationStatus': status};
+      });
+      final coordinator = _ControllableCoordinator(
+        const UmpConsentSnapshot.uninitialized(),
+        refreshResult: const UmpConsentSnapshot(
+          phase: UmpConsentPhase.blocked,
+          canRequestAds: false,
+          privacyOptionsRequirement: UmpPrivacyOptionsRequirement.unknown,
+        ),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            registeredAdultFreeAdAudienceProvider.overrideWithValue(true),
+          ],
+          child: MaterialApp(
+            locale: locale,
+            supportedLocales: [locale],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: AdvertisingPrivacyPage(umpConsentCoordinator: coordinator),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final appleBlocked = status != 'authorized';
+      expect(coordinator.refreshCalls, appleBlocked ? 0 : 1);
+      expect(
+        find.byKey(const Key('advertising-ios-tracking-blocked')),
+        appleBlocked ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.byKey(const Key('advertising-google-consent-blocked')),
+        appleBlocked ? findsNothing : findsOneWidget,
+      );
+      expect(find.text(title), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      coordinator.dispose();
+    }
+    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets(
@@ -202,10 +266,15 @@ void main() {
 
 final class _ControllableCoordinator extends ChangeNotifier
     implements UmpConsentCoordinator {
-  _ControllableCoordinator(this._snapshot, {this.privacyResult});
-
+  _ControllableCoordinator(
+    this._snapshot, {
+    this.privacyResult,
+    this.refreshResult,
+  });
   UmpConsentSnapshot _snapshot;
   final Future<UmpConsentSnapshot>? privacyResult;
+  final UmpConsentSnapshot? refreshResult;
+  int refreshCalls = 0;
 
   void publish(UmpConsentSnapshot snapshot) {
     _snapshot = snapshot;
@@ -222,7 +291,10 @@ final class _ControllableCoordinator extends ChangeNotifier
   Future<UmpConsentSnapshot> refresh({
     bool force = false,
     bool Function()? stillEligible,
-  }) async => _snapshot;
+  }) async {
+    refreshCalls++;
+    return refreshResult ?? _snapshot;
+  }
 
   @override
   Future<UmpConsentSnapshot> showPrivacyOptions() =>

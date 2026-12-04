@@ -239,7 +239,8 @@ class PrintedNutritionLabelDraft {
   PrintedLabelValue? prefill(PrintedLabelField field) {
     // Older extraction payloads did not distinguish total from net.
     if (field == PrintedLabelField.carbohydrates) return null;
-    if (_columnIndependentFields.contains(field)) return this.field(field).value;
+    if (_columnIndependentFields.contains(field))
+      return this.field(field).value;
     if (hasMultipleColumns && selectedColumn == null) return null;
 
     final fields = selectedColumn != null ? _selectedFields : _fields;

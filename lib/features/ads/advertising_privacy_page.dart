@@ -350,6 +350,10 @@ class _AdvertisingPrivacyPageState
   UmpConsentSnapshot _umpSnapshot = const UmpConsentSnapshot.uninitialized();
   bool _umpBusy = false;
   bool _refreshScheduled = false;
+  bool _iosTrackingBlocked = false;
+
+  bool get _usesIosTrackingPermission =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   UmpConsentCoordinator get _selectedUmpConsent =>
       widget.umpConsentCoordinator ?? AdMobUmpConsentGate.instance;
@@ -359,6 +363,7 @@ class _AdvertisingPrivacyPageState
     _umpConsent = coordinator;
     _umpSnapshot = coordinator.snapshot;
     _umpBusy = false;
+    _iosTrackingBlocked = false;
     final Listenable? listenable = switch (coordinator) {
       Listenable value => value,
       _ => null,
@@ -457,7 +462,12 @@ class _AdvertisingPrivacyPageState
               canRequestAds: false,
               privacyOptionsRequirement: UmpPrivacyOptionsRequirement.unknown,
             );
-      if (stillEligible()) setState(() => _umpSnapshot = snapshot);
+      if (stillEligible()) {
+        setState(() {
+          _umpSnapshot = snapshot;
+          _iosTrackingBlocked = _usesIosTrackingPermission && !allowed;
+        });
+      }
     } finally {
       if (mounted && identical(coordinator, _umpConsent)) {
         setState(() => _umpBusy = false);
@@ -476,6 +486,7 @@ class _AdvertisingPrivacyPageState
     final audienceEligible = ref.watch(registeredAdultFreeAdAudienceProvider);
     final gateway = ref.watch(contextualAdGatewayProvider);
     final providerConfigured = gateway.isConfigured;
+    final iosTrackingBlocked = audienceEligible && _iosTrackingBlocked;
     _scheduleAutomaticUmpRefresh(audienceEligible);
     return Scaffold(
       appBar: AppBar(title: Text(copy.title)),
@@ -486,9 +497,7 @@ class _AdvertisingPrivacyPageState
             AdvertisingDisclosureRuntimeCopy.forLocale(locale),
             style: Theme.of(context).textTheme.titleLarge,
           ),
-          if (providerConfigured &&
-              !kIsWeb &&
-              defaultTargetPlatform == TargetPlatform.iOS) ...[
+          if (providerConfigured && _usesIosTrackingPermission) ...[
             const SizedBox(height: 12),
             Text(
               AdvertisingDisclosureRuntimeCopy.iosTrackingConsentForLocale(
@@ -540,16 +549,30 @@ class _AdvertisingPrivacyPageState
                 onTap: _umpBusy ? null : _showUmpPrivacyOptions,
               ),
             ),
-          if (_umpEnabled && _umpSnapshot.phase == UmpConsentPhase.blocked)
+          if (_umpEnabled &&
+              (iosTrackingBlocked ||
+                  _umpSnapshot.phase == UmpConsentPhase.blocked))
             BilPearlMaterialCard(
               child: ListTile(
-                key: const Key('advertising-google-consent-blocked'),
+                key: iosTrackingBlocked
+                    ? const Key('advertising-ios-tracking-blocked')
+                    : const Key('advertising-google-consent-blocked'),
                 leading: Icon(
                   Icons.gpp_maybe_outlined,
                   color: Theme.of(context).colorScheme.error,
                 ),
-                title: Text(umpCopy.title),
-                subtitle: Text(umpCopy.blocked),
+                title: Text(
+                  iosTrackingBlocked
+                      ? switch (locale) {
+                          'en' => 'Tracking is off',
+                          'ar' => 'التتبّع متوقف',
+                          _ => copy.entryBlocked,
+                        }
+                      : umpCopy.title,
+                ),
+                subtitle: iosTrackingBlocked
+                    ? null
+                    : Text(umpCopy.blocked),
                 trailing: TextButton(
                   onPressed: _umpBusy || !audienceEligible
                       ? null

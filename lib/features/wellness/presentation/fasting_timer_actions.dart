@@ -213,45 +213,10 @@ extension _FastingTimerActions on _FastingTimerPageState {
   }
 
   Future<void> _chooseCustomWindow() async {
-    final controller = TextEditingController(text: '$targetHours');
-    final locale = Localizations.localeOf(context).toLanguageTag();
     final selected = await showDialog<int>(
       context: context,
-      builder: (dialogContext) => BilPearlMaterialAlertDialog(
-        title: Text(tr('Custom fasting window', 'نافذة صيام مخصصة')),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(
-            labelText: tr('Fasting hours', 'ساعات الصيام'),
-            helperText: '1–23',
-          ),
-          onSubmitted: (value) {
-            final hours = parseLocalizedInteger(value, localeTag: locale);
-            if (hours != null && hours >= 1 && hours <= 23) {
-              Navigator.pop(dialogContext, hours);
-            }
-          },
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(tr('Cancel', 'إلغاء')),
-          ),
-          FilledButton(
-            onPressed: () {
-              final hours = parseLocalizedInteger(controller.text, localeTag: locale);
-              if (hours != null && hours >= 1 && hours <= 23) {
-                Navigator.pop(dialogContext, hours);
-              }
-            },
-            child: Text(tr('Apply', 'تطبيق')),
-          ),
-        ],
-      ),
+      builder: (_) => _CustomFastingWindowDialog(initialHours: targetHours),
     );
-    controller.dispose();
     if (selected != null && mounted) {
       _updateState(() => targetHours = selected);
     }
@@ -261,4 +226,75 @@ extension _FastingTimerActions on _FastingTimerPageState {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
+}
+
+class _CustomFastingWindowDialog extends StatefulWidget {
+  const _CustomFastingWindowDialog({required this.initialHours});
+
+  final int initialHours;
+
+  @override
+  State<_CustomFastingWindowDialog> createState() =>
+      _CustomFastingWindowDialogState();
+}
+
+class _CustomFastingWindowDialogState extends State<_CustomFastingWindowDialog>
+    with _WellnessCopy {
+  late final TextEditingController _controller;
+  bool _closing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: '${widget.initialHours}');
+  }
+
+  @override
+  void dispose() {
+    // The controller belongs to the dialog subtree, including its exit
+    // transition. Completing showDialog's result does not dispose that tree.
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _finish(int? hours) {
+    if (!mounted || _closing || ModalRoute.of(context)?.isCurrent != true) return;
+    _closing = true;
+    Navigator.of(context).pop(hours);
+  }
+
+  void _submit() {
+    if (!mounted || _closing) return;
+    final hours = parseLocalizedInteger(
+      _controller.text,
+      localeTag: Localizations.localeOf(context).toLanguageTag(),
+    );
+    if (hours == null || hours < 1 || hours > 23) return;
+    _finish(hours);
+  }
+
+  @override
+  Widget build(BuildContext context) => BilPearlMaterialAlertDialog(
+    title: Text(tr('Custom fasting window', 'نافذة صيام مخصصة')),
+    content: TextField(
+      controller: _controller,
+      autofocus: true,
+      keyboardType: TextInputType.number,
+      decoration: InputDecoration(
+        labelText: tr('Fasting hours', 'ساعات الصيام'),
+        helperText: '1–23',
+      ),
+      onSubmitted: (_) => _submit(),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => _finish(null),
+        child: Text(tr('Cancel', 'إلغاء')),
+      ),
+      FilledButton(
+        onPressed: _submit,
+        child: Text(tr('Apply', 'تطبيق')),
+      ),
+    ],
+  );
 }

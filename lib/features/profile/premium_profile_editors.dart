@@ -54,7 +54,9 @@ extension _PremiumProfileEditors on _PremiumProfilePageState {
       number: true,
       validate: (raw) {
         final amount = parseNutritionNumber(raw, localeTag: locale);
-        final kg = amount == null ? null : UnitConverter.weightToKg(amount, system);
+        final kg = amount == null
+            ? null
+            : UnitConverter.weightToKg(amount, system);
         return kg != null && kg.isFinite && kg >= 20 && kg <= 500
             ? null
             : tr('Enter a valid weight.', 'أدخل وزنًا صالحًا.');
@@ -158,8 +160,13 @@ extension _PremiumProfileEditors on _PremiumProfilePageState {
                         );
                         final cm = parsed == null
                             ? null
-                            : editorUnit == 'metric' ? parsed : parsed * 2.54;
-                        if (cm == null || !cm.isFinite || cm < 100 || cm > 250) {
+                            : editorUnit == 'metric'
+                            ? parsed
+                            : parsed * 2.54;
+                        if (cm == null ||
+                            !cm.isFinite ||
+                            cm < 100 ||
+                            cm > 250) {
                           setSheetState(() {
                             heightError = editorUnit == 'metric'
                                 ? '100–250 cm'

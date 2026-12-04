@@ -822,6 +822,11 @@ void main() {
             await tester.enterText(input, invalid);
             await tester.tap(find.text(language == 'ar' ? 'اعتماد' : 'Apply'));
             await tester.pumpAndSettle();
+            expect(input, findsOneWidget);
+            expect(tester.widget<TextField>(input).controller!.text, invalid);
+            expect((await profiles.getProfile())!.toJson(), before);
+            await tester.binding.handlePopRoute();
+            await tester.pumpAndSettle();
           }
         }
         expect((await profiles.getProfile())!.toJson(), before);
@@ -855,7 +860,11 @@ void main() {
           await tester.enterText(editor, invalid);
           await tester.tap(find.text('Apply'));
           await tester.pumpAndSettle();
+          expect(editor, findsOneWidget);
+          expect(tester.widget<TextField>(editor).controller!.text, invalid);
           expect((await profiles.getProfile())!.toJson(), before);
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
         }
         for (final valid in [20, 500]) {
           final editor = await _openProfileWeightEditor(tester, key);

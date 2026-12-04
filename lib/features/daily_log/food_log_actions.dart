@@ -131,7 +131,9 @@ extension _FoodLogActions on _FoodLogPageState {
       final proposedQuantity = typedServing == null
           ? voicePortion?.amount ?? initialQuantity
           : usesCount
-          ? typedServing.requiresAmount ? null : typedServing.amount ?? 1.0
+          ? typedServing.requiresAmount
+                ? null
+                : typedServing.amount ?? 1.0
           : useTypedGrams
           ? typedServing.amount
           : null;

@@ -321,46 +321,40 @@ void main() {
       ),
     );
 
-    testWidgets(
-      'iOS waits for an active launch before checking ATT',
-      (tester) async {
-        final coordinator = _FakeCoordinator(
-          const UmpConsentSnapshot.uninitialized(),
-        );
-        final calls = <String>[];
-        nativeStatusMessenger.setMockMethodCallHandler(nativeStatusChannel, (
-          call,
-        ) async {
-          calls.add(call.method);
-          return {
-            'trackingAuthorizationStatus':
-                call.method == 'iosAdPrivacyStatus' && calls.length == 1
-                ? 'notDetermined'
-                : 'authorized',
-          };
-        });
+    testWidgets('iOS waits for an active launch before checking ATT', (
+      tester,
+    ) async {
+      final coordinator = _FakeCoordinator(
+        const UmpConsentSnapshot.uninitialized(),
+      );
+      final calls = <String>[];
+      nativeStatusMessenger.setMockMethodCallHandler(nativeStatusChannel, (
+        call,
+      ) async {
+        calls.add(call.method);
+        return {
+          'trackingAuthorizationStatus':
+              call.method == 'iosAdPrivacyStatus' && calls.length == 1
+              ? 'notDetermined'
+              : 'authorized',
+        };
+      });
 
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.inactive,
-        );
-        await tester.pumpWidget(app(coordinator));
-        await tester.pumpAndSettle();
-        expect(calls, isEmpty);
-        expect(coordinator.refreshCalls, 0);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pumpWidget(app(coordinator));
+      await tester.pumpAndSettle();
+      expect(calls, isEmpty);
+      expect(coordinator.refreshCalls, 0);
 
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.resumed,
-        );
-        await tester.pumpAndSettle();
-        expect(calls, [
-          'iosAdPrivacyStatus',
-          'requestIosAdTrackingAuthorization',
-          'iosAdPrivacyStatus',
-        ]);
-        expect(coordinator.refreshCalls, 1);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-    );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(calls, [
+        'iosAdPrivacyStatus',
+        'requestIosAdTrackingAuthorization',
+        'iosAdPrivacyStatus',
+      ]);
+      expect(coordinator.refreshCalls, 1);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     for (final popupBeforeEligibility in [true, false]) {
       testWidgets(

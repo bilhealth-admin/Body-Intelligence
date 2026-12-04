@@ -28,52 +28,86 @@ part 'connected_health_native_gateway.dart';
 part 'connected_health_native_daily_activity.dart';
 part 'connected_health_water_export_gateway.dart';
 
-String _connectedHealthOwnerId() {
-  try {
-    if (!Supabase.instance.isInitialized) {
-      return OwnerScopedHealthStore.localDeviceOwner;
-    }
-    final ownerId = Supabase.instance.client.auth.currentUser?.id.trim();
-    return ownerId == null || ownerId.isEmpty
-        ? OwnerScopedHealthStore.localDeviceOwner
-        : ownerId;
-  } on Object {
-    return OwnerScopedHealthStore.localDeviceOwner;
+String _connectedHealthOwnerId(String? ownerId) {
+  final normalized = ownerId?.trim();
+  return normalized == null || normalized.isEmpty
+      ? OwnerScopedHealthStore.localDeviceOwner
+      : normalized;
+}
+
+final connectedHealthOwnerIdentityProvider =
+    Provider<({String Function() currentOwnerId, Stream<String> changes})>((
+      ref,
+    ) {
+      try {
+        if (Supabase.instance.isInitialized) {
+          final auth = Supabase.instance.client.auth;
+          return (
+            currentOwnerId: () => _connectedHealthOwnerId(auth.currentUser?.id),
+            changes: auth.onAuthStateChange.map(
+              (change) => _connectedHealthOwnerId(change.session?.user.id),
+            ),
+          );
+        }
+      } on Object {
+        // Local-only sessions and widget tests can run before Supabase startup.
+      }
+      return (
+        currentOwnerId: () => OwnerScopedHealthStore.localDeviceOwner,
+        changes: const Stream<String>.empty(),
+      );
+    });
+
+/// One uninterrupted visit to an account's local health namespace.
+final class ConnectedHealthOwnerVisit {
+  ConnectedHealthOwnerVisit._(this.ownerId, this._isCurrent);
+
+  final String ownerId;
+  final bool Function() _isCurrent;
+
+  bool get isCurrent => _isCurrent();
+
+  String requireCurrentOwnerId() {
+    if (!isCurrent) throw StateError('health_owner_scope_changed');
+    return ownerId;
   }
 }
 
-final connectedHealthGatewayProvider = Provider<ConnectedHealthGateway>((ref) {
-  final ownerId = _connectedHealthOwnerId();
-  var activeOwnerId = ownerId;
-  StreamSubscription<dynamic>? authSubscription;
-  try {
-    if (Supabase.instance.isInitialized) {
-      authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen(
-        (_) {
-          final nextOwnerId = _connectedHealthOwnerId();
-          if (nextOwnerId == activeOwnerId) return;
-          activeOwnerId = nextOwnerId;
-          ref.invalidateSelf();
-        },
-      );
-    }
-  } on Object {
-    // Widget tests and local-only sessions can run without Supabase startup.
-  }
-  ref.onDispose(() {
-    final subscription = authSubscription;
-    if (subscription != null) unawaited(subscription.cancel());
+final connectedHealthOwnerVisitProvider = Provider<ConnectedHealthOwnerVisit>((
+  ref,
+) {
+  final identity = ref.watch(connectedHealthOwnerIdentityProvider);
+  final ownerId = identity.currentOwnerId();
+  var active = true;
+  final subscription = identity.changes.listen((nextOwnerId) {
+    if (!active || nextOwnerId == ownerId) return;
+    // Invalidate immediately, even if the account switches back before rebuild.
+    active = false;
+    ref.invalidateSelf();
   });
+  ref.onDispose(() {
+    active = false;
+    unawaited(subscription.cancel());
+  });
+  return ConnectedHealthOwnerVisit._(
+    ownerId,
+    () => active && identity.currentOwnerId() == ownerId,
+  );
+});
+
+final connectedHealthGatewayProvider = Provider<ConnectedHealthGateway>((ref) {
+  final visit = ref.watch(connectedHealthOwnerVisitProvider);
+  final identity = ref.read(connectedHealthOwnerIdentityProvider);
   final ready = GlobalNativeIntegrationHost.instance.productFlows;
   return ready == null
       ? DeferredConnectedHealthGateway(
-          ownerId: ownerId,
-          currentOwnerId: _connectedHealthOwnerId,
+          ownerId: visit.ownerId,
+          currentOwnerId: identity.currentOwnerId,
         )
       : NativeConnectedHealthGateway(
           ref.read(globalProductFlowsProvider),
-          ownerId: ownerId,
-          currentOwnerId: _connectedHealthOwnerId,
+          ownerId: visit.ownerId,
+          currentOwnerId: identity.currentOwnerId,
         );
 });
 
@@ -98,7 +132,9 @@ final connectedHealthSnapshotForOwnerProvider =
         final DeferredConnectedHealthGateway deferred => deferred.ownerId,
         _ => null,
       };
-      if (gatewayOwner != owner || _connectedHealthOwnerId() != owner) {
+      if (gatewayOwner != owner ||
+          ref.read(connectedHealthOwnerIdentityProvider).currentOwnerId() !=
+              owner) {
         return null;
       }
       return ref.watch(connectedHealthProvider).asData?.value;

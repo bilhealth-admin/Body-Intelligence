@@ -229,7 +229,8 @@ class FoodRuntimeSearchAuthority {
     final name = FoodSearchNormalizer.normalize(food.name);
     final arabic = food.arabicName;
     if (name == normalized ||
-        (arabic != null && FoodSearchNormalizer.normalize(arabic) == normalized)) {
+        (arabic != null &&
+            FoodSearchNormalizer.normalize(arabic) == normalized)) {
       return true;
     }
     final alternatives = _searchAssistance

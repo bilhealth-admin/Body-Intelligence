@@ -129,7 +129,8 @@ extension _DailyLogMealSelection on _DailyLogPageState {
       food,
       authority,
       lookup,
-      preferredCount: typedServing?.requiresAmount != true &&
+      preferredCount:
+          typedServing?.requiresAmount != true &&
               typedServing?.unit == FoodSearchServingUnit.piece
           ? typedServing?.amount ?? 1
           : null,

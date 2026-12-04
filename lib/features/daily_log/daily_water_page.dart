@@ -220,8 +220,8 @@ class _DailyWaterPageState extends ConsumerState<DailyWaterPage> {
             WaterVolumeUnit.liters => 'Water amount (L)',
             WaterVolumeUnit.usFluidOunces => 'Water amount (US fl oz)',
           };
-          final failureCopy = Localizations.localeOf(dialogContext).languageCode ==
-                  'ar'
+          final failureCopy =
+              Localizations.localeOf(dialogContext).languageCode == 'ar'
               ? 'تعذّر حفظ كمية الماء. حاول مجددًا.'
               : copy.text('Water could not be saved. Try again.');
 

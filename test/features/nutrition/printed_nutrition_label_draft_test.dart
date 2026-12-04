@@ -105,12 +105,19 @@ void main() {
 
       const cooked = (imageIndex: 1, heading: 'cooked / 100 g');
       expect(draft.selectableColumns, hasLength(2));
-      expect(draft.selectColumn((imageIndex: 0, heading: cooked.heading)), isNull);
+      expect(
+        draft.selectColumn((imageIndex: 0, heading: cooked.heading)),
+        isNull,
+      );
       final selected = draft.selectColumn(cooked)!;
-      expect(selected.prefill(PrintedLabelField.basis)!.basis,
-          ProductLabelBasis.per100Grams);
-      expect(selected.prefill(PrintedLabelField.preparationState)!.text,
-          'cooked');
+      expect(
+        selected.prefill(PrintedLabelField.basis)!.basis,
+        ProductLabelBasis.per100Grams,
+      );
+      expect(
+        selected.prefill(PrintedLabelField.preparationState)!.text,
+        'cooked',
+      );
       expect(selected.prefill(PrintedLabelField.fat)!.amount, 2);
       for (final field in [
         PrintedLabelField.protein,

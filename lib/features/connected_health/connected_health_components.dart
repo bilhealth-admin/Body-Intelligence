@@ -300,7 +300,9 @@ class _FitnessDeviceSection extends ConsumerWidget {
                   children: [
                     Text(
                       device.profiles
-                          .map((profile) => _fitnessProfileLabel(context, profile))
+                          .map(
+                            (profile) => _fitnessProfileLabel(context, profile),
+                          )
                           .join(' • '),
                     ),
                     Text(
@@ -394,11 +396,9 @@ class _FitnessDeviceReadingLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final sample = reading;
     if (sample == null) {
-      return Text(connectedHealthText(
-        context,
-        'No reading received',
-        'لم يصل أي قياس',
-      ));
+      return Text(
+        connectedHealthText(context, 'No reading received', 'لم يصل أي قياس'),
+      );
     }
     final localDate = sample.observedAt.toLocal();
     final date = MaterialLocalizations.of(context).formatShortDate(localDate);
@@ -409,7 +409,9 @@ class _FitnessDeviceReadingLine extends StatelessWidget {
       'heart_rate' => connectedHealthText(context, 'Heart rate', 'نبض القلب'),
       _ => connectedHealthText(context, 'Last reading', 'آخر قياس'),
     };
-    return Text('$kind · ${sample.value.toStringAsFixed(1)} ${sample.unit} · $date $time');
+    return Text(
+      '$kind · ${sample.value.toStringAsFixed(1)} ${sample.unit} · $date $time',
+    );
   }
 }
 

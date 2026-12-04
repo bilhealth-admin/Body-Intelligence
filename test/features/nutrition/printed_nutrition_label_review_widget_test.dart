@@ -323,7 +323,13 @@ void main() {
           _read(PrintedLabelField.basis, '100 g', column: raw),
           _read(PrintedLabelField.protein, '5', unit: 'g', column: raw),
           _read(PrintedLabelField.basis, '100 g', column: cooked, image: 1),
-          _read(PrintedLabelField.fat, '2', unit: 'g', column: cooked, image: 1),
+          _read(
+            PrintedLabelField.fat,
+            '2',
+            unit: 'g',
+            column: cooked,
+            image: 1,
+          ),
         ],
       ),
     );
@@ -332,7 +338,9 @@ void main() {
 
     final basis = find.byKey(const Key('custom-product-label-basis'));
     expect(
-      tester.widget<DropdownButtonFormField<ProductLabelBasis>>(basis).onChanged,
+      tester
+          .widget<DropdownButtonFormField<ProductLabelBasis>>(basis)
+          .onChanged,
       isNull,
     );
     String value(int index) => tester
@@ -343,8 +351,9 @@ void main() {
         .text;
     expect(value(6), isEmpty);
     expect(value(8), '2.0');
-    final confirmation =
-        find.byKey(const Key('printed-label-review-confirmation'));
+    final confirmation = find.byKey(
+      const Key('printed-label-review-confirmation'),
+    );
     expect(tester.widget<CheckboxListTile>(confirmation).value, isFalse);
     expect(await harness.rows(tester), isEmpty);
     await tester.pumpWidget(const SizedBox.shrink());
