@@ -88,6 +88,62 @@ class _RestorableDatePickerEntryMode extends RestorableValue<DatePickerEntryMode
 }
 ''';
 
+const _optionalAction = '''
+if (widget.additionalActionBuilder case final action?)
+  action(context),
+''';
+
+String _dialogFixture({required bool additionalAction}) => '''
+Future<DateTime?> showBilCrystalDatePicker({
+  required BuildContext context,
+  required DateTime firstDate,
+  required DateTime lastDate,
+  SelectableDayPredicate? selectableDayPredicate,
+  String? confirmText,
+  ${additionalAction ? 'WidgetBuilder? additionalActionBuilder,' : ''}
+  Locale? locale,
+  DatePickerMode initialDatePickerMode = DatePickerMode.day,
+}) async {
+  assert(!lastDate.isBefore(firstDate));
+  assert(selectableDayPredicate?.call(firstDate) ?? true);
+  Widget dialog = BilCrystalDatePickerDialog(
+    confirmText: confirmText,
+    ${additionalAction ? 'additionalActionBuilder: additionalActionBuilder,' : ''}
+    initialCalendarMode: initialDatePickerMode,
+  );
+  return showDialog<DateTime>(context: context, builder: (_) => dialog);
+}
+class BilCrystalDatePickerDialog extends StatefulWidget {
+  const BilCrystalDatePickerDialog({
+    this.confirmText,
+    ${additionalAction ? 'this.additionalActionBuilder,' : ''}
+    this.helpText,
+    this.initialCalendarMode = DatePickerMode.day,
+  });
+  final String? confirmText;
+  ${additionalAction ? 'final WidgetBuilder? additionalActionBuilder;' : ''}
+  final String? helpText;
+  final DatePickerMode initialCalendarMode;
+}
+class _DatePickerDialogState extends State<BilCrystalDatePickerDialog> {
+  Widget build(BuildContext context) {
+    final Widget actions = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 52.0),
+      child: OverflowBar(
+        spacing: 8,
+        children: <Widget>[
+          ${additionalAction ? _optionalAction : ''}
+          TextButton(onPressed: _handleCancel, child: const Text('Cancel')),
+          TextButton(onPressed: _handleOk, child: const Text('OK')),
+        ],
+      ),
+    );
+    return actions;
+  }
+}
+''';
+
+
 void _expect(bool condition, String message) {
   if (!condition) throw StateError(message);
 }
@@ -254,11 +310,96 @@ void main() {
       'Forbidden mutation was accepted: $name',
     );
   }
+  final sdkDialog = _dialogFixture(additionalAction: false);
+  final additionalActionDialog = _dialogFixture(additionalAction: true);
+  _expect(
+    _equivalent(additionalActionDialog, sdkDialog),
+    'Only the optional diary destination must canonicalize to the SDK dialog',
+  );
+  final normalizedDialog = guard.normalizeDatePickerAdditionalActionPresentation(
+    additionalActionDialog,
+  );
+  _expect(
+    normalizedDialog != additionalActionDialog &&
+        !normalizedDialog.contains('additionalActionBuilder'),
+    'The date-dialog positive control must exercise every allowed omission',
+  );
+  _expect(
+    guard.normalizeDatePickerAdditionalActionPresentation(sdkDialog) ==
+        sdkDialog,
+    'The SDK-shaped dialog must need no action normalization',
+  );
+  final unrelatedDialog = additionalActionDialog
+      .replaceAll('showBilCrystalDatePicker', 'otherDatePicker')
+      .replaceAll('BilCrystalDatePickerDialog', 'OtherDatePickerDialog')
+      .replaceAll('_DatePickerDialogState', '_OtherDatePickerDialogState');
+  _expect(
+    guard.normalizeDatePickerAdditionalActionPresentation(unrelatedDialog) ==
+        unrelatedDialog,
+    'Other dialogs must never receive the optional-action normalization',
+  );
+
+  final actionMutations = <(String, String, String)>[
+    (
+      'date-bound-with-action',
+      '!lastDate.isBefore(firstDate)',
+      '!firstDate.isBefore(lastDate)',
+    ),
+    (
+      'selectable-predicate-with-action',
+      'selectableDayPredicate?.call(firstDate) ?? true',
+      'true',
+    ),
+    (
+      'default-action',
+      'WidgetBuilder? additionalActionBuilder,',
+      'WidgetBuilder? additionalActionBuilder = internalAction,',
+    ),
+    (
+      'different-forwarded-action',
+      'additionalActionBuilder: additionalActionBuilder,',
+      'additionalActionBuilder: otherAction,',
+    ),
+    (
+      'runtime-guard',
+      'case final action?)',
+      'case final action? when canLog)',
+    ),
+    ('different-action-context', 'action(context),', 'action(otherContext),'),
+    (
+      'cancel-handler-with-action',
+      'onPressed: _handleCancel,',
+      'onPressed: _handleOk,',
+    ),
+    (
+      'added-overflow-child',
+      'action(context),',
+      'action(context), const Spacer(),',
+    ),
+  ];
+  for (final (name, from, to) in actionMutations) {
+    final mutation = _changeOnce(additionalActionDialog, from, to);
+    _expect(!_equivalent(mutation, sdkDialog), 'Forbidden mutation: $name');
+  }
+  final displacedAction = _changeOnce(additionalActionDialog, _optionalAction, '')
+      .replaceFirst(
+        "TextButton(onPressed: _handleOk, child: const Text('OK')),",
+        "${_optionalAction}TextButton(onPressed: _handleOk, child: const Text('OK')),",
+      );
+  _expect(
+    !_equivalent(displacedAction, sdkDialog),
+    'Optional action must stay in its reviewed slot before Cancel and OK',
+  );
+
   stdout.writeln(
     jsonEncode({
       'status': 'PASS',
-      'positive_and_scope_controls': 5,
-      'negative_mutations_rejected': mutations.map((item) => item.$1).toList(),
+      'positive_and_scope_controls': 9,
+      'negative_mutations_rejected': [
+        ...mutations.map((item) => item.$1),
+        ...actionMutations.map((item) => item.$1),
+        'displaced-optional-action',
+      ],
       'scope':
           'Pure Dart AST controls; installed pinned-SDK comparison remains separate',
     }),

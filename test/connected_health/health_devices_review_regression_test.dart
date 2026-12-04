@@ -336,9 +336,13 @@ void main() {
           find.descendant(of: scan, matching: find.text(label)),
           findsOneWidget,
         );
-        expect(calls, isEmpty);
         await tester.ensureVisible(scan);
-        await tester.tap(scan);
+        // Render the scroll jump before dispatching the tap.
+        await tester.pump();
+        final visibleScan = scan.hitTestable();
+        expect(visibleScan, findsOneWidget);
+        expect(calls, isEmpty);
+        await tester.tap(visibleScan);
         await tester.pumpAndSettle();
         expect(calls, ['requestPermissions', 'discover']);
 
@@ -349,7 +353,11 @@ void main() {
         );
         expect(pair, findsOneWidget);
         await tester.ensureVisible(pair);
-        await tester.tap(pair);
+        await tester.pump();
+        final visiblePair = pair.hitTestable();
+        expect(visiblePair, findsOneWidget);
+        expect(calls, ['requestPermissions', 'discover']);
+        await tester.tap(visiblePair);
         await tester.pumpAndSettle();
         expect(calls, [
           'requestPermissions',

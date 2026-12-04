@@ -23,20 +23,23 @@ class _SettingsBeforeExtraction extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: const CupertinoNavigationBar(
-      middle: Text('Baseline title', style: TextStyle(fontWeight: FontWeight.w700)),
+      middle: Text(
+        'Baseline title',
+        style: TextStyle(fontWeight: FontWeight.w700),
+      ),
     ),
     body: CupertinoListSection.insetGrouped(
       header: Text(
         'Baseline section',
         style: TextStyle(
-          color: CupertinoColors.label.resolveFrom(context).withValues(alpha: .82),
+          color: CupertinoColors.label
+              .resolveFrom(context)
+              .withValues(alpha: .82),
           fontSize: 13,
           fontWeight: FontWeight.w600,
         ),
       ),
-      children: const [
-        CupertinoListTile(title: Text('Baseline row')),
-      ],
+      children: const [CupertinoListTile(title: Text('Baseline row'))],
     ),
   );
 }
@@ -99,9 +102,9 @@ void main() {
                           : null,
                     ),
                     builder: (context, child) => MediaQuery(
-                      data: MediaQuery.of(context).copyWith(
-                        textScaler: TextScaler.linear(scale),
-                      ),
+                      data: MediaQuery.of(
+                        context,
+                      ).copyWith(textScaler: TextScaler.linear(scale)),
                       child: child!,
                     ),
                     locale: locale,
@@ -122,14 +125,22 @@ void main() {
             try {
               await show('baseline', const _SettingsBeforeExtraction());
               final originalTitle = _renderedStyle(tester, 'Baseline title');
-              final originalSection = _renderedStyle(tester, 'Baseline section');
+              final originalSection = _renderedStyle(
+                tester,
+                'Baseline section',
+              );
               final originalRow = _renderedStyle(tester, 'Baseline row');
 
               await show('settings', const ReferenceSettingsHomePage());
-              final settingsContext = tester.element(find.byType(ReferenceSettingsHomePage));
+              final settingsContext = tester.element(
+                find.byType(ReferenceSettingsHomePage),
+              );
               final copy = ReferenceSettingsCopy.of(settingsContext);
               expect(_renderedStyle(tester, copy('Settings')), originalTitle);
-              expect(_renderedStyle(tester, copy('Account & profile')), originalSection);
+              expect(
+                _renderedStyle(tester, copy('Account & profile')),
+                originalSection,
+              );
               expect(_renderedStyle(tester, copy('Profile')), originalRow);
 
               await show('more', const SettingsPage());
@@ -138,13 +149,21 @@ void main() {
               expect(_renderedStyle(tester, moreCopy('More')), originalTitle);
               final section = find.text(moreCopy('Account & profile'));
               await tester.scrollUntilVisible(section, 200);
-              expect(_renderedStyle(tester, moreCopy('Account & profile')), originalSection);
+              expect(
+                _renderedStyle(tester, moreCopy('Account & profile')),
+                originalSection,
+              );
               final profile = find.text(moreCopy('My Profile'));
               await tester.scrollUntilVisible(profile, 150);
-              expect(_renderedStyle(tester, moreCopy('My Profile')), originalRow);
+              expect(
+                _renderedStyle(tester, moreCopy('My Profile')),
+                originalRow,
+              );
               expect(
                 Directionality.of(tester.element(profile)),
-                locale.languageCode == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+                locale.languageCode == 'ar'
+                    ? TextDirection.rtl
+                    : TextDirection.ltr,
               );
               expect(tester.takeException(), isNull);
             } finally {

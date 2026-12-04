@@ -169,6 +169,153 @@ String normalizeAdaptiveDatePickerHeaderPresentation(String source) {
   return source;
 }
 
+class _DatePickerAdditionalAction extends RecursiveAstVisitor<void> {
+  final edits = <String, (int, int)>{};
+
+  void _remove(String kind, AstNode node, {bool followedByComma = true}) {
+    final delimiter = node.endToken.next;
+    if (followedByComma && delimiter?.lexeme != ',') return;
+    if (edits.containsKey(kind)) {
+      throw StateError('More than one date-picker $kind was found');
+    }
+    edits[kind] = (node.offset, followedByComma ? delimiter!.end : node.end);
+  }
+
+  bool _inSlot<T extends AstNode>(
+    NodeList<T> nodes,
+    T node,
+    String before,
+    String after,
+  ) {
+    final index = nodes.indexOf(node);
+    return index > 0 &&
+        index + 1 < nodes.length &&
+        nodes[index - 1].toSource() == before &&
+        nodes[index + 1].toSource() == after;
+  }
+
+  bool _isLocalOf(VariableDeclaration local, FunctionBody body) =>
+      body is BlockFunctionBody &&
+      identical(local.parent?.parent?.parent, body.block);
+
+  @override
+  void visitDefaultFormalParameter(DefaultFormalParameter node) {
+    final parameters = node.parent;
+    final owner = parameters?.parent;
+    final declaration = _headerAncestor<FunctionDeclaration>(node);
+    if (parameters is FormalParameterList && node.isNamed) {
+      if (owner is FunctionExpression &&
+          declaration?.name.lexeme == 'showBilCrystalDatePicker' &&
+          identical(owner.parent, declaration) &&
+          node.toSource() == 'WidgetBuilder? additionalActionBuilder' &&
+          _inSlot(
+            parameters.parameters,
+            node,
+            'String? confirmText',
+            'Locale? locale',
+          )) {
+        _remove('optional action parameter', node);
+      }
+      if (owner is ConstructorDeclaration &&
+          owner.name == null &&
+          _headerAncestor<ClassDeclaration>(owner)?.namePart.typeName.lexeme ==
+              'BilCrystalDatePickerDialog' &&
+          node.toSource() == 'this.additionalActionBuilder' &&
+          _inSlot(
+            parameters.parameters,
+            node,
+            'this.confirmText',
+            'this.helpText',
+          )) {
+        _remove('optional action constructor parameter', node);
+      }
+    }
+    super.visitDefaultFormalParameter(node);
+  }
+
+  @override
+  void visitNamedExpression(NamedExpression node) {
+    final arguments = node.parent;
+    final call = arguments?.parent;
+    final dialog = call?.parent;
+    final owner = _headerAncestor<FunctionDeclaration>(node);
+    if (call is Expression &&
+        arguments is ArgumentList &&
+        identical(
+          _headerCallArguments(call, 'BilCrystalDatePickerDialog'),
+          arguments,
+        ) &&
+        dialog is VariableDeclaration &&
+        dialog.name.lexeme == 'dialog' &&
+        owner != null &&
+        owner.name.lexeme == 'showBilCrystalDatePicker' &&
+        _isLocalOf(dialog, owner.functionExpression.body) &&
+        node.toSource() == 'additionalActionBuilder: additionalActionBuilder' &&
+        _inSlot(
+          arguments.arguments,
+          node,
+          'confirmText: confirmText',
+          'initialCalendarMode: initialDatePickerMode',
+        )) {
+      _remove('optional action forwarding', node);
+    }
+    super.visitNamedExpression(node);
+  }
+
+  @override
+  void visitFieldDeclaration(FieldDeclaration node) {
+    if (_headerAncestor<ClassDeclaration>(node)?.namePart.typeName.lexeme ==
+            'BilCrystalDatePickerDialog' &&
+        node.toSource() == 'final WidgetBuilder? additionalActionBuilder;') {
+      _remove('optional action field', node, followedByComma: false);
+    }
+    super.visitFieldDeclaration(node);
+  }
+
+  @override
+  void visitIfElement(IfElement node) {
+    final children = node.parent;
+    final childrenArgument = children?.parent;
+    final arguments = childrenArgument?.parent;
+    final overflowBar = arguments?.parent;
+    final actions = _headerAncestor<VariableDeclaration>(node);
+    final build = _headerAncestor<MethodDeclaration>(node);
+    if (node.toSource() ==
+            'if (widget.additionalActionBuilder case final action?) action(context)' &&
+        children is ListLiteral &&
+        children.elements.length == 3 &&
+        identical(children.elements.first, node) &&
+        childrenArgument is NamedExpression &&
+        childrenArgument.name.label.name == 'children' &&
+        overflowBar is Expression &&
+        identical(_headerCallArguments(overflowBar, 'OverflowBar'), arguments) &&
+        actions != null &&
+        actions.name.lexeme == 'actions' &&
+        build != null &&
+        build.name.lexeme == 'build' &&
+        _headerAncestor<ClassDeclaration>(node)?.namePart.typeName.lexeme ==
+            '_DatePickerDialogState' &&
+        _isLocalOf(actions, build.body)) {
+      _remove('optional action widget', node);
+    }
+    super.visitIfElement(node);
+  }
+}
+
+String normalizeDatePickerAdditionalActionPresentation(String source) {
+  // Remove only the reviewed presentation hook. The pinned compare still
+  // checks every other date, navigation, validation and restoration node.
+  final visitor = _DatePickerAdditionalAction();
+  parseString(content: source).unit.accept(visitor);
+  final edits = visitor.edits.values.toList()
+    ..sort((a, b) => b.$1.compareTo(a.$1));
+  for (final (start, end) in edits) {
+    source = source.replaceRange(start, end, '');
+  }
+  return source;
+}
+
+
 // Verify the shipped date logic against the installed, pinned SDK rather than
 // trusting a copied filename or screenshots. AST serialization preserves string contents.
 class _UnwrapCrystals extends RecursiveAstVisitor<void> {
@@ -216,6 +363,7 @@ Map<String, String> declarations(
     if (adapted) {
       // Reparse after this scoped pass so crystal edit offsets cannot overlap.
       source = normalizeAdaptiveDatePickerHeaderPresentation(source);
+      source = normalizeDatePickerAdditionalActionPresentation(source);
       final visitor = _UnwrapCrystals();
       parseString(content: source).unit.accept(visitor);
       visitor.edits.sort((a, b) => b.$1.compareTo(a.$1));
@@ -325,7 +473,7 @@ void main() {
       }
     }
     stdout.writeln(
-      'PASS $group: ${actual.length} declarations syntax-identical after the documented names and documented presentation-only wrappers and adaptive portrait header.',
+      'PASS $group: ${actual.length} declarations syntax-identical after the documented names and documented presentation-only wrappers, adaptive portrait header, and optional dialog action.',
     );
   }
 }

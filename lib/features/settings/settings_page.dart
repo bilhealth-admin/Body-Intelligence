@@ -6,8 +6,7 @@ import '../community/presentation/community_attention_scope.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/cupertino.dart'
-    show CupertinoColors, CupertinoIcons;
+import 'package:flutter/cupertino.dart' show CupertinoColors, CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';

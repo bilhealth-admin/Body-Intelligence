@@ -137,7 +137,10 @@ void main() {
       rowStyle,
       contains('BilSettingsTypography.row(context, danger: danger)'),
     );
-    expect(typography, contains('CupertinoTheme.of(context).textTheme.textStyle'));
+    expect(
+      typography,
+      contains('CupertinoTheme.of(context).textTheme.textStyle'),
+    );
     expect(typography, contains('.navTitleTextStyle'));
     expect(typography, isNot(contains('letterSpacing:')));
     expect(typography, isNot(contains('fontFamily:')));

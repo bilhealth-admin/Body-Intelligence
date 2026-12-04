@@ -161,9 +161,7 @@ class _HealthSourceCard extends ConsumerWidget {
                     ).isNotEmpty) ...[
                   const SizedBox(height: 8),
                   if (isIos)
-                    Text(
-                      tr('Allow weight export', 'السماح بتصدير الوزن'),
-                    ),
+                    Text(tr('Allow weight export', 'السماح بتصدير الوزن')),
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(

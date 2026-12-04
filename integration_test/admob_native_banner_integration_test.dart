@@ -294,14 +294,26 @@ final class _SdkIntegrationConsent extends ChangeNotifier
   @override
   UmpConsentSnapshot get snapshot => _allowed;
 
+  static const _ineligible = UmpConsentSnapshot(
+    phase: UmpConsentPhase.blocked,
+    canRequestAds: false,
+    privacyOptionsRequirement: UmpPrivacyOptionsRequirement.notRequired,
+  );
+
   @override
-  Future<UmpConsentSnapshot> refresh({bool force = false}) async => _allowed;
+  Future<UmpConsentSnapshot> refresh({
+    bool force = false,
+    bool Function()? stillEligible,
+  }) async => stillEligible?.call() == false ? _ineligible : _allowed;
 
   @override
   Future<UmpConsentSnapshot> showPrivacyOptions() async => _allowed;
 
   @override
-  Future<UmpConsentSnapshot> verifyCanRequestAds() async {
+  Future<UmpConsentSnapshot> verifyCanRequestAds({
+    bool Function()? stillEligible,
+  }) async {
+    if (stillEligible?.call() == false) return _ineligible;
     verifyCalls++;
     return _allowed;
   }

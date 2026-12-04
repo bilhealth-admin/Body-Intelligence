@@ -100,7 +100,8 @@ final class WebDiaryHydrationRestore {
       return await CommunityOwnerOperation.run(
         client: client,
         ownerId: ownerId,
-        readOwner: () => authenticatedDiaryEventOwner(client.auth.currentSession),
+        readOwner: () =>
+            authenticatedDiaryEventOwner(client.auth.currentSession),
         isCurrentOwner: () =>
             pageIsCurrent() && database.localOwnerId == ownerId,
         action: (operation) async {
