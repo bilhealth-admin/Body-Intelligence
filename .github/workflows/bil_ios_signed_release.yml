@@ -1,271 +1,154 @@
-name: BIL ios 38 signed artifact preparation
-run-name: "BIL ios 38 exact-source signed artifact; no store upload"
+# INERT off-tree. Original exact-source dedicated simulator only. No signing or release.
+name: BIL Xcode 27.2 iphone native QA
 on:
   workflow_dispatch:
-    inputs:
-      internal_testflight_existing_evidence:
-        description: 'Explicit owner-approved internal TestFlight only; byte-identical prior app evidence, no full CI repeat'
-        type: boolean
-        default: false
-      expected_source_sha:
-        description: Final committed SHA that passed every candidate prerequisite
-        required: true
-        type: string
-      qa_run_ids:
-        description: Complete exact-source lane-id to successful run-id JSON
-        required: true
-        type: string
 permissions:
   contents: read
-  actions: read
-  security-events: read
-concurrency:
-  group: bil-ios-38-artifact-${{ github.ref }}
-  cancel-in-progress: false
-env:
-  BIL_INTERNAL_TESTFLIGHT: ${{ inputs.internal_testflight_existing_evidence }}
-  BIL_VALIDATION_MODE: ${{ inputs.internal_testflight_existing_evidence && 'owner_authorized_internal_prior_app_evidence' || 'all_exact_source_ci' }}
-  BIL_INTERNAL_TESTFLIGHT_AUTHORIZATION: ${{ inputs.internal_testflight_existing_evidence && 'OWNER_APPROVED_INTERNAL_ONLY_20261023' || '' }}
-  BIL_TESTED_SOURCE_SHA: ${{ inputs.expected_source_sha }}
-  BIL_RELEASE_MANIFEST_PATH: ${{ inputs.internal_testflight_existing_evidence && 'docs/release/BIL_IOS38_INTERNAL_TESTFLIGHT_FREEZE_2026-10-23.md' || 'docs/release/BIL_IOS_V38_CANDIDATE_2026-10-22.md' }}
-  BIL_ORIGINAL_SHA: 31554b3e078667a38bd3c53aa105f5f1d2a4dc96
+
 jobs:
-  signed-ios-release:
-    runs-on: macos-26
-    timeout-minutes: 120
+  native:
+    name: Native iOS source QA (iphone)
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/bil-52-45-exact-856e2a6-native27-iphone-20261205-spm-r2' }}
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      BIL_NATIVE_EXACT_SOURCE: '856e2a60ace58773a3f64cf596f5a5902aebca86'
+      BIL_NATIVE_EXACT_TREE: 'afca27f8539ad42c4ab704c5d3905ec945cf12a0'
+      BIL_NATIVE_DEVICE: 'iphone'
+    timeout-minutes: 100
+    outputs:
+      artifact_id: ${{ steps.native_evidence.outputs['artifact-id'] }}
+      artifact_digest: ${{ steps.native_evidence.outputs['artifact-digest'] }}
     steps:
-      - name: Checkout the exact dispatched and tested candidate
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Select stable Xcode 27.2 build 27B52 and verify both SDKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d "$DEVELOPER_DIR"
+          sudo /usr/bin/xcode-select --switch "$DEVELOPER_DIR"
+          test "$(/usr/bin/xcode-select -p)" = "$DEVELOPER_DIR"
+          test "$(uname -m)" = arm64
+          test "$(xcodebuild -version)" = $'Xcode 27.2\nBuild version 27B52'
+          test "$(xcrun --sdk iphoneos --show-sdk-version)" = 27.2
+          test "$(xcrun --sdk iphonesimulator --show-sdk-version)" = 27.2
+          for sdk in iphoneos iphonesimulator; do
+            case "$(xcrun --sdk "$sdk" --show-sdk-path)" in "$DEVELOPER_DIR"/*) ;; *) exit 1 ;; esac
+          done
+      - name: Require compatible stock runtime to select iOS 27.2 before checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun simctl list runtimes available -j > "$RUNNER_TEMP/bil-native27-early-runtimes.json"
+          python3 - "$RUNNER_TEMP/bil-native27-early-runtimes.json" <<'PY_EARLY_NATIVE_RUNTIME'
+          import json
+          import re
+          import sys
+          from pathlib import Path
+          runtimes = json.loads(Path(sys.argv[1]).read_text())['runtimes']
+          ios = [item for item in runtimes if item.get('isAvailable') and
+                 item['identifier'].startswith('com.apple.CoreSimulator.SimRuntime.iOS-')]
+          if not ios:
+              raise SystemExit('No available iOS Simulator runtime')
+          exact_device_type = 'com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro'
+          compatible = [item for item in ios if any(row.get('identifier') == exact_device_type
+              for row in item.get('supportedDeviceTypes', []))]
+          if not compatible:
+              raise SystemExit('No available runtime supports the exact native QA device type')
+          runtime = max(compatible, key=lambda item: tuple(map(int, re.findall(r'\d+', item['version']))))
+          if runtime['identifier'] != 'com.apple.CoreSimulator.SimRuntime.iOS-27-2':
+              raise SystemExit('The compatible native QA runtime is not the reviewed stable iOS 27.2')
+          print('EARLY_NATIVE_RUNTIME_27_2=PASS')
+          PY_EARLY_NATIVE_RUNTIME
+      - name: Validate exactly one native device before checkout
+        id: device_guard
+        shell: bash
+        env:
+          BIL_NATIVE_DEVICE: iphone
+        run: |
+          set -euo pipefail
+          case "$BIL_NATIVE_DEVICE" in
+            iphone|ipad) ;;
+            *) echo 'Exactly one approved native device is required' >&2; exit 2 ;;
+          esac
+      - name: Check out exact integration source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.expected_source_sha }}
+          ref: 856e2a60ace58773a3f64cf596f5a5902aebca86
           fetch-depth: 0
           persist-credentials: false
-      - name: Require complete exact-source CI, security and accepted manifest before credentials
+      - name: Bind actual native source, caller, target and reusable workflow
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-          QA_RUN_IDS: ${{ inputs.qa_run_ids }}
+          BIL_NATIVE_DEVICE: iphone
         run: |
           set -euo pipefail
-          if [[ "$BIL_INTERNAL_TESTFLIGHT" == true ]]; then
-            python3 tools/qa/bil_internal_testflight_source.py --expected-head "$BIL_TESTED_SOURCE_SHA" --output BIL-internal-testflight-authorization.json
-          else
-            python3 tools/qa/bil_candidate_release.py --verify-ci --platform ios --expected-head "$BIL_TESTED_SOURCE_SHA"
-          fi
-          echo "BIL_AUDITED_FREEZE_MANIFEST_SHA256=$(python3 -c 'import hashlib,pathlib,os;print(hashlib.sha256(pathlib.Path(os.environ["BIL_RELEASE_MANIFEST_PATH"]).read_bytes()).hexdigest())')" >> "$GITHUB_ENV"
-      - name: Verify selected Xcode 26+ and iOS SDK 26+
-        id: apple_toolchain_gate
-        shell: bash
+          python3 - <<'PY_NATIVE_SOURCE_PROVENANCE'
+          import hashlib, json, os, re, subprocess
+          from pathlib import Path
+          target = os.environ['BIL_NATIVE_DEVICE']
+          if target not in ('iphone', 'ipad'):
+              raise ValueError('Unknown native source target')
+          source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          tree = subprocess.check_output(['git', 'rev-parse', 'HEAD^{tree}'], text=True).strip()
+          controller = os.environ['GITHUB_SHA']
+          workflow = '.github/workflows/bil_ios_signed_release.yml'
+          branch = 'codex/bil-52-45-exact-856e2a6-native27-iphone-20261205-spm-r2'
+          def git(*args):
+              return subprocess.check_output(['git', *args])
+          if not (source == '856e2a60ace58773a3f64cf596f5a5902aebca86' and tree == 'afca27f8539ad42c4ab704c5d3905ec945cf12a0' and source != controller
+                  and os.environ['GITHUB_REPOSITORY'] == 'bilhealth-admin/Body-Intelligence'
+                  and os.environ['GITHUB_REF'] == 'refs/heads/' + branch
+                  and os.environ['GITHUB_WORKFLOW_SHA'] == controller
+                  and os.environ['GITHUB_WORKFLOW_REF'] == 'bilhealth-admin/Body-Intelligence/' + workflow + '@refs/heads/' + branch
+                  and git('rev-list','--parents','-n','1',controller).decode().split() == [controller,source]
+                  and git('diff-tree','--no-commit-id','--name-status','--no-renames','-r',source,controller).decode().splitlines() == ['M\t'+workflow]
+                  and git('ls-tree',controller,workflow).decode().startswith('100644 blob ')):
+              raise ValueError('Expected separate single-workflow final-source child controller and actual committed final checkout')
+          reusable = '.github/workflows/bil39_ios_native_reusable.yml'
+          caller = '.github/workflows/bil39_' + target + '_native.yml'
+          # Use the actual final source's existing native evidence pin registry.
+          import sys
+          sys.path.insert(0, str(Path('tools/qa').resolve()))
+          from bil_native_source_evidence import native_source_pins
+          expected_pins = {'.github/workflows/bil39_ios_native_reusable.yml': '5436986122d49b9f1bcb63611ba2e6aea15e4c206906235c3bab9aac5eb66704', '.github/workflows/bil39_iphone_native.yml': 'af4ceae7cfd8e36cb152d393828b16d2309497484f7b101708f6eca2d23d3ed3', '.github/scripts/bil39_ios_native_integration.sh': 'c128d90e4e2c5965e39f212b3896a19527d42cfd38e469b3dc7ba1dca6fd439e', '.github/scripts/bil39_native_receipts.py': '6f5acaf84c09bd95d7c4856cd288f25ab6e1deb8fce2029fd3d4610984be6712', '.github/scripts/bil_ios_os_readiness.py': '7750e796a8910d87665800bf28a98015cdf835ee927f664c07a0f5ed9af3c878', '.github/scripts/bil39_simulator_vm_attach.py': '966c678ac76e927810729144f89287bc68469732d86082f5b0f4a25282fafb76', '.github/scripts/bil_ios_runner_tests.py': 'c94f99b1253196e62eed7431107515530520a2f609141b10d317ffffa3026dbb', 'integration_test/system_crypto_bridge_integration_test.dart': '5cbcc835a16c7468dbd0a9720a885012d335d4abab7e7b23a23e0e397ce94fd0', 'integration_test/native_settings_polish_test.dart': 'e5fc6485c27b35bf9174909db241ddac8670902b9613bc89cc9111979767e977', 'integration_test/native_feature_splashes_test.dart': '03f2833ec7e2dfd4a0713433ab4b5fa742ffa217e160b358efdc50eca5cc7821', 'test_driver/native_settings_capture_driver.dart': 'db4d996d9294c1cb8c74b0d9de6df4e7f763f8efea6f57c94d68506f57f4f4ef', 'test_driver/native_feature_splashes_driver.dart': '259c6c939c411c23cb2b145f440b328527dd9406b0b301b60cfa4a4d76d8fa19', 'ios/RunnerTests/RunnerTests.swift': '4744bde007040723a6f781dbabe299c9800e337f6d0d154ac51ecb380e9f3fae'}
+          pins = native_source_pins(Path.cwd(), target)
+          if len(pins) != 13 or '.github/scripts/bil_ios_os_readiness.py' not in pins or pins != expected_pins:
+              raise ValueError('Exact final committed source 13-helper pins required')
+          output = Path('artifacts/qa/bil39-native-' + target) / 'controller-provenance.json'
+          output.parent.mkdir(parents=True, exist_ok=True)
+          receipt = {'schema':'bil.native27.separate-controller.v1', 'controller_sha':controller,
+              'controller_workflow_sha256':hashlib.sha256(git('show',controller+':'+workflow)).hexdigest(), 'application_source_sha':source,
+              'application_source_tree':tree, 'repository':os.environ['GITHUB_REPOSITORY'],
+              'source_reference_caller':caller, 'caller_workflow':workflow, 'caller_workflow_ref':os.environ['GITHUB_WORKFLOW_REF'],
+              'caller_ref':os.environ['GITHUB_REF'], 'inlined_source_reusable_workflow':reusable,
+              'run_id':os.environ['GITHUB_RUN_ID'], 'run_attempt':os.environ['GITHUB_RUN_ATTEMPT'],
+              'device':target, 'qa_harness_build':39, 'signed_artifact_acceptance':False,
+              'physical_device_acceptance':False,
+              'source_scope_hashes':pins}
+          output.write_text(json.dumps(receipt, indent=2)+'\n', encoding='utf-8')
+          PY_NATIVE_SOURCE_PROVENANCE
+      - name: Verify native preparation and independent device orchestration
         run: |
-          set -euo pipefail
-          # Do not guess or switch Xcode installations. The runner-selected
-          # toolchain itself must satisfy the store gate.
-          python3 tool/release/verify_apple_release_toolchain.py \
-            --text-evidence BIL-apple-release-toolchain.txt \
-            --json-evidence BIL-apple-release-toolchain.json
-
-      - name: Upload Apple toolchain version evidence
-        if: ${{ always() && steps.apple_toolchain_gate.outcome != 'skipped' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: bil-ios38-preview-toolchain-${{ github.run_id }}
-          if-no-files-found: error
-          retention-days: 14
-          path: |
-            BIL-apple-release-toolchain.txt
-            BIL-apple-release-toolchain.json
-
+          python3 -m unittest discover -s .github/scripts -p test_bil39_simulator_vm_attach.py -v
+          python3 -m unittest discover -s .github/scripts -p 'test_bil_ios_*.py' -v
+          python3 -m unittest discover -s tools/qa -p test_bil39_native_split.py -v
+          python3 -B -m unittest discover -s tool/release -p 'test_prepare_ios_storekit_restore_codec_overlay*.py' -v
       - name: Install Flutter stable
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
-          flutter-version: 3.44.6
+          flutter-version: 3.50.1
           cache: true
-
-      - name: Validate release build number and Apple team
+      - name: Verify current qualified Flutter and Dart SDK before native setup
         shell: bash
-        env:
-          BUILD_NUMBER: '38'
-          UPLOAD_TO_TESTFLIGHT: 'false'
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
-          [[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]] || {
-            echo 'build_number must be a positive integer.' >&2
-            exit 1
-          }
-          (( BUILD_NUMBER == 38 )) || {
-            echo 'build_number must be exactly 38 for the iOS release candidate; build 36 and earlier must never be selected.' >&2
-            exit 1
-          }
-          [[ "$UPLOAD_TO_TESTFLIGHT" == 'true' || "$UPLOAD_TO_TESTFLIGHT" == 'false' ]] || {
-            echo 'upload_to_testflight must be a boolean.' >&2
-            exit 1
-          }
-          test -n "${APPLE_TEAM_ID:-}" || {
-            echo 'OWNER_INPUT_REQUIRED: APPLE_TEAM_ID' >&2
-            exit 1
-          }
-          grep -Eq "DEVELOPMENT_TEAM = \"?${APPLE_TEAM_ID}\"?;" \
-            ios/Runner.xcodeproj/project.pbxproj || {
-              echo 'Xcode DEVELOPMENT_TEAM does not match APPLE_TEAM_ID.' >&2
-              exit 1
-            }
-
-      - name: Require Apple signing inputs
-        shell: bash
-        env:
-          CERTIFICATE_BASE64: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_BASE64 }}
-          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD }}
-          PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          MOBILE_INTEGRITY_BACKEND_RELEASE_ID: ${{ secrets.BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID }}
-        run: |
-          set -euo pipefail
-          test -n "${CERTIFICATE_BASE64:-}" || { echo 'OWNER_INPUT_REQUIRED: APPLE_DISTRIBUTION_CERTIFICATE_BASE64'; exit 1; }
-          test -n "${CERTIFICATE_PASSWORD:-}" || { echo 'OWNER_INPUT_REQUIRED: APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD'; exit 1; }
-          test -n "${PROVISIONING_PROFILE_BASE64:-}" || { echo 'OWNER_INPUT_REQUIRED: APPLE_PROVISIONING_PROFILE_BASE64'; exit 1; }
-          test -n "${APPLE_TEAM_ID:-}" || { echo 'OWNER_INPUT_REQUIRED: APPLE_TEAM_ID'; exit 1; }
-          [[ "${MOBILE_INTEGRITY_BACKEND_RELEASE_ID:-}" =~ [^[:space:]] ]] || { echo 'OWNER_INPUT_REQUIRED: BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID (set only after the migration, app-attest/play-integrity functions, guarded functions, and production server configuration are verified)'; exit 1; }
-
-      - name: Import distribution certificate
-        uses: apple-actions/import-codesign-certs@63fff01cd422d4b7b855d40ca1e9d34d2de9427d
-        with:
-          p12-file-base64: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_BASE64 }}
-          p12-password: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD }}
-
-      - name: Install provisioning profile
-        shell: bash
-        env:
-          PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
-          PROFILE="$HOME/Library/MobileDevice/Provisioning Profiles/BIL.mobileprovision"
-          python3 - "$PROFILE" <<'PY'
-          import base64
-          import binascii
-          import os
-          import pathlib
-          import sys
-
-          try:
-              decoded = base64.b64decode(os.environ['PROFILE_BASE64'], validate=True)
-          except (KeyError, ValueError, binascii.Error) as error:
-              raise SystemExit(f'Invalid provisioning-profile Base64: {error}')
-          pathlib.Path(sys.argv[1]).write_bytes(decoded)
-          PY
-          security cms -D -i "$PROFILE" > "$RUNNER_TEMP/BIL-profile.plist"
-          python3 - "$RUNNER_TEMP/BIL-profile.plist" "$APPLE_TEAM_ID" <<'PY'
-          import datetime as dt
-          import plistlib
-          import sys
-
-          profile_path, team_id = sys.argv[1:]
-          with open(profile_path, 'rb') as handle:
-              profile = plistlib.load(handle)
-          entitlements = profile.get('Entitlements', {})
-          expected_app_id = f'{team_id}.com.bilhealth.bodyintelligencelog'
-          if entitlements.get('application-identifier') != expected_app_id:
-              raise SystemExit('Provisioning profile has the wrong application identifier.')
-          if entitlements.get('com.apple.developer.healthkit') is not True:
-              raise SystemExit('Provisioning profile does not authorize HealthKit.')
-          if 'Default' not in entitlements.get('com.apple.developer.applesignin', []):
-              raise SystemExit('Provisioning profile does not authorize Sign in with Apple.')
-          associated_domains = entitlements.get(
-              'com.apple.developer.associated-domains',
-              [],
-          )
-          if isinstance(associated_domains, str):
-              associated_domain_values = {associated_domains}
-          elif isinstance(associated_domains, list):
-              associated_domain_values = {
-                  value for value in associated_domains if isinstance(value, str)
-              }
-          else:
-              associated_domain_values = set()
-          if not (
-              '*' in associated_domain_values
-              or 'applinks:www.bilhealth.com' in associated_domain_values
-          ):
-              raise SystemExit(
-                  'Provisioning profile does not authorize '
-                  'applinks:www.bilhealth.com.'
-              )
-          if entitlements.get('aps-environment') != 'production':
-              raise SystemExit('Provisioning profile does not authorize production push.')
-          app_attest = entitlements.get(
-              'com.apple.developer.devicecheck.appattest-environment'
-          )
-          if isinstance(app_attest, str):
-              app_attest_environments = {app_attest}
-          elif isinstance(app_attest, list):
-              app_attest_environments = {
-                  value for value in app_attest if isinstance(value, str)
-              }
-          else:
-              app_attest_environments = set()
-          if 'production' not in app_attest_environments:
-              raise SystemExit(
-                  'Provisioning profile does not authorize production App Attest.'
-              )
-          if entitlements.get('get-task-allow', False) is not False:
-              raise SystemExit('Provisioning profile unexpectedly enables get-task-allow.')
-          expiry = profile.get('ExpirationDate')
-          now = dt.datetime.now(dt.timezone.utc)
-          if expiry is None or expiry.replace(tzinfo=dt.timezone.utc) <= now:
-              raise SystemExit('Provisioning profile is expired.')
-          print('APPLE_PROVISIONING_PROFILE_GATE=PASS')
-          PY
-
-      - name: Resolve and validate source
-        env:
-          BIL_RELEASE_PRODUCTION: true
-          BIL_RELEASE_PLATFORM: ios
-          BIL_RELEASE_APPLICATION_ID: com.bilhealth.bodyintelligencelog
-          BIL_USE_SUPABASE: true
-          SUPABASE_URL: https://tgmanzhqulksykhslrzb.supabase.co
-          SUPABASE_ANON_KEY: sb_publishable_eMoUVfgwfU0RpQOwPJr-yw_ZgtStgld
-          BIL_RECEIPT_SERVER_URL: https://tgmanzhqulksykhslrzb.supabase.co/functions/v1/verify-store-purchase
-          BIL_PAYMENTS_ENABLED: true
-          BIL_STORE_CONFIGURED: true
-          BIL_FACEBOOK_REQUIRED: true
-          BIL_FACEBOOK_LOGIN_ENABLED: true
-          BIL_FACEBOOK_LOGIN_READY: true
-          BIL_ADS_ENABLED: true
-          BIL_AD_PROVIDER_READY: true
-          BIL_ADMOB_PRODUCTION_READY: true
-          BIL_ADMOB_PUBLISHER_ID: pub-9688223318643509
-          BIL_ADMOB_ANDROID_APP_ID: ca-app-pub-9688223318643509~2357875410
-          BIL_ADMOB_ANDROID_BANNER_ID: ca-app-pub-9688223318643509/9430375211
-          BIL_ADMOB_IOS_APP_ID: ca-app-pub-9688223318643509~4090504347
-          BIL_ADMOB_IOS_BANNER_ID: ca-app-pub-9688223318643509/6445204944
-          BIL_PUSH_ENABLED: true
-          BIL_PUSH_PROVIDER_READY: true
-          BIL_MOBILE_INTEGRITY_REQUIRED: true
-          BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID: ${{ secrets.BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID }}
-          BIL_SOURCE_COMMIT: ${{ github.sha }}
-          BIL_AUDITED_SOURCE_COMMIT: ${{ github.sha }}
-          BIL_COUNTERPART_AUDITED_SOURCE_COMMIT: ${{ github.sha }}
-          BIL_RELEASE_EXPECTED_BUILD_NUMBER: '38'
-        run: |
-          flutter pub get --enforce-lockfile
-          dart run tool/release/validate_release_configuration.dart
-          if [[ "$BIL_INTERNAL_TESTFLIGHT" != true ]]; then
-          flutter analyze --no-pub
-          # The owner comprehensive suite already runs independently.
-          flutter test --no-pub --concurrency 1 --timeout 30s \
-            --dart-define=BIL_SMART_PLAN_CLOUD_ENABLED=true --dart-define=BIL_PAYMENTS_ENABLED=true \
-            test/features/commerce/app_purchase_confirmation_test.dart \
-            test/features/commerce/app_subscription_confirmation_test.dart
-          fi
-          flutter test --no-pub \
-            test/launch_readiness/system_crypto_export_compliance_contract_test.dart \
-            --timeout 2m
-          plutil -lint ios/Runner/Info.plist
-          plutil -lint ios/Runner/PrivacyInfo.xcprivacy
-          plutil -lint ios/Runner/Runner.entitlements
-          plutil -lint ios/Runner/RunnerDebug.entitlements
+          flutter --version --machine | tee artifacts/qa/bil39-native-iphone/flutter-current-sdk.json
+          python3 - <<'PY_CURRENT_NATIVE_SDK'
+          import json
+          from pathlib import Path
+          x=json.loads(Path('artifacts/qa/bil39-native-iphone/flutter-current-sdk.json').read_text())
+          assert (x['frameworkVersion'],x['frameworkRevision'],x['dartSdkVersion']) == ('3.50.1','ae9b586f34a8443573f82ef57c3bf914a908cbf7','3.14.0')
+          PY_CURRENT_NATIVE_SDK
 
       - name: Select exact CocoaPods in an isolated job gem home
         shell: bash
@@ -273,387 +156,525 @@ jobs:
           set -euo pipefail
           python3 -m unittest discover -s .github/scripts -p test_install_isolated_cocoapods.py -v
           python3 .github/scripts/install_isolated_cocoapods.py \
-            --output BIL-ios-cocoapods-installation.json
+            --output artifacts/qa/bil39-native-iphone/cocoapods-installation.json \
+            --expected-inventory-sha256 fa0163cf83837f596ce190b580304bd4cb01ad017971aa7d37c6a1da92463858
 
-      - name: Upload isolated CocoaPods installation receipt
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - name: Install exact generated Flutter Pod SDK27 compatibility wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_STAGE_EXACT_POD_HELPER'
+          import base64,hashlib,os,pathlib
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          assert root.is_absolute() and root.is_dir() and not root.is_symlink()
+          raw=base64.b64decode('IiIiUmV2aWV3IGNhbmRpZGF0ZSBmb3IgdGhlIGRpc3Bvc2FibGUgU0RLMjcgaU9TIGNvbnRyb2xsZXJzLiIiIgppbXBvcnQgZGF0ZXRpbWUKaW1wb3J0IGhhc2hsaWIKaW1wb3J0IGpzb24KaW1wb3J0IG9zCmZyb20gcGF0aGxpYiBpbXBvcnQgUGF0aAppbXBvcnQgcmUKaW1wb3J0IHNobGV4CmltcG9ydCBzaHV0aWwKaW1wb3J0IHN1YnByb2Nlc3MKaW1wb3J0IHN5cwppbXBvcnQgdGVtcGZpbGUKClNPVVJDRSA9ICI4NTZlMmE2MGFjZTU4NzczYTNmNjRjZjU5NmY1YTU5MDJhZWJjYTg2IgpUUkVFID0gImFmY2EyN2Y4NTM5YWQ0MmM0YWI3MDRjNWQzOTA1ZWM5NDVjZjEyYTAiClNFVFRJTkcgPSAiSVBIT05FT1NfREVQTE9ZTUVOVF9UQVJHRVQiCgpkZWYgc2hhKGRhdGEpOgogICAgcmV0dXJuIGhhc2hsaWIuc2hhMjU2KGRhdGEpLmhleGRpZ2VzdCgpCgpkZWYgY29tbWFuZChhcmdzLCBjd2Q9Tm9uZSk6CiAgICByZXR1cm4gc3VicHJvY2Vzcy5ydW4oYXJncywgY3dkPWN3ZCwgY2hlY2s9VHJ1ZSwgc3Rkb3V0PXN1YnByb2Nlc3MuUElQRSwKICAgICAgICAgICAgICAgICAgICAgICAgICBzdGRlcnI9c3VicHJvY2Vzcy5QSVBFLCB0aW1lb3V0PTQ1KS5zdGRvdXQKCmRlZiByZXNvbHZlX3NldHRpbmdzKG1vZGVsKToKICAgIG9iamVjdHMgPSBtb2RlbFsib2JqZWN0cyJdCiAgICB0YXJnZXRzID0gW29iamVjdHNba10gZm9yIGsgaW4gb2JqZWN0c1ttb2RlbFsicm9vdE9iamVjdCJdXVsidGFyZ2V0cyJdIGlmIG9iamVjdHNba11bIm5hbWUiXSA9PSAiRmx1dHRlciJdCiAgICBpZiBsZW4odGFyZ2V0cykgIT0gMToKICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJFeHBlY3RlZCBvbmUgZ2VuZXJhdGVkIEZsdXR0ZXIgdGFyZ2V0IikKICAgIHJlc3VsdCA9IHt9CiAgICBmb3Iga2V5IGluIG9iamVjdHNbdGFyZ2V0c1swXVsiYnVpbGRDb25maWd1cmF0aW9uTGlzdCJdXVsiYnVpbGRDb25maWd1cmF0aW9ucyJdOgogICAgICAgIGl0ZW0gPSBvYmplY3RzW2tleV0KICAgICAgICBpZiBpdGVtWyJpc2EiXSAhPSAiWENCdWlsZENvbmZpZ3VyYXRpb24iIG9yIGl0ZW1bIm5hbWUiXSBpbiByZXN1bHQgb3Igbm90IHJlLmZ1bGxtYXRjaCgiKD86W0EtRjAtOV17MjR9fFtBLUYwLTldezMyfSkiLCBrZXkpOgogICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJVbmV4cGVjdGVkIGNvbmZpZ3VyYXRpb24gaWRlbnRpdHkiKQogICAgICAgIHJlc3VsdFtpdGVtWyJuYW1lIl1dID0gKGtleSwgaXRlbVsiYnVpbGRTZXR0aW5ncyJdW1NFVFRJTkddKQogICAgaWYgc2V0KHJlc3VsdCkgIT0geyJEZWJ1ZyIsIlJlbGVhc2UiLCJQcm9maWxlIn06CiAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiVW5leHBlY3RlZCBGbHV0dGVyIGNvbmZpZ3VyYXRpb25zIikKICAgIHJldHVybiByZXN1bHQKCmRlZiByZXdyaXRlKGRhdGEsIHNldHRpbmdzKToKICAgIGZvciBuYW1lLCAoa2V5LCB2YWx1ZSkgaW4gc2V0dGluZ3MuaXRlbXMoKToKICAgICAgICBpZiB2YWx1ZSBub3QgaW4gKCIxMy4wIiwgIjE1LjAiKToKICAgICAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiVW5leHBlY3RlZCBnZW5lcmF0ZWQgRmx1dHRlciBkZXBsb3ltZW50IGZsb29yIikKICAgICAgICBwYXR0ZXJuID0gKHJiIig/bXMpXlx0XHQiK2tleS5lbmNvZGUoKStyYiIgL1wqICIrbmFtZS5lbmNvZGUoKSsKICAgICAgICAgICAgICAgICAgIHJiIiBcKi8gPSBce1xyP1xuKD86KD8hXlx0XHRcfTspLikqP15cdFx0XH07IikKICAgICAgICBibG9ja3MgPSBsaXN0KHJlLmZpbmRpdGVyKHBhdHRlcm4sIGRhdGEpKQogICAgICAgIGlmIGxlbihibG9ja3MpICE9IDE6CiAgICAgICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIk5vbnVuaXF1ZSBnZW5lcmF0ZWQgY29uZmlndXJhdGlvbiBibG9jayIpCiAgICAgICAgYmxvY2sgPSBibG9ja3NbMF0KICAgICAgICBuZWVkbGUgPSByYiIoP20pXihcdFx0XHRcdElQSE9ORU9TX0RFUExPWU1FTlRfVEFSR0VUID0gKSIrcmUuZXNjYXBlKHZhbHVlLmVuY29kZSgpKStyYiIoO1xyPykkIgogICAgICAgIHVwZGF0ZWQsIGNvdW50ID0gcmUuc3VibihuZWVkbGUsIHJiIlxnPDE+MTUuMFwyIiwgYmxvY2suZ3JvdXAoKSkKICAgICAgICBpZiBjb3VudCAhPSAxOgogICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJOb251bmlxdWUgZ2VuZXJhdGVkIGRlcGxveW1lbnQgc2V0dGluZyIpCiAgICAgICAgZGF0YSA9IGRhdGFbOmJsb2NrLnN0YXJ0KCldICsgdXBkYXRlZCArIGRhdGFbYmxvY2suZW5kKCk6XQogICAgcmV0dXJuIGRhdGEKCmRlZiBtb2RlbChwYXRoKToKICAgIHJldHVybiBqc29uLmxvYWRzKGNvbW1hbmQoWyIvdXNyL2Jpbi9wbHV0aWwiLCItY29udmVydCIsImpzb24iLCItbyIsIi0iLHN0cihwYXRoKV0pKQoKQVBQX1BST0pFQ1QgPSAiaW9zL1J1bm5lci54Y29kZXByb2ovcHJvamVjdC5wYnhwcm9qIgpBUFBfUFJPSkVDVF9TSEEyNTYgPSAiMGJiNTY2Mjg3NjVmZGQ2Y2IzNjE2M2YyZWVmYmYyNGU5ZDdkNDI2YmE3YzhlYjRmOTJlOThiOThmOWI3MmM3NyIKQ09ORklHVVJBVElPTlMgPSB7IkRlYnVnIiwgIlByb2ZpbGUiLCAiUmVsZWFzZSJ9CldBVENIX1NFVFRJTkcgPSAiV0FUQ0hPU19ERVBMT1lNRU5UX1RBUkdFVCIKQlVORExFID0gImNvbS5iaWxoZWFsdGguYm9keWludGVsbGlnZW5jZWxvZyIKVEFSR0VUX1JPTEVTID0gewogICAgIlJ1bm5lciI6ICgiYXBwbGljYXRpb24iLCBCVU5ETEUpLAogICAgIlJ1bm5lclRlc3RzIjogKCJidW5kbGUudW5pdC10ZXN0IiwgQlVORExFICsgIi5SdW5uZXJUZXN0cyIpLAogICAgIkJJTFRvZGF5V2lkZ2V0IjogKCJhcHAtZXh0ZW5zaW9uIiwgQlVORExFICsgIi5Ub2RheVdpZGdldCIpLAogICAgIkJJTFdhdGNoIjogKCJhcHBsaWNhdGlvbiIsIEJVTkRMRSArICIud2F0Y2hraXRhcHAiKSwKICAgICJCSUxXYXRjaERpYXJ5V2lkZ2V0IjogKCJhcHAtZXh0ZW5zaW9uIiwgQlVORExFICsgIi53YXRjaGtpdGFwcC5EaWFyeVdpZGdldCIpLAp9CgoKZGVmIHZlcmlmeV9wcm9qZWN0X2J5dGVzKHJhdyk6CiAgICBpZiBzaGEocmF3KSAhPSBBUFBfUFJPSkVDVF9TSEEyNTY6CiAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiQ29tbWl0dGVkIGFwcGxpY2F0aW9uIHByb2plY3QgU0hBLTI1NiBtaXNtYXRjaCIpCgoKZGVmIHZlcmlmeV9wcm9qZWN0X3JvbGVzKHByb2plY3RfbW9kZWwpOgogICAgb2JqZWN0cyA9IHByb2plY3RfbW9kZWxbIm9iamVjdHMiXQogICAgcHJvamVjdCA9IG9iamVjdHNbcHJvamVjdF9tb2RlbFsicm9vdE9iamVjdCJdXQogICAgaWYgcHJvamVjdFsiaXNhIl0gIT0gIlBCWFByb2plY3QiOgogICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIkV4cGVjdGVkIFBCWFByb2plY3Qgcm9vdCIpCiAgICBzZWVuX2NvbmZpZ3MgPSBzZXQoKQogICAgZ3VhcmRlZCA9IHtTRVRUSU5HLCBXQVRDSF9TRVRUSU5HLCAiU0RLUk9PVCIsICJTVVBQT1JURURfUExBVEZPUk1TIiwKICAgICAgICAgICAgICAgIlBST0RVQ1RfQlVORExFX0lERU5USUZJRVIiLCAiQVBQTElDQVRJT05fRVhURU5TSU9OX0FQSV9PTkxZIn0KCiAgICBkZWYgY29uZmlndXJhdGlvbnMob3duZXIsIHJvbGUpOgogICAgICAgIGFzc2lnbmVkID0gb2JqZWN0c1tvd25lclsiYnVpbGRDb25maWd1cmF0aW9uTGlzdCJdXQogICAgICAgIGlmIGFzc2lnbmVkWyJpc2EiXSAhPSAiWENDb25maWd1cmF0aW9uTGlzdCI6CiAgICAgICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoZiJJbnZhbGlkIHtyb2xlfSBjb25maWd1cmF0aW9uIGxpc3QiKQogICAgICAgIHNldHRpbmdzX2J5X25hbWUgPSB7fQogICAgICAgIGZvciBrZXkgaW4gYXNzaWduZWRbImJ1aWxkQ29uZmlndXJhdGlvbnMiXToKICAgICAgICAgICAgaXRlbSA9IG9iamVjdHNba2V5XQogICAgICAgICAgICBuYW1lID0gaXRlbVsibmFtZSJdCiAgICAgICAgICAgIHZhbHVlcyA9IGl0ZW1bImJ1aWxkU2V0dGluZ3MiXQogICAgICAgICAgICBpZiAoaXRlbVsiaXNhIl0gIT0gIlhDQnVpbGRDb25maWd1cmF0aW9uIiBvciBuYW1lIGluIHNldHRpbmdzX2J5X25hbWUKICAgICAgICAgICAgICAgICAgICBvciBrZXkgaW4gc2Vlbl9jb25maWdzIG9yIG5vdCBpc2luc3RhbmNlKHZhbHVlcywgZGljdCkpOgogICAgICAgICAgICAgICAgcmFpc2UgVmFsdWVFcnJvcihmIkR1cGxpY2F0ZSBvciBpbnZhbGlkIHtyb2xlfSBjb25maWd1cmF0aW9uOiB7bmFtZX0iKQogICAgICAgICAgICBpZiBhbnkoIlsiIGluIHNldHRpbmcgYW5kIHNldHRpbmcuc3BsaXQoIlsiLCAxKVswXSBpbiBndWFyZGVkIGZvciBzZXR0aW5nIGluIHZhbHVlcyk6CiAgICAgICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKGYiQ29uZGl0aW9uYWwge3JvbGV9IGNvbmZpZ3VyYXRpb24gb3ZlcnJpZGU6IHtuYW1lfSIpCiAgICAgICAgICAgIHNldHRpbmdzX2J5X25hbWVbbmFtZV0gPSB2YWx1ZXMKICAgICAgICAgICAgc2Vlbl9jb25maWdzLmFkZChrZXkpCiAgICAgICAgaWYgc2V0dGluZ3NfYnlfbmFtZS5rZXlzKCkgIT0gQ09ORklHVVJBVElPTlM6CiAgICAgICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoZiJVbmV4cGVjdGVkIGNvbmZpZ3VyYXRpb25zIGZvciB7cm9sZX0iKQogICAgICAgIHJldHVybiBzZXR0aW5nc19ieV9uYW1lCgogICAgZGVmYXVsdHMgPSBjb25maWd1cmF0aW9ucyhwcm9qZWN0LCAiUnVubmVyIHByb2plY3QiKQogICAgaWYgYW55KHZhbHVlcy5nZXQoU0VUVElORykgIT0gIjE1LjAiIG9yIHZhbHVlcy5nZXQoIlNES1JPT1QiKSAhPSAiaXBob25lb3MiCiAgICAgICAgICAgZm9yIHZhbHVlcyBpbiBkZWZhdWx0cy52YWx1ZXMoKSk6CiAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiUnVubmVyIHByb2plY3QgaW5oZXJpdGVkIGlPUyBkZXBsb3ltZW50IHNldHRpbmdzIG1pc21hdGNoIikKCiAgICBzZWVuX3RhcmdldHMgPSBzZXQoKQogICAgcmVzdWx0ID0ge30KICAgIGZvciBrZXkgaW4gcHJvamVjdFsidGFyZ2V0cyJdOgogICAgICAgIHRhcmdldCA9IG9iamVjdHNba2V5XQogICAgICAgIHJvbGUgPSB0YXJnZXRbIm5hbWUiXQogICAgICAgIGlmIHJvbGUgbm90IGluIFRBUkdFVF9ST0xFUyBvciByb2xlIGluIHNlZW5fdGFyZ2V0cyBvciB0YXJnZXRbImlzYSJdICE9ICJQQlhOYXRpdmVUYXJnZXQiOgogICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKGYiVW5leHBlY3RlZCBvciBkdXBsaWNhdGUgbmF0aXZlIHRhcmdldDoge3JvbGV9IikKICAgICAgICBzZWVuX3RhcmdldHMuYWRkKHJvbGUpCiAgICAgICAgcHJvZHVjdCwgYnVuZGxlID0gVEFSR0VUX1JPTEVTW3JvbGVdCiAgICAgICAgaWYgdGFyZ2V0WyJwcm9kdWN0VHlwZSJdICE9ICJjb20uYXBwbGUucHJvZHVjdC10eXBlLiIgKyBwcm9kdWN0OgogICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKGYie3JvbGV9IHByb2R1Y3Qgcm9sZSBtaXNtYXRjaCIpCgogICAgICAgIGJ5X2NvbmZpZyA9IHt9CiAgICAgICAgZm9yIG5hbWUsIHZhbHVlcyBpbiBjb25maWd1cmF0aW9ucyh0YXJnZXQsIHJvbGUpLml0ZW1zKCk6CiAgICAgICAgICAgIGlmIHZhbHVlcy5nZXQoIlBST0RVQ1RfQlVORExFX0lERU5USUZJRVIiKSAhPSBidW5kbGU6CiAgICAgICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKGYie3JvbGV9IGJ1bmRsZSBpZGVudGlmaWVyIG1pc21hdGNoOiB7bmFtZX0iKQogICAgICAgICAgICBpZiBwcm9kdWN0ID09ICJhcHAtZXh0ZW5zaW9uIiBhbmQgdmFsdWVzLmdldCgiQVBQTElDQVRJT05fRVhURU5TSU9OX0FQSV9PTkxZIikgIT0gIllFUyI6CiAgICAgICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKGYie3JvbGV9IGFwcCBleHRlbnNpb24gc2V0dGluZyBtaXNtYXRjaDoge25hbWV9IikKICAgICAgICAgICAgaWYgcm9sZSBpbiB7IkJJTFdhdGNoIiwgIkJJTFdhdGNoRGlhcnlXaWRnZXQifToKICAgICAgICAgICAgICAgIGlmICh2YWx1ZXMuZ2V0KFdBVENIX1NFVFRJTkcpICE9ICI5LjAiIG9yIHZhbHVlcy5nZXQoIlNES1JPT1QiKSAhPSAid2F0Y2hvcyIKICAgICAgICAgICAgICAgICAgICAgICAgb3IgdmFsdWVzLmdldCgiU1VQUE9SVEVEX1BMQVRGT1JNUyIsICIiKS5zcGxpdCgpICE9IFsid2F0Y2hvcyIsICJ3YXRjaHNpbXVsYXRvciJdCiAgICAgICAgICAgICAgICAgICAgICAgIG9yIFNFVFRJTkcgaW4gdmFsdWVzKToKICAgICAgICAgICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKGYie3JvbGV9IHdhdGNoT1MgZGVwbG95bWVudCBzZXR0aW5ncyBtaXNtYXRjaDoge25hbWV9IikKICAgICAgICAgICAgICAgIGJ5X2NvbmZpZ1tuYW1lXSA9IHsic2RrIjogIndhdGNob3MiLCAiZGVwbG95bWVudF90YXJnZXQiOiAiOS4wIiwgImluaGVyaXRzX2Zsb29yIjogRmFsc2V9CiAgICAgICAgICAgIGVsc2U6CiAgICAgICAgICAgICAgICBzZGsgPSB2YWx1ZXMuZ2V0KCJTREtST09UIiwgZGVmYXVsdHNbbmFtZV1bIlNES1JPT1QiXSkKICAgICAgICAgICAgICAgIGZsb29yID0gdmFsdWVzLmdldChTRVRUSU5HLCBkZWZhdWx0c1tuYW1lXVtTRVRUSU5HXSkKICAgICAgICAgICAgICAgIGlmIHNkayAhPSAiaXBob25lb3MiIG9yIGZsb29yICE9ICIxNS4wIiBvciBXQVRDSF9TRVRUSU5HIGluIHZhbHVlczoKICAgICAgICAgICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKGYie3JvbGV9IGlPUyBkZXBsb3ltZW50IHNldHRpbmdzIG1pc21hdGNoOiB7bmFtZX0iKQogICAgICAgICAgICAgICAgaWYgcm9sZSA9PSAiQklMVG9kYXlXaWRnZXQiIGFuZCB2YWx1ZXMuZ2V0KFNFVFRJTkcpICE9ICIxNS4wIjoKICAgICAgICAgICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKGYie3JvbGV9IGV4cGxpY2l0IGlPUyBkZXBsb3ltZW50IHNldHRpbmcgbWlzc2luZzoge25hbWV9IikKICAgICAgICAgICAgICAgIGJ5X2NvbmZpZ1tuYW1lXSA9IHsic2RrIjogc2RrLCAiZGVwbG95bWVudF90YXJnZXQiOiBmbG9vciwKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAiaW5oZXJpdHNfZmxvb3IiOiBTRVRUSU5HIG5vdCBpbiB2YWx1ZXN9CiAgICAgICAgcmVzdWx0W3JvbGVdID0geyJidW5kbGVfaWRlbnRpZmllciI6IGJ1bmRsZSwgImNvbmZpZ3VyYXRpb25zIjogYnlfY29uZmlnfQogICAgaWYgc2Vlbl90YXJnZXRzICE9IFRBUkdFVF9ST0xFUy5rZXlzKCk6CiAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiUmVxdWlyZWQgbmF0aXZlIGFwcGxpY2F0aW9uIG9yIGV4dGVuc2lvbiB0YXJnZXQgbWlzc2luZyIpCiAgICByZXR1cm4gcmVzdWx0CgoKZGVmIHZlcmlmeV9jb21taXR0ZWRfYXBwbGljYXRpb25fcHJvamVjdChyZXBvKToKICAgIHJhdyA9IGNvbW1hbmQoWyJnaXQiLCAic2hvdyIsIFNPVVJDRSArICI6IiArIEFQUF9QUk9KRUNUXSwgcmVwbykKICAgIHZlcmlmeV9wcm9qZWN0X2J5dGVzKHJhdykKICAgIHdpdGggdGVtcGZpbGUuVGVtcG9yYXJ5RGlyZWN0b3J5KGRpcj1vcy5lbnZpcm9uWyJSVU5ORVJfVEVNUCJdKSBhcyBzY3JhdGNoOgogICAgICAgIGNvbW1pdHRlZCA9IFBhdGgoc2NyYXRjaCkgLyAiY29tbWl0dGVkLWFwcC1wcm9qZWN0LnBieHByb2oiCiAgICAgICAgY29tbWl0dGVkLndyaXRlX2J5dGVzKHJhdykKICAgICAgICByZXR1cm4gdmVyaWZ5X3Byb2plY3Rfcm9sZXMobW9kZWwoY29tbWl0dGVkKSkKCgpkZWYgdmVyaWZ5X2hvc3QocmVwbyk6CiAgICBpZiBzeXMucGxhdGZvcm0gIT0gImRhcndpbiIgb3Igb3MuZW52aXJvbi5nZXQoIkdJVEhVQl9BQ1RJT05TIikgIT0gInRydWUiOgogICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIkdpdEh1YiBtYWNPUyBob3N0IHJlcXVpcmVkIikKICAgIGNoZWNrcyA9IFsoWyJnaXQiLCJyZXYtcGFyc2UiLCJIRUFEIl0sU09VUkNFKSwoWyJnaXQiLCJyZXYtcGFyc2UiLCJIRUFEXnt0cmVlfSJdLFRSRUUpLAogICAgICAgICAgICAgIChbInhjb2RlYnVpbGQiLCItdmVyc2lvbiJdLCJYY29kZSAyNy4yXG5CdWlsZCB2ZXJzaW9uIDI3QjUyIiksCiAgICAgICAgICAgICAgKFsieGNydW4iLCItLXNkayIsImlwaG9uZXNpbXVsYXRvciIsIi0tc2hvdy1zZGstdmVyc2lvbiJdLCIyNy4yIiksCiAgICAgICAgICAgICAgKFsieGNydW4iLCItLXNkayIsImlwaG9uZW9zIiwiLS1zaG93LXNkay12ZXJzaW9uIl0sIjI3LjIiKV0KICAgIGZvciBhcmdzLGV4cGVjdGVkIGluIGNoZWNrczoKICAgICAgICBpZiBjb21tYW5kKGFyZ3MscmVwbykuZGVjb2RlKCkuc3RyaXAoKSE9ZXhwZWN0ZWQ6CiAgICAgICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIlNvdXJjZSBvciBTREsgbWlzbWF0Y2giKQoKZGVmIHByb2Nlc3MocmVwbywgZXZpZGVuY2UsIHZlcmlmeV9vbmx5PUZhbHNlKToKICAgIHJlbCA9ICJpb3MvUG9kcy9Qb2RzLnhjb2RlcHJvai9wcm9qZWN0LnBieHByb2oiCiAgICBwcm9qZWN0ID0gcmVwby9yZWwKICAgIGlmIHByb2plY3QucmVzb2x2ZShzdHJpY3Q9VHJ1ZSkhPXByb2plY3Qgb3IgY29tbWFuZChbImdpdCIsImxzLWZpbGVzIiwiLS0iLHJlbF0scmVwbyk6CiAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiRXhwZWN0ZWQgdW50cmFja2VkIGdlbmVyYXRlZCBwcm9qZWN0IHdpdGhvdXQgc3ltbGlua3MiKQogICAgYXBwX3JvbGVzID0gdmVyaWZ5X2NvbW1pdHRlZF9hcHBsaWNhdGlvbl9wcm9qZWN0KHJlcG8pCiAgICBrZXlzID0gKCJwdWJzcGVjLmxvY2siLCJpb3MvUG9kZmlsZSIsImlvcy9Qb2RmaWxlLmxvY2siLCJpb3MvUG9kcy9NYW5pZmVzdC5sb2NrIikKICAgIGRlZiBsb2NrcygpOgogICAgICAgIHJldHVybiB7azpzaGEoKHJlcG8vaykucmVhZF9ieXRlcygpKSBmb3IgayBpbiBrZXlzfQogICAgaW5pdGlhbF9sb2NrcyA9IGxvY2tzKCkKICAgIHJhdyA9IHByb2plY3QucmVhZF9ieXRlcygpCiAgICBiZWZvcmUgPSBtb2RlbChwcm9qZWN0KQogICAgc2V0dGluZ3MgPSByZXNvbHZlX3NldHRpbmdzKGJlZm9yZSkKICAgIGV4cGVjdGVkID0ge25hbWU6KGtleSwiMTUuMCIpIGZvciBuYW1lLChrZXksXykgaW4gc2V0dGluZ3MuaXRlbXMoKX0KICAgIGFmdGVyID0gcmV3cml0ZShyYXcsc2V0dGluZ3MpCiAgICBpZiB2ZXJpZnlfb25seSBhbmQgYWZ0ZXIhPXJhdzoKICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJGbHV0dGVyIHRhcmdldCByZXZlcnRlZCIpCiAgICBldmlkZW5jZS5ta2Rpcihtb2RlPTBvNzAwLGV4aXN0X29rPVRydWUpCiAgICBkID0gUGF0aCh0ZW1wZmlsZS5ta2R0ZW1wKHByZWZpeD0icG9kLWJ1aWxkLXNldHRpbmdzLSIsZGlyPWV2aWRlbmNlKSkKICAgIChkLyJvcmlnaW5hbC5wYnhwcm9qIikud3JpdGVfYnl0ZXMocmF3KQogICAgaWYgcmF3IT1hZnRlcjoKICAgICAgICBmZCx0ZW1wbmFtZSA9IHRlbXBmaWxlLm1rc3RlbXAocHJlZml4PSIuYmlsLXBvZHMtIixkaXI9cHJvamVjdC5wYXJlbnQpCiAgICAgICAgdG1wID0gUGF0aCh0ZW1wbmFtZSkKICAgICAgICB0cnk6CiAgICAgICAgICAgIHdpdGggb3MuZmRvcGVuKGZkLCJ3YiIpIGFzIGY6CiAgICAgICAgICAgICAgICBmLndyaXRlKGFmdGVyKQogICAgICAgICAgICBjb3JyZWN0ZWQgPSBtb2RlbCh0bXApCiAgICAgICAgICAgIGZvciBrZXksXyBpbiBzZXR0aW5ncy52YWx1ZXMoKToKICAgICAgICAgICAgICAgIGJlZm9yZVsib2JqZWN0cyJdW2tleV1bImJ1aWxkU2V0dGluZ3MiXVtTRVRUSU5HXSA9ICIxNS4wIgogICAgICAgICAgICBpZiBjb3JyZWN0ZWQhPWJlZm9yZSBvciByZXNvbHZlX3NldHRpbmdzKGNvcnJlY3RlZCkhPWV4cGVjdGVkOgogICAgICAgICAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiVW5leHBlY3RlZCBzZW1hbnRpYyBjaGFuZ2UiKQogICAgICAgICAgICBpZiBwcm9qZWN0LnJlYWRfYnl0ZXMoKSE9cmF3OgogICAgICAgICAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiQ29uY3VycmVudCBnZW5lcmF0ZWQgcHJvamVjdCBjaGFuZ2UiKQogICAgICAgICAgICBzaHV0aWwuY29weW1vZGUocHJvamVjdCx0bXApCiAgICAgICAgICAgIG9zLnJlcGxhY2UodG1wLHByb2plY3QpCiAgICAgICAgZmluYWxseToKICAgICAgICAgICAgdG1wLnVubGluayhtaXNzaW5nX29rPVRydWUpCiAgICBpZiBwcm9qZWN0LnJlYWRfYnl0ZXMoKSE9YWZ0ZXIgb3IgbG9ja3MoKSE9aW5pdGlhbF9sb2NrcyBvciByZXNvbHZlX3NldHRpbmdzKG1vZGVsKHByb2plY3QpKSE9ZXhwZWN0ZWQ6CiAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiUG9zdGNvbmRpdGlvbiBmYWlsZWQiKQogICAgKGQvImFmdGVyLnBieHByb2oiKS53cml0ZV9ieXRlcyhhZnRlcikKICAgIHJlY2VpcHQgPSBkaWN0KHV0Yz1kYXRldGltZS5kYXRldGltZS5ub3coZGF0ZXRpbWUudGltZXpvbmUudXRjKS5pc29mb3JtYXQoKSxydW49b3MuZW52aXJvblsiR0lUSFVCX1JVTl9JRCJdLAogICAgICAgICAgICAgICAgICAgYXR0ZW1wdD1vcy5lbnZpcm9uWyJHSVRIVUJfUlVOX0FUVEVNUFQiXSxzb3VyY2U9U09VUkNFLHRyZWU9VFJFRSxvcmlnaW5hbD1zaGEocmF3KSwKICAgICAgICAgICAgICAgICAgIHJldmlzZWQ9c2hhKGFmdGVyKSxiZWZvcmU9c2V0dGluZ3MsYWZ0ZXI9ZXhwZWN0ZWQsbG9ja3M9aW5pdGlhbF9sb2Nrcyx2ZXJpZnlfb25seT12ZXJpZnlfb25seSwKICAgICAgICAgICAgICAgICAgIGFwcF9wcm9qZWN0X3NoYTI1Nj1BUFBfUFJPSkVDVF9TSEEyNTYsYXBwX3Byb2plY3Rfcm9sZXM9YXBwX3JvbGVzKQogICAgKGQvInJlY2VpcHQuanNvbiIpLndyaXRlX3RleHQoanNvbi5kdW1wcyhyZWNlaXB0LGluZGVudD0yKSsiXG4iKQoKZGVmIG1haW4oKToKICAgIG1vZGUsID0gc3lzLmFyZ3ZbMTpdCiAgICBpZiBtb2RlIG5vdCBpbiAoImluc3RhbGwiLCJhZnRlci1wb2QtaW5zdGFsbCIsInZlcmlmeSIpOgogICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIlVua25vd24gbW9kZSIpCiAgICByZXBvID0gUGF0aChvcy5lbnZpcm9uWyJHSVRIVUJfV09SS1NQQUNFIl0pLnJlc29sdmUoc3RyaWN0PVRydWUpCiAgICB0ZW1wID0gUGF0aChvcy5lbnZpcm9uWyJSVU5ORVJfVEVNUCJdKS5yZXNvbHZlKHN0cmljdD1UcnVlKQogICAgZXZpZGVuY2UgPSB0ZW1wLyJiaWwtc2RrMjctcG9kLWV2aWRlbmNlIgogICAgdmVyaWZ5X2hvc3QocmVwbykKICAgIGlmIG1vZGUhPSJpbnN0YWxsIjoKICAgICAgICBwcm9jZXNzKHJlcG8sZXZpZGVuY2UsbW9kZT09InZlcmlmeSIpCiAgICAgICAgcmV0dXJuCiAgICBwb2QgPSBQYXRoKHNodXRpbC53aGljaCgicG9kIikpLnJlc29sdmUoc3RyaWN0PVRydWUpCiAgICBpZiBwb2QhPVBhdGgob3MuZW52aXJvblsiR0VNX0hPTUUiXSkucmVzb2x2ZSgpLnBhcmVudC8iYmluL3BvZCIgb3IgdGVtcCBub3QgaW4gcG9kLnBhcmVudHMgb3IgY29tbWFuZChbc3RyKHBvZCksIi0tdmVyc2lvbiJdKS5zdHJpcCgpIT1iIjEuMTcuMCI6CiAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiUHJldmlvdXNseSB2ZXJpZmllZCBpc29sYXRlZCBDb2NvYVBvZHMgbGF1bmNoZXIgcmVxdWlyZWQiKQogICAgZm9sZGVyID0gdGVtcC8iYmlsLXNkazI3LXBvZC1iaW4iCiAgICBmb2xkZXIubWtkaXIobW9kZT0wbzcwMCkKICAgIHNoaW0gPSBmb2xkZXIvInBvZCIKICAgIGZpeCA9IHNobGV4LmpvaW4oW3N5cy5leGVjdXRhYmxlLHN0cihQYXRoKF9fZmlsZV9fKS5yZXNvbHZlKHN0cmljdD1UcnVlKSksImFmdGVyLXBvZC1pbnN0YWxsIl0pCiAgICBzaGltLndyaXRlX3RleHQoIiMhL2Jpbi9iYXNoXG5zZXQgLWV1byBwaXBlZmFpbFxuIitzaGxleC5xdW90ZShzdHIocG9kKSkrJyAiJEAiXG4nKwogICAgICAgICAgICAgICAgICAgICdpZiBbWyAiJCMiIC1ndCAwIF1dICYmIFtbICIkMSIgPT0gaW5zdGFsbCBdXTsgdGhlblxuICAnK2ZpeCsnXG5maVxuJykKICAgIHNoaW0uY2htb2QoMG83NTUpCiAgICBpZiAocmVwby8iaW9zL1BvZHMvUG9kcy54Y29kZXByb2ovcHJvamVjdC5wYnhwcm9qIikuZXhpc3RzKCk6CiAgICAgICAgcHJvY2VzcyhyZXBvLGV2aWRlbmNlKQogICAgd2l0aCBQYXRoKG9zLmVudmlyb25bIkdJVEhVQl9QQVRIIl0pLm9wZW4oImEiKSBhcyBvdXRwdXQ6CiAgICAgICAgb3V0cHV0LndyaXRlKHN0cihmb2xkZXIpKyJcbiIpCgppZiBfX25hbWVfXz09Il9fbWFpbl9fIjoKICAgIG1haW4oKQoK',validate=True)
+          assert hashlib.sha256(raw).hexdigest()=='067a4dc69c4b8937656d5b5423e011edd4052208c932f13ed3a48e0ec7a5bb1e'
+          import ast
+          pins = {}
+          for node in ast.parse(raw).body:
+              if not isinstance(node, ast.Assign):
+                  continue
+              for target in node.targets:
+                  if isinstance(target, ast.Name) and target.id in {"SOURCE", "TREE"}:
+                      if target.id in pins or len(node.targets) != 1 or not isinstance(node.value, ast.Constant):
+                          raise SystemExit("Ambiguous sdk27 generated-Pod helper identity")
+                      pins[target.id] = node.value.value
+          expected = {"SOURCE": os.environ['BIL_NATIVE_EXACT_SOURCE'], "TREE": os.environ['BIL_NATIVE_EXACT_TREE']}
+          if pins != expected:
+              raise SystemExit("Generated-Pod helper source or tree differs from the reviewed workflow")
+          target=root/'sdk27_generated_flutter_pod_REVIEW.py'
+          assert not target.exists() and not target.is_symlink()
+          with target.open('xb') as output:output.write(raw)
+          assert hashlib.sha256(target.read_bytes()).hexdigest()=='067a4dc69c4b8937656d5b5423e011edd4052208c932f13ed3a48e0ec7a5bb1e'
+          PY_STAGE_EXACT_POD_HELPER
+          python3 "$RUNNER_TEMP/sdk27_generated_flutter_pod_REVIEW.py" install
+      - name: Stage exact actual generated native dependency graph proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_STAGE_GRAPH_PROOF'
+          import base64,hashlib,os
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])
+          assert root.is_dir() and root.resolve(strict=True)==root and not root.is_symlink()
+          raw=base64.b64decode('IiIiSG9zdGVkIHJlYWQtb25seSBwcm9vZiBvZiB0aGUgZXhhY3QgZ2VuZXJhdGVkIFN3aWZ0UE0gYmFja2VuZDsgbm8gdGVzdCBwYXNzLiIiIgppbXBvcnQgaGFzaGxpYixqc29uLG9zLHJ1bnB5LHN1YnByb2Nlc3Msc3lzCmZyb20gcGF0aGxpYiBpbXBvcnQgUGF0aAoKU09VUkNFPSc4NTZlMmE2MGFjZTU4NzczYTNmNjRjZjU5NmY1YTU5MDJhZWJjYTg2JwpUUkVFPSdhZmNhMjdmODUzOWFkNDJjNGFiNzA0YzVkMzkwNWVjOTQ1Y2YxMmEwJwpQQVJTRVJfU0hBPScwNjdhNGRjNjljNGI4OTM3NjU2ZDViNTQyM2UwMTFlZGQ0MDUyMjA4YzkzMmYxM2VkM2E0OGUwZWM3YTViYjFlJwpMT0NLPSdkMTI4NTNlNDYzYjc3ZjY2NDQ1NjhkMGM2NTAyMTMxYzM2ZjUwMjc2YjA4ZmVlNWNmNjFkNDE4NTYzODRlYzg4JwpFWFBFQ1RFRF9TVE9SRUtJVD17J3JlY2lwZSc6J2JpbC1zdG9yZWtpdC11bnZlcmlmaWVkLXJlc3RvcmUtY29kZWMtY291bnQtdjEnLCdzb3VyY2Vfc3dpZnRfc2hhMjU2JzonZjZlMGQ0YzRhNTQ2MTBiZDJiN2E2MjZiMmUwMWJjMDJmNDU5ZGE1YTE4NDlkZWE1MjY4MDFmYTM5ODU0M2ZiZScsJ3N3aWZ0X3NoYTI1Nic6J2U5NjIwOTk0NzI3ZjM5YjM0M2Y2Y2RlOGY0NmVmMjg0ODVhYmQ0ZWYxMzBjODEyZmRkYTZhZTc1YzVjNzUxOWYnLCdtYW5pZmVzdF9zaGEyNTYnOic0MTE4ZWIzNDYyN2ZlOTc2NzVmMmUwMWM4NTEwNzhkZTA3Zjg3MWU3ZTNkOGVjZDMyNmVmYWQyY2UzMjI4ZTE3J30KZGVmIHJlcXVpcmUob2ssbWVzc2FnZSk6CiAgICBpZiBub3Qgb2s6cmFpc2UgVmFsdWVFcnJvcihtZXNzYWdlKQpkZWYgc2hhKHJhdyk6cmV0dXJuIGhhc2hsaWIuc2hhMjU2KHJhdykuaGV4ZGlnZXN0KCkKZGVmIGNvbW1hbmQoYXJncyxyb290KTpyZXR1cm4gc3VicHJvY2Vzcy5jaGVja19vdXRwdXQoYXJncyxjd2Q9cm9vdCx0aW1lb3V0PTkwKQpkZWYgb3JkaW5hcnkocGF0aCxyb290KToKICAgIHJlcXVpcmUocGF0aC5pc19maWxlKCkgYW5kIG5vdCBwYXRoLmlzX3N5bWxpbmsoKSBhbmQgcGF0aC5yZXNvbHZlKHN0cmljdD1UcnVlKS5pc19yZWxhdGl2ZV90byhyb290KSwnTWlzc2luZyBvcmRpbmFyeSBnZW5lcmF0ZWQgZ3JhcGggZmlsZScpCiAgICByZXR1cm4gcGF0aC5yZWFkX2J5dGVzKCkKZGVmIG1haW4oKToKICAgIHBoYXNlLD1zeXMuYXJndlsxOl07cmVxdWlyZShwaGFzZSBpbiBbJ2JlZm9yZS1uYXRpdmUnLCdhZnRlci1uYXRpdmUnXSwnVW5rbm93biBwcm9vZiBwaGFzZScpCiAgICBlbnY9b3MuZW52aXJvbjtyb290PVBhdGgoZW52WydHSVRIVUJfV09SS1NQQUNFJ10pLnJlc29sdmUoc3RyaWN0PVRydWUpO3RlbXA9UGF0aChlbnZbJ1JVTk5FUl9URU1QJ10pLnJlc29sdmUoc3RyaWN0PVRydWUpCiAgICByZXF1aXJlKGVudi5nZXQoJ0dJVEhVQl9BQ1RJT05TJyk9PSd0cnVlJyBhbmQgZW52LmdldCgnR0lUSFVCX1JFUE9TSVRPUlknKT09J2JpbGhlYWx0aC1hZG1pbi9Cb2R5LUludGVsbGlnZW5jZScgYW5kIHN5cy5wbGF0Zm9ybT09J2RhcndpbicsJ09yaWdpbmFsIGhvc3RlZCBtYWNPUyBRQSBjb250ZXh0IHJlcXVpcmVkJykKICAgIGRldmljZT1lbnZbJ0JJTF9OQVRJVkVfREVWSUNFJ107cmVxdWlyZShkZXZpY2UgaW4gWydpcGhvbmUnLCdpcGFkJ10sJ09uZSBvcmlnaW5hbCBuYXRpdmUgZGV2aWNlIHJlcXVpcmVkJykKICAgIHJlcXVpcmUoY29tbWFuZChbJ2dpdCcsJ3Jldi1wYXJzZScsJ0hFQUQnXSxyb290KS5kZWNvZGUoKS5zdHJpcCgpPT1TT1VSQ0UgYW5kIGNvbW1hbmQoWydnaXQnLCdyZXYtcGFyc2UnLCdIRUFEXnt0cmVlfSddLHJvb3QpLmRlY29kZSgpLnN0cmlwKCk9PVRSRUUsJ0FjdHVhbCBzb3VyY2UvdHJlZSBkaWZmZXJzJykKICAgIHJlcXVpcmUoc2hhKG9yZGluYXJ5KHJvb3QvJ3B1YnNwZWMubG9jaycscm9vdCkpPT1MT0NLLCdDdXJyZW50IGRlcGVuZGVuY3kgbG9jayBjaGFuZ2VkJykKICAgIHBhcnNlcl9wYXRoPXRlbXAvJ3NkazI3X2dlbmVyYXRlZF9mbHV0dGVyX3BvZF9SRVZJRVcucHknO3JlcXVpcmUocGFyc2VyX3BhdGguaXNfZmlsZSgpIGFuZCBub3QgcGFyc2VyX3BhdGguaXNfc3ltbGluaygpIGFuZCBzaGEocGFyc2VyX3BhdGgucmVhZF9ieXRlcygpKT09UEFSU0VSX1NIQSwnT3JpZ2luYWwgcHJvdGVjdGVkIFBCWCBwYXJzZXIgcGF5bG9hZCBjaGFuZ2VkJykKICAgIHBhcnNlcj1ydW5weS5ydW5fcGF0aChzdHIocGFyc2VyX3BhdGgpKTtyZXF1aXJlKHBhcnNlclsnU09VUkNFJ109PVNPVVJDRSBhbmQgcGFyc2VyWydUUkVFJ109PVRSRUUsJ1Byb3RlY3RlZCBQQlggcGFyc2VyIGlkZW50aXR5IGRpZmZlcnMnKQogICAgcGFyc2VyWyd2ZXJpZnlfaG9zdCddKHJvb3QpCiAgICBjb21taXR0ZWRfcm9sZXM9cGFyc2VyWyd2ZXJpZnlfY29tbWl0dGVkX2FwcGxpY2F0aW9uX3Byb2plY3QnXShyb290KQogICAgcHJvamVjdD1yb290Lydpb3MvUnVubmVyLnhjb2RlcHJvai9wcm9qZWN0LnBieHByb2onO2xpdmVfcm9sZXM9cGFyc2VyWyd2ZXJpZnlfcHJvamVjdF9yb2xlcyddKHBhcnNlclsnbW9kZWwnXShwcm9qZWN0KSkKICAgIHJlcXVpcmUobGl2ZV9yb2xlcz09Y29tbWl0dGVkX3JvbGVzLCdQcm90ZWN0ZWQgbGl2ZSBhcHAgZmxvb3IsIHRhcmdldHMsIGVtYmVkZGluZyBvciBkZXBlbmRlbmN5IGVkZ2VzIGRpZmZlcicpCiAgICBwb2RfcGF0aHM9Wydpb3MvUG9kZmlsZScsJ2lvcy9Qb2RmaWxlLmxvY2snLCdpb3MvUG9kcy9NYW5pZmVzdC5sb2NrJywnaW9zL1BvZHMvUG9kcy54Y29kZXByb2ovcHJvamVjdC5wYnhwcm9qJ10KICAgIHBvZF9wcmVzZW50PVsocm9vdC9wKS5leGlzdHMoKSBmb3IgcCBpbiBwb2RfcGF0aHNdCiAgICByZXF1aXJlKGFsbChwb2RfcHJlc2VudCkgb3Igbm90IGFueShwb2RfcHJlc2VudCksJ1BhcnRpYWwgZ2VuZXJhdGVkIENvY29hUG9kcyBncmFwaCBpcyBub3QgYWNjZXB0YWJsZScpCiAgICBwb2RfZXZpZGVuY2U9e30KICAgIGlmIGFsbChwb2RfcHJlc2VudCk6CiAgICAgICAgIyBGbHV0dGVyIG1heSBnZW5lcmF0ZSBhIHJlcXVpcmVkIGZhbGxiYWNrIGZvciBhIHBsdWdpbjsgZG8gbm90IGZvcmNlIGl0CiAgICAgICAgIyBvciByZW1vdmUgaXQuIFByZXNlcnZlIHRoZSBvcmlnaW5hbCBnZW5lcmF0ZWQgZmxvb3Ivcm9sZS9sb2NrIGNoZWNrcy4KICAgICAgICBwYXJzZXJbJ3Byb2Nlc3MnXShyb290LHRlbXAvJ2JpbC1zZGsyNy1wb2QtZXZpZGVuY2UnLHZlcmlmeV9vbmx5PVRydWUpCiAgICAgICAgcG9kX2V2aWRlbmNlPXtwOnNoYShvcmRpbmFyeShyb290L3Ascm9vdCkpIGZvciBwIGluIHBvZF9wYXRoc30KICAgIHBhY2thZ2U9cm9vdC8naW9zL0ZsdXR0ZXIvZXBoZW1lcmFsL1BhY2thZ2VzL0ZsdXR0ZXJHZW5lcmF0ZWRQbHVnaW5Td2lmdFBhY2thZ2UvUGFja2FnZS5zd2lmdCcKICAgIG1hbmlmZXN0PW9yZGluYXJ5KHBhY2thZ2Uscm9vdCk7dGV4dD1tYW5pZmVzdC5kZWNvZGUoJ3V0Zi04JykKICAgIHJlcXVpcmUoMDxsZW4obWFuaWZlc3QpPD0yMDk3MTUyIGFuZCAnRmx1dHRlckdlbmVyYXRlZFBsdWdpblN3aWZ0UGFja2FnZScgaW4gdGV4dCBhbmQgJ2luX2FwcF9wdXJjaGFzZV9zdG9yZWtpdCcgaW4gdGV4dCwnQWN0dWFsIGdlbmVyYXRlZCBGbHV0dGVyL1N0b3JlS2l0IFN3aWZ0IHBhY2thZ2UgZ3JhcGggaXMgbWlzc2luZycpCiAgICBzZGs9anNvbi5sb2Fkcyhjb21tYW5kKFsnZmx1dHRlcicsJy0tdmVyc2lvbicsJy0tbWFjaGluZSddLHJvb3QpKQogICAgcmVxdWlyZSgoc2RrWydmcmFtZXdvcmtWZXJzaW9uJ10sc2RrWydmcmFtZXdvcmtSZXZpc2lvbiddLHNka1snZGFydFNka1ZlcnNpb24nXSk9PSgnMy41MC4xJywnYWU5YjU4NmYzNGE4NDQzNTczZjgyZWY1N2MzYmY5MTRhOTA4Y2JmNycsJzMuMTQuMCcpLCdQaW5uZWQgY3VycmVudCBTREsgZGlmZmVycycpCiAgICBwcm9vZj1qc29uLmxvYWRzKGNvbW1hbmQoW3N5cy5leGVjdXRhYmxlLCctQicsJ3Rvb2wvcmVsZWFzZS9wcmVwYXJlX2lvc19zdG9yZWtpdF9yZXN0b3JlX2NvZGVjX292ZXJsYXkucHknLCctLXByb2plY3Qtcm9vdCcsc3RyKHJvb3QpLCctLXZlcmlmeS1uYXRpdmUtYmluZGluZyddLHJvb3QpKQogICAgcmVxdWlyZShwcm9vZlsnc3RhdHVzJ109PSd2ZXJpZmllZC1uYXRpdmUtYmluZGluZycgYW5kIHByb29mWydyZWNpcGUnXT09RVhQRUNURURfU1RPUkVLSVRbJ3JlY2lwZSddIGFuZCBwcm9vZlsnc291cmNlX3N3aWZ0X3NoYTI1NiddPT1FWFBFQ1RFRF9TVE9SRUtJVFsnc291cmNlX3N3aWZ0X3NoYTI1NiddIGFuZCBwcm9vZlsnc3dpZnRfc2hhMjU2J109PXByb29mWyduYXRpdmVfYmluZGluZyddWyduYXRpdmVfc3dpZnRfc2hhMjU2J109PUVYUEVDVEVEX1NUT1JFS0lUWydzd2lmdF9zaGEyNTYnXSBhbmQgcHJvb2ZbJ25hdGl2ZV9iaW5kaW5nJ11bJ21hbmlmZXN0X3NoYTI1NiddPT1FWFBFQ1RFRF9TVE9SRUtJVFsnbWFuaWZlc3Rfc2hhMjU2J10sJ0dlbmVyYXRlZCBuYXRpdmUgU3RvcmVLaXQgYWxpYXMvcmVhZGJhY2sgZGlmZmVycyBmcm9tIGV4YWN0IHN1Y2Nlc3NmdWwgdW5zaWduZWQgZXZpZGVuY2UnKQogICAgb3V0PXJvb3QvJ2FydGlmYWN0cy9xYScvKCdiaWwzOS1uYXRpdmUtJytkZXZpY2UpLygnZ2VuZXJhdGVkLXN3aWZ0cG0tJytwaGFzZSsnLmpzb24nKTtyZXF1aXJlKG5vdCBvdXQuZXhpc3RzKCkgYW5kIG91dC5wYXJlbnQuaXNfZGlyKCksJ0R1cGxpY2F0ZSBvciB1bmJvdW5kIGdyYXBoIHJlY2VpcHQnKQogICAgcmVjZWlwdD1kaWN0KHNjaGVtYT0nYmlsLm5hdGl2ZTI3LmFjdHVhbC1nZW5lcmF0ZWQtc3dpZnRwbS1wcm9vZi52MScsc3RhdHVzPSdQQVNTX0dSQVBIX1BST09GX09OTFlfTk9UX05BVElWRV9URVNUX1JFU1VMVCcsc291cmNlPVNPVVJDRSx0cmVlPVRSRUUsY29udHJvbGxlcj1lbnZbJ0dJVEhVQl9TSEEnXSxydW5faWQ9ZW52WydHSVRIVUJfUlVOX0lEJ10scnVuX2F0dGVtcHQ9ZW52WydHSVRIVUJfUlVOX0FUVEVNUFQnXSxkZXZpY2U9ZGV2aWNlLHBoYXNlPXBoYXNlLGJhY2tlbmQ9J3N3aWZ0cG1fd2l0aF9zZGtfZ2VuZXJhdGVkX2NvY29hcG9kc19mYWxsYmFjaycgaWYgYWxsKHBvZF9wcmVzZW50KSBlbHNlICdzd2lmdHBtJyxwb2RfcHJvamVjdF9hcHBsaWNhYmxlPWFsbChwb2RfcHJlc2VudCkscG9kX2dyYXBoX3NoYTI1Nj1wb2RfZXZpZGVuY2UscHVic3BlY19sb2NrX3NoYTI1Nj1MT0NLLHByb3RlY3RlZF9wYnhfcGFyc2VyX3NoYTI1Nj1QQVJTRVJfU0hBLGNvbW1pdHRlZF9hbmRfbGl2ZV9wcm90ZWN0ZWRfYXBwX3JvbGVzPWxpdmVfcm9sZXMsYWN0dWFsX3BieF9zaGEyNTY9c2hhKHByb2plY3QucmVhZF9ieXRlcygpKSxnZW5lcmF0ZWRfZmx1dHRlcl9wYWNrYWdlPXN0cihwYWNrYWdlLnJlbGF0aXZlX3RvKHJvb3QpKSxnZW5lcmF0ZWRfZmx1dHRlcl9wYWNrYWdlX3NoYTI1Nj1zaGEobWFuaWZlc3QpLHNkaz17azpzZGtba10gZm9yIGsgaW4gWydmcmFtZXdvcmtWZXJzaW9uJywnZnJhbWV3b3JrUmV2aXNpb24nLCdkYXJ0U2RrVmVyc2lvbiddfSxzdG9yZWtpdD1wcm9vZixzaWduZWQ9RmFsc2UscHJvZHVjdGlvbl9jYWxscz1GYWxzZSxhY2NvdW50X29yX3N0b3JlX29wZXJhdGlvbnM9RmFsc2UpCiAgICBvdXQud3JpdGVfdGV4dChqc29uLmR1bXBzKHJlY2VpcHQsaW5kZW50PTIpKydcbicsZW5jb2Rpbmc9J3V0Zi04Jyk7cHJpbnQoJ0VYQUNUX0dFTkVSQVRFRF9TV0lGVFBNX0dSQVBIX1BST09GPVBBU1M7IE5BVElWRV9URVNUU19TRVBBUkFURScpCmlmIF9fbmFtZV9fPT0nX19tYWluX18nOm1haW4oKQo=',validate=True)
+          assert hashlib.sha256(raw).hexdigest()=='70b5adcc1f4ceda61992bdc9006aab36063645e1ea51a5dcd484cef13e7348c2'
+          with (root/'bil-native-swiftpm-graph-proof.py').open('xb') as f:f.write(raw)
+          PY_STAGE_GRAPH_PROOF
+
+      - name: Resolve existing dependencies and native pods
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          # Same exact-SDK config-only preparation already proved by the unsigned856 job.
+          # The seed device prepares dependencies only; original native tests own their device.
+          read -r seed seed_state < <(xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin)["devices"]; candidates=[x for key,rows in data.items() if key.endswith(".iOS-27-2") for x in rows if x["isAvailable"] and x.get("deviceTypeIdentifier","").split(".")[-1].startswith("iPhone-")]; assert candidates,"No registered native simulator for exact iOS27.2"; x=sorted(candidates,key=lambda x:(x["state"]!="Booted",x["name"],x["udid"]))[0]; print(x["udid"],x["state"])')
+          [[ "$seed" =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ ]]
+          seed_owned=0
+          if [[ "$seed_state" != Booted ]]; then seed_owned=1; fi
+          trap 'if [[ "$seed_owned" == 1 ]]; then xcrun simctl shutdown "$seed" >/dev/null 2>&1 || true; fi' EXIT
+          xcrun simctl bootstatus "$seed" -b
+          flutter --device-id "$seed" build ios --simulator --debug --config-only --no-pub   --build-name=1.0.0 --build-number=52 --dart-define=BIL_ENVIRONMENT=testing   --dart-define=BIL_USE_SUPABASE=false --dart-define=BIL_PAYMENTS_ENABLED=false   --dart-define=BIL_PUSH_ENABLED=false --dart-define=BIL_ADS_ENABLED=false
+          dart run tool/release/sanitize_flutter_release_plugins.dart --platform=ios --preserve-dev-native-plugins
+          python3 -B tool/release/prepare_ios_storekit_restore_codec_overlay.py   --project-root "$GITHUB_WORKSPACE" --verify-native-binding
+          python3 "$RUNNER_TEMP/bil-native-swiftpm-graph-proof.py" before-native
+          printf '%s  pubspec.lock
+          ' d12853e463b77f6644568d0c6502131c36f50276b08fee5cf61d41856384ec88 | shasum -a 256 -c -
+
+      - name: Verify Flutter UIKit composition and IME behavior before native build
+        run: >
+          flutter test --no-pub
+          test/features/intelligence_center/coach_native_chat_presentation_test.dart
+          test/features/intelligence_center/coach_reply_arrival_test.dart
+      - name: Install verified split XCTest QA harness
+        id: split_xctest_overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/bil-sdk27-split-xctest-overlay.py" <<'PY_BIL_SDK27_XCTEST'
+          import base64, hashlib, json, os, stat, subprocess, sys, tempfile
+          from pathlib import Path
+
+          mode = sys.argv[1]
+          source, tree = '856e2a60ace58773a3f64cf596f5a5902aebca86', 'afca27f8539ad42c4ab704c5d3905ec945cf12a0'
+          path, verifier = Path('.github/scripts/bil_ios_runner_tests.py'), Path('.github/scripts/bil39_native_receipts.py')
+          old_pin, overlay_pin, verifier_pin = 'c94f99b1253196e62eed7431107515530520a2f609141b10d317ffffa3026dbb', '5134430112670b599241e3709276d2fd4cbd9eaff6b65813c9dcb090a9498a57', '6f5acaf84c09bd95d7c4856cd288f25ab6e1deb8fce2029fd3d4610984be6712'
+          patched = base64.b64decode('IyEvdXNyL2Jpbi9lbnYgcHl0aG9uMwoiIiJSdW4gZXZlcnkgZGVjbGFyZWQgUnVubmVyVGVzdHMgWENUZXN0IGFuZCByZXF1aXJlIG5hbWVkIGV4ZWN1dGlvbiBldmlkZW5jZS4KClRoZXNlIHRlc3RzIGluY2x1ZGUgQXBwIEF0dGVzdCBrZXktc3RvcmUgbG9naWMgd2l0aCBhbiBpbi1tZW1vcnkgYmFja2VuZAphbmQgZXZlcnkgZGVjbGFyZWQgbmF0aXZlIFVJIFhDVGVzdCBmcm9tIHRoZSBzYW1lIGNoZWNrZWQtb3V0IHNvdXJjZS4KVGhleSBkbyBub3QgcHJvdmUgQXBwIEF0dGVzdCBzZXJ2aWNlIHN1cHBvcnQgb3IgaGFyZHdhcmUgYXR0ZXN0YXRpb24uCiIiIgoKaW1wb3J0IGFyZ3BhcnNlCmltcG9ydCBiYXNlNjQKaW1wb3J0IGhhc2hsaWIKaW1wb3J0IGpzb24KaW1wb3J0IG9zCmZyb20gcGF0aGxpYiBpbXBvcnQgUGF0aAppbXBvcnQgcmUKaW1wb3J0IHN5cwoKZnJvbSBiaWxfbmF0aXZlX2JvdW5kZWRfY29tbWFuZCBpbXBvcnQgcnVuX2JvdW5kZWQKCgpURVNUX1RJTUVPVVRfU0VDT05EUyA9IDE4MDAKU1VNTUFSWV9USU1FT1VUX1NFQ09ORFMgPSA2MApPUklHSU5BTF9URVNUX05BTUVTID0gZnJvemVuc2V0KHsKICAgICd0ZXN0QXBwQXR0ZXN0S2V5U3RvcmVLZWVwc0FjY291bnRzSXNvbGF0ZWQnLAogICAgJ3Rlc3RBcHBBdHRlc3RLZXlTdG9yZU1pZ3JhdGVzTGVnYWN5QWNjb3VudHNPbmVBdEFUaW1lJywKICAgICd0ZXN0QXBwQXR0ZXN0TGVnYWN5RW50cnlTdXJ2aXZlc0ZhaWxlZEtleWNoYWluTWlncmF0aW9uJywKICAgICd0ZXN0QXBwQXR0ZXN0S2V5U3RvcmVEZWxldGVzT25seVRoZUV4cGVjdGVkQWNjb3VudEtleScsCiAgICAndGVzdEFwcEF0dGVzdERpc2NhcmRDYW5ub3RSZXN1cnJlY3RBbk9sZGVyTGVnYWN5S2V5JywKfSkKCgpkZWYgX3N3aWZ0X2NvZGUoc291cmNlKToKICAgICIiIlJlbW92ZSBTd2lmdCBjb21tZW50cy9saXRlcmFscyBiZWZvcmUgaW5zcGVjdGluZyBhY3R1YWwgZGVjbGFyYXRpb25zLiIiIgogICAgb3V0cHV0ID0gbGlzdChzb3VyY2UpCiAgICBpbmRleCwgbGVuZ3RoID0gMCwgbGVuKHNvdXJjZSkKICAgIHdoaWxlIGluZGV4IDwgbGVuZ3RoOgogICAgICAgIHN0YXJ0ID0gaW5kZXgKICAgICAgICBpZiBzb3VyY2Uuc3RhcnRzd2l0aCgnLy8nLCBpbmRleCk6CiAgICAgICAgICAgIGVuZCA9IHNvdXJjZS5maW5kKCdcbicsIGluZGV4KQogICAgICAgICAgICBpbmRleCA9IGxlbmd0aCBpZiBlbmQgPCAwIGVsc2UgZW5kCiAgICAgICAgZWxpZiBzb3VyY2Uuc3RhcnRzd2l0aCgnLyonLCBpbmRleCk6CiAgICAgICAgICAgIGluZGV4ICs9IDIKICAgICAgICAgICAgbmVzdGluZyA9IDEKICAgICAgICAgICAgd2hpbGUgaW5kZXggPCBsZW5ndGggYW5kIG5lc3Rpbmc6CiAgICAgICAgICAgICAgICBpZiBzb3VyY2Uuc3RhcnRzd2l0aCgnLyonLCBpbmRleCk6CiAgICAgICAgICAgICAgICAgICAgbmVzdGluZyArPSAxCiAgICAgICAgICAgICAgICAgICAgaW5kZXggKz0gMgogICAgICAgICAgICAgICAgZWxpZiBzb3VyY2Uuc3RhcnRzd2l0aCgnKi8nLCBpbmRleCk6CiAgICAgICAgICAgICAgICAgICAgbmVzdGluZyAtPSAxCiAgICAgICAgICAgICAgICAgICAgaW5kZXggKz0gMgogICAgICAgICAgICAgICAgZWxzZToKICAgICAgICAgICAgICAgICAgICBpbmRleCArPSAxCiAgICAgICAgICAgIGlmIG5lc3Rpbmc6CiAgICAgICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCdVbmNsb3NlZCBTd2lmdCBjb21tZW50IGluIFhDVGVzdCBzb3VyY2UnKQogICAgICAgIGVsc2U6CiAgICAgICAgICAgIG9wZW5pbmcgPSByZS5tYXRjaChyJygjKyk/KCIiInwiKScsIHNvdXJjZVtpbmRleDpdKQogICAgICAgICAgICBpZiBvcGVuaW5nIGlzIE5vbmU6CiAgICAgICAgICAgICAgICBpbmRleCArPSAxCiAgICAgICAgICAgICAgICBjb250aW51ZQogICAgICAgICAgICBoYXNoZXMsIHF1b3RlcyA9IG9wZW5pbmcuZ3JvdXAoMSkgb3IgJycsIG9wZW5pbmcuZ3JvdXAoMikKICAgICAgICAgICAgY2xvc2luZyA9IHF1b3RlcyArIGhhc2hlcwogICAgICAgICAgICBpbmRleCArPSBsZW4ob3BlbmluZy5ncm91cCgpKQogICAgICAgICAgICB3aGlsZSBpbmRleCA8IGxlbmd0aDoKICAgICAgICAgICAgICAgIGlmIHNvdXJjZS5zdGFydHN3aXRoKCdcXCcgKyBoYXNoZXMsIGluZGV4KToKICAgICAgICAgICAgICAgICAgICBpbmRleCArPSBsZW4oaGFzaGVzKSArIDIKICAgICAgICAgICAgICAgIGVsaWYgc291cmNlLnN0YXJ0c3dpdGgoY2xvc2luZywgaW5kZXgpOgogICAgICAgICAgICAgICAgICAgIGluZGV4ICs9IGxlbihjbG9zaW5nKQogICAgICAgICAgICAgICAgICAgIGJyZWFrCiAgICAgICAgICAgICAgICBlbHNlOgogICAgICAgICAgICAgICAgICAgIGluZGV4ICs9IDEKICAgICAgICAgICAgZWxzZToKICAgICAgICAgICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoJ1VuY2xvc2VkIFN3aWZ0IGxpdGVyYWwgaW4gWENUZXN0IHNvdXJjZScpCiAgICAgICAgb3V0cHV0W3N0YXJ0OmluZGV4XSA9IFsnXG4nIGlmIHZhbHVlID09ICdcbicgZWxzZSAnICcgZm9yIHZhbHVlIGluIHNvdXJjZVtzdGFydDppbmRleF1dCiAgICByZXR1cm4gJycuam9pbihvdXRwdXQpCgoKZGVmIGV4cGVjdGVkX3Rlc3RzKHNvdXJjZSk6CiAgICBjb2RlID0gX3N3aWZ0X2NvZGUoc291cmNlKQogICAgY2xhc3NlcyA9IGxpc3QocmUuZmluZGl0ZXIocidcYmNsYXNzXHMrUnVubmVyVGVzdHNccyo6XHMqKD86WENUZXN0XC4pP1hDVGVzdENhc2VccypceycsIGNvZGUpKQogICAgaWYgbGVuKGNsYXNzZXMpICE9IDEgb3IgY29kZVs6Y2xhc3Nlc1swXS5zdGFydCgpXS5jb3VudCgneycpICE9IGNvZGVbOmNsYXNzZXNbMF0uc3RhcnQoKV0uY291bnQoJ30nKToKICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCdFeGFjdGx5IG9uZSBhY3R1YWwgUnVubmVyVGVzdHMgWENUZXN0Q2FzZSBjbGFzcyBpcyByZXF1aXJlZCcpCiAgICBzY29wZXMgPSBjbGFzc2VzICsgbGlzdChyZS5maW5kaXRlcihyJ1xiZXh0ZW5zaW9uXHMrUnVubmVyVGVzdHNccypceycsIGNvZGUpKQogICAgbmFtZXMgPSBbXQogICAgZm9yIHNjb3BlIGluIHNjb3BlczoKICAgICAgICBkZXB0aCA9IDEKICAgICAgICBmb3IgdG9rZW4gaW4gcmUuZmluZGl0ZXIocidbe31dfFxiZnVuY1xzKyh0ZXN0W0EtWmEtejAtOV9dKylcYicsIGNvZGVbc2NvcGUuZW5kKCk6XSk6CiAgICAgICAgICAgIGlmIHRva2VuLmdyb3VwKCkgPT0gJ3snOgogICAgICAgICAgICAgICAgZGVwdGggKz0gMQogICAgICAgICAgICBlbGlmIHRva2VuLmdyb3VwKCkgPT0gJ30nOgogICAgICAgICAgICAgICAgZGVwdGggLT0gMQogICAgICAgICAgICAgICAgaWYgZGVwdGggPT0gMDoKICAgICAgICAgICAgICAgICAgICBicmVhawogICAgICAgICAgICBlbGlmIGRlcHRoID09IDE6CiAgICAgICAgICAgICAgICB0YWlsID0gY29kZVtzY29wZS5lbmQoKSArIHRva2VuLmVuZCgpOl0KICAgICAgICAgICAgICAgIGlmIHJlLm1hdGNoKHInXHMqXChccypcKVxzKig/Oig/OmFzeW5jfHRocm93c3xyZXRocm93cylccyopKig/Oi0+XHMqVm9pZFxzKik/XHsnLCB0YWlsKSBpcyBOb25lOgogICAgICAgICAgICAgICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoJ1Vuc3VwcG9ydGVkIFhDVGVzdCBkZWNsYXJhdGlvbiByZXF1aXJlcyBzb3VyY2UgcmV2aWV3JykKICAgICAgICAgICAgICAgIG5hbWVzLmFwcGVuZCh0b2tlbi5ncm91cCgxKSkKICAgICAgICBpZiBkZXB0aCAhPSAwOgogICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCdVbmNsb3NlZCBhY3R1YWwgUnVubmVyVGVzdHMgc291cmNlIHNjb3BlJykKICAgIGlmIG5vdCBPUklHSU5BTF9URVNUX05BTUVTLmlzc3Vic2V0KG5hbWVzKSBvciBsZW4obmFtZXMpICE9IGxlbihzZXQobmFtZXMpKToKICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCdFdmVyeSBvcmlnaW5hbCBuYW1lZCBYQ1Rlc3QgYW5kIHVuaXF1ZSBkZWNsYXJlZCBuZXcgdGVzdCBpcyBtYW5kYXRvcnknKQogICAgcmV0dXJuIHNldChuYW1lcykKCgpkZWYgX3J1bm5lcl9wYXNzX2xpbmUobGluZSk6CiAgICAiIiJSZWNvdmVyIGEgY29tcGxldGUgWENUZXN0IHJlY29yZCBpbnRlcmxlYXZlZCB3aXRoIGEgUnVubmVyIE9TIGxvZy4iIiIKICAgIHJlY29yZHMgPSBsaXN0KHJlLmZpbmRpdGVyKHIiVGVzdCBbQ2NdYXNlICdbXidcclxuXSsnIHBhc3NlZFxiIiwgbGluZSkpCiAgICBpZiBsZW4ocmVjb3JkcykgPiAxOgogICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoJ011bHRpcGxlIFhDVGVzdCBwYXNzIHJlY29yZHMgb24gb25lIGxpbmUgYXJlIGFtYmlndW91cycpCiAgICBpZiBub3QgcmVjb3JkcyBvciByZWNvcmRzWzBdLnN0YXJ0KCkgPT0gMDoKICAgICAgICByZXR1cm4gbGluZQogICAgcHJlZml4ID0gbGluZVs6cmVjb3Jkc1swXS5zdGFydCgpXQogICAgIyBUaGlzIGlzIGFuIE9TIHRpbWVzdGFtcC9wcm9jZXNzL3RhZyBlbnZlbG9wZSwgbm90IGFyYml0cmFyeSBmaXh0dXJlIHRleHQuCiAgICAjIEV4YWN0IFhDVGVzdCBjbGFzcy9tZXRob2QsIHNvdXJjZSByZWdpc3RyeSBhbmQgZHVwbGljYXRlIGNoZWNrcyBzdGF5IGJlbG93LgogICAgaWYgcmUuZnVsbG1hdGNoKAogICAgICAgICAgICByIlxzKlxkezR9LVxkezJ9LVxkezJ9IFxkezJ9OlxkezJ9OlxkezJ9XC5cZHsxLDl9WystXVxkezR9ICIKICAgICAgICAgICAgciJSdW5uZXJcW1xkKzpcZCtcXSBcW1tBLVphLXowLTlfLiAtXStcXSBbXidcclxuXSoiLCBwcmVmaXgpOgogICAgICAgIHJldHVybiBsaW5lW3JlY29yZHNbMF0uc3RhcnQoKTpdCiAgICByZXR1cm4gbGluZQoKCmRlZiB2ZXJpZmllZF9zdW1tYXJ5KHJhd19zdW1tYXJ5LCBleGVjdXRpb25fbG9nLCBuYW1lcyk6CiAgICBpZiBub3QgT1JJR0lOQUxfVEVTVF9OQU1FUy5pc3N1YnNldChuYW1lcykgb3IgYW55KG5vdCByZS5mdWxsbWF0Y2gocid0ZXN0W0EtWmEtejAtOV9dKycsIG5hbWUpIGZvciBuYW1lIGluIG5hbWVzKToKICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCdBY3R1YWwgY29tcGxldGUgbmFtZWQgWENUZXN0IHNvdXJjZSByZWdpc3RyeSByZXF1aXJlZCcpCiAgICBzdW1tYXJ5ID0ganNvbi5sb2FkcyhyYXdfc3VtbWFyeSkKICAgIGlmIG5vdCBpc2luc3RhbmNlKHN1bW1hcnksIGRpY3QpOgogICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIkV4cGVjdGVkIGFuIGFjdHVhbCB4Y3Jlc3VsdCB0ZXN0IHN1bW1hcnkiKQogICAgY291bnRzID0ge2tleTogc3VtbWFyeS5nZXQoa2V5KSBmb3Iga2V5IGluICgKICAgICAgICAidG90YWxUZXN0Q291bnQiLCAicGFzc2VkVGVzdHMiLCAiZmFpbGVkVGVzdHMiLCAic2tpcHBlZFRlc3RzIil9CiAgICBpZiBhbnkodHlwZSh2YWx1ZSkgaXMgbm90IGludCBmb3IgdmFsdWUgaW4gY291bnRzLnZhbHVlcygpKToKICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJNaXNzaW5nIG9yIGludmFsaWQgWENUZXN0IHN1bW1hcnkgY291bnRzIikKICAgIGlmIGNvdW50cyAhPSB7InRvdGFsVGVzdENvdW50IjogbGVuKG5hbWVzKSwgInBhc3NlZFRlc3RzIjogbGVuKG5hbWVzKSwKICAgICAgICAgICAgICAgICAgImZhaWxlZFRlc3RzIjogMCwgInNraXBwZWRUZXN0cyI6IDB9OgogICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIlJ1bm5lclRlc3RzIG11c3QgcmVwb3J0IGV2ZXJ5IGRlY2xhcmVkIHRlc3Qgd2l0aG91dCBmYWlsdXJlcyBvciBza2lwcyIpCiAgICBpZiB0eXBlKHN1bW1hcnkuZ2V0KCJleHBlY3RlZEZhaWx1cmVzIiwgMCkpIGlzIG5vdCBpbnQgb3Igc3VtbWFyeS5nZXQoImV4cGVjdGVkRmFpbHVyZXMiLCAwKSAhPSAwOgogICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIkV4cGVjdGVkIGZhaWx1cmVzIGNhbm5vdCBzdGFuZCBpbiBmb3Igc3VjY2Vzc2Z1bCB0ZXN0cyIpCiAgICBwYXNzZWQgPSBbXQogICAgZm9yIGxpbmUgaW4gZXhlY3V0aW9uX2xvZy5zcGxpdGxpbmVzKCk6CiAgICAgICAgbGluZSA9IF9ydW5uZXJfcGFzc19saW5lKGxpbmUpCiAgICAgICAgbWF0Y2ggPSByZS5tYXRjaChyIlxzKlRlc3QgQ2FzZSAnLVxbKD86UnVubmVyVGVzdHNcLik/UnVubmVyVGVzdHMgKHRlc3RbQS1aYS16MC05X10rKVxdJyBwYXNzZWRcYiIsIGxpbmUpCiAgICAgICAgaWYgbWF0Y2ggaXMgTm9uZToKICAgICAgICAgICAgbWF0Y2ggPSByZS5tYXRjaChyIlxzKlRlc3QgY2FzZSAnUnVubmVyVGVzdHNcLih0ZXN0W0EtWmEtejAtOV9dKylcKFwpJyBwYXNzZWRcYiIsIGxpbmUpCiAgICAgICAgaWYgbWF0Y2ggaXMgbm90IE5vbmU6CiAgICAgICAgICAgIHBhc3NlZC5hcHBlbmQobWF0Y2guZ3JvdXAoMSkpCiAgICAgICAgZWxpZiByZS5tYXRjaChyJ1xzKlRlc3QgW0NjXWFzZSAuKlxicGFzc2VkXGInLCBsaW5lKToKICAgICAgICAgICAgcmFpc2UgVmFsdWVFcnJvcignQW4gdW5leHBlY3RlZCBYQ1Rlc3QgY2xhc3MgY2Fubm90IHN1cHBseSBleGVjdXRpb24gZXZpZGVuY2UnKQogICAgaWYgc2V0KHBhc3NlZCkgIT0gbmFtZXMgb3IgbGVuKHBhc3NlZCkgIT0gbGVuKG5hbWVzKToKICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJUaGUgZXhlY3V0aW9uIGxvZyBtdXN0IGlkZW50aWZ5IGVhY2ggZXhhY3QgUnVubmVyVGVzdHMgcGFzcyBvbmNlIikKICAgIHJldHVybiB7Kipjb3VudHMsICJ0ZXN0TmFtZXMiOiBzb3J0ZWQocGFzc2VkKX0KCgpkZWYgcnVuX3dhdGNoX3hjdGVzdHMod29ya3NwYWNlLCBvdXRwdXQsIGRldmljZSwgY29tbWFuZCwgb3JpZ2luYWxfYnVuZGxlLCAqLCBydW4pOgogICAgIiIiUnVuIGFuZCB2ZXJpZnkgdGhlIHR3byBzdXBwbGVtZW50YWwgWENUZXN0IGNsYXNzZXMgb24gdGhlIHNhbWUgc2ltdWxhdG9yLiIiIgogICAgc291cmNlLCB0cmVlID0gJzg1NmUyYTYwYWNlNTg3NzNhM2Y2NGNmNTk2ZjVhNTkwMmFlYmNhODYnLCAnYWZjYTI3Zjg1MzlhZDQyYzRhYjcwNGM1ZDM5MDVlYzk0NWNmMTJhMCcKICAgIHNvdXJjZV9jaGVja3MgPSB7J2lvcy9SdW5uZXJUZXN0cy9SdW5uZXJUZXN0cy5zd2lmdCc6ICc0NzQ0YmRlMDA3MDQwNzIzYTZmNzgxZGJhYmUyOTljOTgwMGUzMzdmNmQwZDE1NGFjNTFlY2IzODBlOWYzZmFlJywgJ2lvcy9SdW5uZXJUZXN0cy9CSUxXYXRjaERpYXJ5TGF1bmNoVGVzdHMuc3dpZnQnOiAnNzJmNTA0MTdlNTA0ODEwYzhlMzFmYjZhOWVmYzVkZTBkMGY3OGJlOGMyNDFhNDY2YzY1ZWIzZjNmNmMzYmM0YycsICdpb3MvUnVubmVyVGVzdHMvQklMV2VhcmFibGVEaWFyeVRlc3RzLnN3aWZ0JzogJzk3MzI1NDliOWRlNDk2NWE5NDFkMzY3NjE3Yjg5OTM3OGJlNDhhMTllMTY1OTlhNmRjZmNiMjllODg2NTg0YmUnfQogICAgY2xhc3NlcyA9IHsnQklMV2F0Y2hEaWFyeUxhdW5jaFRlc3RzJzogWyd0ZXN0QW1iaWd1b3VzU2NoZW1lc0F1dGhvcml0aWVzUGF0aHNBbmRGcmFnbWVudHNBcmVSZWplY3RlZCcsICd0ZXN0RXhhY3ROYXZpZ2F0aW9uT25seVVSTHNSb3VuZFRyaXAnLCAndGVzdExhdW5jaFVSTHNDYXJyeU5vVmFsdWVzT3JJZGVudGl0eScsICd0ZXN0V3JpdGVQYWlyaW5nQW5kQWNjb3VudFBheWxvYWRzQ2Fubm90QmVPcGVuZWRBc1JvdXRlcyddLCAnQklMV2VhcmFibGVEaWFyeVRlc3RzJzogWyd0ZXN0Qm91bmRlZFF1ZXVlRmFpbHNXaXRob3V0RXZpY3Rpb25BbmRSZWplY3RzVW5leHBlY3RlZE93bmVyRmllbGRzJywgJ3Rlc3RDYWxvcmllQ29uZmlybWF0aW9uUmVqZWN0c0V4cGlyZWRDbG9zZWRPckNoYW5nZWRUaWNrZXRXaXRob3V0UmVhc3NpZ25tZW50JywgJ3Rlc3RDYWxvcmllUmV2aWV3Q3JlYXRlc05vT3BlcmF0aW9uVW50aWxDb25maXJtZWRBbmRLZWVwc01lYWxBbmRJbnN0YW50JywgJ3Rlc3RDYWxvcmllV2lyZVZhbGlkYXRlc0Ftb3VudE1lYWxBbmRGb3JiaWRzV2F0ZXJGaWVsZHNPckNhcGFiaWxpdGllcycsICd0ZXN0Q29uZmlybWVkRm9vZENvbW1hbmRTdG9yZXNPbmx5T3BhcXVlT2ZmZXJNZWFsQW5kT3JpZ2luYWxDYXB0dXJlJywgJ3Rlc3RGYW1pbGlhckZvb2RCb3VuZHNVc2VVbmljb2RlUG9pbnRzQW5kUHJlc2VydmVVbmtub3duQ2Fsb3JpZXMnLCAndGVzdEZhbWlsaWFyRm9vZENhcGFiaWxpdHlBbmRPcHRpb25hbFJlc3BvbnNlUmVtYWluQmFja3dhcmRzQ29tcGF0aWJsZScsICd0ZXN0RmFtaWxpYXJGb29kUHJlc2VudGF0aW9uQW5kUmV2aWV3RXhwaXJlQW5kQ2Fubm90UmV2aXZlT25EdXBsaWNhdGVBY2snLCAndGVzdEZhbWlsaWFyRm9vZFdpcmVSZWplY3RzTnVsbFVua25vd25BbmRNYWxmb3JtZWRGaWVsZHMnLCAndGVzdEZvb2RSZXBsYXlJc1N0YWJsZUFuZEZvb2RDaGFuZ2VkUmVxdWlyZXNSZWZyZXNoV2l0aG91dFJlYXNzaWdubWVudCcsICd0ZXN0SW52YWxpZFRpY2tldEtlZXBzRXBvY2hBbmRSZWZyZXNoV2hpbGVSZXRpcmVkUGFpckRpc2FibGVzT25seU1hdGNoaW5nRXBvY2gnLCAndGVzdExpdmVOdXRyaXRpb25FeHBpcmVzQW5kQ2Fubm90UmV2aXZlQWZ0ZXJGb3JlZ3JvdW5kU2NvcGVJbnZhbGlkYXRpb24nLCAndGVzdE5ld1BhaXJEb2VzTm90UmVhc3NpZ25PbGRRdWV1ZWRXYXRlck9yQWxsb3dTdGFsZVJlcGx5VG9SZXNldFRpY2tldCcsICd0ZXN0TnV0cml0aW9uQ2FwYWJpbGl0eU1haW50YWluc0xlZ2FjeVJlcXVlc3RzQW5kTmV2ZXJBcHBlYXJzT25XYXRlcicsICd0ZXN0TnV0cml0aW9uTmV2ZXJFbnRlcnNEdXJhYmxlUmVjZWlwdE9yV2F0Y2hRdWV1ZUFuZE5lZWRzT3B0SW4nLCAndGVzdE51dHJpdGlvbldpcmVQcmVzZXJ2ZXNTaWduZWRSZW1haW5pbmdaZXJvQW5kTnVsbGFibGVPbWl0dGVkTWV0cmljcycsICd0ZXN0TnV0cml0aW9uV2lyZVJlamVjdHNNYWxmb3JtZWRVbmtub3duQW5kTm9uZmluaXRlVmFsdWVzJywgJ3Rlc3RPZmZsaW5lQ2Fsb3JpZVJlcGxheUtlZXBzU3RhYmxlSWRBbmRPcmlnaW5hbERheUFuZE5ldmVySW52ZW50c01hY3JvcycsICd0ZXN0T2ZmbGluZVdhdGVyUHJlc2VydmVzVGlja2V0SW5zdGFudERheUFuZE9wZXJhdGlvbkFjcm9zc1Jlc3RvcmUnLCAndGVzdFBhaXJIYXNBY3R1YWxJbnN0YW50QW5kTG93ZXJjYXNlU3RhYmxlSW5zdGFsbElkZW50aXR5JywgJ3Rlc3RQaG9uZUluYm94SXNEdXJhYmxlVW50aWxFeHBsaWNpdEFja0FuZFJlamVjdHNDaGFuZ2VkSURBbmRXcm9uZ1dhdGNoUmVwbHknLCAndGVzdFByb3RlY3RlZFN0b3JlUm91bmRUcmlwQW5kQmFja3VwRXhjbHVzaW9uJywgJ3Rlc3RRdWlja0NhbG9yaWVDYXBhYmlsaXR5UGVyc2lzdHNPbmx5V2l0aEJvdW5kVGlja2V0QW5kS2VlcHNMZWdhY3lSZWFkYWJsZScsICd0ZXN0UmV0cnlSZXRhaW5zQ2FwdHVyZUFuZE9ubHlNYXRjaGluZ1Rlcm1pbmFsUmVjZWlwdFJlbW92ZXNJdCcsICd0ZXN0U25hcHNob3RzQ2Fubm90RW50ZXJEdXJhYmxlT3V0Ym94QW5kTG9zdEltbWVkaWF0ZUFja0RvZXNOb3RSZXNldE5ld1BhaXInXX0KICAgIHdhdGNoZWQgPSBvdXRwdXQgLyAid2F0Y2gteGN0ZXN0IgogICAgZm9yIG5hbWUsIGV4cGVjdGVkIGluIHNvdXJjZV9jaGVja3MuaXRlbXMoKToKICAgICAgICBwYXRoID0gd29ya3NwYWNlIC8gbmFtZQogICAgICAgIGlmIHBhdGguaXNfc3ltbGluaygpIG9yIG5vdCBwYXRoLmlzX2ZpbGUoKSBvciBoYXNobGliLnNoYTI1NihwYXRoLnJlYWRfYnl0ZXMoKSkuaGV4ZGlnZXN0KCkgIT0gZXhwZWN0ZWQ6CiAgICAgICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIkV4YWN0IHN1cHBsZW1lbnRhbCBYQ1Rlc3Qgc291cmNlIGRpZmZlcnMiKQogICAgd2F0Y2hlZC5ta2RpcihleGlzdF9vaz1GYWxzZSkKICAgIGJ1bmRsZSA9IHdhdGNoZWQgLyAiV2F0Y2hSdW5uZXJUZXN0cy54Y3Jlc3VsdCIKICAgIGxvZyA9IHdhdGNoZWQgLyAid2F0Y2gtdGVzdHMubG9nIgogICAgc3VtbWFyeV9maWxlID0gd2F0Y2hlZCAvICJ3YXRjaC10ZXN0cy1zdW1tYXJ5Lmpzb24iCiAgICBjb21tYW5kID0gbGlzdChjb21tYW5kKQogICAgb3JpZ2luYWxfc2VsZWN0b3IgPSAiLW9ubHktdGVzdGluZzpSdW5uZXJUZXN0cy9SdW5uZXJUZXN0cyIKICAgIGlmIGNvbW1hbmQuY291bnQob3JpZ2luYWxfc2VsZWN0b3IpICE9IDEgb3IgY29tbWFuZC5jb3VudChzdHIob3JpZ2luYWxfYnVuZGxlKSkgIT0gMToKICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJDYW5ub3Qgc2FmZWx5IHNwbGl0IHRoZSBvcmlnaW5hbCBYQ1Rlc3QgaW52b2NhdGlvbiIpCiAgICBvZmZzZXQgPSBjb21tYW5kLmluZGV4KG9yaWdpbmFsX3NlbGVjdG9yKQogICAgY29tbWFuZFtvZmZzZXQ6b2Zmc2V0ICsgMV0gPSBbZiItb25seS10ZXN0aW5nOlJ1bm5lclRlc3RzL3tuYW1lfSIgZm9yIG5hbWUgaW4gc29ydGVkKGNsYXNzZXMpXQogICAgY29tbWFuZFtjb21tYW5kLmluZGV4KHN0cihvcmlnaW5hbF9idW5kbGUpKV0gPSBzdHIoYnVuZGxlKQogICAgaWYgcnVuKGNvbW1hbmQsIGxhYmVsPSJpb3Mtd2F0Y2gtcnVubmVyLXRlc3RzIiwgbG9nX3BhdGg9bG9nLAogICAgICAgICAgIHJlY2VpcHRfcGF0aD13YXRjaGVkIC8gIndhdGNoLXRlc3RzLWNvbW1hbmQtcmVzdWx0Lmpzb24iLCB0aW1lb3V0X3NlY29uZHM9VEVTVF9USU1FT1VUX1NFQ09ORFMpOgogICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIlN1cHBsZW1lbnRhbCBYQ1Rlc3QgaW52b2NhdGlvbiBmYWlsZWQiKQogICAgaWYgbm90IGJ1bmRsZS5pc19kaXIoKSBvciBidW5kbGUuaXNfc3ltbGluaygpOgogICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIk1pc3NpbmcgYWN0dWFsIHN1cHBsZW1lbnRhbCBYQ1Rlc3QgYnVuZGxlIikKICAgIGlmIHJ1bihbInhjcnVuIiwgInhjcmVzdWx0dG9vbCIsICJnZXQiLCAidGVzdC1yZXN1bHRzIiwgInN1bW1hcnkiLCAiLS1wYXRoIiwgc3RyKGJ1bmRsZSldLAogICAgICAgICAgIGxhYmVsPSJpb3Mtd2F0Y2gtcnVubmVyLXRlc3RzLXN1bW1hcnkiLCBsb2dfcGF0aD1zdW1tYXJ5X2ZpbGUsCiAgICAgICAgICAgcmVjZWlwdF9wYXRoPXdhdGNoZWQgLyAid2F0Y2gtdGVzdHMtc3VtbWFyeS1jb21tYW5kLXJlc3VsdC5qc29uIiwgdGltZW91dF9zZWNvbmRzPVNVTU1BUllfVElNRU9VVF9TRUNPTkRTKToKICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJTdXBwbGVtZW50YWwgeGNyZXN1bHQgc3VtbWFyeSBmYWlsZWQiKQogICAgcmF3X3N1bW1hcnksIHJhd19sb2cgPSBzdW1tYXJ5X2ZpbGUucmVhZF9ieXRlcygpLCBsb2cucmVhZF9ieXRlcygpCiAgICBzdW1tYXJ5ID0ganNvbi5sb2FkcyhyYXdfc3VtbWFyeSkKICAgIGV4cGVjdGVkX25hbWVzID0geyhuYW1lLCBtZXRob2QpIGZvciBuYW1lLCBtZXRob2RzIGluIGNsYXNzZXMuaXRlbXMoKSBmb3IgbWV0aG9kIGluIG1ldGhvZHN9CiAgICBrZXlzID0gKCJ0b3RhbFRlc3RDb3VudCIsICJwYXNzZWRUZXN0cyIsICJmYWlsZWRUZXN0cyIsICJza2lwcGVkVGVzdHMiKQogICAgY291bnRzID0ge2tleTogc3VtbWFyeS5nZXQoa2V5KSBmb3Iga2V5IGluIGtleXN9CiAgICBpZiAoYW55KHR5cGUodmFsdWUpIGlzIG5vdCBpbnQgZm9yIHZhbHVlIGluIGNvdW50cy52YWx1ZXMoKSkKICAgICAgICAgICAgb3IgdHVwbGUoY291bnRzLnZhbHVlcygpKSAhPSAobGVuKGV4cGVjdGVkX25hbWVzKSwgbGVuKGV4cGVjdGVkX25hbWVzKSwgMCwgMCkKICAgICAgICAgICAgb3IgdHlwZShzdW1tYXJ5LmdldCgiZXhwZWN0ZWRGYWlsdXJlcyIsIDApKSBpcyBub3QgaW50IG9yIHN1bW1hcnkuZ2V0KCJleHBlY3RlZEZhaWx1cmVzIiwgMCkgIT0gMCk6CiAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiQWxsIHN1cHBsZW1lbnRhbCBYQ1Rlc3QgY2FzZXMgbXVzdCBwYXNzIHdpdGhvdXQgc2tpcHMgb3IgZXhwZWN0ZWQgZmFpbHVyZXMiKQogICAgcGFzc2VkID0gW10KICAgIGZvciBsaW5lIGluIHJhd19sb2cuZGVjb2RlKCJ1dGYtOCIpLnNwbGl0bGluZXMoKToKICAgICAgICBsaW5lID0gX3J1bm5lcl9wYXNzX2xpbmUobGluZSkKICAgICAgICBtZXRob2RzID0gcmUubWF0Y2gociJccypUZXN0IENhc2UgJy1cWyg/OlJ1bm5lclRlc3RzXC4pPyhbQS1aYS16MC05X10rKSAodGVzdFtBLVphLXowLTlfXSspXF0nIHBhc3NlZFxiIiwgbGluZSkKICAgICAgICBpZiBtZXRob2RzIGlzIE5vbmU6CiAgICAgICAgICAgIG1ldGhvZHMgPSByZS5tYXRjaChyIlxzKlRlc3QgY2FzZSAnKD86UnVubmVyVGVzdHNcLik/KFtBLVphLXowLTlfXSspXC4odGVzdFtBLVphLXowLTlfXSspXChcKScgcGFzc2VkXGIiLCBsaW5lKQogICAgICAgIGlmIG1ldGhvZHMgaXMgbm90IE5vbmU6CiAgICAgICAgICAgIHBhc3NlZC5hcHBlbmQobWV0aG9kcy5ncm91cHMoKSkKICAgICAgICBlbGlmIHJlLm1hdGNoKHIiXHMqVGVzdCBbQ2NdYXNlIC4qXGJwYXNzZWRcYiIsIGxpbmUpOgogICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJVbmV4cGVjdGVkIHN1cHBsZW1lbnRhbCBYQ1Rlc3QgY2xhc3MiKQogICAgaWYgbGVuKHBhc3NlZCkgIT0gbGVuKGV4cGVjdGVkX25hbWVzKSBvciBzZXQocGFzc2VkKSAhPSBleHBlY3RlZF9uYW1lczoKICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJFdmVyeSBleGFjdCBjbGFzcy1xdWFsaWZpZWQgc3VwcGxlbWVudGFsIGNhc2UgbXVzdCBwYXNzIG9uY2UiKQogICAgcmVzdWx0ID0gewogICAgICAgICJzY2hlbWEiOiAiYmlsLmlvcy5zZGsyNy5zdXBwbGVtZW50YWwtd2F0Y2gteGN0ZXN0LnYxIiwKICAgICAgICAic3RhdHVzIjogIlBBU1MiLAogICAgICAgICJzb3VyY2Vfc2hhIjogc291cmNlLAogICAgICAgICJzb3VyY2VfdHJlZSI6IHRyZWUsCiAgICAgICAgImNvbnRyb2xsZXJfc2hhIjogb3MuZW52aXJvblsiR0lUSFVCX1NIQSJdLAogICAgICAgICJydW5faWQiOiBvcy5lbnZpcm9uWyJHSVRIVUJfUlVOX0lEIl0sCiAgICAgICAgInJ1bl9hdHRlbXB0Ijogb3MuZW52aXJvblsiR0lUSFVCX1JVTl9BVFRFTVBUIl0sCiAgICAgICAgInNpbXVsYXRvcl91ZGlkIjogZGV2aWNlLAogICAgICAgICJjbGFzc2VzIjoge25hbWU6IGxlbihtZXRob2RzKSBmb3IgbmFtZSwgbWV0aG9kcyBpbiBzb3J0ZWQoY2xhc3Nlcy5pdGVtcygpKX0sCiAgICAgICAgInRlc3RzIjogW3JvbGUgKyAiLyIgKyBtZXRob2QgZm9yIHJvbGUsIG1ldGhvZCBpbiBzb3J0ZWQocGFzc2VkKV0sCiAgICAgICAgInN1bW1hcnkiOiBjb3VudHMsCiAgICAgICAgInRlc3Rfc291cmNlc19zaGEyNTYiOiBzb3VyY2VfY2hlY2tzLAogICAgICAgICJ4Y3Jlc3VsdCI6IHN0cihidW5kbGUucmVsYXRpdmVfdG8od29ya3NwYWNlKSksCiAgICAgICAgInJhd194Y3Jlc3VsdF9zdW1tYXJ5X3NoYTI1NiI6IGhhc2hsaWIuc2hhMjU2KHJhd19zdW1tYXJ5KS5oZXhkaWdlc3QoKSwKICAgICAgICAicmF3X3hjdGVzdF9sb2dfc2hhMjU2IjogaGFzaGxpYi5zaGEyNTYocmF3X2xvZykuaGV4ZGlnZXN0KCksCiAgICB9CiAgICB3aXRoICh3YXRjaGVkIC8gIndhdGNoLXRlc3RzLXJlc3VsdC5qc29uIikub3BlbigieCIsIGVuY29kaW5nPSJ1dGYtOCIpIGFzIHN0cmVhbToKICAgICAgICBqc29uLmR1bXAocmVzdWx0LCBzdHJlYW0sIGluZGVudD0yLCBzb3J0X2tleXM9VHJ1ZSkKICAgICAgICBzdHJlYW0ud3JpdGUoIlxuIikKCgpkZWYgcnVuX3Rlc3RzKHdvcmtzcGFjZSwgb3V0cHV0LCBkZXZpY2UsIGRlZmluZXMsICosIHJ1bj1ydW5fYm91bmRlZCwgaG9zdD1zeXMucGxhdGZvcm0sIGJ1aWxkX251bWJlcj0iMzciKToKICAgIGlmIGJ1aWxkX251bWJlciBub3QgaW4gKCIzNyIsICIzOSIpOgogICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIk9ubHkgdGhlIHJldmlld2VkIFNpbXVsYXRvciBRQSBidWlsZCBudW1iZXJzIGFyZSBwZXJtaXR0ZWQiKQogICAgd29ya3NwYWNlLCBvdXRwdXQgPSBQYXRoKHdvcmtzcGFjZSkucmVzb2x2ZSgpLCBQYXRoKG91dHB1dCkucmVzb2x2ZSgpCiAgICBvdXRwdXQucmVsYXRpdmVfdG8od29ya3NwYWNlKQogICAgaWYgaG9zdCAhPSAiZGFyd2luIiBvciByZS5mdWxsbWF0Y2gociJbMC05YS1mQS1GXXs4fSg/Oi1bMC05YS1mQS1GXXs0fSl7M30tWzAtOWEtZkEtRl17MTJ9IiwgZGV2aWNlKSBpcyBOb25lOgogICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIkFuIGV4YWN0IGlPUyBTaW11bGF0b3IgVURJRCBvbiBtYWNPUyBpcyByZXF1aXJlZCIpCiAgICBwcm9qZWN0X3dvcmtzcGFjZSA9IHdvcmtzcGFjZSAvICJpb3MvUnVubmVyLnhjd29ya3NwYWNlIgogICAgc291cmNlID0gd29ya3NwYWNlIC8gImlvcy9SdW5uZXJUZXN0cy9SdW5uZXJUZXN0cy5zd2lmdCIKICAgIGlmIG5vdCBwcm9qZWN0X3dvcmtzcGFjZS5pc19kaXIoKSBvciBub3Qgc291cmNlLmlzX2ZpbGUoKToKICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJUaGUgZXhpc3RpbmcgaU9TIHdvcmtzcGFjZSBhbmQgUnVubmVyVGVzdHMgYXJlIHJlcXVpcmVkIikKICAgIG5hbWVzID0gZXhwZWN0ZWRfdGVzdHMoc291cmNlLnJlYWRfdGV4dChlbmNvZGluZz0idXRmLTgiKSkKICAgIHBhcnNlZF9kZWZpbmVzID0gZGljdCh2YWx1ZS5zcGxpdCgiPSIsIDEpIGZvciB2YWx1ZSBpbiBkZWZpbmVzKQogICAgaWYgbGVuKHBhcnNlZF9kZWZpbmVzKSAhPSBsZW4oZGVmaW5lcykgb3IgYW55KHBhcnNlZF9kZWZpbmVzLmdldChrZXkpICE9IHZhbHVlIGZvciBrZXksIHZhbHVlIGluIHsKICAgICAgICAiQklMX0VOVklST05NRU5UIjogInRlc3RpbmciLCAiQklMX1VTRV9TVVBBQkFTRSI6ICJmYWxzZSIsCiAgICAgICAgIkJJTF9QQVlNRU5UU19FTkFCTEVEIjogImZhbHNlIiwgIkJJTF9BRFNfRU5BQkxFRCI6ICJmYWxzZSIsCiAgICAgICAgIkJJTF9RQV9JT1NfU0lNVUxBVE9SIjogInRydWUiLAogICAgfS5pdGVtcygpKToKICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJSdW5uZXJUZXN0cyBtdXN0IHVzZSB0aGUgZXhpc3Rpbmcgb2ZmbGluZSBTaW11bGF0b3IgUUEgZGVmaW5lcyIpCiAgICBidWlsZF9kaXIgPSAod29ya3NwYWNlIC8gImJ1aWxkL2lvcyIpLnJlc29sdmUoKQogICAgYnVpbGRfZGlyLnJlbGF0aXZlX3RvKHdvcmtzcGFjZSkKICAgIG91dHB1dC5ta2RpcihwYXJlbnRzPVRydWUsIGV4aXN0X29rPVRydWUpCiAgICBidW5kbGUgPSBvdXRwdXQgLyAiUnVubmVyVGVzdHMueGNyZXN1bHQiCiAgICBpZiBidW5kbGUuZXhpc3RzKCk6CiAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiQSBwcmV2aW91cyBYQ1Rlc3QgYnVuZGxlIGNhbm5vdCBzZXJ2ZSBhcyBuZXcgZXhlY3V0aW9uIGV2aWRlbmNlIikKICAgIHJlY2VpcHRfcGF0aCA9IG91dHB1dCAvICJydW5uZXItdGVzdHMtcmVzdWx0Lmpzb24iCiAgICByZWNlaXB0ID0gewogICAgICAgICJzdGF0dXMiOiAiUlVOTklORyIsICJzdGFnZSI6ICJ4Y29kZWJ1aWxkLXRlc3QiLCAiZXhwZWN0ZWRfdGVzdF9jb3VudCI6IGxlbihuYW1lcyksCiAgICAgICAgInNjb3BlIjogIkFsbCBkZWNsYXJlZCBzb3VyY2UgWENUZXN0cywgaW5jbHVkaW5nIG9yaWdpbmFsIGluLW1lbW9yeSBBcHAgQXR0ZXN0IGFuZCBuYXRpdmUgVUkgcmVuZGVyaW5nOyBpT1MgU2ltdWxhdG9yLCBub3QgcmVhbC1kZXZpY2UgQXBwIEF0dGVzdCBwcm9vZiIsCiAgICAgICAgInJlYWxfZGV2aWNlX2F0dGVzdGF0aW9uX3Byb3ZlbiI6IEZhbHNlLCAiYnVpbGRfbnVtYmVyIjogYnVpbGRfbnVtYmVyLAogICAgICAgICJzb3VyY2VfdGVzdF9zaGEyNTYiOiBoYXNobGliLnNoYTI1Nihzb3VyY2UucmVhZF9ieXRlcygpKS5oZXhkaWdlc3QoKSwKICAgICAgICAieGNyZXN1bHQiOiBzdHIoYnVuZGxlLnJlbGF0aXZlX3RvKHdvcmtzcGFjZSkpLAogICAgfQoKICAgIGRlZiBzYXZlKCk6CiAgICAgICAgcmVjZWlwdF9wYXRoLndyaXRlX2J5dGVzKChqc29uLmR1bXBzKHJlY2VpcHQsIGluZGVudD0yKSArICJcbiIpLmVuY29kZSgidXRmLTgiKSkKCiAgICBlbmNvZGVkX2RlZmluZXMgPSAiLCIuam9pbihiYXNlNjQuYjY0ZW5jb2RlKHZhbHVlLmVuY29kZSgidXRmLTgiKSkuZGVjb2RlKCJhc2NpaSIpIGZvciB2YWx1ZSBpbiBkZWZpbmVzKQogICAgY29tbWFuZCA9IFsKICAgICAgICAieGNydW4iLCAieGNvZGVidWlsZCIsICJ0ZXN0IiwgIi13b3Jrc3BhY2UiLCBzdHIocHJvamVjdF93b3Jrc3BhY2UpLCAiLXNjaGVtZSIsICJSdW5uZXIiLAogICAgICAgICItY29uZmlndXJhdGlvbiIsICJEZWJ1ZyIsICItc2RrIiwgImlwaG9uZXNpbXVsYXRvciIsICItZGVzdGluYXRpb24iLCBmInBsYXRmb3JtPWlPUyBTaW11bGF0b3IsaWQ9e2RldmljZX0iLAogICAgICAgICItY2xvbmVkU291cmNlUGFja2FnZXNEaXJQYXRoIiwgc3RyKGJ1aWxkX2RpciAvICJTb3VyY2VQYWNrYWdlcyIpLAogICAgICAgICItc2tpcFBhY2thZ2VVcGRhdGVzIiwKICAgICAgICAiLW9ubHktdGVzdGluZzpSdW5uZXJUZXN0cy9SdW5uZXJUZXN0cyIsICItcGFyYWxsZWwtdGVzdGluZy1lbmFibGVkIiwgIk5PIiwKICAgICAgICAiLXJlc3VsdEJ1bmRsZVBhdGgiLCBzdHIoYnVuZGxlKSwgZiJCVUlMRF9ESVI9e2J1aWxkX2Rpcn0iLAogICAgICAgICJDT0RFX1NJR05fSURFTlRJVFk9LSIsICJDT0RFX1NJR05JTkdfQUxMT1dFRD1ZRVMiLCAiQ09ERV9TSUdOSU5HX1JFUVVJUkVEPVlFUyIsCiAgICAgICAgIlBST1ZJU0lPTklOR19QUk9GSUxFX1NQRUNJRklFUj0iLCAiRkxVVFRFUl9UQVJHRVQ9bGliL21haW4uZGFydCIsIGYiRkxVVFRFUl9CVUlMRF9OVU1CRVI9e2J1aWxkX251bWJlcn0iLAogICAgICAgIGYiREFSVF9ERUZJTkVTPXtlbmNvZGVkX2RlZmluZXN9IiwKICAgIF0KICAgIGxvZyA9IG91dHB1dCAvICJydW5uZXItdGVzdHMubG9nIgogICAgc3VtbWFyeV9wYXRoID0gb3V0cHV0IC8gInJ1bm5lci10ZXN0cy1zdW1tYXJ5Lmpzb24iCiAgICB0cnk6CiAgICAgICAgc2F2ZSgpCiAgICAgICAgY29kZSA9IHJ1bihjb21tYW5kLCBsYWJlbD0iaW9zLXJ1bm5lci10ZXN0cyIsIGxvZ19wYXRoPWxvZywKICAgICAgICAgICAgICAgICAgIHJlY2VpcHRfcGF0aD1vdXRwdXQgLyAicnVubmVyLXRlc3RzLWNvbW1hbmQtcmVzdWx0Lmpzb24iLCB0aW1lb3V0X3NlY29uZHM9VEVTVF9USU1FT1VUX1NFQ09ORFMpCiAgICAgICAgcmVjZWlwdFsidGVzdF9jb21tYW5kX2V4aXRfY29kZSJdID0gY29kZQogICAgICAgIHJlY2VpcHRbInN0YWdlIl0gPSAieGNyZXN1bHQtc3VtbWFyeSIKICAgICAgICBzYXZlKCkKICAgICAgICBpZiBidW5kbGUuaXNfZGlyKCk6CiAgICAgICAgICAgIHN1bW1hcnlfY29kZSA9IHJ1bigKICAgICAgICAgICAgICAgIFsieGNydW4iLCAieGNyZXN1bHR0b29sIiwgImdldCIsICJ0ZXN0LXJlc3VsdHMiLCAic3VtbWFyeSIsICItLXBhdGgiLCBzdHIoYnVuZGxlKV0sCiAgICAgICAgICAgICAgICBsYWJlbD0iaW9zLXJ1bm5lci10ZXN0cy1zdW1tYXJ5IiwgbG9nX3BhdGg9c3VtbWFyeV9wYXRoLAogICAgICAgICAgICAgICAgcmVjZWlwdF9wYXRoPW91dHB1dCAvICJydW5uZXItdGVzdHMtc3VtbWFyeS1jb21tYW5kLXJlc3VsdC5qc29uIiwgdGltZW91dF9zZWNvbmRzPVNVTU1BUllfVElNRU9VVF9TRUNPTkRTLAogICAgICAgICAgICApCiAgICAgICAgICAgIHJlY2VpcHRbInN1bW1hcnlfY29tbWFuZF9leGl0X2NvZGUiXSA9IHN1bW1hcnlfY29kZQogICAgICAgIGVsc2U6CiAgICAgICAgICAgIHN1bW1hcnlfY29kZSA9IDEKICAgICAgICAgICAgcmVjZWlwdFsic3VtbWFyeV9taXNzaW5nX3JlYXNvbiJdID0gImFjdHVhbF94Y3Jlc3VsdF9idW5kbGVfbWlzc2luZyIKICAgICAgICBpZiBjb2RlICE9IDAgb3Igc3VtbWFyeV9jb2RlICE9IDA6CiAgICAgICAgICAgIHJlY2VpcHQudXBkYXRlKHN0YXR1cz0iRkFJTCIsIGV4aXRfY29kZT1jb2RlIGlmIGNvZGUgIT0gMCBlbHNlIHN1bW1hcnlfY29kZSkKICAgICAgICAgICAgc2F2ZSgpCiAgICAgICAgICAgIHJldHVybiByZWNlaXB0WyJleGl0X2NvZGUiXQogICAgICAgIHJlY2VpcHRbInN0YWdlIl0gPSAidmVyaWZ5LWFsbC1kZWNsYXJlZC1uYW1lZC10ZXN0cyIKICAgICAgICByZWNlaXB0WyJzdW1tYXJ5Il0gPSB2ZXJpZmllZF9zdW1tYXJ5KHN1bW1hcnlfcGF0aC5yZWFkX3RleHQoZW5jb2Rpbmc9InV0Zi04IiksCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgbG9nLnJlYWRfdGV4dChlbmNvZGluZz0idXRmLTgiKSwgbmFtZXMpCiAgICAgICAgcnVuX3dhdGNoX3hjdGVzdHMod29ya3NwYWNlLCBvdXRwdXQsIGRldmljZSwgY29tbWFuZCwgYnVuZGxlLCBydW49cnVuKQogICAgICAgIHJlY2VpcHQudXBkYXRlKHN0YXR1cz0iUEFTUyIsIGV4aXRfY29kZT0wKQogICAgICAgIHNhdmUoKQogICAgICAgIHJldHVybiAwCiAgICBleGNlcHQgRXhjZXB0aW9uIGFzIGZhaWx1cmU6CiAgICAgICAgcmVjZWlwdC51cGRhdGUoc3RhdHVzPSJGQUlMIiwgZXhpdF9jb2RlPTEsIGVycm9yX3R5cGU9dHlwZShmYWlsdXJlKS5fX25hbWVfXykKICAgICAgICBzYXZlKCkKICAgICAgICByZXR1cm4gMQoKCmRlZiBtYWluKCk6CiAgICBwYXJzZXIgPSBhcmdwYXJzZS5Bcmd1bWVudFBhcnNlcihkZXNjcmlwdGlvbj1fX2RvY19fKQogICAgcGFyc2VyLmFkZF9hcmd1bWVudCgiLS13b3Jrc3BhY2UiLCB0eXBlPVBhdGgsIHJlcXVpcmVkPVRydWUpCiAgICBwYXJzZXIuYWRkX2FyZ3VtZW50KCItLW91dHB1dCIsIHR5cGU9UGF0aCwgcmVxdWlyZWQ9VHJ1ZSkKICAgIHBhcnNlci5hZGRfYXJndW1lbnQoIi0tZGV2aWNlIiwgcmVxdWlyZWQ9VHJ1ZSkKICAgIHBhcnNlci5hZGRfYXJndW1lbnQoIi0tYnVpbGQtbnVtYmVyIiwgY2hvaWNlcz0oIjM3IiwgIjM5IiksIGRlZmF1bHQ9IjM3IikKICAgIHBhcnNlci5hZGRfYXJndW1lbnQoIi0tZGFydC1kZWZpbmUiLCBhY3Rpb249ImFwcGVuZCIsIHJlcXVpcmVkPVRydWUpCiAgICBhcmdzID0gcGFyc2VyLnBhcnNlX2FyZ3MoKQogICAgcmV0dXJuIHJ1bl90ZXN0cyhhcmdzLndvcmtzcGFjZSwgYXJncy5vdXRwdXQsIGFyZ3MuZGV2aWNlLCBhcmdzLmRhcnRfZGVmaW5lLCBidWlsZF9udW1iZXI9YXJncy5idWlsZF9udW1iZXIpCgoKaWYgX19uYW1lX18gPT0gIl9fbWFpbl9fIjoKICAgIHJhaXNlIFN5c3RlbUV4aXQobWFpbigpKQo=', validate=True)
+
+          def require(condition, message):
+              if not condition:
+                  raise SystemExit(message)
+
+          def git(*args):
+              return subprocess.check_output(["git", *args])
+
+          def sha(contents):
+              return hashlib.sha256(contents).hexdigest()
+
+          def read_regular(path):
+              require(path.is_file() and not path.is_symlink() and path.resolve() == path.absolute(), "Invalid XCTest UX harness path")
+              return path.read_bytes()
+
+          def atomic_write(path, contents):
+              fd, temporary = tempfile.mkstemp(prefix="sdk27-xctest-", dir=path.parent)
+              try:
+                  with os.fdopen(fd, "wb") as stream:
+                      stream.write(contents)
+                  os.chmod(temporary, stat.S_IMODE(path.stat().st_mode))
+                  os.replace(temporary, path)
+              finally:
+                  if os.path.exists(temporary):
+                      os.unlink(temporary)
+
+          require(mode in ("install", "restore"), "Unexpected XCTest overlay operation")
+          require(git("rev-parse", "HEAD").decode().strip() == source and git("rev-parse", "HEAD^{tree}").decode().strip() == tree,
+                  "Unexpected SDK27 XCTest source")
+          original = git("show", source + ":" + str(path))
+          require(sha(original) == old_pin and sha(patched) == overlay_pin and sha(read_regular(verifier)) == verifier_pin,
+                  "Exact original and reviewed QA harness bytes are mandatory")
+          install_receipt = Path(os.environ["RUNNER_TEMP"]) / "bil-split-xctest-installed.json"
+          identity = {"source": source, "tree": tree, "original_harness_sha256": old_pin, "qa_harness_sha256": overlay_pin}
+          current = sha(read_regular(path))
+          if mode == "install":
+              require(current == old_pin and not install_receipt.exists(), "Preimage drift before XCTest overlay")
+              atomic_write(path, patched)
+              require(sha(read_regular(path)) == overlay_pin, "XCTest overlay readback failed")
+              with install_receipt.open("x", encoding="utf-8") as stream:
+                  json.dump(identity, stream, sort_keys=True)
+          else:
+              require(current in (old_pin, overlay_pin), "Unknown XCTest overlay drift")
+              if current == overlay_pin:
+                  atomic_write(path, original)
+              require(sha(read_regular(path)) == old_pin and not git("diff", "--name-only", source, "--", str(path), str(verifier)),
+                      "Original XCTest harness did not restore")
+              if os.environ["REQUIRE_WATCH_PROOF"] == "true":
+                  require(json.loads(read_regular(install_receipt)) == identity, "Missing same-run XCTest installation receipt")
+                  device = os.environ["NATIVE_DEVICE"]
+                  require(device in ("iphone", "ipad"), "Unknown exact native QA device")
+                  directory = Path("artifacts/qa/bil39-native-" + device) / "runner-tests"
+                  historic = json.loads(read_regular(directory / "runner-tests-result.json"))
+                  watch = directory / "watch-xctest"
+                  result_bytes = read_regular(watch / "watch-tests-result.json")
+                  result = json.loads(result_bytes)
+                  binding = {key: os.environ[var] for key, var in (("controller_sha", "GITHUB_SHA"), ("run_id", "GITHUB_RUN_ID"),
+                                                                  ("run_attempt", "GITHUB_RUN_ATTEMPT"))}
+                  require(historic["status"] == result["status"] == "PASS" and historic["summary"]["totalTestCount"] == 20 and
+                          result["summary"] == {"totalTestCount": 29, "passedTests": 29, "failedTests": 0, "skippedTests": 0} and
+                          result["source_sha"] == source and result["source_tree"] == tree and
+                          all(result[key] == value for key, value in binding.items()) and
+                          result["raw_xcresult_summary_sha256"] == sha(read_regular(watch / "watch-tests-summary.json")) and
+                          result["raw_xctest_log_sha256"] == sha(read_regular(watch / "watch-tests.log")),
+                          "Successful real same-run supplemental XCTest proof is missing or drifted")
+                  with (watch / "verified-overlay-restoration.json").open("x", encoding="utf-8") as stream:
+                      json.dump({**identity, **binding, "device": device, "status": "EXACT_ORIGINAL_HARNESS_RESTORED",
+                                 "unchanged_native_receipt_verifier_sha256": verifier_pin, "watch_proof_sha256": sha(result_bytes)},
+                                stream, indent=2, sort_keys=True)
+          PY_BIL_SDK27_XCTEST
+          python3 "$RUNNER_TEMP/bil-sdk27-split-xctest-overlay.py" install
+
+      - name: Prepare SHA-bound Simulator fixture signing inputs
+        id: review_sim_fixture
+        shell: bash
+        env:
+          BIL_NATIVE_DEVICE: iphone
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/bil-reviewed-simulator-fixture.py" <<'PY_REVIEWED_SIMULATOR_FIXTURE'
+          import argparse
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import platform
+          import re
+          import runpy
+          import stat
+          import subprocess
+          import sys
+          import tempfile
+
+          pins = {'ios/Runner/RunnerDebug.entitlements': '6974604db7ecbe5de742d077146ac456f38787ca0efe8d2962cd26f28bc69b54', '.github/scripts/bil39_ios_native_integration.sh': 'c128d90e4e2c5965e39f212b3896a19527d42cfd38e469b3dc7ba1dca6fd439e', '.github/scripts/bil_ios_simulator_adhoc_sign.py': '38cae019d9d832d15d402f8ba59bb49eb264b2d9928db6adb45b3b1bca41db6c', 'ios/Runner/Runner.entitlements': 'd82ec278730804404eef5321082f0f11d31b532d99c5d7eb2564a911dd097beb', 'ios/BILTodayWidget/BILTodayWidget.entitlements': 'a70f79d8f3ea49175782f7550dffc0e6a4e9edfdb3327eb601228a9e6d4ab626', 'ios/Runner.xcodeproj/project.pbxproj': '0bb56628765fdd6cb36163f2eefbf24e9d7d426ba7c8eb4f92e98b98f9b72c77'}
+          patches = {'iphone': [(b'python3 .github/scripts/bil_ios_simulator_adhoc_sign.py ', b'python3 "$RUNNER_TEMP/bil-reviewed-simulator-fixture.py" build ')], 'ipad': [(b'python3 .github/scripts/bil_ios_simulator_adhoc_sign.py ', b'python3 "$RUNNER_TEMP/bil-reviewed-simulator-fixture.py" build '), (b"['iPad Pro 13-inch (M4)', 'iPad Pro (13-inch) (M4)', 'iPad Pro (12.9-inch) (6th generation)']", b"['iPad Air 11-inch (M3)']"), (b'compatible = [item for item in ios if any(\n', b"if label == 'ipad' and device['identifier'] != 'com.apple.CoreSimulator.SimDeviceType.iPad-Air-11-inch-M3':\n    raise SystemExit('The exact approved iPad Air 11-inch (M3) is unavailable')\ncompatible = [item for item in ios if any(\n")]}
+          source = '856e2a60ace58773a3f64cf596f5a5902aebca86'
+          tree = 'afca27f8539ad42c4ab704c5d3905ec945cf12a0'
+          selected = os.environ.get("BIL_NATIVE_DEVICE")
+          workspace = Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
+          runner_temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+          fixture = Path('ios/Runner/RunnerDebug.entitlements')
+          driver = Path('.github/scripts/bil39_ios_native_integration.sh')
+          helper = Path('.github/scripts/bil_ios_simulator_adhoc_sign.py')
+          original_digest = pins[str(fixture)]
+          fixture_digest = '641492871c343f2df30e78445c22889e3c8709d8c74d7c4e533fc3d9be4b0692'
+          remove_only_group = b'\t<key>com.apple.security.application-groups</key>\n\t<array>\n\t\t<string>group.com.bilhealth.bodyintelligencelog.todaywidget</string>\n\t</array>\n'
+          out = workspace / "artifacts/qa" / ("bil39-native-" + str(selected))
+          scopes = {
+              "integration_test/system_crypto_bridge_integration_test.dart": "system-crypto",
+              "integration_test/native_settings_polish_test.dart": "native-settings",
+              "integration_test/native_feature_splashes_test.dart": "feature-splashes",
+          }
+
+          def check(condition, msg):
+              if not condition:
+                  raise SystemExit(msg)
+
+          def sha(data):
+              return hashlib.sha256(data).hexdigest()
+
+          def git(*args):
+              return subprocess.check_output(["git", "-C", str(workspace), *args])
+
+          def direct(path):
+              path = workspace / path
+              check(path.is_file() and path.resolve() == path, "Expected direct QA source file.")
+              return path
+
+          def original(path):
+              data = git("show", source + ":" + path.as_posix())
+              check(sha(data) == pins[path.as_posix()], "Pinned original source digest differs: " + path.as_posix())
+              return data
+
+          def replace_bytes(path, data):
+              mode = stat.S_IMODE(path.stat().st_mode)
+              handle, name = tempfile.mkstemp(prefix=".bil-reviewed-fixture-", dir=path.parent)
+              try:
+                  with os.fdopen(handle, "wb") as output:
+                      output.write(data)
+                      output.flush()
+                      os.fsync(output.fileno())
+                  os.chmod(name, mode)
+                  os.replace(name, path)
+              finally:
+                  if os.path.exists(name):
+                      os.unlink(name)
+
+          def evidence(name, data):
+              path = out / name
+              check(out.resolve() == out and path.resolve() == path, "Redirected fixture evidence.")
+              with path.open("x", encoding="utf-8") as output:
+                  json.dump(data, output, sort_keys=True)
+
+          def restore():
+              p = direct(fixture)
+              current = sha(p.read_bytes())
+              check(current in (original_digest, fixture_digest), "Unknown bytes at the fixture entitlement path.")
+              if current == fixture_digest:
+                  replace_bytes(p, production)
+              check(p.read_bytes() == production, "Debug entitlement restoration failed.")
+              return current == fixture_digest
+
+          def protected_project_projection(model, verify_roles):
+              roles = verify_roles(model)
+              objects = model["objects"]
+              root_id = model["rootObject"]
+              root = objects[root_id]
+              targets = {objects[key]["name"]: key for key in root["targets"]}
+              if len(targets) != len(root["targets"]):
+                  raise ValueError("Duplicate protected native target")
+              attributes = root.get("attributes", {}).get("TargetAttributes", {})
+              child_names = {"BILTodayWidget", "BILWatch", "BILWatchDiaryWidget"}
+              child_targets = {targets[name] for name in child_names}
+              child_products = {objects[targets[name]]["productReference"]: name for name in child_names}
+              child_filenames = {objects[key]["path"] for key in child_products}
+
+              def protected_configurations(owner):
+                  config_list_id = owner["buildConfigurationList"]
+                  configurations = {}
+                  for config_id in objects[config_list_id]["buildConfigurations"]:
+                      config = objects[config_id]
+                      fields = {}
+                      for key, value in config["buildSettings"].items():
+                          base = key.split("[", 1)[0]
+                          if (base.startswith(("CODE_SIGN", "PROVISIONING_PROFILE")) or base in {
+                              "DEVELOPMENT_TEAM", "APPLICATION_IDENTIFIER", "AppIdentifierPrefix",
+                              "APP_IDENTIFIER_PREFIX", "LD_ENTITLEMENTS_SECTION", "PRODUCT_BUNDLE_IDENTIFIER",
+                              "INFOPLIST_FILE", "GENERATE_INFOPLIST_FILE",
+                          }):
+                              fields[key] = value
+                      name = config["name"]
+                      if name in configurations:
+                          raise ValueError("Duplicate protected Xcode configuration")
+                      configurations[name] = {"id": config_id, "settings": fields}
+                  return {"id": config_list_id, "configurations": configurations}
+
+              def product_shape(item):
+                  return {"isa": item["isa"], "path": item.get("path"),
+                          "source_tree": item.get("sourceTree"),
+                          "file_type": item.get("explicitFileType", item.get("lastKnownFileType"))}
+
+              def build_file_shape(key):
+                  item = objects[key]
+                  ref = item.get("fileRef", item.get("productRef"))
+                  product = objects[ref]
+                  return {"id": key, "isa": item["isa"], "ref": ref, "product": product_shape(product),
+                          "settings": item.get("settings", {}),
+                          "platform_filter": item.get("platformFilter"),
+                          "platform_filters": item.get("platformFilters", [])}
+
+              embed_names = {"Embed App Extensions", "Embed Watch Content", "Embed Watch Diary Widget"}
+              embed_edges, dependency_edges = [], []
+              protected_targets = {}
+              for name, key in targets.items():
+                  target = objects[key]
+                  product_id = target["productReference"]
+                  protected_attributes = {
+                      label: value for label, value in attributes.get(key, {}).items()
+                      if label in {"SystemCapabilities", "ProvisioningStyle", "DevelopmentTeam",
+                                   "CodeSignStyle", "ProvisioningProfile"}
+                  }
+                  protected_targets[name] = {
+                      "target_id": key, "product_id": product_id,
+                      "product": product_shape(objects[product_id]), "settings": protected_configurations(target),
+                      "attributes": protected_attributes,
+                  }
+                  for phase_id in target.get("buildPhases", []):
+                      phase = objects[phase_id]
+                      if phase["isa"] != "PBXCopyFilesBuildPhase":
+                          continue
+                      files = [build_file_shape(row) for row in phase.get("files", [])]
+                      if not (phase.get("name") in embed_names or any(
+                              item["ref"] in child_products or
+                              Path(item["product"]["path"] or "").name in child_filenames for item in files)):
+                          continue
+                      embed_edges.append((name, phase_id, phase.get("name"), phase.get("dstPath", ""),
+                                          str(phase["dstSubfolderSpec"]), str(phase.get("buildActionMask", 2147483647)),
+                                          str(phase.get("runOnlyForDeploymentPostprocessing", 0)), files))
+                  for dep_id in target.get("dependencies", []):
+                      dep = objects[dep_id]
+                      proxy_id = dep.get("targetProxy")
+                      proxy = objects.get(proxy_id, {})
+                      dest = dep.get("target")
+                      if not (dest in child_targets or proxy.get("remoteGlobalIDString") in child_targets
+                              or proxy.get("remoteInfo") in child_names):
+                          continue
+                      dependency_edges.append((name, dep_id, dep["isa"], dest, proxy_id, proxy.get("isa"),
+                                               proxy.get("containerPortal"), str(proxy.get("proxyType")),
+                                               proxy.get("remoteGlobalIDString"), proxy.get("remoteInfo")))
+
+              required_edges = {("Runner", "BILTodayWidget", "Embed App Extensions", "", "13"),
+                                ("Runner", "BILWatch", "Embed Watch Content", "$(CONTENTS_FOLDER_PATH)/Watch", "16"),
+                                ("BILWatch", "BILWatchDiaryWidget", "Embed Watch Diary Widget", "", "13")}
+              edges = [(name, child_products.get(file["ref"]), phase_name, dst_path, dst_spec)
+                       for name, _, phase_name, dst_path, dst_spec, _, _, files in embed_edges for file in files]
+              if len(edges) != 3 or set(edges) != required_edges:
+                  raise ValueError("The exact Today Widget and Watch embedding graph is required")
+              required_dependencies = {("Runner", targets["BILTodayWidget"]),
+                                       ("Runner", targets["BILWatch"]),
+                                       ("BILWatch", targets["BILWatchDiaryWidget"])}
+              if (len(dependency_edges) != 3
+                      or {(row[0], row[3]) for row in dependency_edges} != required_dependencies
+                      or any(row[2] != "PBXTargetDependency" or row[5] != "PBXContainerItemProxy"
+                             or row[6] != root_id or row[7] != "1" or row[8] != row[3]
+                             or targets.get(row[9]) != row[3] for row in dependency_edges)):
+                  raise ValueError("The exact Today Widget and Watch target dependencies are required")
+
+              return {"root_id": root_id, "root_signing": protected_configurations(root),
+                      "roles": roles, "targets": protected_targets,
+                      "embed_edges": sorted(embed_edges), "dependency_edges": sorted(dependency_edges)}
+
+          def protected_xcode_project(path):
+              helper_path = runner_temp / "sdk27_generated_flutter_pod_REVIEW.py"
+              check(helper_path.is_file() and helper_path.resolve() == helper_path
+                    and sha(helper_path.read_bytes()) == '067a4dc69c4b8937656d5b5423e011edd4052208c932f13ed3a48e0ec7a5bb1e',
+                    "Exact reviewed generated-Pod project parser required.")
+              guarded = runpy.run_path(str(helper_path))
+              load_model, verify_roles = (guarded[name] for name in ("model", "verify_project_roles"))
+              committed = original(path)
+              with tempfile.TemporaryDirectory(dir=runner_temp) as temporary:
+                  baseline = Path(temporary) / "committed-application-project.pbxproj"
+                  baseline.write_bytes(committed)
+                  expected = protected_project_projection(load_model(baseline), verify_roles)
+              live = direct(path)
+              before = live.read_bytes()
+              observed = protected_project_projection(load_model(live), verify_roles)
+              check(live.read_bytes() == before, "Generated Xcode project changed during read-back.")
+              for category,value in expected.items():
+                  check(observed[category] == value, "Protected generated Xcode project differs: " + category)
+              return {"committed_project_sha256": sha(committed), "live_project_sha256": sha(before),
+                      "protected_project_projection_sha256": sha(json.dumps(expected, sort_keys=True).encode())}
+
+          def verify_sources():
+              for name in pins:
+                  path = Path(name)
+                  if name != 'ios/Runner.xcodeproj/project.pbxproj':
+                      check(direct(path).read_bytes() == original(path), "Source or Today Widget drift: " + name)
+              return protected_xcode_project(Path('ios/Runner.xcodeproj/project.pbxproj'))
+
+          def build(argv):
+              parse = argparse.ArgumentParser()
+              parse.add_argument("--qa-simulator-only", required=True, action="store_true")
+              parse.add_argument("--build-number", required=True, choices=("39",))
+              for name in ("workspace","app","output","source-head","source-tree","device","target"):
+                  parse.add_argument("--" + name, required=True)
+              args = parse.parse_args(argv)
+              scope = scopes.get(args.target)
+              check(scope in scopes.values() and args.source_head == source and args.source_tree == tree
+                    and Path(args.workspace).resolve() == workspace
+                    and Path(args.app).resolve() == workspace / "build/ios/Debug-iphonesimulator/Runner.app"
+                    and Path(args.output).resolve() == out / (scope + "-simulator-signature.json")
+                    and re.fullmatch(r"[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}", args.device),
+                    "Unexpected Simulator fixture target, build, output or source.")
+              project_before = verify_sources()
+              check(production.count(remove_only_group) == 1, "Expected one exact Today Widget group.")
+              only_fixture = production.replace(remove_only_group, b"", 1)
+              check(sha(only_fixture) == fixture_digest, "Unexpected fixture entitlement bytes.")
+              evidence(scope+"-fixture-entitlements-start.json",
+                       {"source":source,"tree":tree,"production_debug_source_sha256":original_digest,
+                        "fixture_debug_source_sha256":fixture_digest,"original_signer_sha256":pins[str(helper)],
+                        "shared_group_removed_from_runner_fixture":True,"today_widget_source_unchanged":True, **project_before})
+              status = None
+              try:
+                  replace_bytes(direct(fixture), only_fixture)
+                  status = subprocess.call([sys.executable, str(direct(helper)), *argv], cwd=workspace)
+              finally:
+                  restore()
+                  project_after = verify_sources()
+                  evidence(scope+"-fixture-project-restored.json", {"source":source,"tree":tree,**project_after})
+                  evidence(scope+"-fixture-entitlements-restored.json",
+                           {"source":source,"tree":tree,"status":"EXACT_ORIGINALS_RESTORED",
+                            "signer_exit":status,"fixture_sha256":fixture_digest,"debug_sha256":original_digest})
+              return status
+
+          check(platform.system() == "Darwin" and os.environ.get("GITHUB_ACTIONS") == "true"
+                and os.environ.get("GITHUB_REPOSITORY") == "bilhealth-admin/Body-Intelligence"
+                and selected in patches and git("rev-parse","HEAD").decode().strip() == source
+                and git("rev-parse","HEAD^{tree}").decode().strip() == tree, "Expected exact original GitHub Simulator QA.")
+          production = original(fixture)
+          mode = sys.argv[1]
+          if mode == "prepare":
+              project_proof = verify_sources()
+              evidence("reviewed-simulator-project-preparation.json", {"source": source, "tree": tree, **project_proof})
+              edited = original(driver)
+              for old, new in patches[selected]:
+                  check(edited.count(old) == 1, "Unexpected native driver exact selector.")
+                  edited = edited.replace(old, new, 1)
+              check(sha(edited) == {'iphone': 'f84ac24c762f137e229d5aa76fa92dc7654d6c4e82299d0afa51e561a88702d2', 'ipad': 'eef3c4eb697c80bd6afdccb3a2a2f3765e0afe617ab450d21cee48bf9c324552'}[selected], "Reviewed temporary native drive hash differs.")
+              path = runner_temp / "bil-reviewed-native-driver.sh"
+              with path.open("xb") as f:
+                  f.write(edited)
+              check(sha(path.read_bytes()) == {'iphone': 'f84ac24c762f137e229d5aa76fa92dc7654d6c4e82299d0afa51e561a88702d2', 'ipad': 'eef3c4eb697c80bd6afdccb3a2a2f3765e0afe617ab450d21cee48bf9c324552'}[selected], "Read-back of native drive differs.")
+          elif mode == "build":
+              sys.exit(build(sys.argv[2:]))
+          elif mode == "restore":
+              needed = restore()
+              project_proof = verify_sources()
+              complete = os.environ["REQUIRE_SIMULATOR_FIXTURE_PROOF"] == "true"
+              proofs = []
+              if complete:
+                  for scope in scopes.values():
+                      proof = json.loads((out / (scope + "-fixture-entitlements-restored.json")).read_bytes())
+                      check(proof == {"source":source,"tree":tree,"status":"EXACT_ORIGINALS_RESTORED","signer_exit":0,
+                                      "fixture_sha256":fixture_digest,"debug_sha256":original_digest},
+                            "Each complete scope requires successful exact fixture restoration.")
+                      report = json.loads((out / (scope + "-simulator-signature.json")).read_bytes())
+                      check(report.get("status") == "PASS_SIMULATOR_SIGNATURE_CHECK"
+                            and report.get("source_entitlements_sha256") == fixture_digest
+                            and "com.apple.security.application-groups" not in report.get("simulated_entitlements", {})
+                            and report.get("signed_entitlements") == {}, "Expected original isolated Simulator signature report.")
+                      proofs.append(scope)
+              evidence("reviewed-simulator-fixture-final-restoration.json",
+                       {"source":source,"tree":tree,"source_pins":pins,"recovered_by_always_step":needed,
+                        "completed_verified_scopes":proofs,"today_widget_source_unchanged":True, **project_proof})
+          else:
+              raise SystemExit("Unsupported fixture mode.")
+          PY_REVIEWED_SIMULATOR_FIXTURE
+          python3 "$RUNNER_TEMP/bil-reviewed-simulator-fixture.py" prepare
+      - name: Drive all native scopes on dedicated iOS
+        id: native_drive
+        env:
+          BIL_NATIVE_DEVICE: iphone
+        run: bash "$RUNNER_TEMP/bil-reviewed-native-driver.sh"
+      - name: Restore exact Simulator fixture entitlements before native evidence custody
+        if: ${{ always() && steps.review_sim_fixture.outcome == 'success' }}
+        shell: bash
+        env:
+          BIL_NATIVE_DEVICE: iphone
+          REQUIRE_SIMULATOR_FIXTURE_PROOF: ${{ steps.native_drive.outcome == 'success' }}
+        run: python3 "$RUNNER_TEMP/bil-reviewed-simulator-fixture.py" restore
+      - name: Restore original exact XCTest harness before native evidence custody
+        if: ${{ always() && (steps.split_xctest_overlay.outcome == 'success' || steps.split_xctest_overlay.outcome == 'failure') }}
+        shell: bash
+        env:
+          REQUIRE_WATCH_PROOF: ${{ steps.native_drive.outcome == 'success' }}
+          NATIVE_DEVICE: iphone
+        run: |
+          set -euo pipefail
+          python3 "$RUNNER_TEMP/bil-sdk27-split-xctest-overlay.py" restore
+
+      - name: Verify generated Flutter Pod floor after all original native scopes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 "$RUNNER_TEMP/bil-native-swiftpm-graph-proof.py" after-native
+
+      - name: Bind actual simulator runtime and SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=artifacts/qa/bil39-native-iphone
+          read -r runtime device_type < "$out/selected-device.txt"
+          test "$runtime" = com.apple.CoreSimulator.SimRuntime.iOS-27-2
+          test "$(cat "$out/xcode-version.txt")" = $'Xcode 27.2\nBuild version 27B52'
+          xcrun --sdk iphonesimulator --show-sdk-version > "$out/verified-simulator-sdk.txt"
+          test "$(cat "$out/verified-simulator-sdk.txt")" = 27.2
+          test -s "$out/native-complete-result.json"
+      - name: Upload exact iOS native evidence
+        id: native_evidence
+        if: always() && steps.device_guard.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: bil-ios38-preview-pods-${{ github.run_id }}
-          path: BIL-ios-cocoapods-installation.json
+          name: bil-native27-iphone-856e2a60ace58773a3f64cf596f5a5902aebca86-r${{ github.run_id }}-a${{ github.run_attempt }}
+          path: artifacts/qa/bil39-native-iphone
+          if-no-files-found: error
+          retention-days: 14
+      - name: Preserve original generated Pod compatibility evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bil-native27-generated-pods-iphone-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/bil-sdk27-pod-evidence
+            ${{ runner.temp }}/sdk27_generated_flutter_pod_REVIEW.py
+            ios/Pods/Pods.xcodeproj/project.pbxproj
           if-no-files-found: warn
           retention-days: 14
-
-      - name: Run native AES-GCM gate on iOS Simulator
-        id: native_crypto_runtime_gate
-        if: ${{ !inputs.internal_testflight_existing_evidence }}
-        shell: bash
-        env:
-          BIL_NATIVE_TARGET: system-crypto
-        run: |
-          set -euo pipefail
-          test -n "${FLUTTER_ROOT:-}"
-          test -f "$FLUTTER_ROOT/packages/integration_test/example/test_driver/integration_test.dart"
-          OUT=artifacts/qa/text18/ios37-simulators
-          mkdir -p "$OUT"
-          python3 .github/scripts/bil_native_bounded_command.py \
-            --label signed-crypto-plugin-prep --log "$OUT/signed-crypto-plugin-prep.log" \
-            --receipt "$OUT/signed-crypto-plugin-prep-result.json" --timeout-seconds 120 -- \
-            dart run tool/release/sanitize_flutter_release_plugins.dart --platform=ios --preserve-dev-native-plugins
-          python3 .github/scripts/bil_native_bounded_command.py \
-            --label signed-crypto-pods --log "$OUT/signed-crypto-pods.log" \
-            --receipt "$OUT/signed-crypto-pods-result.json" --timeout-seconds 900 -- \
-            pod install --project-directory=ios
-          # system-crypto executes integration_test/system_crypto_bridge_integration_test.dart
-          # The shared script owns fresh simulator creation, bounded commands and cleanup.
-          bash .github/scripts/bil_ios37_native_integration.sh
-
-      - name: Preserve bounded native cryptography diagnostics
-        if: ${{ always() && steps.native_crypto_runtime_gate.outcome != 'skipped' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: bil-ios38-native-crypto-${{ github.run_id }}
-          path: artifacts/qa/text18/ios37-simulators/
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Require successful native iOS cryptography without a waiver
-        if: ${{ !inputs.internal_testflight_existing_evidence }}
-        shell: bash
-        env:
-          NATIVE_CRYPTO_OUTCOME: ${{ steps.native_crypto_runtime_gate.outcome }}
-        run: |
-          set -euo pipefail
-          test "$NATIVE_CRYPTO_OUTCOME" = success
-          printf '%s\n' 'NATIVE_CRYPTO_RUNTIME_GATE=PASS' > BIL-ios-native-crypto-gate.txt
-
-      - name: Record owner-approved prior evidence without repeating simulator tests
-        if: ${{ inputs.internal_testflight_existing_evidence }}
-        shell: bash
-        env:
-          NATIVE_CRYPTO_OUTCOME: ${{ steps.native_crypto_runtime_gate.outcome }}
-        run: |
-          set -euo pipefail
-          test "$BIL_INTERNAL_TESTFLIGHT_AUTHORIZATION" = OWNER_APPROVED_INTERNAL_ONLY_20261023
-          test "$NATIVE_CRYPTO_OUTCOME" = skipped
-          printf '%s\n' \
-            'NATIVE_CRYPTO_RUNTIME_GATE=NOT_RERUN_OWNER_APPROVED_INTERNAL_PRIOR_EVIDENCE' \
-            'FRESH_NATIVE_RUNTIME_PASS=NOT_CLAIMED' \
-            'OWNER_SKIP_RETEST_AUTHORIZATION=2026-10-24' \
-            > BIL-ios-native-crypto-gate.txt
-
-      - name: Preserve production AdMob plugin and validate configuration
-        shell: bash
-        env:
-          BIL_ADMOB_PRODUCTION_READY: true
-          BIL_ADMOB_PUBLISHER_ID: pub-9688223318643509
-          BIL_ADMOB_ANDROID_APP_ID: ca-app-pub-9688223318643509~2357875410
-          BIL_ADMOB_ANDROID_BANNER_ID: ca-app-pub-9688223318643509/9430375211
-          BIL_ADMOB_IOS_APP_ID: ca-app-pub-9688223318643509~4090504347
-          BIL_ADMOB_IOS_BANNER_ID: ca-app-pub-9688223318643509/6445204944
-        run: |
-          set -euo pipefail
-          dart run tool/release/sanitize_flutter_release_plugins.dart --platform=ios
-          python3 tool/release/test_validate_admob_production_configuration.py
-          python3 tool/release/validate_admob_production_configuration.py \
-            | tee BIL-ios-production-admob-source.txt
-          printf '%s\n' \
-            'BIL_ADMOB_IOS_APP_ID=ca-app-pub-9688223318643509~4090504347' \
-            > ios/Flutter/ReleaseAdMob.xcconfig
-          grep -Fqx $'\t<key>GADApplicationIdentifier</key>' ios/Runner/Info.plist
-          grep -Fqx $'\t<string>$(BIL_ADMOB_IOS_APP_ID)</string>' ios/Runner/Info.plist
-          grep -Fq 'google_mobile_ads' .flutter-plugins-dependencies
-          # GeneratedPluginRegistrant.m is checked after flutter build ipa,
-          # where Flutter/Xcode must actually regenerate it.
-
-      - name: Configure manual App Store distribution signing
-        shell: bash
-        env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          set -euo pipefail
-          PROFILE_PLIST="$RUNNER_TEMP/BIL-profile.plist"
-          EXPORT_OPTIONS="$RUNNER_TEMP/BIL-export-options.plist"
-          test -s "$PROFILE_PLIST" || {
-            echo 'Decoded provisioning-profile metadata is missing.' >&2
-            exit 1
-          }
-          PROFILE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :Name' "$PROFILE_PLIST")"
-          PROFILE_UUID="$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$PROFILE_PLIST")"
-          test -n "$PROFILE_NAME" || {
-            echo 'Provisioning profile name is missing.' >&2
-            exit 1
-          }
-          test -n "$PROFILE_UUID" || {
-            echo 'Provisioning profile UUID is missing.' >&2
-            exit 1
-          }
-
-          {
-            printf '\n// CI App Store distribution signing\n'
-            printf 'CODE_SIGN_STYLE = Manual\n'
-            printf 'CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Distribution\n'
-            printf 'DEVELOPMENT_TEAM = %s\n' "$APPLE_TEAM_ID"
-            printf 'PROVISIONING_PROFILE_SPECIFIER = %s\n' "$PROFILE_NAME"
-            printf 'PROVISIONING_PROFILE = %s\n' "$PROFILE_UUID"
-          } >> ios/Flutter/Release.xcconfig
-
-          python3 - "$EXPORT_OPTIONS" "$APPLE_TEAM_ID" "$PROFILE_UUID" <<'PY'
-          import pathlib
-          import plistlib
-          import sys
-
-          output_path, team_id, profile_uuid = sys.argv[1:]
-          options = {
-              'method': 'app-store-connect',
-              'signingStyle': 'manual',
-              'teamID': team_id,
-              'signingCertificate': 'Apple Distribution',
-              'provisioningProfiles': {
-                  'com.bilhealth.bodyintelligencelog': profile_uuid,
-              },
-              'manageAppVersionAndBuildNumber': False,
-              'uploadSymbols': True,
-              'stripSwiftSymbols': True,
-          }
-          with pathlib.Path(output_path).open('wb') as handle:
-              plistlib.dump(options, handle, sort_keys=True)
-          PY
-          plutil -lint "$EXPORT_OPTIONS"
-
-          # Do not invoke `xcodebuild -showBuildSettings` here. Immediately
-          # before this step the deferred-plugin graph is intentionally
-          # sanitized; Xcode 26 aborts while resolving that transient graph.
-          # `flutter build ipa` regenerates the graph in the next step and is
-          # the authoritative resolved-settings and signing gate.
-          grep -Fqx 'CODE_SIGN_STYLE = Manual' ios/Flutter/Release.xcconfig
-          grep -Fqx 'CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Distribution' ios/Flutter/Release.xcconfig
-          grep -Fqx "DEVELOPMENT_TEAM = $APPLE_TEAM_ID" ios/Flutter/Release.xcconfig
-          grep -Fqx "PROVISIONING_PROFILE_SPECIFIER = $PROFILE_NAME" ios/Flutter/Release.xcconfig
-          grep -Fqx "PROVISIONING_PROFILE = $PROFILE_UUID" ios/Flutter/Release.xcconfig
-          test "$(/usr/libexec/PlistBuddy -c 'Print :signingStyle' "$EXPORT_OPTIONS")" = 'manual'
-          test "$(/usr/libexec/PlistBuddy -c 'Print :teamID' "$EXPORT_OPTIONS")" = "$APPLE_TEAM_ID"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :provisioningProfiles:com.bilhealth.bodyintelligencelog' "$EXPORT_OPTIONS")" = "$PROFILE_UUID"
-          printf '%s\n' 'IOS_MANUAL_DISTRIBUTION_SIGNING_GATE=PASS'
-
-      - name: Build signed archive
-        env:
-          BUILD_NUMBER: '38'
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          BIL_ADMOB_IOS_APP_ID: ca-app-pub-9688223318643509~4090504347
-        shell: bash
-        run: |
-          set -euo pipefail
-          flutter build ipa --release --no-pub \
-            --target lib/main.dart \
-            --export-options-plist "$RUNNER_TEMP/BIL-export-options.plist" \
-            --build-number "$BUILD_NUMBER" \
-            --dart-define=BIL_ENVIRONMENT=production \
-            --dart-define=BIL_MOBILE_INTEGRITY_REQUIRED=true \
-            --dart-define=BIL_SMART_PLAN_CLOUD_ENABLED=true --dart-define=BIL_PAYMENTS_ENABLED=true \
-            --dart-define=BIL_TERMS_URL=https://www.bilhealth.com/terms \
-            --dart-define=BIL_PRIVACY_URL=https://www.bilhealth.com/privacy \
-            --dart-define=BIL_MEAL_VISION_ENDPOINT=https://tgmanzhqulksykhslrzb.supabase.co/functions/v1/analyze-meal \
-            --dart-define=BIL_WELLNESS_MANIFEST_URL=https://workouts.bilhealth.com/v2/manifest/wellness-workouts-v2-af6082ff28856f9154216067f16fe6a7147548c9a29f8e205b43bb81bc34efe8.json \
-            --dart-define=BIL_RECIPE_IMAGE_DELIVERY_ENABLED=true \
-            --dart-define=BIL_FACEBOOK_LOGIN_ENABLED=true \
-            --dart-define=BIL_FACEBOOK_LOGIN_READY=true \
-            --dart-define=BIL_PUSH_ENABLED=true \
-            --dart-define=BIL_PUSH_PROVIDER_READY=true \
-            --dart-define=BIL_ADS_ENABLED=true \
-            --dart-define=BIL_AD_PROVIDER_READY=true \
-            --dart-define=BIL_ADMOB_PUBLISHER_ID=pub-9688223318643509 \
-            --dart-define=BIL_ADMOB_ANDROID_APP_ID=ca-app-pub-9688223318643509~2357875410 \
-            --dart-define=BIL_ADMOB_ANDROID_BANNER_ID=ca-app-pub-9688223318643509/9430375211 \
-            --dart-define=BIL_ADMOB_IOS_APP_ID=ca-app-pub-9688223318643509~4090504347 \
-            --dart-define=BIL_ADMOB_IOS_BANNER_ID=ca-app-pub-9688223318643509/6445204944 \
-            --dart-define=BIL_ENABLE_CATALOG_TEST_ACCESS=false
-
-      - name: Verify regenerated iOS production AdMob plugin graph
-        shell: bash
-        run: |
-          set -euo pipefail
-          grep -Fq 'google_mobile_ads' .flutter-plugins-dependencies
-          grep -Fq 'FLTGoogleMobileAdsPlugin' ios/Runner/GeneratedPluginRegistrant.m
-          printf '%s\n' 'ADMOB_IOS_NATIVE_SDK_GRAPH_GATE=PASS' \
-            | tee BIL-ios-production-admob-plugin-graph.txt
-
-      - name: Capture signed IPA evidence
-        shell: bash
-        env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          BUILD_NUMBER: '38'
-        run: |
-          set -euo pipefail
-          IPA="$(find build/ios/ipa -maxdepth 1 -name '*.ipa' -print -quit)"
-          test -s "$IPA"
-
-          SIGNED_IPA_DIR="$(mktemp -d "$RUNNER_TEMP/bil-final-signed-ipa.XXXXXX")"
-          unzip -qq "$IPA" -d "$SIGNED_IPA_DIR"
-          SIGNED_APP_COUNT="$(find "$SIGNED_IPA_DIR/Payload" \
-            -mindepth 1 -maxdepth 1 -type d -name '*.app' | wc -l | tr -d '[:space:]')"
-          test "$SIGNED_APP_COUNT" = 1 || {
-            echo "Expected exactly one application in final IPA Payload; found $SIGNED_APP_COUNT." >&2
-            exit 1
-          }
-          SIGNED_APP="$(find "$SIGNED_IPA_DIR/Payload" \
-            -mindepth 1 -maxdepth 1 -type d -name '*.app' -print -quit)"
-          test -d "$SIGNED_APP"
-
-          BIL_ADMOB_PRODUCTION_READY=true \
-          BIL_ADMOB_PUBLISHER_ID=pub-9688223318643509 \
-          BIL_ADMOB_ANDROID_APP_ID=ca-app-pub-9688223318643509~2357875410 \
-          BIL_ADMOB_ANDROID_BANNER_ID=ca-app-pub-9688223318643509/9430375211 \
-          BIL_ADMOB_IOS_APP_ID=ca-app-pub-9688223318643509~4090504347 \
-          BIL_ADMOB_IOS_BANNER_ID=ca-app-pub-9688223318643509/6445204944 \
-          python3 tool/release/validate_admob_production_configuration.py \
-            --ios-info-plist "$SIGNED_APP/Info.plist" \
-            | tee BIL-ios-production-admob.txt
-
-          codesign --verify --deep --strict --verbose=4 "$SIGNED_APP" \
-            2>&1 | tee BIL-ios-codesign-verify.txt
-          printf '%s\n' 'SIGNED_IPA_CODESIGN_GATE=PASS' \
-            | tee -a BIL-ios-codesign-verify.txt
-          codesign -dv --verbose=4 "$SIGNED_APP" 2> BIL-ios-codesign.txt
-          codesign --display --entitlements - --xml \
-            "$SIGNED_APP" \
-            | plutil -convert xml1 -o BIL-ios-entitlements.plist -
-          test -s BIL-ios-entitlements.plist
-
-          EMBEDDED_PROFILE="$SIGNED_APP/embedded.mobileprovision"
-          test -s "$EMBEDDED_PROFILE" || {
-            echo 'Final IPA app has no embedded provisioning profile.' >&2
-            exit 1
-          }
-          security cms -D -i "$EMBEDDED_PROFILE" \
-            > BIL-ios-embedded-profile.plist
-          plutil -lint BIL-ios-embedded-profile.plist
-          python3 tool/release/verify_signed_ios_entitlements.py \
-            --entitlements BIL-ios-entitlements.plist \
-            --embedded-profile BIL-ios-embedded-profile.plist \
-            --team-id "$APPLE_TEAM_ID" \
-            --bundle-id com.bilhealth.bodyintelligencelog
-          python3 -m unittest discover -s tool/release \
-            -p test_verify_final_artifact_identity.py -v
-          python3 tool/release/verify_final_artifact_identity.py \
-            --ipa "$IPA" \
-            --package com.bilhealth.bodyintelligencelog \
-            --version 1.0.0 --build "$BUILD_NUMBER" \
-            --output BIL-ios-final-artifact-inventory.json
-          python3 tool/release/verify_ios_app_icon.py --ipa "$IPA" --output BIL-ios-final-icon-inventory.json
-          shasum -a 256 "$IPA" | tee BIL-ios-ipa.sha256
-          stat -f '%z' "$IPA" | tee BIL-ios-ipa.size
-          git rev-parse HEAD | tee BIL-source-head.txt
-          printf '%s\n' "BUILD_NUMBER=$BUILD_NUMBER" > BIL-build-number.txt
-
-      - name: Reject forbidden bundled crypto implementations in signed IPA
-        shell: bash
-        run: |
-          set -euo pipefail
-          IPA="$(find build/ios/ipa -maxdepth 1 -name '*.ipa' -print -quit)"
-          SCAN_DIR="$RUNNER_TEMP/bil-ios-crypto-scan"
-          rm -rf "$SCAN_DIR"
-          mkdir -p "$SCAN_DIR"
-          unzip -qq "$IPA" -d "$SCAN_DIR"
-          if find "$SCAN_DIR/Payload" -type f -perm -0111 \
-            -exec strings {} + 2>/dev/null \
-            | grep -Eiq 'pointycastle|PcAESEngine|PcPBKDF2KeyDerivator|PcHMac|GCMBlockCipher|ZipCrypto'; then
-            echo 'Forbidden non-OS crypto implementation marker found in signed IPA.' >&2
-            exit 1
-          fi
-          printf '%s\n' 'SIGNED_IPA_FORBIDDEN_CRYPTO_MARKERS=0' \
-            | tee BIL-ios-crypto-scan.txt
-
-      - name: Record code and physical-device gate boundary
-        shell: bash
-        run: |
-          printf '%s\n' \
-            'CODE_GATE=SIGNED_IPA_ARTIFACT_ONLY' \
-            'FACEBOOK_LOGIN_COMPILED_GATE=SUPABASE_BROWSER_OAUTH_SOURCE_PRESENT' \
-            'FACEBOOK_LOGIN_SIGNED_DEVICE_GATE=REQUIRED' \
-            'ADS_COMPILED_GATE=ENABLED_PRODUCTION' \
-            'ADMOB_IOS_PRODUCTION_CONFIGURATION_GATE=PASS' \
-            'ADMOB_IOS_UMP_CONFIGURATION_GATE=SOURCE_CONFIG_VALIDATED' \
-            'ADMOB_IOS_NATIVE_SDK_ARTIFACT_GATE=NOT_VERIFIED_IN_IPA_BY_THIS_JOB' \
-            'IOS_STARTUP_DEVICE_GATE=REQUIRED_AFTER_OWNER_INSTALL_OR_UPLOAD' \
-            'MOBILE_INTEGRITY_CLIENT_GATE=ENABLED' \
-            'MOBILE_INTEGRITY_BACKEND_GATE=OWNER_EVIDENCE_PRESENT_NOT_LIVE_VERIFIED' \
-            'PHYSICAL_DEVICE_GATE=REQUIRED' \
-            'PHYSICAL_DEVICE_SCOPE=Facebook OAuth browser flow and Supabase token exchange,App Attest JIT registration/assertion/replay denial,HealthKit,Apple Watch via HealthKit,fitness BLE,StoreKit sandbox,AdMob consent and served ad review' \
-            'TESTFLIGHT=NOT_RUN' \
-            > BIL-ios-gate-status.txt
-
-      - name: Generate signed IPA-only receipt after codesign and entitlements PASS
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$BIL_TESTED_SOURCE_SHA"
-          grep -Fq 'SIGNED_IPA_CODESIGN_GATE=PASS' BIL-ios-codesign-verify.txt
-          grep -Fq 'SIGNED_IPA_FORBIDDEN_CRYPTO_MARKERS=0' BIL-ios-crypto-scan.txt
-          test -s BIL-ios-final-artifact-inventory.json
-          test -s BIL-ios-entitlements.plist
-          test -s BIL-ios-embedded-profile.plist
-          test -s BIL-ios-ipa.sha256
-          python3 - <<'PY'
-          import hashlib,json,os,pathlib,subprocess
-          files=list(pathlib.Path('build/ios/ipa').glob('*.ipa'))
-          if len(files)!=1 or not files[0].is_file() or files[0].stat().st_size<=0:
-              raise SystemExit('Exactly one signed IPA required')
-          digest=hashlib.sha256(files[0].read_bytes()).hexdigest()
-          if pathlib.Path('BIL-ios-ipa.sha256').read_text().split()[0]!=digest:
-              raise SystemExit('IPA hash readback mismatch')
-          githead=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
-          if githead!=os.environ['BIL_TESTED_SOURCE_SHA']:
-              raise SystemExit('Built source differs from audited candidate')
-          native_status=('NOT_RERUN_OWNER_APPROVED_INTERNAL_PRIOR_EVIDENCE'
-              if os.environ['BIL_INTERNAL_TESTFLIGHT']=='true' else 'PASS')
-          if ('NATIVE_CRYPTO_RUNTIME_GATE='+native_status) not in pathlib.Path('BIL-ios-native-crypto-gate.txt').read_text():
-              raise SystemExit('Native runtime evidence scope mismatch')
-          pathlib.Path('BIL-ios-build-only-receipt.json').write_text(json.dumps({
-              'status':'SIGNED_IPA_BUILT_AND_LOCALLY_VERIFIED','source_sha':githead,
-              'workflow_sha':os.environ['GITHUB_SHA'],'build':38,
-              'validation_mode':os.environ['BIL_VALIDATION_MODE'],'public_release_approved':False,
-              'native_crypto_runtime_status':native_status,
-              'ipa_sha256':digest,'ipa_bytes':files[0].stat().st_size,
-              'testflight_upload':'NOT_RUN','app_store_connect':'NOT_RUN',
-              'production_deploy':'NOT_RUN','physical_device':'NOT_RUN',
-              'release_certification':'NOT_CLAIMED'
-          },indent=2)+'\n')
-          print('SIGNED_IPA_BUILD_ONLY_PASS; NO_TESTFLIGHT_UPLOAD')
-          PY
-
-      - name: Upload signed IPA and validation evidence
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: bil-ios38-signed-only-${{ github.run_id }}
-          if-no-files-found: error
-          retention-days: 14
-          path: |
-            build/ios/ipa/*.ipa
-            BIL-ios-codesign.txt
-            BIL-ios-codesign-verify.txt
-            BIL-ios-entitlements.plist
-            BIL-ios-final-artifact-inventory.json
-            BIL-ios-final-icon-inventory.json
-            BIL-ios-embedded-profile.plist
-            BIL-ios-ipa.sha256
-            BIL-ios-ipa.size
-            BIL-ios-crypto-scan.txt
-            BIL-ios-native-crypto-gate.txt
-            BIL-ios-production-admob-source.txt
-            BIL-ios-production-admob.txt
-            BIL-ios-production-admob-plugin-graph.txt
-            BIL-ios-gate-status.txt
-            BIL-build-number.txt
-            BIL-source-head.txt
-            BIL-ios-build-only-receipt.json
-            BIL-internal-testflight-authorization.json
-            BIL-apple-release-toolchain.txt
-            BIL-apple-release-toolchain.json
-
-      - name: Remove temporary Apple distribution profile and export options
-        if: always()
-        shell: bash
-        run: |
-          rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/BIL.mobileprovision"
-          rm -f "$RUNNER_TEMP/BIL-profile.plist" "$RUNNER_TEMP/BIL-export-options.plist"
