@@ -1,462 +1,645 @@
-name: BIL android 33 signed artifact preparation
-run-name: "BIL android 33 exact-source signed artifact; no store upload"
+# INERT off-tree. Replays the original Android43 affected source evidence only.
+name: Android45 exact replay of the original Android43 affected source gate
 on:
   workflow_dispatch:
-    inputs:
-      expected_source_sha:
-        description: Final committed SHA that passed every candidate prerequisite
-        required: true
-        type: string
-      qa_run_ids:
-        description: Complete exact-source lane-id to successful run-id JSON
-        required: true
-        type: string
 permissions:
   contents: read
-  actions: read
   security-events: read
 concurrency:
-  group: bil-android-33-artifact-${{ github.ref }}
+  group: bil-android45-affected-original-${{ github.ref }}
   cancel-in-progress: false
-env:
-  BIL_TESTED_SOURCE_SHA: ${{ inputs.expected_source_sha }}
-  BIL_ORIGINAL_SHA: 31554b3e078667a38bd3c53aa105f5f1d2a4dc96
 jobs:
-  signed-android-aab:
+  affected-source:
+    name: Original Android43 affected Android and Edge checks
+    if: ${{ github.repository == 'bilhealth-admin/Body-Intelligence' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/bil-0792eb0-android43-full-case-inventory-r2-20261205' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: read
     steps:
-      - name: Checkout the exact dispatched and tested candidate
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.expected_source_sha }}
-          fetch-depth: 0
+          ref: 0792eb002a4f055fad19400e99e3bb1f1b4deb46
           persist-credentials: false
-      - name: Require complete exact-source CI, security and accepted manifest before credentials
+      - name: Verify immutable source and one-file controller provenance
         shell: bash
         env:
+          SOURCE_SHA: 0792eb002a4f055fad19400e99e3bb1f1b4deb46
+          SOURCE_TREE: 4a8d4861c2ae52ca6eb2188e15a4afcfb516b5ba
+          CONTROLLER_BRANCH: codex/bil-0792eb0-android43-full-case-inventory-r2-20261205
+          BINDING_JOB_KEY: original-android43-affected
           GH_TOKEN: ${{ github.token }}
-          QA_RUN_IDS: ${{ inputs.qa_run_ids }}
         run: |
           set -euo pipefail
-          python3 tools/qa/bil_candidate_release.py --verify-ci --platform android --expected-head "$BIL_TESTED_SOURCE_SHA"
-          echo "BIL_AUDITED_FREEZE_MANIFEST_SHA256=$(python3 -c 'import hashlib,pathlib;print(hashlib.sha256(pathlib.Path("docs/release/BIL_ANDROID_V33_REVISED_CANDIDATE_2026-10-22.md").read_bytes()).hexdigest())')" >> "$GITHUB_ENV"
-      - name: Install Flutter stable
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+          python3 - <<'PY_ANDROID43_CONTROLLER'
+          """Embedded in a future tests-only GitHub controller. Never run locally."""
+          import base64
+          import datetime
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+
+          def require(condition, code):
+              if not condition:
+                  raise RuntimeError(code)
+
+          def git(*args, env=None):
+              try:
+                  result = subprocess.run(['git', *args], env=env, capture_output=True, timeout=90)
+              except (subprocess.TimeoutExpired, OSError):
+                  raise RuntimeError('PROVENANCE_GIT_TIMEOUT_OR_OS_ERROR_NO_RAW_OUTPUT') from None
+              require(result.returncode == 0, 'PROVENANCE_GIT_FAILED_NO_RAW_STDERR')
+              return result.stdout
+
+
+          def fetch_controller(controller, fetch_env):
+              # Retry only this read of the same immutable controller, never a ref or push.
+              # A successful fetch still grants no binding: all checks below must finish.
+              for attempt in range(1, 3):
+                  try:
+                      result = subprocess.run(
+                          ['git', 'fetch', '--no-tags', '--depth=1', 'origin', controller],
+                          env=fetch_env, capture_output=True, timeout=180,
+                      )
+                  except (subprocess.TimeoutExpired, OSError):
+                      fetched = False
+                  else:
+                      fetched = result.returncode == 0
+                  if fetched:
+                      return
+                  if attempt < 2:
+                      print(json.dumps({'provenance_fetch_attempt': attempt,
+                                        'status': 'RETRYING_SAME_IMMUTABLE_CONTROLLER'}))
+              raise RuntimeError('PROVENANCE_FETCH_FAILED_AFTER_2_ATTEMPTS_NO_RAW_OUTPUT') from None
+
+          source = os.environ['SOURCE_SHA']
+          source_tree = os.environ['SOURCE_TREE']
+          controller = os.environ['GITHUB_SHA']
+          branch = os.environ['CONTROLLER_BRANCH']
+          workflow = '.github/workflows/bil_android_release_candidate.yml'
+          require(all(re.fullmatch('[a-f0-9]{40}', value) for value in (source, source_tree, controller)), 'INVALID_IMMUTABLE_BINDING')
+          require(source != controller, 'SOURCE_AND_CONTROLLER_MUST_BE_DISTINCT')
+          require(os.environ['GITHUB_REPOSITORY'] == 'bilhealth-admin/Body-Intelligence', 'WRONG_REPOSITORY')
+          require(os.environ['GITHUB_EVENT_NAME'] == 'workflow_dispatch', 'DISPATCH_ONLY')
+          require(os.environ['GITHUB_REF'] == 'refs/heads/' + branch, 'WRONG_CONTROLLER_REF')
+          require(os.environ['GITHUB_WORKFLOW_SHA'] == controller, 'WORKFLOW_AND_RUN_CONTROLLER_DIFFER')
+          require(git('rev-parse', 'HEAD').decode().strip() == source, 'SOURCE_HEAD_DRIFT')
+          require(git('rev-parse', 'HEAD^{tree}').decode().strip() == source_tree, 'SOURCE_TREE_DRIFT')
+          require(not git('status', '--porcelain', '--untracked-files=no').strip(), 'SOURCE_NOT_PRISTINE')
+          # Git credentials remain disabled in the checkout. Only this read-only child
+          # receives an ephemeral header; no token/header is printed, stored or in argv.
+          fetch_env = dict(os.environ)
+          fetch_env.update(GIT_TERMINAL_PROMPT='0', GCM_INTERACTIVE='Never', GCM_GUI_PROMPT='0')
+          token = fetch_env.get('GH_TOKEN')
+          require(isinstance(token, str) and bool(token), 'READONLY_GITHUB_TOKEN_REQUIRED')
+          config_count = fetch_env.get('GIT_CONFIG_COUNT', '0')
+          require(re.fullmatch(r'\d+', config_count) is not None and int(config_count) < 100, 'GIT_CHILD_CONFIG_COUNT_INVALID')
+          slot = str(int(config_count))
+          fetch_env['GIT_CONFIG_KEY_' + slot] = 'http.https://github.com/.extraheader'
+          fetch_env['GIT_CONFIG_VALUE_' + slot] = 'AUTHORIZATION: basic ' + base64.b64encode(('x-access-token:' + token).encode()).decode()
+          fetch_env['GIT_CONFIG_COUNT'] = str(int(config_count) + 1)
+          for key in list(fetch_env):
+              if key.upper().startswith(('GIT_TRACE', 'GCM_TRACE')) or key.upper() == 'GIT_CURL_VERBOSE':
+                  fetch_env.pop(key)
+          try:
+              fetch_controller(controller, fetch_env)
+          finally:
+              fetch_env.pop('GH_TOKEN', None)
+              fetch_env.pop('GIT_CONFIG_VALUE_' + slot, None)
+              token = None
+          require(git('rev-parse', 'FETCH_HEAD').decode().strip() == controller, 'CONTROLLER_FETCH_DRIFT')
+          commit = git('cat-file', '-p', controller).decode('utf-8')
+          parents = [line.split(' ', 1)[1] for line in commit.split('\n\n', 1)[0].splitlines() if line.startswith('parent ')]
+          require(parents == [source], 'CONTROLLER_MUST_HAVE_EXACT_SOURCE_PARENT')
+          changed = git('diff-tree', '--no-commit-id', '--no-abbrev', '--raw', '-r', source, controller).decode().splitlines()
+          require(len(changed) == 1, 'CONTROLLER_MUST_CHANGE_EXACTLY_ONE_WORKFLOW')
+          fields = changed[0].split('\t')
+          require(len(fields) == 2 and fields[1] == workflow, 'CONTROLLER_CHANGED_UNREVIEWED_PATH')
+          metadata = fields[0].split()
+          require(len(metadata) == 5 and metadata[0:2] == [':100644', '100644'] and metadata[4] == 'M', 'CONTROLLER_WORKFLOW_MODE_OR_OPERATION_CHANGED')
+          workflow_bytes = git('show', controller + ':' + workflow)
+          report = {
+              'schema': 'bil49.tests-only-source-controller-binding.v1',
+              'status': 'VERIFIED_BINDING_ONLY_NOT_TEST_RESULT',
+              'source_sha': source, 'source_tree': source_tree,
+              'controller_sha': controller,
+              'controller_tree': git('rev-parse', controller + '^{tree}').decode().strip(),
+              'controller_parent': source, 'controller_branch': branch,
+              'workflow_path': workflow,
+              'workflow_sha256': hashlib.sha256(workflow_bytes).hexdigest(),
+              'run_id': int(os.environ['GITHUB_RUN_ID']),
+              'run_attempt': int(os.environ['GITHUB_RUN_ATTEMPT']),
+              'job_key': os.environ['BINDING_JOB_KEY'],
+              'event': 'workflow_dispatch',
+              'utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              'release_approval': False,
+          }
+          out = Path(os.environ['RUNNER_TEMP']) / 'bil49-source-binding' / 'source-provenance.json'
+          out.parent.mkdir(parents=True, exist_ok=True)
+          out.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+          print(json.dumps({key: report[key] for key in ('source_sha', 'source_tree', 'controller_sha', 'controller_tree', 'job_key', 'status')}))
+          PY_ANDROID43_CONTROLLER
+      - name: Verify exact source and code tree
+        run: |
+          test "$(git rev-parse HEAD)" = 0792eb002a4f055fad19400e99e3bb1f1b4deb46
+          test "$(git rev-parse 'HEAD^{tree}')" = 4a8d4861c2ae52ca6eb2188e15a4afcfb516b5ba
+      - uses: github/codeql-action/init@24c54180a607b1449ed407dd24f251e4e9147c8d
         with:
-          flutter-version: 3.44.6
-          cache: true
-
-      - name: Validate release build number
-        shell: bash
-        env:
-          BUILD_NUMBER: '33'
-        run: |
-          set -euo pipefail
-          [[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]] || {
-            echo 'build_number must be a positive integer.' >&2
-            exit 1
-          }
-          (( BUILD_NUMBER == 33 )) || {
-            echo 'build_number must be exactly 33 for the Android release candidate; build 32 and earlier must never be promoted.' >&2
-            exit 1
-          }
-
-      - name: Require release signing secrets
-        shell: bash
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          EXPECTED_UPLOAD_CERT_SHA256: ${{ secrets.ANDROID_UPLOAD_CERTIFICATE_SHA256 }}
-          MOBILE_INTEGRITY_BACKEND_RELEASE_ID: ${{ secrets.BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID }}
-          PLAY_INTEGRITY_PROJECT_NUMBER: ${{ vars.BIL_PLAY_INTEGRITY_PROJECT_NUMBER }}
-        run: |
-          set -euo pipefail
-          test -n "${KEYSTORE_BASE64:-}" || { echo 'Missing GitHub secret: ANDROID_KEYSTORE_BASE64'; exit 1; }
-          test -n "${STORE_PASSWORD:-}" || { echo 'Missing GitHub secret: ANDROID_KEYSTORE_PASSWORD'; exit 1; }
-          test -n "${KEY_ALIAS:-}" || { echo 'Missing GitHub secret: ANDROID_KEY_ALIAS'; exit 1; }
-          test -n "${KEY_PASSWORD:-}" || { echo 'Missing GitHub secret: ANDROID_KEY_PASSWORD'; exit 1; }
-          test -n "${EXPECTED_UPLOAD_CERT_SHA256:-}" || { echo 'Missing GitHub secret: ANDROID_UPLOAD_CERTIFICATE_SHA256'; exit 1; }
-          [[ "${MOBILE_INTEGRITY_BACKEND_RELEASE_ID:-}" =~ [^[:space:]] ]] || { echo 'OWNER_INPUT_REQUIRED: BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID (set only after the migration, app-attest/play-integrity functions, guarded functions, and production server configuration are verified)'; exit 1; }
-          [[ "${PLAY_INTEGRITY_PROJECT_NUMBER:-}" =~ ^[1-9][0-9]+$ ]] || { echo 'OWNER_INPUT_REQUIRED: numeric BIL_PLAY_INTEGRITY_PROJECT_NUMBER repository variable from the Play-linked Cloud project'; exit 1; }
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
-          {
-            echo 'storeFile=app/upload-keystore.jks'
-            echo "storePassword=$STORE_PASSWORD"
-            echo "keyAlias=$KEY_ALIAS"
-            echo "keyPassword=$KEY_PASSWORD"
-          } > android/key.properties
-
-      - name: Resolve dependencies
-        run: flutter pub get --enforce-lockfile
-
-      - name: Prepare pinned Android policy library repairs
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 tool/release/prepare_android_policy_plugin_overrides.py
-          dart run tool/release/sanitize_flutter_release_plugins.dart --platform=android --preserve-dev-native-plugins
-
-      - name: Analyze release source
-        run: flutter analyze --no-pub
-
-      - name: Validate frozen production configuration
-        shell: bash
-        env:
-          BIL_RELEASE_PRODUCTION: true
-          BIL_RELEASE_PLATFORM: android
-          BIL_RELEASE_APPLICATION_ID: com.bilhealth.bodyintelligencelog
-          BIL_USE_SUPABASE: true
-          SUPABASE_URL: https://tgmanzhqulksykhslrzb.supabase.co
-          SUPABASE_ANON_KEY: sb_publishable_eMoUVfgwfU0RpQOwPJr-yw_ZgtStgld
-          BIL_RECEIPT_SERVER_URL: https://tgmanzhqulksykhslrzb.supabase.co/functions/v1/verify-store-purchase
-          BIL_PAYMENTS_ENABLED: true
-          BIL_STORE_CONFIGURED: true
-          BIL_FACEBOOK_REQUIRED: true
-          BIL_FACEBOOK_LOGIN_ENABLED: true
-          BIL_FACEBOOK_LOGIN_READY: true
-          BIL_ADS_ENABLED: true
-          BIL_AD_PROVIDER_READY: true
-          BIL_ADMOB_PRODUCTION_READY: true
-          BIL_ADMOB_PUBLISHER_ID: pub-9688223318643509
-          BIL_ADMOB_ANDROID_APP_ID: ca-app-pub-9688223318643509~2357875410
-          BIL_ADMOB_ANDROID_BANNER_ID: ca-app-pub-9688223318643509/9430375211
-          BIL_ADMOB_IOS_APP_ID: ca-app-pub-9688223318643509~4090504347
-          BIL_ADMOB_IOS_BANNER_ID: ca-app-pub-9688223318643509/6445204944
-          BIL_PUSH_ENABLED: true
-          BIL_PUSH_PROVIDER_READY: true
-          BIL_MOBILE_INTEGRITY_REQUIRED: true
-          BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID: ${{ secrets.BIL_MOBILE_INTEGRITY_BACKEND_RELEASE_ID }}
-          BIL_PLAY_INTEGRITY_PROJECT_NUMBER: ${{ vars.BIL_PLAY_INTEGRITY_PROJECT_NUMBER }}
-          BIL_SOURCE_COMMIT: ${{ github.sha }}
-          BIL_AUDITED_SOURCE_COMMIT: ${{ github.sha }}
-          BIL_COUNTERPART_AUDITED_SOURCE_COMMIT: ${{ github.sha }}
-          BIL_RELEASE_MANIFEST_PATH: docs/release/BIL_ANDROID_V33_REVISED_CANDIDATE_2026-10-22.md
-          BIL_RELEASE_EXPECTED_BUILD_NUMBER: '33'
-        run: dart run tool/release/validate_release_configuration.dart
-
-      - name: Verify focused payment and subscription regressions only
-        # The broader owner suite is running independently; no repeat of 9k tests.
-        run: |
-          flutter test --no-pub --concurrency 1 --timeout 30s \
-            --dart-define=BIL_SMART_PLAN_CLOUD_ENABLED=true --dart-define=BIL_PAYMENTS_ENABLED=true \
-            test/features/commerce/app_purchase_confirmation_test.dart \
-            test/features/commerce/app_subscription_confirmation_test.dart
-
-      - name: Run explicit system-crypto source gate
-        run: >-
-          flutter test --no-pub
-          test/launch_readiness/system_crypto_export_compliance_contract_test.dart
-          --timeout 2m
-
-      - name: Enable KVM for the Android system-crypto gate
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
-            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - name: Run native AES-GCM gate on Android emulator
-        id: native_crypto_runtime_gate
-        uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808
+          languages: javascript-typescript
+          build-mode: none
+          queries: security-extended
+      - name: Analyze changed Edge source with existing extended rules
+        uses: github/codeql-action/analyze@24c54180a607b1449ed407dd24f251e4e9147c8d
         with:
-          api-level: 35
-          arch: x86_64
-          target: google_apis
-          profile: pixel_6
-          disable-animations: true
-          script: >-
-            flutter test --no-pub
-            integration_test/system_crypto_bridge_integration_test.dart
-            -d emulator-5554
-            --timeout 10m
-
-      - name: Exclude dev-only native plugins from Android release
-        run: dart run tool/release/sanitize_flutter_release_plugins.dart --platform=android
-
-      - name: Validate production AdMob configuration
-        shell: bash
-        env:
-          BIL_ADMOB_PRODUCTION_READY: true
-          BIL_ADMOB_PUBLISHER_ID: pub-9688223318643509
-          BIL_ADMOB_ANDROID_APP_ID: ca-app-pub-9688223318643509~2357875410
-          BIL_ADMOB_ANDROID_BANNER_ID: ca-app-pub-9688223318643509/9430375211
-          BIL_ADMOB_IOS_APP_ID: ca-app-pub-9688223318643509~4090504347
-          BIL_ADMOB_IOS_BANNER_ID: ca-app-pub-9688223318643509/6445204944
-        run: |
-          set -euo pipefail
-          python3 tool/release/test_validate_admob_production_configuration.py
-          python3 tool/release/validate_admob_production_configuration.py \
-            | tee BIL-android-production-admob-source.txt
-
-      - name: Build signed Android App Bundle
-        id: android_aab_build
-        env:
-          BUILD_NUMBER: '33'
-          PLAY_INTEGRITY_PROJECT_NUMBER: ${{ vars.BIL_PLAY_INTEGRITY_PROJECT_NUMBER }}
-          BIL_ADMOB_ANDROID_APP_ID: ca-app-pub-9688223318643509~2357875410
-        run: >-
-          flutter build appbundle --release --no-pub
-          --build-number "$BUILD_NUMBER"
-          --dart-define=BIL_ENVIRONMENT=production
-          --dart-define=BIL_MOBILE_INTEGRITY_REQUIRED=true
-          --dart-define=BIL_PLAY_INTEGRITY_PROJECT_NUMBER="$PLAY_INTEGRITY_PROJECT_NUMBER"
-          --dart-define=BIL_SMART_PLAN_CLOUD_ENABLED=true --dart-define=BIL_PAYMENTS_ENABLED=true
-          --dart-define=BIL_TERMS_URL=https://www.bilhealth.com/terms
-          --dart-define=BIL_PRIVACY_URL=https://www.bilhealth.com/privacy
-          --dart-define=BIL_MEAL_VISION_ENDPOINT=https://tgmanzhqulksykhslrzb.supabase.co/functions/v1/analyze-meal
-          --dart-define=BIL_WELLNESS_MANIFEST_URL=https://workouts.bilhealth.com/v2/manifest/wellness-workouts-v2-af6082ff28856f9154216067f16fe6a7147548c9a29f8e205b43bb81bc34efe8.json
-          --dart-define=BIL_RECIPE_IMAGE_DELIVERY_ENABLED=true
-          --dart-define=BIL_FACEBOOK_LOGIN_ENABLED=true
-          --dart-define=BIL_FACEBOOK_LOGIN_READY=true
-          --dart-define=BIL_PUSH_ENABLED=true
-          --dart-define=BIL_PUSH_PROVIDER_READY=true
-          --dart-define=BIL_ADS_ENABLED=true
-          --dart-define=BIL_AD_PROVIDER_READY=true
-          --dart-define=BIL_ADMOB_PUBLISHER_ID=pub-9688223318643509
-          --dart-define=BIL_ADMOB_ANDROID_APP_ID=ca-app-pub-9688223318643509~2357875410
-          --dart-define=BIL_ADMOB_ANDROID_BANNER_ID=ca-app-pub-9688223318643509/9430375211
-          --dart-define=BIL_ADMOB_IOS_APP_ID=ca-app-pub-9688223318643509~4090504347
-          --dart-define=BIL_ADMOB_IOS_BANNER_ID=ca-app-pub-9688223318643509/6445204944
-          --dart-define=BIL_ENABLE_CATALOG_TEST_ACCESS=false
-
-      - name: Verify final AAB SDK, optional hardware, 16 KB packaging, and ELF alignment
-        id: android_16k_gate
+          upload: never
+          output: ${{ runner.temp }}/bil43-sarif
+      - name: Inspect affected CodeQL results without publishing SARIF
+        id: bil43_codeql_reader
         shell: bash
         run: |
           set -euo pipefail
-          AAB=build/app/outputs/bundle/release/app-release.aab
-          BUNDLETOOL_VERSION=1.18.3
-          BUNDLETOOL_SHA256=a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29
-          BUNDLETOOL_URL="https://github.com/google/bundletool/releases/download/${BUNDLETOOL_VERSION}/bundletool-all-${BUNDLETOOL_VERSION}.jar"
-          BUNDLETOOL_JAR="$RUNNER_TEMP/bundletool-all-${BUNDLETOOL_VERSION}.jar"
-          EVIDENCE_DIR=BIL-android-16k-evidence
-          mkdir -p "$EVIDENCE_DIR"
-          {
-            echo "BUNDLETOOL_VERSION=$BUNDLETOOL_VERSION"
-            echo "BUNDLETOOL_URL=$BUNDLETOOL_URL"
-            echo "EXPECTED_BUNDLETOOL_SHA256=$BUNDLETOOL_SHA256"
-            echo 'BUNDLETOOL_DOWNLOAD_CHECKSUM_GATE=NOT_COMPLETED'
-          } > "$EVIDENCE_DIR/BIL-android-bundletool-install.txt"
-          test -s "$AAB" || {
-            echo 'The final release AAB is missing or empty.' >&2
-            exit 1
-          }
-          curl --proto '=https' --tlsv1.2 --fail --location --retry 3 \
-            --output "$BUNDLETOOL_JAR" "$BUNDLETOOL_URL"
-          ACTUAL_BUNDLETOOL_SHA256="$(sha256sum "$BUNDLETOOL_JAR" | cut -d ' ' -f 1)"
-          echo "ACTUAL_BUNDLETOOL_SHA256=$ACTUAL_BUNDLETOOL_SHA256" \
-            >> "$EVIDENCE_DIR/BIL-android-bundletool-install.txt"
-          test "$ACTUAL_BUNDLETOOL_SHA256" = "$BUNDLETOOL_SHA256" || {
-            echo 'Pinned official bundletool checksum mismatch.' >&2
-            exit 1
-          }
-          echo 'BUNDLETOOL_DOWNLOAD_CHECKSUM_GATE=PASS' \
-            >> "$EVIDENCE_DIR/BIL-android-bundletool-install.txt"
-          java -jar "$BUNDLETOOL_JAR" dump manifest \
-            --bundle="$AAB" \
-            --module=base \
-            > "$EVIDENCE_DIR/BIL-android-base-manifest.xml"
-          BIL_ADMOB_PRODUCTION_READY=true \
-          BIL_ADMOB_PUBLISHER_ID=pub-9688223318643509 \
-          BIL_ADMOB_ANDROID_APP_ID=ca-app-pub-9688223318643509~2357875410 \
-          BIL_ADMOB_ANDROID_BANNER_ID=ca-app-pub-9688223318643509/9430375211 \
-          BIL_ADMOB_IOS_APP_ID=ca-app-pub-9688223318643509~4090504347 \
-          BIL_ADMOB_IOS_BANNER_ID=ca-app-pub-9688223318643509/6445204944 \
-          python3 tool/release/validate_admob_production_configuration.py \
-            --android-manifest "$EVIDENCE_DIR/BIL-android-base-manifest.xml" \
-            | tee "$EVIDENCE_DIR/BIL-android-production-admob.txt"
-          python3 tool/release/verify_android_target_sdk.py \
-            --manifest "$EVIDENCE_DIR/BIL-android-base-manifest.xml" \
-            --text-evidence "$EVIDENCE_DIR/BIL-android-target-sdk.txt" \
-            --json-evidence "$EVIDENCE_DIR/BIL-android-target-sdk.json"
-          python3 tool/release/verify_android_optional_device_features.py \
-            --manifest "$EVIDENCE_DIR/BIL-android-base-manifest.xml" \
-            --text-evidence "$EVIDENCE_DIR/BIL-android-optional-hardware.txt" \
-            --json-evidence "$EVIDENCE_DIR/BIL-android-optional-hardware.json"
-          python3 tool/release/verify_android_16k_alignment.py \
-            --aab "$AAB" \
-            --bundletool "$BUNDLETOOL_JAR" \
-            --bundletool-version "$BUNDLETOOL_VERSION" \
-            --readelf readelf \
-            --evidence-dir "$EVIDENCE_DIR"
+          cat > "$RUNNER_TEMP/bil43-read-scanner.py" <<'PY'
+          """Classify primary CodeQL locations and publish only allowlisted diagnostic fields."""
+          import collections
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+          from urllib.parse import unquote, urljoin, urlsplit
+          from urllib.request import url2pathname
 
-      - name: Upload final AAB platform evidence
-        if: ${{ always() && steps.android_aab_build.outcome == 'success' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: bil-android-16k-evidence-${{ github.sha }}
-          if-no-files-found: error
-          retention-days: 14
-          path: |
-            BIL-android-16k-evidence/BIL-android-bundletool-install.txt
-            BIL-android-16k-evidence/BIL-android-base-manifest.xml
-            BIL-android-16k-evidence/BIL-android-production-admob.txt
-            BIL-android-16k-evidence/BIL-android-target-sdk.txt
-            BIL-android-16k-evidence/BIL-android-target-sdk.json
-            BIL-android-16k-evidence/BIL-android-optional-hardware.txt
-            BIL-android-16k-evidence/BIL-android-optional-hardware.json
-            BIL-android-16k-evidence/BIL-android-16k-bundletool.txt
-            BIL-android-16k-evidence/BIL-android-16k-elf.txt
-            BIL-android-16k-evidence/BIL-android-16k-summary.json
+          EDGE = {'supabase/functions/analyze-meal/index.ts', 'supabase/functions/analyze-meal/cache_request_binding_test.ts'}
+          AFFECTED = EDGE | {'lib/features/commerce/services/verified_store_purchase_restore.dart', 'test/features/commerce/store_android_unscoped_checkout_failure_test.dart'}
 
-      - name: Capture release evidence
-        shell: bash
-        env:
-          BUILD_NUMBER: '33'
-          EXPECTED_UPLOAD_CERT_SHA256: ${{ secrets.ANDROID_UPLOAD_CERTIFICATE_SHA256 }}
-        run: |
-          set -euo pipefail
-          AAB=build/app/outputs/bundle/release/app-release.aab
-          test -s "$AAB"
-          jarsigner -verify -verbose -certs "$AAB" > BIL-android-signature.txt
-          ACTUAL_UPLOAD_CERT_SHA256="$(keytool -printcert -rfc -jarfile "$AAB" \
-            | openssl x509 -noout -fingerprint -sha256 \
-            | cut -d '=' -f 2 \
-            | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
-          EXPECTED_NORMALIZED="$(printf '%s' "$EXPECTED_UPLOAD_CERT_SHA256" \
-            | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
-          test -n "$ACTUAL_UPLOAD_CERT_SHA256"
-          test "$ACTUAL_UPLOAD_CERT_SHA256" = "$EXPECTED_NORMALIZED" || {
-            echo 'Signed AAB certificate does not match the expected Play upload certificate.' >&2
-            exit 1
-          }
-          printf '%s\n' 'ANDROID_UPLOAD_CERTIFICATE_SHA256=MATCH' \
-            > BIL-android-upload-certificate.txt
-          python3 -m unittest discover -s tool/release \
-            -p test_verify_final_artifact_identity.py -v
-          python3 tool/release/verify_final_artifact_identity.py \
-            --android-manifest BIL-android-16k-evidence/BIL-android-base-manifest.xml \
-            --package com.bilhealth.bodyintelligencelog \
-            --version 1.0.0 --build "$BUILD_NUMBER" \
-            --output BIL-android-final-artifact-identity.json
-          sha256sum "$AAB" | tee BIL-android-aab.sha256
-          stat --printf='%s\n' "$AAB" | tee BIL-android-aab.size
-          git rev-parse HEAD | tee BIL-source-head.txt
-          printf '%s\n' "BUILD_NUMBER=$BUILD_NUMBER" > BIL-build-number.txt
 
-      - name: Reject forbidden bundled crypto implementations in signed AAB
-        shell: bash
-        run: |
-          set -euo pipefail
-          AAB=build/app/outputs/bundle/release/app-release.aab
-          SCAN_DIR="$RUNNER_TEMP/bil-android-crypto-scan"
-          rm -rf "$SCAN_DIR"
-          mkdir -p "$SCAN_DIR"
-          unzip -qq "$AAB" -d "$SCAN_DIR"
-          if find "$SCAN_DIR" -type f -name '*.so' \
-            -exec strings {} + 2>/dev/null \
-            | grep -Eiq 'pointycastle|PcAESEngine|PcPBKDF2KeyDerivator|PcHMac|GCMBlockCipher|ZipCrypto'; then
-            echo 'Forbidden non-OS crypto implementation marker found in signed AAB.' >&2
-            exit 1
-          fi
-          printf '%s\n' 'SIGNED_AAB_FORBIDDEN_CRYPTO_MARKERS=0' \
-            | tee BIL-android-crypto-scan.txt
+          class LocationError(ValueError):
+              def __init__(self, code, base=None):
+                  super().__init__(code)
+                  self.code = code
+                  self.base = base
 
-      - name: Derive a signed recording APK from the verified final AAB
-        shell: bash
-        env:
-          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          EXPECTED_UPLOAD_CERT_SHA256: ${{ secrets.ANDROID_UPLOAD_CERTIFICATE_SHA256 }}
-        run: |
-          set -euo pipefail
-          umask 077
-          BUNDLETOOL_JAR="$RUNNER_TEMP/bundletool-all-1.18.3.jar"
-          echo "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  $BUNDLETOOL_JAR" | sha256sum --check -
-          SECRET_DIR="$(mktemp -d "$RUNNER_TEMP/bil-apk-secret.XXXXXX")"
-          trap 'rm -f "$SECRET_DIR/store.pass" "$SECRET_DIR/key.pass"; rmdir "$SECRET_DIR"' EXIT
-          printf '%s' "$STORE_PASSWORD" > "$SECRET_DIR/store.pass"
-          printf '%s' "$KEY_PASSWORD" > "$SECRET_DIR/key.pass"
-          mkdir -p build/app/outputs/recording-apk
-          java -jar "$BUNDLETOOL_JAR" build-apks \
-            --bundle=build/app/outputs/bundle/release/app-release.aab \
-            --output="$RUNNER_TEMP/bil-android33-recording.apks" --mode=universal \
-            --ks=android/app/upload-keystore.jks --ks-key-alias="$KEY_ALIAS" \
-            --ks-pass="file:$SECRET_DIR/store.pass" --key-pass="file:$SECRET_DIR/key.pass"
-          APK=build/app/outputs/recording-apk/BIL-Android33-derived-universal.apk
-          unzip -p "$RUNNER_TEMP/bil-android33-recording.apks" universal.apk > "$APK"
-          APKSIGNER="$(find "${ANDROID_HOME:?}/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)"
-          test -n "$APKSIGNER"
-          "$APKSIGNER" verify --verbose --print-certs "$APK" > BIL-android-recording-apk-signature.txt
-          "${ANDROID_HOME}/cmdline-tools/latest/bin/apkanalyzer" manifest print "$APK" > BIL-android-recording-apk-manifest.xml
-          python3 tool/release/verify_final_artifact_identity.py \
-            --android-manifest BIL-android-recording-apk-manifest.xml \
-            --package com.bilhealth.bodyintelligencelog --version 1.0.0 --build 33 \
-            --output BIL-android-recording-apk-identity.json
-          python3 - <<'PY'
-          import hashlib,json,os,pathlib,re
-          def digest(path):
-              with pathlib.Path(path).open('rb') as stream:
-                  return hashlib.file_digest(stream,'sha256').hexdigest()
-          signature=pathlib.Path('BIL-android-recording-apk-signature.txt').read_text()
-          certificates=re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F:]+)$',signature,re.M)
-          expected=os.environ['EXPECTED_UPLOAD_CERT_SHA256'].replace(':','').lower()
-          assert re.fullmatch('[0-9a-f]{64}',expected) and len(certificates)==1
-          assert certificates[0].replace(':','').lower()==expected
-          aab=digest('build/app/outputs/bundle/release/app-release.aab')
-          assert pathlib.Path('BIL-android-aab.sha256').read_text().split()[0]==aab
-          source=os.environ['GITHUB_SHA']
-          assert source==os.environ['BIL_TESTED_SOURCE_SHA'] and re.fullmatch('[0-9a-f]{40}',source)
-          receipt={'status':'VERIFIED_DERIVED_SIGNED_QA_APK','source_sha':source,'build':33,'package':'com.bilhealth.bodyintelligencelog','aab_sha256':aab,'apk_sha256':digest('build/app/outputs/recording-apk/BIL-Android33-derived-universal.apk'),'certificate_sha256':expected,'installation_source':'not_installed','scope':'Universal APK derived from the verified final AAB and signed with the upload certificate. Not Play-delivered, not proof of Play App Signing, billing or Integrity recognition.','app_recompiled':False,'play_upload_performed':False}
-          pathlib.Path('BIL-android-recording-apk-receipt.json').write_text(json.dumps(receipt,indent=2)+'\n')
-          print('DERIVED_SIGNED_ANDROID33_QA_APK_IDENTITY=PASS;PLAY_DELIVERY=NOT_PROVEN')
+
+          def safe_id(value):
+              if isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9%_.:/-]{1,120}', value) and not re.search(r'(?i)(?:[a-f0-9]{24,}|gh[pousr]_|github_pat_|eyJ|AIza|://)', value):
+                  return value
+              return None
+
+
+          def report_path(value, tracked):
+              if isinstance(value, str) and value in tracked and re.fullmatch(r'[A-Za-z0-9_.+/-]{1,260}', value):
+                  return value
+              return None
+
+
+          def index_location(loc, run):
+              if 'index' not in loc:
+                  return loc
+              idx = loc['index']
+              artifacts = run.get('artifacts', [])
+              if type(idx) is not int or not 0 <= idx < len(artifacts):
+                  raise LocationError('invalid_artifact_index')
+              item = artifacts[idx]['location']
+              if any(k in loc and k in item and loc[k] != item[k] for k in ('index', 'uri', 'uriBaseId')):
+                  raise LocationError('inconsistent_artifact_index')
+              return {**item, **loc}
+
+
+          def resolve(loc, run, root, counters):
+              uri = loc.get('uri')
+              if not isinstance(uri, str) or not uri:
+                  raise LocationError('missing_artifact_uri')
+              bases = run.get('originalUriBaseIds', {})
+              key = loc.get('uriBaseId')
+              visited = set()
+              while key is not None:
+                  if not isinstance(key, str) or key in visited:
+                      raise LocationError('cyclic_or_invalid_base', key)
+                  visited.add(key)
+                  if key not in bases or (isinstance(bases[key], dict) and 'uri' not in bases[key] and 'uriBaseId' not in bases[key]):
+                      if key != '%SRCROOT%':
+                          raise LocationError('unknown_base', key)
+                      uri = urljoin(root.as_uri() + '/', uri)
+                      counters['implicit_checkout_srcroot'] += 1
+                      break
+                  base = bases[key]
+                  if not isinstance(base, dict) or not isinstance(base.get('uri'), str) or not base['uri'].endswith('/'):
+                      raise LocationError('invalid_base_location', key)
+                  uri = urljoin(base['uri'], uri)
+                  key = base.get('uriBaseId')
+                  counters['declared_base_links'] += 1
+              parsed = urlsplit(urljoin(root.as_uri() + '/', uri))
+              if parsed.scheme != 'file' or parsed.netloc not in ('', 'localhost') or parsed.query or parsed.fragment:
+                  raise LocationError('unsupported_repository_uri')
+              converted = url2pathname(parsed.path)
+              if chr(0) in converted or (os.name != 'nt' and chr(92) in converted):
+                  raise LocationError('invalid_repository_path')
+              physical = Path(converted).resolve()
+              if not physical.is_relative_to(root) or physical == root:
+                  raise LocationError('outside_checkout')
+              return physical.relative_to(root).as_posix()
+
+
+          def inspect(files, root, tracked):
+              counters = collections.Counter()
+              details = []
+              if not files:
+                  raise LocationError('missing_sarif')
+              for path in files:
+                  for run in json.loads(path.read_bytes())['runs']:
+                      if not run['tool']['driver']['name'].lower().startswith('codeql'):
+                          raise LocationError('unexpected_scanner')
+                      counters['runs'] += 1
+                      for result in run.get('results', []):
+                          rule = safe_id(result.get('ruleId'))
+                          locations = result.get('locations', [])
+                          if not locations:
+                              details.append({'issue': 'missing_primary_location', 'rule': rule})
+                          for row in locations:
+                              physical = row.get('physicalLocation', {})
+                              loc = physical.get('artifactLocation', {})
+                              line = physical.get('region', {}).get('startLine')
+                              detail = {'rule': rule, 'line': line if type(line) is int and line > 0 else None}
+                              try:
+                                  loc = index_location(loc, run)
+                                  counters['indexed'] += int('index' in loc)
+                                  name = resolve(loc, run, root, counters)
+                                  counters['resolved'] += 1
+                                  if name in EDGE:
+                                      details.append({**detail, 'issue': 'affected_finding', 'path': name, 'base': safe_id(loc.get('uriBaseId'))})
+                              except LocationError as error:
+                                  hint = report_path(unquote(loc.get('uri', '')), tracked)
+                                  details.append({**detail, 'issue': error.code, 'candidate_repo_path': hint, 'base': safe_id(error.base or loc.get('uriBaseId'))})
+              if not counters['runs']:
+                  raise LocationError('missing_codeql_run')
+              return {'counts': dict(counters), 'details': details, 'status': 'FAIL' if details else 'PASS'}
+
+
+          def semgrep(path):
+              if not path.is_file():
+                  raise LocationError('semgrep_report_missing')
+              data = json.loads(path.read_bytes())
+              details = []
+              for row in data['results']:
+                  name = row.get('path')
+                  line = row.get('start', {}).get('line')
+                  details.append({'rule': safe_id(row.get('check_id')), 'path': name if name in AFFECTED else None,
+                                  'line': line if type(line) is int and line > 0 else None})
+              return {'status': 'SCAN_FAILED', 'details': details, 'scanner_errors': len(data.get('errors', []))}
+
+
+          def main():
+              root = Path(os.environ['GITHUB_WORKSPACE']).resolve(strict=True)
+              temp = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
+              mode = sys.argv[1]
+              try:
+                  if mode == 'codeql':
+                      if Path.cwd().resolve() != root or subprocess.check_output(['git', 'rev-parse', '--show-toplevel'], text=True).strip() != str(root):
+                          raise LocationError('checkout_root_mismatch')
+                      if subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() != '0792eb002a4f055fad19400e99e3bb1f1b4deb46':
+                          raise LocationError('source_revision_mismatch')
+                      subprocess.run(['git', 'diff', '--quiet', 'HEAD', '--'], check=True)
+                      tracked = set(os.fsdecode(subprocess.check_output(['git', '-C', str(root), 'ls-files', '-z'])).split(chr(0)))
+                      summary = inspect(list((temp/'bil43-sarif').rglob('*.sarif')), root, tracked)
+                  else:
+                      summary = semgrep(temp/'bil43-semgrep.json')
+              except LocationError as error:
+                  summary = {'status': 'FAIL', 'details': [{'issue': error.code, 'base': safe_id(error.base)}]}
+              except (ValueError, KeyError, TypeError, OSError, AttributeError, subprocess.SubprocessError):
+                  summary = {'status': 'FAIL', 'details': [{'issue': 'malformed_or_unreadable_scanner_output'}]}
+              summary['scanner'] = mode
+              (temp/('bil43-'+mode+'-summary.json')).write_text(json.dumps(summary, indent=2)+'\n')
+              print(json.dumps({'scanner': mode, 'status': summary['status'], 'counts': summary.get('counts'), 'diagnostic_count':len(summary['details'])}))
+              return int(mode == 'codeql' and summary['status'] != 'PASS')
+
+
+          if __name__ == '__main__':
+              sys.exit(main())
           PY
-
-      - name: Record code and physical-device gate boundary
+          python3 "$RUNNER_TEMP/bil43-read-scanner.py" codeql
+      - name: Scan affected source with original Semgrep rules
+        id: bil43_semgrep
         shell: bash
         env:
-          NATIVE_CRYPTO_OUTCOME: ${{ steps.native_crypto_runtime_gate.outcome }}
+          SEMGREP_SEND_METRICS: 'off'
+          SEMGREP_ENABLE_VERSION_CHECK: '0'
         run: |
-          test "$NATIVE_CRYPTO_OUTCOME" = success
-          NATIVE_CRYPTO_GATE_STATUS='PASS'
-          printf '%s\n' \
-            'CODE_GATE=PASS' \
-            "NATIVE_CRYPTO_GATE=$NATIVE_CRYPTO_GATE_STATUS" \
-            'FACEBOOK_LOGIN_COMPILED_GATE=SUPABASE_BROWSER_OAUTH_SOURCE_PRESENT' \
-            'FACEBOOK_LOGIN_SIGNED_DEVICE_GATE=REQUIRED' \
-            'ADS_COMPILED_GATE=ENABLED_PRODUCTION' \
-            'ADMOB_ANDROID_PRODUCTION_CONFIGURATION_GATE=PASS' \
-            'ADMOB_ANDROID_UMP_AND_NATIVE_CONFIGURATION_GATE=REQUIRED_AND_CONFIGURED' \
-            'MOBILE_INTEGRITY_CLIENT_GATE=ENABLED' \
-            'MOBILE_INTEGRITY_BACKEND_GATE=OWNER_EVIDENCE_PRESENT_NOT_LIVE_VERIFIED' \
-            'PHYSICAL_DEVICE_GATE=REQUIRED' \
-            'PHYSICAL_DEVICE_SCOPE=Google Credential Manager sign-in and Facebook OAuth browser flow with Supabase token exchange,Play Integrity JIT token/request binding/replay denial,Health Connect,Wear OS via Health Connect,fitness BLE,Play billing,AdMob consent and served ad review' \
-            > BIL-android-gate-status.txt
-          printf '%s\n' "NATIVE_CRYPTO_GATE=$NATIVE_CRYPTO_GATE_STATUS" \
-            >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload signed release candidate
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/bil43-semgrep"
+          "$RUNNER_TEMP/bil43-semgrep/bin/pip" install --disable-pip-version-check 'semgrep==1.181.0'
+          "$RUNNER_TEMP/bil43-semgrep/bin/semgrep" scan --config p/security-audit --config p/secrets --jobs 2 --timeout 60 --timeout-threshold 0 --metrics off --disable-version-check --error --strict --json --output "$RUNNER_TEMP/bil43-semgrep.json" lib/features/commerce/services/verified_store_purchase_restore.dart test/features/commerce/store_android_unscoped_checkout_failure_test.dart supabase/functions/analyze-meal/index.ts supabase/functions/analyze-meal/cache_request_binding_test.ts
+      - name: Summarize failed Semgrep scan
+        if: ${{ failure() && steps.bil43_semgrep.outcome == 'failure' }}
+        run: python3 "$RUNNER_TEMP/bil43-read-scanner.py" semgrep
+      - name: Retain sanitized scanner failure metadata
+        if: ${{ failure() && (steps.bil43_codeql_reader.outcome == 'failure' || steps.bil43_semgrep.outcome == 'failure') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: bil-android-signed-aab-${{ github.sha }}
+          name: bil43-affected-scan-summary-${{ github.run_id }}-${{ github.run_attempt }}
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
           path: |
-            build/app/outputs/bundle/release/app-release.aab
-            build/app/outputs/recording-apk/BIL-Android33-derived-universal.apk
-            BIL-android-recording-apk-receipt.json
-            BIL-android-recording-apk-identity.json
-            BIL-android-recording-apk-signature.txt
-            BIL-android-recording-apk-manifest.xml
-            BIL-android-signature.txt
-            BIL-android-aab.sha256
-            BIL-android-aab.size
-            BIL-android-crypto-scan.txt
-            BIL-android-upload-certificate.txt
-            BIL-android-final-artifact-identity.json
-            BIL-android-production-admob-source.txt
-            BIL-android-gate-status.txt
-            BIL-build-number.txt
-            BIL-source-head.txt
-            BIL-android-16k-evidence/
+            ${{ runner.temp }}/bil43-codeql-summary.json
+            ${{ runner.temp }}/bil43-semgrep-summary.json
+      - uses: denoland/setup-deno@667a34cdef165d8d2b2e98dde39547c9daac7282
+        with:
+          deno-version: v2.9.7
+      - name: Run all six exact request binding cases
+        run: |
+          set -euo pipefail
+          NO_COLOR=1 deno test --no-config --allow-read supabase/functions/analyze-meal/cache_request_binding_test.ts | tee "$RUNNER_TEMP/bil43-deno.log"
+          grep -Eq '6 passed.*0 failed' "$RUNNER_TEMP/bil43-deno.log"
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: 3.50.1
+          cache: true
+      - name: Verify changed Dart formatting and affected purchase paths
+        run: |
+          set -euo pipefail
+          git diff --exit-code HEAD
+          flutter pub get --enforce-lockfile
+          test "$(git hash-object --no-filters pubspec.lock)" = 4461d528087d32d0019fb9f58d441087684a0161
+          printf '%s  %s\n' d12853e463b77f6644568d0c6502131c36f50276b08fee5cf61d41856384ec88 pubspec.lock | sha256sum --check -
+          cat > "$RUNNER_TEMP/restore-reviewed-flutter-generated.py" <<'PY_GENERATED'
+          from hashlib import sha1, sha256
+          from pathlib import Path
+          import subprocess
+          
+          approved = {'windows/flutter/generated_plugin_registrant.cc': {'source_blob': 'b0c336cffc087b7dd54c1cd51b07a733772307fc', 'hosted_generated_blob': '3177b67c02d04678d85ddc8f47739b318dc6375e', 'source_sha256': '522e9e2744dcede666929bb42e481e1feae998b38410c7c08613ffc984597517', 'hosted_generated_sha256': 'd6fab58f97e0a9686ddd6ddbf6db4a82b296dadf7bf90d5514e589c7fe4f7091'}, 'windows/flutter/generated_plugins.cmake': {'source_blob': '8638791972cf67f8895cb0ff5a86a2b67474053f', 'hosted_generated_blob': 'c9d1ece68207f470626c3d51c25b0c5711499ab8', 'source_sha256': '54023a6c7716e03025bcb409e3db4cd1204a9ce690fe5c74a0134a49838bc05e', 'hosted_generated_sha256': '95521acf2294f5395428e4bcc745449a775b7697be780dc23b19b521240594ec'}}
+          
+          def git(*args):
+              return subprocess.check_output(['git', *args])
+          
+          def blob(data):
+              return sha1(f'blob {len(data)}\0'.encode() + data, usedforsecurity=False).hexdigest()
+          
+          assert git('diff','--cached','--name-only','-z') == b'', 'Git index changed unexpectedly'
+          status = git('diff','--name-status','-z').split(b'\0')
+          if status != [b'']:
+              assert status[-1] == b'' and len(status) == 5 and status[0] == status[2] == b'M'
+              paths = {status[1].decode(), status[3].decode()}
+              assert paths == set(approved), 'Unexpected tracked modifications during Flutter package generation'
+              for relative, expected in approved.items():
+                  path = Path(relative)
+                  assert path.is_file() and not path.is_symlink()
+                  source = git('cat-file','blob','HEAD:'+relative)
+                  hosted = path.read_bytes()
+                  assert sha256(source).hexdigest() == expected['source_sha256'] and blob(source) == expected['source_blob']
+                  assert sha256(hosted).hexdigest() == expected['hosted_generated_sha256'] and blob(hosted) == expected['hosted_generated_blob'], relative
+              git('restore','--source=HEAD','--worktree','--',*approved)
+          assert git('diff','--name-only','-z') == b'', 'Tracked source differs after exact generated-only restoration'
+          PY_GENERATED
+          python3 "$RUNNER_TEMP/restore-reviewed-flutter-generated.py"
+          git diff --exit-code HEAD
+          dart format --language-version=3.12 --output=none --set-exit-if-changed lib/features/commerce/services/verified_store_purchase_restore.dart test/features/commerce/store_android_unscoped_checkout_failure_test.dart
+          flutter test --no-pub --concurrency=1 --dart-define=BIL_PAYMENTS_ENABLED=true --machine test/features/commerce/store_android_unscoped_checkout_failure_test.dart test/features/commerce/bil_store_plans_dynamic_contract_test.dart test/features/commerce/plans_restore_neutral_outcomes_test.dart > "$RUNNER_TEMP/bil43-owned-flutter.jsonl"
+          python3 "$RUNNER_TEMP/restore-reviewed-flutter-generated.py"
+          git diff --exit-code HEAD
+          python3 tools/qa/bil39_flutter_event_receipt.py --log "$RUNNER_TEMP/bil43-owned-flutter.jsonl" --source-sha 0792eb002a4f055fad19400e99e3bb1f1b4deb46 --test-exit 0 --output "$RUNNER_TEMP/bil43-owned-flutter.json"
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          from collections import Counter
+          from hashlib import sha256
+          from pathlib import Path
 
-      - name: Remove signing material
-        if: always()
-        shell: bash
-        run: rm -f android/app/upload-keystore.jks android/key.properties
+          sys.path.insert(0, str(Path('tools/qa').resolve()))
+          from bil_owner_full_test_runner import Ledger
+
+          root = Path(os.environ['RUNNER_TEMP'])
+          report = json.loads((root / 'bil43-owned-flutter.json').read_bytes())
+          cases = {
+              'test/features/commerce/store_android_unscoped_checkout_failure_test.dart': 59,
+              'test/features/commerce/bil_store_plans_dynamic_contract_test.dart': 37,
+              'test/features/commerce/plans_restore_neutral_outcomes_test.dart': 11,
+          }
+          if report['counts'] != {'success': 107, 'failure': 0, 'error': 0, 'skip': 0}:
+              raise ValueError('Exact 107 owning/UI cases did not pass')
+          if report['files'] != {path: {'success': count} for path, count in cases.items()}:
+              raise ValueError('Affected per-file case inventory mismatch')
+
+          expected_names = {
+              "test/features/commerce/store_android_unscoped_checkout_failure_test.dart": [
+                  "actual A B A retires held boost empty proof",
+                  "actual A B A retires held subscription empty proof",
+                  "actual plugin blank cancellation still needs empty proof in boost",
+                  "actual plugin blank cancellation still needs empty proof in subscription",
+                  "actual plugin blank cancellation then empty Restore keeps public recovery and requires fresh proof",
+                  "actual plugin blank-SKU failure stops boost spinner without enabling another charge",
+                  "actual plugin blank-SKU failure stops subscription spinner without enabling another charge",
+                  "actual plugin partial ProductType.inapp failure on empty round0 keeps boost blocked",
+                  "actual plugin partial ProductType.inapp failure on empty round0 keeps subscription blocked",
+                  "actual plugin partial ProductType.inapp failure on empty round1 keeps boost blocked",
+                  "actual plugin partial ProductType.inapp failure on empty round1 keeps subscription blocked",
+                  "actual plugin partial ProductType.subs failure on empty round0 keeps boost blocked",
+                  "actual plugin partial ProductType.subs failure on empty round0 keeps subscription blocked",
+                  "actual plugin partial ProductType.subs failure on empty round1 keeps boost blocked",
+                  "actual plugin partial ProductType.subs failure on empty round1 keeps subscription blocked",
+                  "automatic cancellation proof never releases a native PurchaseStateWrapper.pending item",
+                  "automatic cancellation proof never releases a native PurchaseStateWrapper.purchased item",
+                  "blank native replay without an active boost checkout stays quiet",
+                  "blank native replay without an active subscription checkout stays quiet",
+                  "canonical transport failure never converts cached paid authority into fresh boost proof",
+                  "canonical transport failure never converts cached paid authority into fresh subscription proof",
+                  "foreign native receipt retires held boost proof without being consumed",
+                  "foreign native receipt retires held subscription proof without being consumed",
+                  "known pending receipt survives a blank native error in boost",
+                  "known pending receipt survives a blank native error in subscription",
+                  "late false launch future cannot erase witnessed boost rejection",
+                  "late false launch future cannot erase witnessed subscription rejection",
+                  "late native pending receipt retires automatic cancellation proof",
+                  "new receipt generation retires held boost proof",
+                  "new receipt generation retires held subscription proof",
+                  "other-lane native receipt retires held boost proof without being consumed",
+                  "other-lane native receipt retires held subscription proof without being consumed",
+                  "owner A B A retires held automatic cancellation proof",
+                  "real Plans hides witnessed Android Boost cancellation during recovery",
+                  "real Plans reports unavailable native billing as a recoverable failure",
+                  "real Plans shows native failure with recovery, not waiting confirmation",
+                  "receipt-bearing BillingResponse.error foreign retires held boost proof",
+                  "receipt-bearing BillingResponse.error foreign retires held subscription proof",
+                  "receipt-bearing BillingResponse.error other-lane retires held boost proof",
+                  "receipt-bearing BillingResponse.error other-lane retires held subscription proof",
+                  "receipt-bearing BillingResponse.userCanceled foreign retires held boost proof",
+                  "receipt-bearing BillingResponse.userCanceled foreign retires held subscription proof",
+                  "receipt-bearing BillingResponse.userCanceled other-lane retires held boost proof",
+                  "receipt-bearing BillingResponse.userCanceled other-lane retires held subscription proof",
+                  "two empty native snapshots around fresh free owner recover boost without benefit mutation",
+                  "two empty native snapshots around fresh free owner recover subscription without benefit mutation",
+                  "two empty native snapshots around fresh paid owner recover boost without benefit mutation",
+                  "two empty native snapshots around fresh paid owner recover subscription without benefit mutation",
+                  "unknown native item PurchaseStateWrapper.pending blocks boost recovery without verification or finish",
+                  "unknown native item PurchaseStateWrapper.pending blocks subscription recovery without verification or finish",
+                  "unknown native item PurchaseStateWrapper.purchased blocks boost recovery without verification or finish",
+                  "unknown native item PurchaseStateWrapper.purchased blocks subscription recovery without verification or finish",
+                  "unscoped callback settles only active boost when both live services listen",
+                  "unscoped callback settles only active subscription when both live services listen",
+                  "unwitnessed native launch exception with no canonical subscription remains blocked in boost",
+                  "unwitnessed native launch exception with no canonical subscription remains blocked in subscription",
+                  "unwitnessed subscription retry preserves legacy canonical paid restore without a new charge",
+                  "witnessed subscription cancellation recovers in-visit only after both inventories and fresh free proof",
+                  "witnessed subscription cancellation recovers in-visit only after both inventories and fresh paid proof"
+              ],
+              "test/features/commerce/bil_store_plans_dynamic_contract_test.dart": [
+                  "Continue dispatches exactly one selected store offer [ar]",
+                  "Continue dispatches exactly one selected store offer [en]",
+                  "Continue dispatches exactly one selected store offer [es]",
+                  "Continue dispatches exactly one selected store offer [fr]",
+                  "Continue dispatches exactly one selected store offer [tr]",
+                  "Plans account replacement cannot inherit the retired attempt or conflict",
+                  "Plans re-entry retains pending feedback",
+                  "Plans re-entry retains unknown feedback",
+                  "Restore keeps one truthful operation beyond UI deadline; verifiedEarly=false",
+                  "Restore keeps one truthful operation beyond UI deadline; verifiedEarly=true",
+                  "a cancelled native sheet clears feedback and permits a lower term",
+                  "changed Play offer reloads the screen without a second purchase",
+                  "changing term clears retryable purchase feedback without reopening the route",
+                  "empty catalog reloads after returning to the foreground",
+                  "extended AI plan summary includes every paid feature above Free",
+                  "fresh Free Plans never presents historical reconciliation as a new purchase failure",
+                  "iOS refreshes a priced catalog after returning to Plans",
+                  "late native confirmation stays neutral after Premium proof: ar",
+                  "late native confirmation stays neutral after Premium proof: en",
+                  "late native confirmation stays neutral after Premium proof: es",
+                  "late native confirmation stays neutral after Premium proof: fr",
+                  "late native confirmation stays neutral after Premium proof: tr",
+                  "legacy glass paywall is not imported by the production plan route",
+                  "malformed catalog remains reloadable after app resume",
+                  "ownership conflict is scoped to the authenticated BIL owner",
+                  "ownership conflict survives plans route recreation and blocks repurchase",
+                  "passive replay notifications never claim a newly opened purchase",
+                  "plan route is fail-closed when owner store IDs are absent",
+                  "plan route respects dark interface and 200% text",
+                  "restore ownership rejection is not shown as an empty history",
+                  "restore verification failure never claims that purchase history was checked",
+                  "restore without verification shows one unconfirmed status and no success",
+                  "resume does not duplicate an in-flight store query",
+                  "settled inactive restore immediately refreshes mounted access without purchasing",
+                  "thrown purchase request resolves localized feedback, never raw code",
+                  "unavailable price is tappable and reloads the store catalog",
+                  "unconfirmed receipt shows calm recovery guidance, not loss of access"
+              ],
+              "test/features/commerce/plans_restore_neutral_outcomes_test.dart": [
+                  "Restore explains and disables while a purchase is processing",
+                  "actual Plans restore explains restore_expired and allows retry",
+                  "actual Plans restore explains restore_inactive and allows retry",
+                  "actual Plans restore shows neutral restore_cancelled and allows retry",
+                  "actual Plans restore shows neutral restore_unconfirmed and allows retry",
+                  "late restore_cancelled cannot clear a verified ownership conflict",
+                  "late restore_unconfirmed cannot clear a verified ownership conflict",
+                  "restore support UI appends fixed code only for market_plan_mismatch",
+                  "restore support UI appends fixed code only for restore_cancelled",
+                  "restore support UI appends fixed code only for restore_failed",
+                  "restore support UI appends fixed code only for restore_timeout"
+              ]
+          }
+          ledger = Ledger()
+          for line in (root / 'bil43-owned-flutter.jsonl').read_text(encoding='utf-8').splitlines():
+              try:
+                  event = json.loads(line)
+              except ValueError:
+                  continue
+              if isinstance(event, dict):
+                  ledger.event(event)
+          observed_names = {path: [] for path in cases}
+          for key, result in ledger.outcomes.items():
+              test = ledger.tests[key]
+              path = ledger.file_for(test)
+              if result != 'success' or path not in observed_names:
+                  raise ValueError('Unexpected affected test or outcome')
+              observed_names[path].append(test['name'])
+          for path, names in expected_names.items():
+              expected, actual = Counter(names), Counter(observed_names[path])
+              if expected != actual:
+                  raise ValueError(f'Exact affected case names changed for {path}. Missing {sum((expected-actual).values())}. Unexpected {sum((actual-expected).values())}.')
+          canonical = {path: sorted(names) for path, names in observed_names.items()}
+          digest = sha256(json.dumps(canonical, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+          if digest != '7be7ce45f101b9613d2c8d7ca219dacf6b148c492704f535557bf67240d79141':
+              raise ValueError('Affected named test inventory digest mismatch')
+          print(json.dumps({'status': 'EXACT_AFFECTED_CASE_NAMES_VERIFIED', 'counts': report['counts'],
+                            'file_counts': cases, 'case_inventory_sha256': digest}, sort_keys=True))
+          PY
+      - name: Replay actual repository cross-day conflict, fresh save and deduplication
+        run: |
+          set -euo pipefail
+          test ! -e test/features/nutrition/bil43_owned_cross_day_test.dart
+          cat > test/features/nutrition/bil43_owned_cross_day_test.dart <<'DART'
+          import 'dart:io';
+          import 'package:body_intelligence_log/data/database/app_database.dart';
+          import 'package:body_intelligence_log/data/repositories/meal_repository.dart';
+          import 'package:body_intelligence_log/features/nutrition/domain/gemini_vision_estimate.dart';
+          import 'package:drift/native.dart';
+          import 'package:flutter_test/flutter_test.dart';
+          import 'gemini_vision_atomic_persistence_test.dart'
+              as fixture;
+          
+          void main() {
+            test(
+              'owned actual repo stale cached request conflicts across days; current request saves and retries',
+              () async {
+                final directory = Directory.systemTemp.createTempSync('bil43-cache-proof-');
+                final db = AppDatabase.forTesting(
+                  NativeDatabase.createInBackground(
+                    File('${directory.path}/nutrition.sqlite'),
+                  ),
+                  localOwnerId: fixture.owner,
+                );
+                try {
+                  Future<int> save(
+                    DateTime day,
+                    String request,
+                    GeminiVisionEstimate estimate,
+                  ) => MealRepository(db).addGeminiVisionMealAtomically(
+                    date: day,
+                    mealType: 'lunch',
+                    ownerId: fixture.owner,
+                    requestId: request,
+                    items: [
+                      ReviewedGeminiVisionEstimate(
+                        estimate: estimate,
+                        amount: 150,
+                        unit: 'g',
+                      ),
+                    ],
+                    isCurrentOwner: () => true,
+                  );
+                  final prior = fixture.estimate();
+                  await save(DateTime(2026, 11, 21), prior.requestId, prior);
+                  await expectLater(
+                    save(DateTime(2026, 11, 22), prior.requestId, prior),
+                    throwsA(
+                      isA<StateError>().having(
+                        (e) => e.message,
+                        'conflict',
+                        contains('conflicting data'),
+                      ),
+                    ),
+                  );
+                  expect(await db.select(db.meals).get(), hasLength(1));
+                  expect(await db.select(db.mealItems).get(), hasLength(1));
+                  final fresh = GeminiVisionEstimate.fromJson({
+                    ...prior.toJson(),
+                    'requestId': 'synthetic_current_analysis_002',
+                  });
+                  final meal = await save(DateTime(2026, 11, 22), fresh.requestId, fresh);
+                  expect(
+                    await save(DateTime(2026, 11, 22), fresh.requestId, fresh),
+                    meal,
+                  );
+                  expect(await db.select(db.meals).get(), hasLength(2));
+                  expect(await db.select(db.mealItems).get(), hasLength(2));
+                } finally {
+                  await db.close();
+                  await directory.delete(recursive: true);
+                }
+              },
+            );
+          }
+          DART
+          flutter test --no-pub --concurrency=1 test/features/nutrition/bil43_owned_cross_day_test.dart
