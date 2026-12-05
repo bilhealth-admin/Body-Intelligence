@@ -64,6 +64,7 @@ extension _FoodLogBrowseBody on _FoodLogPageState {
                   localeTag: resultLocale,
                   isCustom: food.isCustom,
                   source: food.sourceLabel,
+                  query: rawQuery,
                 ),
               )
               .map((row) {

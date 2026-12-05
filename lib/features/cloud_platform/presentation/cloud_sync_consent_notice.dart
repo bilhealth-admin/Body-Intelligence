@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/localization/runtime_copy_cloud_sync.dart';
+import '../../../shared/consent/consent_presentation_queue.dart';
 import '../providers/cloud_manual_sync_status_provider.dart';
 import '../providers/cloud_sync_providers.dart';
 import '../services/cloud_sync_consent_repository.dart';
@@ -91,129 +92,19 @@ class _CloudSyncConsentNoticeState
           // check; it never reuses the retired operation as read authority.
           final client = operation.client;
           ownerStillCurrent = () => client.auth.currentUser?.id == ownerId;
-          final choice = await showBilPearlBottomSheet<_CloudConsentChoice>(
-            context: context,
-            isScrollControlled: true,
-            isDismissible: false,
-            enableDrag: false,
-            useSafeArea: true,
-            showDragHandle: true,
-            builder: (sheetContext) => PopScope(
-              canPop: false,
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  24,
-                  4,
-                  24,
-                  20 + MediaQuery.viewPaddingOf(sheetContext).bottom,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // The route supplies bounded height. Only the explanation
-                    // scrolls; neither explicit privacy choice can fall below
-                    // this nested navigator's viewport or its primary dock.
-                    Flexible(
-                      fit: FlexFit.loose,
-                      child: BilPinnedHeaderBody(
-                        shrinkWrap: true,
-                        header: Padding(
-                          key: const Key("cloud-sync-consent-pinned-heading"),
-                          padding: EdgeInsets.zero,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Center(
-                                child: Container(
-                                  width: 52,
-                                  height: 52,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: Theme.of(
-                                      sheetContext,
-                                    ).colorScheme.primaryContainer,
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Icon(
-                                    Icons.backup_rounded,
-                                    size: 28,
-                                    color: Theme.of(
-                                      sheetContext,
-                                    ).colorScheme.onPrimaryContainer,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                sheetContext.strings.text(
-                                  CloudSyncConsentCopy.title,
-                                ),
-                                textAlign: TextAlign.center,
-                                style: bilPageHeadingStyle(context),
-                              ),
-                              const SizedBox(height: 18),
-                            ],
-                          ),
-                        ),
-                        body: SingleChildScrollView(
-                          key: const Key('cloud-sync-consent-details-scroll'),
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              const CloudSyncConsentSummary(),
-                              const SizedBox(height: 8),
-                              TextButton(
-                                key: const Key('cloud-sync-manage-categories'),
-                                onPressed: () => _closeChoice(
-                                  sheetContext,
-                                  _CloudConsentChoice.manageCategories,
-                                ),
-                                child: Text(
-                                  sheetContext.strings.text(
-                                    CloudSyncConsentCopy.manageCategoriesAction,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    FilledButton(
-                      key: const Key('cloud-sync-enable-backup'),
-                      onPressed: () => _closeChoice(
-                        sheetContext,
-                        _CloudConsentChoice.enableProgress,
-                      ),
-                      child: Text(
-                        sheetContext.strings.text(
-                          CloudSyncConsentCopy.primaryAction,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextButton(
-                      key: const Key('cloud-sync-keep-local'),
-                      onPressed: () => _closeChoice(
-                        sheetContext,
-                        _CloudConsentChoice.keepLocal,
-                      ),
-                      child: Text(
-                        sheetContext.strings.text(
-                          CloudSyncConsentCopy.localAction,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
+          final choice = await bilConsentPresentationQueue.run(() async {
+            operation.check();
+            if (!mounted || _observedOwnerId != ownerId) return null;
+            final current = ref.read(cloudSyncConsentStateProvider).asData?.value;
+            if (current == null ||
+                current.ownerId != ownerId ||
+                current.availability != CloudSyncConsentAvailability.available ||
+                current.recordedAt != null) {
+              _scheduled = false;
+              return null;
+            }
+            return _showConsentChoice();
+          });
           operation.check();
           if (choice == null) return;
           if (choice == _CloudConsentChoice.manageCategories) {
@@ -279,6 +170,138 @@ class _CloudSyncConsentNoticeState
         setState(() => _saving = false);
       }
     }
+  }
+
+  Future<_CloudConsentChoice?> _showConsentChoice() async {
+    ModalRoute<_CloudConsentChoice>? choiceRoute;
+    final selected = await showBilPearlBottomSheet<_CloudConsentChoice>(
+      context: context,
+      isScrollControlled: true,
+      isDismissible: false,
+      enableDrag: false,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        choiceRoute = ModalRoute.of<_CloudConsentChoice>(sheetContext);
+        return PopScope(
+          canPop: false,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              24,
+              4,
+              24,
+              20 + MediaQuery.viewPaddingOf(sheetContext).bottom,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // The route supplies bounded height. Only the explanation
+                // scrolls; neither explicit privacy choice can fall below
+                // this nested navigator's viewport or its primary dock.
+                Flexible(
+                  fit: FlexFit.loose,
+                  child: BilPinnedHeaderBody(
+                    shrinkWrap: true,
+                    header: Padding(
+                      key: const Key("cloud-sync-consent-pinned-heading"),
+                      padding: EdgeInsets.zero,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Center(
+                            child: Container(
+                              width: 52,
+                              height: 52,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: Theme.of(
+                                  sheetContext,
+                                ).colorScheme.primaryContainer,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                Icons.backup_rounded,
+                                size: 28,
+                                color: Theme.of(
+                                  sheetContext,
+                                ).colorScheme.onPrimaryContainer,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            sheetContext.strings.text(
+                              CloudSyncConsentCopy.title,
+                            ),
+                            textAlign: TextAlign.center,
+                            style: bilPageHeadingStyle(context),
+                          ),
+                          const SizedBox(height: 18),
+                        ],
+                      ),
+                    ),
+                    body: SingleChildScrollView(
+                      key: const Key('cloud-sync-consent-details-scroll'),
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const CloudSyncConsentSummary(),
+                          const SizedBox(height: 8),
+                          TextButton(
+                            key: const Key('cloud-sync-manage-categories'),
+                            onPressed: () => _closeChoice(
+                              sheetContext,
+                              _CloudConsentChoice.manageCategories,
+                            ),
+                            child: Text(
+                              sheetContext.strings.text(
+                                CloudSyncConsentCopy.manageCategoriesAction,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  key: const Key('cloud-sync-enable-backup'),
+                  onPressed: () => _closeChoice(
+                    sheetContext,
+                    _CloudConsentChoice.enableProgress,
+                  ),
+                  child: Text(
+                    sheetContext.strings.text(
+                      CloudSyncConsentCopy.primaryAction,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  key: const Key('cloud-sync-keep-local'),
+                  onPressed: () => _closeChoice(
+                    sheetContext,
+                    _CloudConsentChoice.keepLocal,
+                  ),
+                  child: Text(
+                    sheetContext.strings.text(
+                      CloudSyncConsentCopy.localAction,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    await choiceRoute?.completed;
+    return selected;
   }
 
   Future<CloudManualSyncResult> _runManualSyncWhileObserved() async {

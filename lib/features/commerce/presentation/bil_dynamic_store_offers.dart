@@ -17,9 +17,21 @@ import 'store_hero_backdrop.dart';
 part 'bil_dynamic_store_components.dart';
 part 'bil_dynamic_store_plan_components.dart';
 
-bool _isVerifiedAiTrialOffer(BilStoreOfferMetadata offer) =>
-    offer.kind == BilStoreProductKind.premiumAiCoachSubscription &&
-    StoreCatalogConfiguration.isAiTrialProduct(offer.productId) &&
+bool _isVerifiedTrialOffer(BilStoreOfferMetadata offer) =>
+    (switch (offer.kind) {
+      BilStoreProductKind.premiumSubscription =>
+        offer.appleIntroductoryTrialVerified &&
+            switch (offer.productId) {
+              StoreCatalogConfiguration.premiumMonthly =>
+                offer.billingPeriodIso8601 == 'P1M',
+              StoreCatalogConfiguration.premiumAnnual =>
+                offer.billingPeriodIso8601 == 'P1Y',
+              _ => false,
+            },
+      BilStoreProductKind.premiumAiCoachSubscription =>
+        StoreCatalogConfiguration.isAiTrialProduct(offer.productId),
+      BilStoreProductKind.aiBoostConsumable => false,
+    }) &&
     offer.trialEligible == true &&
     offer.priceMicros > 0 &&
     offer.localizedPrice.trim().isNotEmpty &&
@@ -228,8 +240,12 @@ class _BilDynamicStoreOffersState extends State<BilDynamicStoreOffers> {
     final selectedOffer = _selectedOffer;
     final showTrialForSelection =
         selectedOffer != null &&
-        _canShowTrial &&
-        _isVerifiedAiTrialOffer(selectedOffer);
+        _canShowTrial(selectedOffer.kind) &&
+        _isVerifiedTrialOffer(selectedOffer);
+    final hiddenApplePremiumTrial =
+        selectedOffer?.kind == BilStoreProductKind.premiumSubscription &&
+        selectedOffer?.appleIntroductoryTrialVerified == true &&
+        !showTrialForSelection;
     final selectedOwnershipBlocked =
         selectedOffer != null &&
         widget.blockedPurchaseKinds.contains(selectedOffer.kind);
@@ -366,7 +382,7 @@ class _BilDynamicStoreOffersState extends State<BilDynamicStoreOffers> {
                         monthlyEquivalentLabel: _copy('monthly_equivalent'),
                         perMonthLabel: _copy('per_month'),
                         saveLabel: _copy('save'),
-                        showTrial: _canShowTrial,
+                        showTrial: _canShowTrial(kind),
                         sevenDayTrialLabel: _copy('trial_7_days'),
                         viewAllFeaturesLabel: _copy('view_all_features'),
                         showFewerFeaturesLabel: _copy('show_fewer_features'),
@@ -498,7 +514,10 @@ class _BilDynamicStoreOffersState extends State<BilDynamicStoreOffers> {
                                 icon: const BilNavigationFeedback(
                                   child: Icon(Icons.refresh_rounded),
                                 ),
-                                label: Text(widget.continueVerificationLabel!),
+                                label: Text(
+                                  widget.continueVerificationLabel ??
+                                      _copy('continue_verification'),
+                                ),
                               ),
                             if (widget.onManage != null)
                               TextButton(
@@ -561,7 +580,8 @@ class _BilDynamicStoreOffersState extends State<BilDynamicStoreOffers> {
                   (widget.purchaseAllowedForKind?.call(selectedOffer.kind) ??
                       widget.purchaseEnabled) &&
                   !selectedOwnershipBlocked &&
-                  subscriptionPurchaseAllowed,
+                  subscriptionPurchaseAllowed &&
+                  !hiddenApplePremiumTrial,
               statusMessage: statusMessage,
               statusIsError: statusIsError,
               onPressed: () => widget.onPurchaseRequested(selectedOffer),
@@ -626,7 +646,7 @@ class _BilDynamicStoreOffersState extends State<BilDynamicStoreOffers> {
       'ai_benefit_4',
       'ai_benefit_vision',
       ..._premiumPaidBenefitKeys,
-      if (_canShowTrial && offers.any(_isVerifiedAiTrialOffer))
+      if (_canShowTrial(kind) && offers.any(_isVerifiedTrialOffer))
         'ai_benefit_trial',
     ],
     BilStoreProductKind.aiBoostConsumable => const [
@@ -638,18 +658,24 @@ class _BilDynamicStoreOffersState extends State<BilDynamicStoreOffers> {
     ],
   };
 
-  bool get _canShowTrial =>
-      widget.currentPlan == CommercePlan.free &&
-      !widget.refreshingKnownFree &&
-      !widget.loading &&
-      !widget.purchaseInProgress &&
-      !widget.restoreInProgress &&
-      widget.onContinueVerification == null &&
-      !widget.blockedPurchaseKinds.contains(
-        BilStoreProductKind.premiumAiCoachSubscription,
-      ) &&
-      (widget.purchaseAllowedForKind?.call(
-            BilStoreProductKind.premiumAiCoachSubscription,
-          ) ??
-          widget.purchaseEnabled);
+  bool _canShowTrial(BilStoreProductKind kind) {
+    final currentPlan = widget.currentPlan;
+    // Apple decides introductory eligibility for its account. A BIL grant for
+    // another tier or a Boost recovery does not change that Apple offer.
+    final accountCanUseOffer = switch (kind) {
+      BilStoreProductKind.premiumSubscription =>
+        currentPlan != null && !_isCurrent(kind),
+      BilStoreProductKind.premiumAiCoachSubscription =>
+        currentPlan == CommercePlan.free &&
+            widget.onContinueVerification == null,
+      BilStoreProductKind.aiBoostConsumable => false,
+    };
+    return accountCanUseOffer &&
+        !widget.refreshingKnownFree &&
+        !widget.loading &&
+        !widget.purchaseInProgress &&
+        !widget.restoreInProgress &&
+        !widget.blockedPurchaseKinds.contains(kind) &&
+        (widget.purchaseAllowedForKind?.call(kind) ?? widget.purchaseEnabled);
+  }
 }

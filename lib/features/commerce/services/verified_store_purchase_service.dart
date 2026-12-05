@@ -17,7 +17,9 @@ import '../../../app/environment/app_environment.dart';
 import '../../../app/security/bil_mobile_integrity_service.dart';
 import 'android_store_purchase_readiness.dart';
 import 'verified_store_catalog_adapter.dart'
-    show googlePlayOneTimeDiscountMetadata;
+    show
+        appleCheckoutMatchesIntroductoryOffer,
+        googlePlayOneTimeDiscountMetadata;
 import '../../community/services/community_owner_operation.dart';
 import 'store_account_visit.dart';
 import 'android_checkout_failure_recovery.dart';
@@ -29,6 +31,7 @@ import '../domain/store_benefit_delivery.dart';
 import '../domain/commerce_plan.dart';
 import '../domain/store_catalog_configuration.dart';
 import '../domain/storefront_market_policy.dart';
+import '../domain/store_offer_metadata.dart';
 import '../domain/subscription_term.dart';
 import '../domain/subscription_state.dart';
 import '../repositories/server_entitlement_repository.dart'
@@ -280,6 +283,39 @@ class VerifiedStorePurchaseService extends ChangeNotifier {
     bool downgradeAtRenewal = false,
     String? expectedGoogleOfferToken,
     String? expectedStoreCountryCode,
+  }) => _purchasePlan(
+    plan,
+    term: term,
+    replacesGooglePurchase: replacesGooglePurchase,
+    downgradeAtRenewal: downgradeAtRenewal,
+    expectedGoogleOfferToken: expectedGoogleOfferToken,
+    expectedStoreCountryCode: expectedStoreCountryCode,
+  );
+
+  Future<void> purchaseApplePremiumTrial(BilStoreOfferMetadata offer) async {
+    final binding = StoreCatalogConfiguration.bindingForProduct(offer.productId);
+    if (defaultTargetPlatform != TargetPlatform.iOS ||
+        binding == null ||
+        binding.plan != CommercePlan.premium ||
+        !offer.appleIntroductoryTrialVerified) {
+      return;
+    }
+    await _purchasePlan(
+      CommercePlan.premium,
+      term: binding.term,
+      expectedStoreCountryCode: offer.storeCountryCode,
+      expectedAppleIntroductoryOffer: offer,
+    );
+  }
+
+  Future<void> _purchasePlan(
+    CommercePlan plan, {
+    required SubscriptionTerm term,
+    GooglePlayPurchaseDetails? replacesGooglePurchase,
+    bool downgradeAtRenewal = false,
+    String? expectedGoogleOfferToken,
+    String? expectedStoreCountryCode,
+    BilStoreOfferMetadata? expectedAppleIntroductoryOffer,
   }) async {
     // The button and service both guard this boundary. Keeping the service
     // idempotent prevents a second UI event from overwriting the truthful
@@ -397,6 +433,7 @@ class VerifiedStorePurchaseService extends ChangeNotifier {
         ownerId: user.id,
         generation: purchaseGeneration,
         expectedStoreCountryCode: expectedStoreCountryCode,
+        expectedAppleIntroductoryOffer: expectedAppleIntroductoryOffer,
       );
       if (product == null ||
           !_canLaunchCheckout(user.id, checkoutVisit, purchaseGeneration)) {
@@ -513,13 +550,14 @@ class VerifiedStorePurchaseService extends ChangeNotifier {
             state != VerifiedStoreState.failed) {
           _appleDuplicateRetryInFlight = true;
           try {
-            await purchasePlan(
+            await _purchasePlan(
               plan,
               term: term,
               replacesGooglePurchase: replacesGooglePurchase,
               downgradeAtRenewal: downgradeAtRenewal,
               expectedGoogleOfferToken: expectedGoogleOfferToken,
               expectedStoreCountryCode: expectedStoreCountryCode,
+              expectedAppleIntroductoryOffer: expectedAppleIntroductoryOffer,
             );
           } finally {
             _appleDuplicateRetryInFlight = false;

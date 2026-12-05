@@ -14,11 +14,6 @@ const appleEligibleSubscriptionProductIds = new Set([
   "bil_premium_ai_coach_annual",
 ]);
 
-const appleAiTrialProductIds = new Set([
-  "bil_premium_ai_coach",
-  "bil_premium_ai_coach_annual",
-]);
-
 const appleSubscriptionLifecycles = new Set<AppleSubscriptionLifecycle>([
   "trial",
   "active",
@@ -40,9 +35,6 @@ function normalizedAppleLifecycle(
 }
 
 function isAppleIntroductoryFreeTrial(payload: Record<string, unknown>) {
-  if (!appleAiTrialProductIds.has(String(payload.productId ?? ""))) {
-    return false;
-  }
   if (Number(payload.offerType) !== 1) return false;
   const purchaseDate = Number(payload.purchaseDate ?? 0);
   const expiresDate = Number(payload.expiresDate ?? 0);
@@ -50,8 +42,7 @@ function isAppleIntroductoryFreeTrial(payload: Record<string, unknown>) {
   const durationMs = expiresDate - purchaseDate;
   // Apple accelerates Sandbox introductory periods. This environment is read
   // from the verified transaction JWS, never from a caller-supplied flag.
-  // Preserve the signed expiry rather than inventing seven days of access or
-  // misclassifying a free introductory period as a paid AI allowance.
+  // Preserve the signed expiry even when the introductory period is shortened.
   const sandbox = String(payload.environment ?? "").toLowerCase() === "sandbox";
   const validDuration = durationMs === sevenDaysMs ||
     (sandbox && durationMs > 0 && durationMs < sevenDaysMs);

@@ -70,6 +70,114 @@ final class BILWearableDiaryTests: XCTestCase {
     XCTAssertTrue(try queue.receive(BILWearableDiaryWire.encode(stored)), "Lost acceptance replies can retry without resetting state")
   }
 
+  func testStoredWaterRefreshUsesPhoneTotalAndWaitsForExistingRefresh() throws {
+    var queue = BILWearableDiaryWatchQueue(watchId: watchId)
+    try paired(&queue, quickCalorieV: 1)
+    try queue.water(350, at: start + 1)
+    let water = try XCTUnwrap(queue.pending.first)
+    try queue.refresh(at: start + 2)
+    let earlierRefresh = try XCTUnwrap(queue.pending.last)
+    let stored = BILWearableDiaryResponse(id: water.id, watchId: watchId, status: "stored")
+    try queue.receive(BILWearableDiaryWire.encode(stored))
+    XCTAssertEqual(queue.waterMl, 0)
+    XCTAssertEqual(queue.lastStatus, "stored")
+    XCTAssertFalse(try queue.refreshWaterSummary(at: start + 3))
+
+    let stale = BILWearableDiaryResponse(id: earlierRefresh.id, watchId: watchId, status: "ready",
+      epoch: epoch, dayKey: "2026-11-01", dayTicket: "opaque-signed-day-ticket",
+      dayStartsAtMs: start, dayEndsAtMs: end, waterMl: 100, quickCalorieV: 1)
+    try queue.receive(BILWearableDiaryWire.encode(stale))
+    XCTAssertTrue(try queue.refreshWaterSummary(at: start + 4))
+    let read = try XCTUnwrap(queue.pending.first)
+    XCTAssertEqual(read.type, "refresh")
+    XCTAssertEqual(read.epoch, epoch)
+    XCTAssertEqual(read.quickCalorieV, 1)
+    XCTAssertNil(read.amountMl)
+    XCTAssertNil(read.nutritionV)
+    XCTAssertNil(read.familiarFoodV)
+    XCTAssertEqual(queue.visiblePendingCount, 0)
+    queue = try JSONDecoder().decode(BILWearableDiaryWatchQueue.self, from: JSONEncoder().encode(queue))
+    XCTAssertEqual(queue.waterSummaryRefreshId, read.id)
+
+    let retry = BILWearableDiaryResponse(id: read.id, watchId: watchId, status: "retry")
+    try queue.receive(BILWearableDiaryWire.encode(retry))
+    XCTAssertEqual(queue.pending, [read])
+    XCTAssertEqual(queue.waterMl, 100)
+    let current = BILWearableDiaryResponse(id: read.id, watchId: watchId, status: "ready",
+      epoch: epoch, dayKey: "2026-11-01", dayTicket: "opaque-signed-day-ticket",
+      dayStartsAtMs: start, dayEndsAtMs: end, waterMl: 650, quickCalorieV: 1)
+    try queue.receive(BILWearableDiaryWire.encode(current))
+    XCTAssertEqual(queue.waterMl, 650, "The phone total may include newer entries outside the Watch.")
+    XCTAssertEqual(queue.ticket?.quickCalorieV, 1)
+    XCTAssertTrue(queue.pending.isEmpty)
+    try queue.receive(BILWearableDiaryWire.encode(stored))
+    XCTAssertFalse(try queue.refreshWaterSummary(at: start + 5))
+  }
+
+  func testWaterRefreshCoalescesPendingWritesAndPreservesSavedFeedback() throws {
+    var queue = BILWearableDiaryWatchQueue(watchId: watchId)
+    try paired(&queue, quickCalorieV: 1)
+    try queue.water(250, at: start + 1)
+    try queue.water(350, at: start + 2)
+    let first = try XCTUnwrap(queue.pending.first)
+    let second = try XCTUnwrap(queue.pending.last)
+    try queue.receive(BILWearableDiaryWire.encode(
+      BILWearableDiaryResponse(id: first.id, watchId: watchId, status: "stored")))
+    XCTAssertFalse(try queue.refreshWaterSummary(at: start + 3))
+    try queue.receive(BILWearableDiaryWire.encode(
+      BILWearableDiaryResponse(id: second.id, watchId: watchId, status: "stored")))
+    XCTAssertTrue(try queue.refreshWaterSummary(at: start + 4))
+    let read = try XCTUnwrap(queue.pending.first)
+    XCTAssertEqual(queue.lastStatus, "stored")
+
+    // A new write may be confirmed while the previous automatic read is in flight.
+    try queue.water(500, at: start + 5)
+    let third = try XCTUnwrap(queue.pending.last)
+    try queue.receive(BILWearableDiaryWire.encode(
+      BILWearableDiaryResponse(id: third.id, watchId: watchId, status: "stored")))
+    XCTAssertFalse(try queue.refreshWaterSummary(at: start + 6))
+    try queue.receive(BILWearableDiaryWire.encode(BILWearableDiaryResponse(id: read.id,
+      watchId: watchId, status: "ready", epoch: epoch, dayKey: "2026-11-01",
+      dayTicket: "opaque-signed-day-ticket", dayStartsAtMs: start, dayEndsAtMs: end,
+      waterMl: 600, quickCalorieV: 1)))
+    XCTAssertEqual(queue.lastStatus, "stored")
+    XCTAssertTrue(try queue.refreshWaterSummary(at: start + 7))
+    XCTAssertNotEqual(queue.pending.first?.id, read.id)
+  }
+
+  func testStoredWaterFromRetiredPairDoesNotFetchOrChangeCurrentTotal() throws {
+    var queue = BILWearableDiaryWatchQueue(watchId: watchId)
+    try paired(&queue)
+    try queue.water(500, at: start + 1)
+    let old = try XCTUnwrap(queue.pending.first)
+    try paired(&queue, day: "2026-11-02", epoch: nextEpoch)
+    try queue.receive(BILWearableDiaryWire.encode(
+      BILWearableDiaryResponse(id: old.id, watchId: watchId, status: "stored")))
+    XCTAssertFalse(try queue.refreshWaterSummary(at: start + 2))
+    XCTAssertEqual(queue.ticket?.epoch, nextEpoch)
+    XCTAssertEqual(queue.waterMl, 0)
+  }
+
+  func testLateAutomaticWaterSnapshotCannotRestoreRetiredPair() throws {
+    var queue = BILWearableDiaryWatchQueue(watchId: watchId)
+    try paired(&queue)
+    try queue.water(250, at: start + 1)
+    let water = try XCTUnwrap(queue.pending.first)
+    try queue.receive(BILWearableDiaryWire.encode(
+      BILWearableDiaryResponse(id: water.id, watchId: watchId, status: "stored")))
+    XCTAssertTrue(try queue.refreshWaterSummary(at: start + 2))
+    let read = try XCTUnwrap(queue.pending.first)
+    try paired(&queue, day: "2026-11-02", epoch: nextEpoch)
+    let stale = BILWearableDiaryResponse(id: read.id, watchId: watchId, status: "ready",
+      epoch: epoch, dayKey: "2026-11-01", dayTicket: "opaque-signed-day-ticket",
+      dayStartsAtMs: start, dayEndsAtMs: end, waterMl: 250)
+    try queue.receive(BILWearableDiaryWire.encode(stale))
+    XCTAssertEqual(queue.ticket?.epoch, nextEpoch)
+    XCTAssertEqual(queue.waterMl, 0)
+    XCTAssertTrue(queue.pending.isEmpty)
+    XCTAssertNil(queue.waterSummaryRefreshId)
+  }
+
   func testNewPairDoesNotReassignOldQueuedWaterOrAllowStaleReplyToResetTicket() throws {
     var queue = BILWearableDiaryWatchQueue(watchId: watchId)
     try paired(&queue)

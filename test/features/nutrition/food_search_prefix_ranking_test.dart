@@ -31,6 +31,43 @@ void main() {
     );
   });
 
+  test('bare rice query prefers grain and retains distinct products', () {
+    final items = [
+      _food(id: 'crackers', name: 'Rice crackers', arabicName: 'أرز'),
+      _food(id: 'dish', name: 'Rice with chicken', arabicName: 'أرز مطهو'),
+      _food(id: 'brown', name: 'Rice, brown, long grain, unenriched, raw'),
+      _food(id: 'white', name: 'White rice, cooked'),
+      _food(id: 'metadata', name: 'Rice, white, cooked, NS as to fat'),
+      _food(id: 'arabic', name: 'أرز نيئ'),
+    ];
+    for (final query in ['rice', 'رز', 'أرز', 'الأرز']) {
+      final ids = pipeline
+          .search(foods: items, query: query)
+          .map((hit) => hit.food.id)
+          .toList();
+      expect(
+        ids.take(4),
+        unorderedEquals(['brown', 'white', 'metadata', 'arabic']),
+        reason: query,
+      );
+      expect(ids.skip(4), unorderedEquals(['crackers', 'dish']), reason: query);
+    }
+    expect(
+      pipeline.search(foods: items, query: 'Rice crackers').first.food.id,
+      'crackers',
+    );
+    expect(
+      pipeline.search(foods: items, query: 'مقرمشات الأرز').single.food.id,
+      'crackers',
+    );
+    expect(
+      pipeline
+          .search(foods: items, query: 'cooked rice')
+          .map((hit) => hit.food.id),
+      unorderedEquals(['white', 'metadata']),
+    );
+  });
+
   test('completed apple token never admits Applebees as a substring', () {
     final hits = pipeline.search(
       foods: <UnifiedFood>[

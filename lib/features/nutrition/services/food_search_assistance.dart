@@ -1,3 +1,4 @@
+import 'food_rice_identity.dart';
 import 'food_search_normalizer.dart';
 import 'food_multilingual_lexicon.dart';
 
@@ -91,6 +92,10 @@ class FoodSearchAssistance {
         "رز": <String>["rice"],
         "أرز": <String>["rice"],
         "ارز": <String>["rice"],
+        "مقرمشات الأرز": <String>["rice crackers", "crackers rice"],
+        "مقرمشات أرز": <String>["rice crackers", "crackers rice"],
+        "دقيق الأرز": <String>["rice flour", "flour rice"],
+        "دقيق أرز": <String>["rice flour", "flour rice"],
         "أرز جاف": _dryRiceVariants,
         "رز جاف": _dryRiceVariants,
         "الأرز الجاف": _dryRiceVariants,
@@ -220,6 +225,12 @@ class FoodSearchAssistance {
     for (final entry in _queryExpansions.entries)
       FoodSearchNormalizer.normalize(entry.key): entry.value,
   };
+
+  static Iterable<String> reviewedRiceProductAliases(String normalized) =>
+      (_normalizedQueryExpansions[normalized] ?? const <String>[]).where(
+        (alias) =>
+            FoodRiceIdentity.fromName(alias) == FoodRiceIdentity.composite,
+      );
 
   // Reviewed partial names retrieve the intended food while the user types.
   static const _reviewedArabicPrefixes = {'بام': 'okra', 'خي': 'cucumber'};
@@ -530,12 +541,22 @@ class FoodSearchAssistance {
     // the source meaning survived; otherwise the authoritative source name is
     // displayed intact.
     final coverage = translatedTokens / meaningfulTokens;
-    if (coverage < 0.75) return null;
+    final minimumCoverage =
+        FoodRiceIdentity.fromNormalizedName(normalized) ==
+            FoodRiceIdentity.composite
+        ? 1.0
+        : 0.75;
+    if (coverage < minimumCoverage) return null;
     return result.join(' ');
   }
 
   static const Map<String, String> _reviewedEnglishPhraseToArabic =
       <String, String>{
+        'rice cracker': 'مقرمشات الأرز',
+        'rice crackers': 'مقرمشات الأرز',
+        'crackers rice': 'مقرمشات الأرز',
+        'rice flour': 'دقيق الأرز',
+        'flour rice': 'دقيق الأرز',
         'dates deglet noor': 'تمر دقلة نور',
         'bananas raw': 'موز نيّئ',
         'turkey breast roasted': 'صدر ديك رومي مشوي',

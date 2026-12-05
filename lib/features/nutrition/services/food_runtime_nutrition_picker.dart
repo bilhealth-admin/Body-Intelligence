@@ -183,14 +183,18 @@ extension _NutritionPickerSearch on FoodRuntimeSearchAuthority {
             sink.add(
               NutritionPreviewSearchResult(
                 rows: [
-                  ..._uniquePickerRows([
-                    ...installed,
-                    ...remote.rows.where(
-                      (row) =>
-                          row is! HostedQaNutritionPickerRow ||
-                          !row.isSharedFood,
-                    ),
-                  ], nonSharedLimit),
+                  ..._uniquePickerRows(
+                    [
+                      ...installed,
+                      ...remote.rows.where(
+                        (row) =>
+                            row is! HostedQaNutritionPickerRow ||
+                            !row.isSharedFood,
+                      ),
+                    ],
+                    nonSharedLimit,
+                    query: query,
+                  ),
                   ...shared,
                 ],
                 source: remote.rows.isNotEmpty
@@ -246,10 +250,11 @@ extension _NutritionPickerSearch on FoodRuntimeSearchAuthority {
                   remote.trusted.isEmpty)) {
             return;
           }
-          final known = _uniquePickerRows([
-            ...installed,
-            ...remote.trusted,
-          ], boundedLimit);
+          final known = _uniquePickerRows(
+            [...installed, ...remote.trusted],
+            boundedLimit,
+            query: query,
+          );
           final seen = known.map((row) => row.id).toSet();
           final community = remote.community
               .map(RemoteNutritionPickerRow.new)
@@ -482,13 +487,16 @@ extension _NutritionPickerSearch on FoodRuntimeSearchAuthority {
 
 List<NutritionPickerSearchRow> _uniquePickerRows(
   Iterable<NutritionPickerSearchRow> rows,
-  int limit,
-) {
+  int limit, {
+  String query = '',
+}) {
   final seen = <String>{};
-  return rows
-      .where((row) => seen.add(row.id))
-      .take(limit)
-      .toList(growable: false);
+  final unique = rows.where((row) => seen.add(row.id));
+  return FoodRiceIdentity.prioritizeGrain(
+    unique,
+    query,
+    (row) => row.name,
+  ).take(limit).toList(growable: false);
 }
 
 void _closePickerCatalog(UnifiedFoodRepository? catalog) {

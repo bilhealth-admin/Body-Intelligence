@@ -428,12 +428,12 @@ class _StoreTierCard extends StatelessWidget {
                             perMonthLabel: perMonthLabel,
                             saveLabel: saveLabel,
                             trialLabel:
-                                showTrial && _isVerifiedAiTrialOffer(offer)
+                                showTrial && _isVerifiedTrialOffer(offer)
                                 ? sevenDayTrialLabel
                                 : null,
                             trialRenewalLabel:
                                 showTrial &&
-                                    _isVerifiedAiTrialOffer(offer) &&
+                                    _isVerifiedTrialOffer(offer) &&
                                     _offerIdentity(offer) !=
                                         selectedOfferIdentity
                                 ? _trialRenewal(locale, offer)

@@ -63,11 +63,15 @@ AppStoreProduct2Details productWithOffer({
 }
 
 class _AppleCatalogStore extends VerifiedStorePurchaseService {
-  @override
-  String get catalogStoreCountryCode => 'US';
+  _AppleCatalogStore({this.country = 'US'});
+
+  final String country;
 
   @override
-  Future<String?> readStorefrontCountry() async => 'US';
+  String get catalogStoreCountryCode => country;
+
+  @override
+  Future<String?> readStorefrontCountry() async => country;
 }
 
 void main() {
@@ -178,28 +182,108 @@ void main() {
   });
 
   test(
-    'regular Premium ignores configured intro and is not purchasable',
+    'regular Premium supports eligible monthly and annual Apple trials',
     () async {
-      var eligibilityChecked = false;
-      final product = productWithOffer(productId: 'bil_premium');
-
-      final metadata = await appleStoreOfferMetadata(
-        product,
-        isIntroductoryOfferEligible: (_) async {
-          eligibilityChecked = true;
+      final monthly = productWithOffer(productId: 'bil_premium');
+      final annual = productWithOffer(
+        productId: 'bil_premium_annual',
+        price: 54.99,
+        displayPrice: r'$54.99',
+        subscriptionPeriod: const SK2SubscriptionPeriod(
+          value: 1,
+          unit: SK2SubscriptionPeriodUnit.year,
+        ),
+        trialPeriod: const SK2SubscriptionPeriod(
+          value: 7,
+          unit: SK2SubscriptionPeriodUnit.day,
+        ),
+      );
+      final store = _AppleCatalogStore(country: 'TR')
+        ..products = {monthly.id: monthly, annual.id: annual};
+      addTearDown(store.dispose);
+      final asked = <String>[];
+      final catalog = VerifiedStoreCatalogAdapter(
+        store,
+        isIntroductoryOfferEligible: (sku) async {
+          asked.add(sku);
           return true;
         },
       );
 
-      expect(metadata, isNotNull);
-      expect(metadata!.billingPeriodIso8601, 'P1M');
-      expect(metadata.trialEligible, isFalse);
-      expect(metadata.trialPeriodIso8601, isNull);
-      expect(eligibilityChecked, isFalse);
-      expect(releaseEligibleStoreProduct(product), isFalse);
-      expect(preferredStoreProduct(null, product), isNull);
+      final offers = await catalog.loadOffers({monthly.id, annual.id});
+      expect(asked, [monthly.id, annual.id]);
+      expect(offers.map((offer) => offer.kind), [
+        BilStoreProductKind.premiumSubscription,
+        BilStoreProductKind.premiumSubscription,
+      ]);
+      expect(offers.map((offer) => offer.billingPeriodIso8601), ['P1M', 'P1Y']);
+      expect(offers.map((offer) => offer.trialPeriodIso8601), ['P1W', 'P7D']);
+      expect(offers.every((offer) => offer.appleIntroductoryTrialVerified), isTrue);
+      expect(preferredStoreProduct(null, monthly), same(monthly));
     },
   );
+
+  test('regular Premium rejects changed Apple trial checkout terms', () async {
+    const advertised = BilStoreOfferMetadata(
+      productId: 'bil_premium',
+      kind: BilStoreProductKind.premiumSubscription,
+      localizedTitle: 'BIL Premium',
+      localizedPrice: r'$5.99',
+      currencyCode: 'USD',
+      priceMicros: 5990000,
+      billingPeriodIso8601: 'P1M',
+      trialPeriodIso8601: 'P1W',
+      trialEligible: true,
+      appleIntroductoryTrialVerified: true,
+    );
+    final monthly = productWithOffer(productId: 'bil_premium');
+    Future<bool> confirm(String _) async => true;
+    expect(
+      await appleCheckoutMatchesIntroductoryOffer(
+        monthly,
+        advertised,
+        isIntroductoryOfferEligible: confirm,
+      ),
+      isTrue,
+    );
+    expect(
+      await appleCheckoutMatchesIntroductoryOffer(
+        monthly,
+        advertised,
+        isIntroductoryOfferEligible: (_) async => false,
+      ),
+      isFalse,
+    );
+    expect(
+      await appleCheckoutMatchesIntroductoryOffer(
+        monthly,
+        advertised,
+        isIntroductoryOfferEligible: (_) => throw StateError('unavailable'),
+      ),
+      isFalse,
+    );
+    for (final changed in [
+      productWithOffer(),
+      productWithOffer(
+        productId: 'bil_premium',
+        price: 6.99,
+        displayPrice: r'$6.99',
+      ),
+      productWithOffer(
+        productId: 'bil_premium',
+        trialPeriodCount: 2,
+      ),
+    ]) {
+      expect(
+        await appleCheckoutMatchesIntroductoryOffer(
+          changed,
+          advertised,
+          isIntroductoryOfferEligible: confirm,
+        ),
+        isFalse,
+      );
+    }
+  });
 
   test('AI trial with a non-seven-day period fails closed', () async {
     final product = productWithOffer(
@@ -238,6 +322,10 @@ void main() {
       for (final product in <AppStoreProduct2Details>[
         productWithOffer(trialPeriodCount: 2),
         productWithOffer(includeSecondFreeTrial: true),
+        productWithOffer(
+          productId: 'bil_premium',
+          includeSecondFreeTrial: true,
+        ),
       ]) {
         final metadata = await appleStoreOfferMetadata(
           product,

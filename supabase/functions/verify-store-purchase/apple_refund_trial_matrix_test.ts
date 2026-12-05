@@ -193,8 +193,6 @@ for (const product of products) {
     }
   });
 
-  if (!product.aiTrial) continue;
-
   Deno.test(`${product.id}: a cancelled seven-day trial remains a trial on days one three and six without extending expiry`, async () => {
     const payload = payloadFor(product, true);
     const trialExpiresAt = new Date(startedMs + 7 * dayMs).toISOString();

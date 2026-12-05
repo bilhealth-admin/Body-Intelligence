@@ -273,7 +273,12 @@ void main() {
     expect(search, contains('controller.text.trim() == effectiveQuery'));
     expect(
       search,
-      contains('FoodServingSearchIntent.foodIdentity(effectiveQuery)'),
+      contains(
+        RegExp(
+          r'FoodServingSearchIntent\.foodIdentity\(\s*effectiveQuery,\s*'
+          r'localeTag: Localizations\.localeOf\(context\)\.toLanguageTag\(\),\s*\)',
+        ),
+      ),
     );
     expect(
       search,

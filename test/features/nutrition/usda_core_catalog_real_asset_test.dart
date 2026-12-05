@@ -6,7 +6,10 @@ import 'package:body_intelligence_log/data/database/nutrient_evidence.dart';
 import 'package:body_intelligence_log/features/nutrition/domain/unified_food.dart';
 import 'package:body_intelligence_log/features/nutrition/repositories/catalog_food_preview.dart';
 import 'package:body_intelligence_log/features/nutrition/repositories/usda_core_catalog_repository.dart';
+import 'package:body_intelligence_log/features/nutrition/services/food_presentation_localizer.dart';
+import 'package:body_intelligence_log/features/nutrition/services/food_rice_identity.dart';
 import 'package:body_intelligence_log/features/nutrition/services/food_runtime_search_authority.dart';
+import 'package:body_intelligence_log/features/nutrition/services/nutrition_picker_search_models.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -566,6 +569,73 @@ void main() {
       isTrue,
     );
   });
+
+  test(
+    'packaged rice crackers keep their ID, serving and Arabic label',
+    () async {
+      final catalog = UsdaCoreCatalogRepository.open(
+        'assets/catalogs/bil_food_core.sqlite',
+      );
+      addTearDown(catalog.close);
+
+      for (final query in ['rice crackers', 'مقرمشات الأرز']) {
+        final previews = await catalog.searchPreviews(query, limit: 20);
+        final crackers = previews.singleWhere((row) => row.id == 'usda:173161');
+        expect(crackers.name, 'Rice crackers', reason: query);
+        expect(crackers.arabicName, 'مقرمشات الأرز');
+        expect(crackers.calories, 416);
+        expect(crackers.serving.grams, 100);
+        final hydrated = await catalog.findById(crackers.id);
+        expect(hydrated?.id, crackers.id);
+        expect(hydrated?.name, crackers.name);
+        expect(hydrated?.arabicName, crackers.arabicName);
+        expect(hydrated?.knownValue(FoodNutrient.calories), crackers.calories);
+      }
+
+      for (final id in ['usda:169704', 'usda:2708403', 'usda:2708408']) {
+        final grain = (await catalog.findById(id))!;
+        expect(FoodRiceIdentity.fromName(grain.name), FoodRiceIdentity.grain);
+        expect(
+          FoodPresentationLocalizer.hasSafeSearchDisplayName(
+            name: grain.name,
+            arabicName: grain.arabicName,
+            localeTag: 'ar',
+          ),
+          isTrue,
+        );
+      }
+
+      final generic = await catalog.searchPreviews('رز', limit: 30);
+      final grain = generic.firstWhere((row) => row.id == 'usda:2512381');
+      final crackers = (await catalog.searchPreviews(
+        'rice crackers',
+        limit: 20,
+      )).singleWhere((row) => row.id == 'usda:173161');
+      final incoming = CatalogNutritionPickerRow(crackers);
+      final retained = CatalogNutritionPickerRow(grain);
+
+      // A retained grain still beats a newly arrived cracker before the display
+      // limit. An explicit cracker query preserves the incoming result order.
+      expect(
+        mergeRetainedNutritionPreviewRows(
+          [incoming],
+          [retained, incoming],
+          limit: 1,
+          query: 'رز',
+        ).single.id,
+        'usda:2512381',
+      );
+      expect(
+        mergeRetainedNutritionPreviewRows(
+          [incoming],
+          [retained],
+          limit: 1,
+          query: 'rice crackers',
+        ).single.id,
+        'usda:173161',
+      );
+    },
+  );
 
   test('Arabic compound query still finds an authored food concept', () async {
     final database = AppDatabase.forTesting(NativeDatabase.memory());

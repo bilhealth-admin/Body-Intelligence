@@ -1,3 +1,5 @@
+import 'food_rice_identity.dart';
+import 'food_search_assistance.dart';
 import 'food_search_normalizer.dart';
 
 /// Ordered, boundary-safe text match used by every meal-search source.
@@ -71,14 +73,25 @@ class FoodSearchTextMatcher {
     Iterable<String> keywords = const <String>[],
     Iterable<String> queryVariants = const <String>[],
   }) {
+    final normalizedQuery = FoodSearchNormalizer.normalize(query);
+    final bareRiceQuery = FoodRiceIdentity.isBareName(normalizedQuery);
     final variants = <String>{
-      FoodSearchNormalizer.normalize(query),
+      normalizedQuery,
+      if (bareRiceQuery) 'rice',
+      ...FoodSearchAssistance.reviewedRiceProductAliases(normalizedQuery),
       ...queryVariants.map(FoodSearchNormalizer.normalize),
     }..removeWhere((value) => value.isEmpty);
     if (variants.isEmpty) return const FoodSearchTextMatch();
 
     final primary = FoodSearchNormalizer.normalize(primaryName);
-    final arabic = FoodSearchNormalizer.normalize(arabicName ?? '');
+    final normalizedArabic = FoodSearchNormalizer.normalize(arabicName ?? '');
+    final rice = FoodRiceIdentity.fromNormalizedName(primary);
+    final arabic =
+        rice == FoodRiceIdentity.composite &&
+            FoodRiceIdentity.fromNormalizedName(normalizedArabic) ==
+                FoodRiceIdentity.grain
+        ? ''
+        : normalizedArabic;
     if (variants.any(_standaloneBananaQueries.contains) &&
         (_bananaPepperName.hasMatch(primary) ||
             _bananaPepperName.hasMatch(arabic))) {
@@ -121,7 +134,8 @@ class FoodSearchTextMatcher {
       }
     }
     final milkFat = variants.map(_milkFat).nonNulls.firstOrNull;
-    if ((ricePreparation != null &&
+    if ((bareRiceQuery && rice == FoodRiceIdentity.grain) ||
+        (ricePreparation != null &&
             _riceNames.contains(_tokens(primary).firstOrNull)) ||
         (milkFat != null && _isPrimaryMilk(primaryName, primary, milkFat))) {
       // A catalog label can state the exact identity in source order, such as

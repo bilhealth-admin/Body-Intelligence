@@ -28,7 +28,7 @@ part 'bil_store_plans_catalog_policy.dart';
 part 'bil_store_plans_render.dart';
 
 /// The production plan route. It no longer embeds legacy or synthetic prices.
-class BilStorePlansPage extends ConsumerStatefulWidget {
+class BilStorePlansPage extends ConsumerWidget {
   const BilStorePlansPage({
     super.key,
     this.store,
@@ -47,11 +47,33 @@ class BilStorePlansPage extends ConsumerStatefulWidget {
   final Future<bool> Function(Uri)? openLegalUrl;
 
   @override
-  ConsumerState<BilStorePlansPage> createState() => _BilStorePlansPageState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final usesSharedStore =
+        store == null && catalog == null && connectToDeviceStore;
+    final visit = usesSharedStore
+        ? ref.watch(verifiedEntitlementOwnerVisitProvider)
+        : null;
+    // A mounted Plans route must release an earlier owner's native services.
+    return _BilStorePlansSession(
+      key: ValueKey((visit, store, catalog, connectToDeviceStore)),
+      configuration: this,
+    );
+  }
 }
 
-class _BilStorePlansPageState extends ConsumerState<BilStorePlansPage>
+class _BilStorePlansSession extends ConsumerStatefulWidget {
+  const _BilStorePlansSession({required this.configuration, super.key});
+
+  final BilStorePlansPage configuration;
+
+  @override
+  ConsumerState<_BilStorePlansSession> createState() =>
+      _BilStorePlansPageState();
+}
+
+class _BilStorePlansPageState extends ConsumerState<_BilStorePlansSession>
     with WidgetsBindingObserver {
+  BilStorePlansPage get _configuration => widget.configuration;
   VerifiedStorePurchaseService? _ownedStore;
   AiBoostPurchaseService? _sharedBoost;
   late final BilStoreCatalogGateway? _catalog;
@@ -71,11 +93,11 @@ class _BilStorePlansPageState extends ConsumerState<BilStorePlansPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (widget.catalog != null) {
-      _catalog = widget.catalog;
-    } else if (widget.store != null) {
-      _catalog = VerifiedStoreCatalogAdapter(widget.store!);
-    } else if (widget.connectToDeviceStore) {
+    if (_configuration.catalog != null) {
+      _catalog = _configuration.catalog;
+    } else if (_configuration.store != null) {
+      _catalog = VerifiedStoreCatalogAdapter(_configuration.store!);
+    } else if (_configuration.connectToDeviceStore) {
       _ownedStore = ref.read(appSubscriptionPurchaseProvider);
       final boost = ref.read(appBoostPurchaseProvider);
       boost.addListener(_onBoostChanged);
@@ -96,13 +118,13 @@ class _BilStorePlansPageState extends ConsumerState<BilStorePlansPage>
     } else {
       _catalog = null;
     }
-    (widget.store ?? _ownedStore)?.addListener(_onStoreChanged);
+    (_configuration.store ?? _ownedStore)?.addListener(_onStoreChanged);
     _seedPendingPurchaseFeedback();
     _load();
   }
 
   void _seedPendingPurchaseFeedback() {
-    final store = widget.store ?? _ownedStore;
+    final store = _configuration.store ?? _ownedStore;
     if (store != null &&
         (store.state == VerifiedStoreState.purchasePending ||
             const {
@@ -181,16 +203,22 @@ class _BilStorePlansPageState extends ConsumerState<BilStorePlansPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // StoreKit and Play Billing can become ready after account/store dialogs
-    // or after returning from the background. Retry only an empty catalog;
-    // verified prices already on screen remain untouched.
-    if (state == AppLifecycleState.resumed && _offers.isEmpty) {
+    if (state != AppLifecycleState.resumed) return;
+    if (_offers.isEmpty) {
       unawaited(_load());
+      return;
+    }
+    if (defaultTargetPlatform == TargetPlatform.iOS &&
+        !_purchaseInProgress &&
+        !_restoring) {
+      // Returning from Apple account settings can change availability and
+      // introductory eligibility even when the old prices are still visible.
+      unawaited(_load(refreshDeviceStore: true));
     }
   }
 
   void _onStoreChanged() {
-    final store = widget.store ?? _ownedStore;
+    final store = _configuration.store ?? _ownedStore;
     if (store == null || !mounted) return;
     final verifiedTransition =
         store.state == VerifiedStoreState.verified &&
@@ -206,7 +234,8 @@ class _BilStorePlansPageState extends ConsumerState<BilStorePlansPage>
     // mounted surfaces immediately, not only after an active purchase. Empty
     // store history also uses this message: it triggers a read, never a local
     // revocation of an independently verified account entitlement.
-    if (widget.store != null && (verifiedTransition || settledRestore)) {
+    if (_configuration.store != null &&
+        (verifiedTransition || settledRestore)) {
       ref.invalidate(verifiedSubscriptionStateProvider);
       ref.invalidate(aiCoachCreditAccessProvider);
       ref
@@ -255,7 +284,8 @@ class _BilStorePlansPageState extends ConsumerState<BilStorePlansPage>
     if (!mounted ||
         !_mayClearOfferFeedback(
           restoring:
-              _restoring || (widget.store ?? _ownedStore)?.isRestoring == true,
+              _restoring ||
+              (_configuration.store ?? _ownedStore)?.isRestoring == true,
           feedback: _purchaseFeedbackKey,
         )) {
       return;
@@ -268,22 +298,34 @@ class _BilStorePlansPageState extends ConsumerState<BilStorePlansPage>
 
   bool get _purchaseInProgress =>
       _purchaseRequestInFlight ||
-      ((widget.store ?? _ownedStore)?.userOperationInProgress == true &&
-          (widget.store ?? _ownedStore)?.isRecoveringSubscription != true) ||
+      ((_configuration.store ?? _ownedStore)?.userOperationInProgress == true &&
+          (_configuration.store ?? _ownedStore)?.isRecoveringSubscription !=
+              true) ||
       _sharedBoost?.userOperationInProgress == true;
 
-  Future<void> _load() async {
+  Future<void> _load({bool refreshDeviceStore = false}) async {
     if (_loadInFlight) return;
     _loadInFlight = true;
     if (mounted) setState(() => _loading = true);
     try {
       final catalog = _catalog;
       final productIds =
-          widget.productIds ?? StoreCatalogConfiguration.storefrontProductIds;
+          _configuration.productIds ??
+          StoreCatalogConfiguration.storefrontProductIds;
       if (catalog == null || productIds.isEmpty) {
         if (mounted) setState(() => _loading = false);
         return;
       }
+      if (refreshDeviceStore && _configuration.catalog == null) {
+        final store = _configuration.store ?? _ownedStore;
+        try {
+          await store?.initialize().timeout(BilStoreCatalogGateway.loadTimeout);
+        } on Object {
+          // Query the current gateway below. Its unavailable result is still
+          // retryable and the purchase service keeps its independent guards.
+        }
+      }
+      if (!mounted) return;
       final offers = await _loadVisibleStoreOffers(catalog, productIds);
       if (mounted) {
         setState(() {
@@ -298,7 +340,7 @@ class _BilStorePlansPageState extends ConsumerState<BilStorePlansPage>
 
   Future<void> _restorePurchases() async {
     final catalog = _catalog;
-    final store = widget.store ?? _ownedStore;
+    final store = _configuration.store ?? _ownedStore;
     if (catalog == null || _restoring) return;
     if (store?.busy == true) {
       const messageKey = 'restore_blocked_busy';
@@ -369,7 +411,7 @@ class _BilStorePlansPageState extends ConsumerState<BilStorePlansPage>
 
   Future<void> _requestPurchase(BilStoreOfferMetadata offer) async {
     final catalog = _catalog;
-    final store = widget.store ?? _ownedStore;
+    final store = _configuration.store ?? _ownedStore;
     var ownershipBlocked = false;
     var subscriptionBlocked = false;
     try {
@@ -430,7 +472,7 @@ class _BilStorePlansPageState extends ConsumerState<BilStorePlansPage>
   }
 
   void _explainBlockedPurchase(BilStoreOfferMetadata offer) {
-    final store = widget.store ?? _ownedStore;
+    final store = _configuration.store ?? _ownedStore;
     final locale = Localizations.localeOf(context).toLanguageTag();
     final copy = AppLocalizations(Localizations.localeOf(context));
     AsyncValue<SubscriptionState>? account;
@@ -510,7 +552,7 @@ class _BilStorePlansPageState extends ConsumerState<BilStorePlansPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    (widget.store ?? _ownedStore)?.removeListener(_onStoreChanged);
+    (_configuration.store ?? _ownedStore)?.removeListener(_onStoreChanged);
     _sharedBoost?.removeListener(_onBoostChanged);
     super.dispose();
   }

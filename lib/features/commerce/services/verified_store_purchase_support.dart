@@ -191,11 +191,15 @@ bool _appleProductHasFreeIntroductoryOffer(ProductDetails value) {
   return false;
 }
 
-bool _isApprovedAppleAiTrial(ProductDetails value) {
-  if (!StoreCatalogConfiguration.isAiTrialProduct(value.id)) return false;
+/// Returns the exact free introductory period for a supported Apple SKU.
+String? approvedAppleSevenDayTrialPeriod(ProductDetails value) {
+  final binding = StoreCatalogConfiguration.bindingForProduct(value.id);
+  if (binding == null || !_storeProductMatchesBindingTerm(value, binding.term)) {
+    return null;
+  }
   if (value is AppStoreProduct2Details) {
     final subscription = value.sk2Product.subscription;
-    if (subscription == null) return false;
+    if (subscription == null) return null;
     final freeIntros = subscription.promotionalOffers
         .where(
           (offer) =>
@@ -204,31 +208,34 @@ bool _isApprovedAppleAiTrial(ProductDetails value) {
               offer.price == 0,
         )
         .toList(growable: false);
-    if (freeIntros.length != 1) return false;
-    final offer = freeIntros.single;
-    final sevenDays =
-        (offer.period.unit == SK2SubscriptionPeriodUnit.week &&
-            offer.period.value == 1) ||
-        (offer.period.unit == SK2SubscriptionPeriodUnit.day &&
-            offer.period.value == 7);
-    return offer.periodCount == 1 && sevenDays;
+    if (freeIntros.length != 1 || freeIntros.single.periodCount != 1) {
+      return null;
+    }
+    final period = freeIntros.single.period;
+    return switch ((period.unit, period.value)) {
+      (SK2SubscriptionPeriodUnit.week, 1) => 'P1W',
+      (SK2SubscriptionPeriodUnit.day, 7) => 'P7D',
+      _ => null,
+    };
   }
   if (value is AppStoreProductDetails) {
     final offer = value.skProduct.introductoryPrice;
     final period = offer?.subscriptionPeriod;
-    if (offer == null || period == null) return false;
-    final sevenDays =
-        (period.unit == SKSubscriptionPeriodUnit.week &&
-            period.numberOfUnits == 1) ||
-        (period.unit == SKSubscriptionPeriodUnit.day &&
-            period.numberOfUnits == 7);
-    return offer.type == SKProductDiscountType.introductory &&
-        offer.paymentMode == SKProductDiscountPaymentMode.freeTrail &&
-        double.tryParse(offer.price) == 0 &&
-        offer.numberOfPeriods == 1 &&
-        sevenDays;
+    if (offer == null ||
+        period == null ||
+        offer.type != SKProductDiscountType.introductory ||
+        offer.paymentMode != SKProductDiscountPaymentMode.freeTrail ||
+        double.tryParse(offer.price) != 0 ||
+        offer.numberOfPeriods != 1) {
+      return null;
+    }
+    return switch ((period.unit, period.numberOfUnits)) {
+      (SKSubscriptionPeriodUnit.week, 1) => 'P1W',
+      (SKSubscriptionPeriodUnit.day, 7) => 'P7D',
+      _ => null,
+    };
   }
-  return false;
+  return null;
 }
 
 /// The single infinite paid phase that owns the selected Play subscription's
@@ -294,11 +301,8 @@ bool _storeProductMatchesBindingTerm(
   return _storeProductBillingPeriod(value) == expected;
 }
 
-/// Rejects any subscription candidate that could apply a trial outside the
-/// two exact Premium + AI Coach product ids. On Play, the approved offer id,
-/// eligibility tag, and seven-day free phase must all match. A regular
-/// Premium product returned only with a trial is omitted instead of being
-/// purchased under terms the release policy forbids.
+/// On Play the free phase remains exclusive to the two approved AI products.
+/// Apple subscriptions accept only the configured seven-day free intro.
 bool releaseEligibleStoreProduct(ProductDetails value) {
   final binding = StoreCatalogConfiguration.bindingForProduct(value.id);
   if (binding == null) return value.id == StoreCatalogConfiguration.aiBoost;
@@ -313,7 +317,7 @@ bool releaseEligibleStoreProduct(ProductDetails value) {
   }
   if (value is AppStoreProduct2Details || value is AppStoreProductDetails) {
     final hasFreeIntro = _appleProductHasFreeIntroductoryOffer(value);
-    return !hasFreeIntro || (aiTrialProduct && _isApprovedAppleAiTrial(value));
+    return !hasFreeIntro || approvedAppleSevenDayTrialPeriod(value) != null;
   }
   return true;
 }

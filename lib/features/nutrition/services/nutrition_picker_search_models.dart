@@ -2,6 +2,7 @@ import '../../../data/database/app_database.dart';
 import '../../../data/database/food_basis_evidence.dart';
 import '../domain/unified_food.dart';
 import '../repositories/catalog_food_preview.dart';
+import 'food_rice_identity.dart';
 import 'food_runtime_search_models.dart';
 
 class NutritionPreviewSearchResult {
@@ -31,17 +32,22 @@ List<NutritionPickerSearchRow> mergeRetainedNutritionPreviewRows(
   Iterable<NutritionPickerSearchRow> incoming,
   Iterable<NutritionPickerSearchRow> retained, {
   required int limit,
+  String query = '',
 }) {
   final seen = <String>{};
-  return <NutritionPickerSearchRow>[...incoming, ...retained]
-      .where((row) {
-        if (row case SavedNutritionPickerRow(:final food)) {
-          if (food.deletedAt != null) return false;
-        }
-        return seen.add(row.id);
-      })
-      .take(limit)
-      .toList(growable: false);
+  final unique = <NutritionPickerSearchRow>[...incoming, ...retained].where((
+    row,
+  ) {
+    if (row case SavedNutritionPickerRow(:final food)) {
+      if (food.deletedAt != null) return false;
+    }
+    return seen.add(row.id);
+  });
+  return FoodRiceIdentity.prioritizeGrain(
+    unique,
+    query,
+    (row) => row.name,
+  ).take(limit).toList(growable: false);
 }
 
 /// A selectable search display. Only [SavedNutritionPickerRow] has a local ID.

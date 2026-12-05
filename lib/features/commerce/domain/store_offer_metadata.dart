@@ -39,6 +39,7 @@ class BilStoreOfferMetadata {
     this.purchaseOfferToken,
     this.trialPeriodIso8601,
     this.trialEligible,
+    this.appleIntroductoryTrialVerified = false,
   });
 
   final String productId;
@@ -60,6 +61,9 @@ class BilStoreOfferMetadata {
   final String? purchaseOfferToken;
   final String? trialPeriodIso8601;
   final bool? trialEligible;
+
+  /// True only for an approved Apple offer whose StoreKit eligibility is known.
+  final bool appleIntroductoryTrialVerified;
 
   /// Returns 50 only when the store supplied a complete, internally
   /// consistent half-price AI Boost offer that can be selected at checkout.

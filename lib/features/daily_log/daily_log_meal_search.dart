@@ -118,7 +118,10 @@ extension _DailyLogMealSearchPresentation on _DailyLogPageState {
       ];
     }
     final authority = ref.read(foodRuntimeSearchAuthorityProvider);
-    final foodIdentity = FoodServingSearchIntent.foodIdentity(effectiveQuery);
+    final foodIdentity = FoodServingSearchIntent.foodIdentity(
+      effectiveQuery,
+      localeTag: Localizations.localeOf(context).toLanguageTag(),
+    );
     final retained = identical(_mealResultsAuthority, authority)
         ? authority.retainPickerMatches(_mealSearchVisible, foodIdentity)
         : const <NutritionPickerSearchRow>[];
@@ -148,6 +151,7 @@ extension _DailyLogMealSearchPresentation on _DailyLogPageState {
                 received,
                 retained,
                 limit: 20,
+                query: foodIdentity,
               );
             }
           }
@@ -264,6 +268,7 @@ extension _DailyLogMealSearchPresentation on _DailyLogPageState {
         localeTag: resultLocale,
         isCustom: food.isCustom,
         source: food.sourceLabel,
+        query: effectiveQuery,
       )) {
         continue;
       }

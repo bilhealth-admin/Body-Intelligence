@@ -71,11 +71,15 @@ private struct BILWatchWaterView: View {
             } else {
               Text("watch.pair_help").font(.footnote)
             }
-            Text(LocalizedStringKey("watch.status.\(session.state.lastStatus)"))
+            Text(BILWatchLabels.status(session.state.lastStatus))
               .font(.footnote).accessibilityIdentifier("watch-operation-status")
-            if !session.state.pending.isEmpty {
-              HStack { Text("watch.pending"); Text(session.state.pending.count, format: .number) }.font(.caption)
-              Text(LocalizedStringKey(session.reachable ? "watch.phone_connected" : "watch.offline")).font(.caption)
+            if session.state.visiblePendingCount > 0 {
+              HStack { Text("watch.pending"); Text(session.state.visiblePendingCount, format: .number) }.font(.caption)
+              if session.reachable {
+                Text("watch.phone_connected").font(.caption)
+              } else {
+                Text("watch.offline").font(.caption)
+              }
               Button("watch.retry") { session.flush() }
             }
             Button("watch.pair") { session.pair() }
@@ -187,18 +191,24 @@ private struct BILWatchQuickCaloriesView: View {
 
   var body: some View {
     Form {
-      Stepper(value: $amountKcal, in: 1...10000, step: 1) {
-        VStack(alignment: .leading) {
-          Text("watch.quick.calories")
-          Text(energy(amountKcal)).monospacedDigit()
+      VStack(alignment: .leading, spacing: 4) {
+        Text("watch.quick.calories")
+          .font(.caption)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityHidden(true)
+        Stepper(value: $amountKcal, in: 1...10000, step: 1) {
+          Text(amountKcal, format: .number.locale(locale))
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.65)
         }
+        .accessibilityLabel(Text("watch.quick.calories"))
+        .accessibilityValue(Text(energy(amountKcal)))
+        .accessibilityIdentifier("watch-quick-calories-amount")
       }
-      .accessibilityLabel(Text("watch.quick.calories"))
-      .accessibilityValue(Text(energy(amountKcal)))
-      .accessibilityIdentifier("watch-quick-calories-amount")
       Picker("watch.quick.meal", selection: $mealType) {
         ForEach(["breakfast", "lunch", "dinner", "snack"], id: \.self) { meal in
-          Text(LocalizedStringKey("watch.quick.\(meal)")).tag(meal)
+          Text(BILWatchLabels.meal(meal)).tag(meal)
         }
       }
       .accessibilityIdentifier("watch-quick-calories-meal")
@@ -230,7 +240,7 @@ private struct BILWatchQuickCaloriesView: View {
       Button("watch.quick.cancel", role: .cancel) { review = nil }
     } message: { confirmed in
       Text(energy(confirmed.amountKcal)) + Text("\n") +
-        Text(LocalizedStringKey("watch.quick.\(confirmed.mealType)")) +
+        Text(BILWatchLabels.meal(confirmed.mealType)) +
         Text("\n\(confirmed.ticket.dayKey)\n") + Text("watch.quick.calories_only")
     }
     .onChange(of: phase) { value in
@@ -255,6 +265,45 @@ private struct BILWatchQuickCaloriesView: View {
     formatter.numberFormatter.locale = locale
     formatter.numberFormatter.maximumFractionDigits = 0
     return formatter.string(from: Measurement(value: Double(value), unit: UnitEnergy.kilocalories))
+  }
+}
+
+private enum BILWatchLabels {
+  static func status(_ status: String) -> String {
+    switch status {
+    case "not_paired": return localized("watch.status.not_paired", "Pairing required")
+    case "pair_pending": return localized("watch.status.pair_pending", "Pair request queued")
+    case "pending": return localized("watch.status.pending", "Waiting for confirmation")
+    case "ready": return localized("watch.status.ready", "Ready")
+    case "stored": return localized("watch.status.stored", "Water saved on iPhone")
+    case "rejected": return localized("watch.status.rejected", "Request declined. Open BIL on iPhone to review pairing.")
+    case "retry": return localized("watch.status.retry", "Not confirmed. Retry keeps the same entry.")
+    case "queue_full": return localized("watch.status.queue_full", "Queue full. Connect iPhone to finish pending entries.")
+    case "refresh_required": return localized("watch.status.refresh_required", "Refresh the day before adding water.")
+    case "diary_closed": return localized("watch.status.diary_closed", "Diary closed. Open BIL on iPhone to review.")
+    case "pairing_window_closed":
+      return localized("watch.status.pairing_window_closed", "Pairing window closed. Open it in BIL on iPhone, then pair again.")
+    case "calories_stored": return localized("watch.status.calories_stored", "Calories saved on iPhone")
+    case "quick_calories_review_required":
+      return localized("watch.status.quick_calories_review_required", "Day or pairing changed. Refresh and review again.")
+    case "food_stored": return localized("watch.status.food_stored", "Added to diary")
+    case "food_changed": return localized("watch.status.food_changed", "Refresh foods and review this portion again.")
+    default: return localized("watch.status.review_on_phone", "Entry declined. Open BIL on iPhone to review.")
+    }
+  }
+
+  static func meal(_ meal: String) -> String {
+    switch meal {
+    case "breakfast": return localized("watch.quick.breakfast", "Breakfast")
+    case "lunch": return localized("watch.quick.lunch", "Lunch")
+    case "dinner": return localized("watch.quick.dinner", "Dinner")
+    case "snack": return localized("watch.quick.snack", "Snack")
+    default: return localized("watch.quick.meal", "Meal type")
+    }
+  }
+
+  private static func localized(_ key: String, _ fallback: String) -> String {
+    Bundle.main.localizedString(forKey: key, value: fallback, table: nil)
   }
 }
 
@@ -309,11 +358,13 @@ private struct BILWatchFamiliarFoodView: View {
         }
         Picker("watch.quick.meal", selection: $mealType) {
           ForEach(["breakfast", "lunch", "dinner", "snack"], id: \.self) { meal in
-            Text(LocalizedStringKey("watch.quick.\(meal)")).tag(meal)
+            Text(BILWatchLabels.meal(meal)).tag(meal)
           }
         }
         Text(selection.ticket.dayKey).font(.caption).monospacedDigit()
-        if failed { Text(LocalizedStringKey(session.state.lastStatus == "queue_full" ? "watch.status.queue_full" : "watch.status.food_changed")) }
+        if failed {
+          Text(BILWatchLabels.status(session.state.lastStatus == "queue_full" ? "queue_full" : "food_changed"))
+        }
         Button("watch.quick.review") {
           guard current else { failed = true; return }
           review = try? BILWearableDiaryFoodReview(ticket: selection.ticket, offer: selection.offer,
@@ -339,7 +390,7 @@ private struct BILWatchFamiliarFoodView: View {
       Button("watch.quick.cancel", role: .cancel) { review = nil }
     } message: { confirmed in
       Text(confirmed.offer.name) + Text("\n\(BILWatchFoodFormatting.portion(confirmed.offer, locale: locale))\n") +
-        Text(LocalizedStringKey("watch.quick.\(confirmed.mealType)")) + Text("\n\(confirmed.ticket.dayKey)")
+        Text(BILWatchLabels.meal(confirmed.mealType)) + Text("\n\(confirmed.ticket.dayKey)")
     }
     .onChange(of: phase) { value in if value != .active { confirming = false; review = nil; dismiss() } }
     .onChange(of: session.familiarFoodGeneration) { _ in confirming = false; review = nil; dismiss() }

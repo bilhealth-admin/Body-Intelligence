@@ -141,7 +141,7 @@ extension _BilStorePlansPresentation on _BilStorePlansPageState {
           : key,
     );
     final code = key == 'restore_failed'
-        ? (widget.store ?? _ownedStore)?.restoreSupportCode
+        ? (_configuration.store ?? _ownedStore)?.restoreSupportCode
         : null;
     return code == null ? text : '$text ($code)';
   }
@@ -346,7 +346,7 @@ extension _BilStorePlansPresentation on _BilStorePlansPageState {
     if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) return;
     try {
       final opened =
-          await (widget.openLegalUrl?.call(uri) ??
+          await (_configuration.openLegalUrl?.call(uri) ??
               launchUrl(uri, mode: LaunchMode.externalApplication));
       if (opened || !mounted) return;
     } on Object {

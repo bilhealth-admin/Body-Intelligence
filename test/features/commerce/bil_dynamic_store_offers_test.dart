@@ -193,7 +193,7 @@ void main() {
     );
   });
 
-  testWidgets('shows trial copy only for eligible AI Coach metadata', (
+  testWidgets('shows trial copy only for verified Apple Premium or AI', (
     tester,
   ) async {
     const paidOnly = BilStoreOfferMetadata(
@@ -216,6 +216,18 @@ void main() {
       billingPeriodIso8601: 'P1M',
       trialEligible: true,
       trialPeriodIso8601: 'P7D',
+    );
+    const applePremiumTrial = BilStoreOfferMetadata(
+      productId: 'bil_premium',
+      kind: BilStoreProductKind.premiumSubscription,
+      localizedTitle: 'Monthly',
+      localizedPrice: 'USD 5.00',
+      currencyCode: 'USD',
+      priceMicros: 5000000,
+      billingPeriodIso8601: 'P1M',
+      trialEligible: true,
+      trialPeriodIso8601: 'P1W',
+      appleIntroductoryTrialVerified: true,
     );
     const withAiTrial = BilStoreOfferMetadata(
       productId: 'bil_premium_ai_coach',
@@ -243,7 +255,10 @@ void main() {
     Future<void> pump(List<BilStoreOfferMetadata> offers) async {
       await tester.pumpWidget(
         MaterialApp(
-          key: ValueKey(offers.first.productId),
+          key: ValueKey((
+            offers.first.productId,
+            offers.first.appleIntroductoryTrialVerified,
+          )),
           home: BilDynamicStoreOffers(
             locale: 'en',
             offers: offers,
@@ -272,6 +287,17 @@ void main() {
       findsNothing,
     );
 
+    await pump(const [applePremiumTrial]);
+    expect(find.text('7 days free'), findsOneWidget);
+    expect(find.text('Start a 7-day free trial'), findsOneWidget);
+    expect(find.text('7-day trial includes 1,000 AI tokens'), findsNothing);
+    expect(
+      find.text(
+        'Then USD 5.00 per month. Renews automatically until canceled.',
+      ),
+      findsOneWidget,
+    );
+
     await pump(const [aliasedAiTrial]);
     expect(find.text('7 days free'), findsNothing);
     expect(
@@ -290,6 +316,47 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('Apple Premium cannot start with its trial terms hidden', (
+    tester,
+  ) async {
+    const offer = BilStoreOfferMetadata(
+      productId: 'bil_premium',
+      kind: BilStoreProductKind.premiumSubscription,
+      localizedTitle: 'Monthly',
+      localizedPrice: 'USD 5.00',
+      currencyCode: 'USD',
+      priceMicros: 5000000,
+      billingPeriodIso8601: 'P1M',
+      trialEligible: true,
+      trialPeriodIso8601: 'P1W',
+      appleIntroductoryTrialVerified: true,
+    );
+    BilStoreOfferMetadata? requested;
+    Future<void> show({required bool refreshing}) => tester.pumpWidget(
+      MaterialApp(
+        home: BilDynamicStoreOffers(
+          locale: 'en',
+          offers: const [offer],
+          onPurchaseRequested: (value) => requested = value,
+          onRestore: () {},
+          onManage: () {},
+          onContinueVerification: () {},
+          refreshingKnownFree: refreshing,
+        ),
+      ),
+    );
+
+    final cta = find.byKey(const ValueKey('store-purchase-cta'));
+    await show(refreshing: true);
+    expect(find.text('Start a 7-day free trial'), findsNothing);
+    expect(tester.widget<InkWell>(cta).onTap, isNull);
+
+    await show(refreshing: false);
+    expect(find.text('Start a 7-day free trial'), findsOneWidget);
+    await tester.tap(cta);
+    expect(requested, same(offer));
   });
 
   testWidgets('AI annual trial discloses localized store price and renewal', (

@@ -49,11 +49,8 @@ const _appleEligibilityTimeout = Duration(seconds: 2);
 
 typedef AppleIntroductoryEligibility = Future<bool> Function(String productId);
 
-String? _storeKit2PeriodIso8601(
-  SK2SubscriptionPeriod period, {
-  int multiplier = 1,
-}) {
-  final value = period.value * multiplier;
+String? _storeKit2PeriodIso8601(SK2SubscriptionPeriod period) {
+  final value = period.value;
   if (value <= 0) return null;
   final unit = switch (period.unit) {
     SK2SubscriptionPeriodUnit.day => 'D',
@@ -64,12 +61,9 @@ String? _storeKit2PeriodIso8601(
   return 'P$value$unit';
 }
 
-String? _storeKit1PeriodIso8601(
-  SKProductSubscriptionPeriodWrapper? period, {
-  int multiplier = 1,
-}) {
+String? _storeKit1PeriodIso8601(SKProductSubscriptionPeriodWrapper? period) {
   if (period == null) return null;
-  final value = period.numberOfUnits * multiplier;
+  final value = period.numberOfUnits;
   if (value <= 0) return null;
   final unit = switch (period.unit) {
     SKSubscriptionPeriodUnit.day => 'D',
@@ -88,51 +82,17 @@ Future<AppleStoreOfferMetadata?> appleStoreOfferMetadata(
   AppleIntroductoryEligibility? isIntroductoryOfferEligible,
   Duration eligibilityTimeout = _appleEligibilityTimeout,
 }) async {
-  String? billingPeriod;
-  String? configuredTrialPeriod;
-  final trialProduct = StoreCatalogConfiguration.isAiTrialProduct(product.id);
-
-  if (product is AppStoreProduct2Details) {
-    final subscription = product.sk2Product.subscription;
-    if (subscription == null) return null;
-    billingPeriod = _storeKit2PeriodIso8601(subscription.subscriptionPeriod);
-    if (trialProduct) {
-      final freeIntros = subscription.promotionalOffers
-          .where(
-            (offer) =>
-                offer.type == SK2SubscriptionOfferType.introductory &&
-                offer.paymentMode ==
-                    SK2SubscriptionOfferPaymentMode.freeTrial &&
-                offer.price == 0,
-          )
-          .toList(growable: false);
-      if (freeIntros.length == 1 && freeIntros.single.periodCount == 1) {
-        final period = _storeKit2PeriodIso8601(freeIntros.single.period);
-        if (const {'P1W', 'P7D'}.contains(period)) {
-          configuredTrialPeriod = period;
-        }
-      }
-    }
-  } else if (product is AppStoreProductDetails) {
-    billingPeriod = _storeKit1PeriodIso8601(
-      product.skProduct.subscriptionPeriod,
-    );
-    final offer = product.skProduct.introductoryPrice;
-    if (trialProduct &&
-        offer != null &&
-        offer.type == SKProductDiscountType.introductory &&
-        offer.paymentMode == SKProductDiscountPaymentMode.freeTrail &&
-        double.tryParse(offer.price) == 0 &&
-        offer.numberOfPeriods == 1) {
-      final period = _storeKit1PeriodIso8601(offer.subscriptionPeriod);
-      if (const {'P1W', 'P7D'}.contains(period)) {
-        configuredTrialPeriod = period;
-      }
-    }
-  } else {
-    return null;
-  }
-
+  final billingPeriod = switch (product) {
+    AppStoreProduct2Details(:final sk2Product) =>
+      sk2Product.subscription == null
+          ? null
+          : _storeKit2PeriodIso8601(sk2Product.subscription!.subscriptionPeriod),
+    AppStoreProductDetails(:final skProduct) =>
+      _storeKit1PeriodIso8601(skProduct.subscriptionPeriod),
+    _ => null,
+  };
+  if (billingPeriod == null) return null;
+  final configuredTrialPeriod = approvedAppleSevenDayTrialPeriod(product);
   if (configuredTrialPeriod == null) {
     return AppleStoreOfferMetadata(
       billingPeriodIso8601: billingPeriod,
@@ -158,6 +118,30 @@ Future<AppleStoreOfferMetadata?> appleStoreOfferMetadata(
     trialPeriodIso8601: eligible == true ? configuredTrialPeriod : null,
     trialEligible: eligible,
   );
+}
+
+/// Rechecks the exact offer shown in BIL before StoreKit can start payment.
+Future<bool> appleCheckoutMatchesIntroductoryOffer(
+  ProductDetails product,
+  BilStoreOfferMetadata advertised, {
+  AppleIntroductoryEligibility? isIntroductoryOfferEligible,
+}) async {
+  if (!advertised.appleIntroductoryTrialVerified ||
+      advertised.trialEligible != true ||
+      advertised.trialPeriodIso8601 == null ||
+      product.id != advertised.productId ||
+      product.price != advertised.localizedPrice ||
+      product.currencyCode != advertised.currencyCode ||
+      (product.rawPrice * 1000000).round() != advertised.priceMicros) {
+    return false;
+  }
+  final fresh = await appleStoreOfferMetadata(
+    product,
+    isIntroductoryOfferEligible: isIntroductoryOfferEligible,
+  );
+  return fresh?.trialEligible == true &&
+      fresh?.billingPeriodIso8601 == advertised.billingPeriodIso8601 &&
+      fresh?.trialPeriodIso8601 == advertised.trialPeriodIso8601;
 }
 
 final class GooglePlayOneTimeDiscountMetadata {
@@ -351,8 +335,8 @@ final class VerifiedStoreCatalogAdapter implements BilStoreCatalogGateway {
     )) {
       // Keep the adapter independently fail-closed. The production purchase
       // service already filters its map, but injected/restored catalog state
-      // must not be able to surface a forbidden Premium trial or malformed
-      // recurring term if it bypasses that first layer.
+      // must not be able to surface unsupported trial or recurring terms
+      // if it bypasses that first layer.
       final unknownAndroidSubscription =
           defaultTargetPlatform == TargetPlatform.android &&
           country == null &&
@@ -400,7 +384,7 @@ final class VerifiedStoreCatalogAdapter implements BilStoreCatalogGateway {
             : _appleEligibilityTimeout,
       );
       if (!store.isCurrentCatalogVisit(visit)) return const [];
-      final allowsTrial =
+      final allowsGoogleTrial =
           binding.plan == CommercePlan.premiumAiCoach &&
           StoreCatalogConfiguration.isAiTrialProduct(product.id);
       offers.add(
@@ -428,12 +412,17 @@ final class VerifiedStoreCatalogAdapter implements BilStoreCatalogGateway {
           purchaseOfferToken: product is GooglePlayProductDetails
               ? product.offerToken
               : null,
-          trialPeriodIso8601: allowsTrial
-              ? playOffer?.trialPeriodIso8601 ?? appleOffer?.trialPeriodIso8601
+          trialPeriodIso8601: appleOffer != null
+              ? appleOffer.trialPeriodIso8601
+              : allowsGoogleTrial
+              ? playOffer?.trialPeriodIso8601
               : null,
-          trialEligible: allowsTrial
-              ? playOffer?.trialEligible ?? appleOffer?.trialEligible
+          trialEligible: appleOffer != null
+              ? appleOffer.trialEligible
+              : allowsGoogleTrial
+              ? playOffer?.trialEligible
               : false,
+          appleIntroductoryTrialVerified: appleOffer?.trialEligible == true,
         ),
       );
     }
@@ -451,6 +440,11 @@ final class VerifiedStoreCatalogAdapter implements BilStoreCatalogGateway {
       offer.productId,
     );
     if (binding == null) return;
+    if (binding.plan == CommercePlan.premium &&
+        offer.appleIntroductoryTrialVerified) {
+      await store.purchaseApplePremiumTrial(offer);
+      return;
+    }
     await store.purchasePlan(
       binding.plan,
       term: binding.term,

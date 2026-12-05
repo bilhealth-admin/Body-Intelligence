@@ -82,9 +82,76 @@ void main() {
     },
   );
 
+  test('explicit Arabic quantities before and after the food agree', () {
+    for (final (leading, trailing, food, amount, unit) in [
+      (
+        '٢٠٠ غرام تفاح',
+        'تفاح ٢٠٠ غرام',
+        'تفاح',
+        200.0,
+        FoodSearchServingUnit.grams,
+      ),
+      (
+        '١٬٠٠٠ غرام منسف',
+        'منسف ١٬٠٠٠ غرام',
+        'منسف',
+        1000.0,
+        FoodSearchServingUnit.grams,
+      ),
+      (
+        '۵۰٫۵ جرام عصير 100%',
+        'عصير 100% ۵۰٫۵ جرام',
+        'عصير 100%',
+        50.5,
+        FoodSearchServingUnit.grams,
+      ),
+      (
+        '٢ حبة تمر دقلة نور',
+        'تمر دقلة نور ٢ حبة',
+        'تمر دقلة نور',
+        2.0,
+        FoodSearchServingUnit.piece,
+      ),
+    ]) {
+      for (final query in [leading, trailing]) {
+        final intent = FoodServingSearchIntent.parse(query)!;
+        expect(intent.foodQuery, food, reason: query);
+        expect(intent.amount, amount, reason: query);
+        expect(intent.unit, unit, reason: query);
+        expect(intent.requiresAmount, isFalse, reason: query);
+      }
+    }
+  });
+
+  test('trailing amounts use the same locale for searching and editing', () {
+    const query = 'تفاح 1,000 غرام';
+    expect(FoodServingSearchIntent.parse(query, localeTag: 'en')!.amount, 1000);
+    expect(FoodServingSearchIntent.parse(query, localeTag: 'de')!.amount, 1);
+    final ambiguous = FoodServingSearchIntent.parse(query)!;
+    expect(ambiguous.foodQuery, 'تفاح');
+    expect(ambiguous.requiresAmount, isTrue);
+    expect(ambiguous.amount, isNull);
+
+    const overLimit = 'تفاح 123,456 غرام';
+    expect(FoodServingSearchIntent.parse(overLimit, localeTag: 'en'), isNull);
+    expect(
+      FoodServingSearchIntent.foodIdentity(overLimit, localeTag: 'en'),
+      overLimit,
+    );
+  });
+
   test('package labels and conflicting or invalid amounts remain literal', () {
     for (final query in [
       'Dates 500 g',
+      '7UP',
+      '100% juice',
+      'تفاح -٢ غرام',
+      'تفاح - ٢ غرام',
+      'تفاح ١ ٢٣٤ غرام',
+      'تفاح ٠ غرام',
+      'تفاح ١٠٠٠٠١ غرام',
+      '٢٠٠ غرام تفاح ٣٠٠ غرام',
+      'تفاح ٢٠٠ غرام بالوزن',
       'Yogurt 125 g plain',
       '٢ حبة',
       '0 grams dates',

@@ -1,6 +1,8 @@
 import '../../../app/localization/bil_written_language_resolver.dart';
 
+import 'food_rice_identity.dart';
 import 'food_search_assistance.dart';
+import 'food_search_normalizer.dart';
 
 part 'food_presentation_food_names.dart';
 part 'food_presentation_core_names.dart';
@@ -59,21 +61,11 @@ abstract final class FoodPresentationLocalizer {
     if (!isCustom && !_isBranded(source) && locale == 'ar') {
       // Translate only when the reviewed lexicon preserves most of the
       // authoritative food identity. Partial labels are deliberately rejected.
-      final reviewedArabic = const FoodSearchAssistance().arabicNameFor(
-        original,
-      );
-      if (reviewedArabic != null) return reviewedArabic;
-      // A catalog can contain a stale or machine-generated Arabic field. Use
-      // it only when the authoritative English identity has no reviewed
-      // translation; this keeps Android search rows from showing malformed
-      // labels such as a broken translation of a bread variant.
-      if (arabicName?.trim().isNotEmpty == true) {
-        return arabicName!.trim();
-      }
+      final arabic = _arabicFoodName(original, arabicName);
+      if (arabic != null) return arabic;
     }
     if (isCustom || _isBranded(source)) return original;
-    final normalized = _normalize(original);
-    final concept = _reviewedFoodConcept(normalized);
+    final concept = _reviewedFoodConcept(original);
     final reviewed = _localizedFoodName(concept, locale);
     if (reviewed != null) return reviewed;
     // Cloud labels require a surface that displays Google attribution. Plain
@@ -100,7 +92,8 @@ abstract final class FoodPresentationLocalizer {
         localized.length < 2 ||
         localized.length > 240 ||
         locale == 'en' ||
-        !supportedLocaleTags.contains(locale)) {
+        !supportedLocaleTags.contains(locale) ||
+        _safeRiceLabel(canonical, localized, locale) == null) {
       return;
     }
     if (_trustedRuntimeTranslations.length >= _maxTrustedRuntimeTranslations) {
@@ -178,8 +171,13 @@ abstract final class FoodPresentationLocalizer {
     final original = name.trim();
     if (original.isEmpty) return false;
     if (isCustom || _isBranded(source)) return true;
-    if (locale == 'ar' && arabicName?.trim().isNotEmpty == true) return true;
-    return _reviewedFoodConcept(_normalize(original)) != null;
+    if (locale == 'ar') {
+      if (FoodRiceIdentity.fromName(original) == FoodRiceIdentity.composite) {
+        return _arabicFoodName(original, arabicName) != null;
+      }
+      if (arabicName?.trim().isNotEmpty == true) return true;
+    }
+    return _reviewedFoodConcept(original) != null;
   }
 
   /// Whether an explicit search result can be shown without leaking an
@@ -193,6 +191,7 @@ abstract final class FoodPresentationLocalizer {
     required String name,
     required String localeTag,
     String? arabicName,
+    String query = '',
     bool isCustom = false,
     String source = '',
   }) {
@@ -202,15 +201,26 @@ abstract final class FoodPresentationLocalizer {
     if (original.isEmpty) return false;
     if (isCustom || _isBranded(source)) return true;
     if (_trustedRuntimeTranslation(original, locale) != null) return true;
-    if (locale == 'ar') {
-      final reviewedArabic = const FoodSearchAssistance().arabicNameFor(
-        original,
-      );
-      if (reviewedArabic != null) return true;
-      if (arabicName?.trim().isNotEmpty == true) return true;
+    if (locale == 'ar' && _arabicFoodName(original, arabicName) != null) {
+      return true;
     }
-    final concept = _reviewedFoodConcept(_normalize(original));
-    return concept != null && _localizedFoodName(concept, locale) != null;
+    final concept = _reviewedFoodConcept(original);
+    return _localizedFoodName(concept, locale) != null ||
+        _requestedRiceProduct(original, query);
+  }
+
+  static bool _requestedRiceProduct(String name, String query) {
+    if (query.isEmpty ||
+        FoodRiceIdentity.fromName(name) != FoodRiceIdentity.composite) {
+      return false;
+    }
+    final canonicalWords = FoodSearchNormalizer.tokens(name).toSet();
+    return const FoodSearchAssistance().identityVariants(query).any((alias) {
+      final normalized = FoodSearchNormalizer.normalize(alias);
+      return FoodRiceIdentity.fromNormalizedName(normalized) ==
+              FoodRiceIdentity.composite &&
+          normalized.split(' ').every(canonicalWords.contains);
+    });
   }
 
   static String servingUnit(String raw, String localeTag) {
@@ -357,7 +367,44 @@ abstract final class FoodPresentationLocalizer {
         normalized.startsWith('chicken eggs ');
   }
 
-  static String? _reviewedFoodConcept(String normalized) {
+  static final _arabicScript = RegExp(r'[\u0621-\u064A]');
+
+  static String? _arabicFoodName(String canonical, String? catalogName) {
+    if (FoodRiceIdentity.fromName(canonical) != FoodRiceIdentity.unrelated &&
+        _arabicScript.hasMatch(canonical)) {
+      return canonical;
+    }
+    final reviewed = const FoodSearchAssistance().arabicNameFor(canonical);
+    return _safeRiceLabel(canonical, reviewed, 'ar') ??
+        _safeRiceLabel(canonical, catalogName, 'ar');
+  }
+
+  static String? _safeRiceLabel(
+    String canonical,
+    String? candidate,
+    String locale,
+  ) {
+    final label = candidate?.trim();
+    if (label == null || label.isEmpty) return null;
+    if (FoodRiceIdentity.fromName(canonical) == FoodRiceIdentity.composite) {
+      final display = FoodSearchNormalizer.normalize(label);
+      final generic = _localizedFoodName('rice', locale);
+      if (FoodRiceIdentity.fromNormalizedName(display) ==
+              FoodRiceIdentity.grain ||
+          (generic != null &&
+              display == FoodSearchNormalizer.normalize(generic))) {
+        return null;
+      }
+    }
+    return label;
+  }
+
+  static String? _reviewedFoodConcept(String name) {
+    final rice = FoodRiceIdentity.fromName(name);
+    if (rice == FoodRiceIdentity.composite) return null;
+    if (rice == FoodRiceIdentity.grain) return 'rice';
+
+    final normalized = _normalize(name);
     bool has(String word) => RegExp(
       '(^| )${RegExp.escape(word)}'
       r'( |$)',
@@ -375,7 +422,6 @@ abstract final class FoodPresentationLocalizer {
       ('chicken', 'chicken'),
       ('beef', 'beef'),
       ('fish', 'fish'),
-      ('rice', 'rice'),
       ('bread', 'bread'),
       ('milk', 'milk'),
       ('yogurt', 'yogurt'),

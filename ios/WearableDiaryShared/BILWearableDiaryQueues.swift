@@ -42,6 +42,13 @@ struct BILWearableDiaryWatchQueue: Codable {
   var pending: [BILWearableDiaryRequest] = []
   var acceptedResponseIds: [String] = []
   var lastStatus = "not_paired"
+  // Optional so queues persisted by previous Watch versions remain readable.
+  var waterSummaryNeedsRefresh: Bool?
+  var waterSummaryRefreshId: String?
+
+  var visiblePendingCount: Int {
+    pending.filter { $0.id != waterSummaryRefreshId }.count
+  }
 
   mutating func pair(at instant: Int64) throws {
     if pending.contains(where: { $0.type == "pair" }) { return }
@@ -56,6 +63,24 @@ struct BILWearableDiaryWatchQueue: Codable {
     try append(BILWearableDiaryRequest(type: "refresh", id: UUID().uuidString.lowercased(),
                                      watchId: watchId, epoch: ticket.epoch, occurredAtMs: instant, nutritionV: 1, quickCalorieV: 1, familiarFoodV: 1))
     lastStatus = "pending"
+  }
+
+  // This is a read-only refresh. The phone still authorizes the active owner
+  // and returns its current total on the live connection.
+  mutating func refreshWaterSummary(at instant: Int64) throws -> Bool {
+    guard waterSummaryNeedsRefresh == true, let ticket, !requiresDayRefresh,
+          ticket.contains(instant), pending.count < BILWearableDiaryWire.maximumPending,
+          !pending.contains(where: { request in
+            request.type == "pair" || request.type == "refresh" ||
+              (request.type == "water" && request.epoch == ticket.epoch && request.dayKey == ticket.dayKey)
+          }) else { return false }
+
+    let request = BILWearableDiaryRequest(type: "refresh", id: UUID().uuidString.lowercased(),
+      watchId: watchId, epoch: ticket.epoch, occurredAtMs: instant, quickCalorieV: ticket.quickCalorieV)
+    try append(request)
+    waterSummaryNeedsRefresh = nil
+    waterSummaryRefreshId = request.id
+    return true
   }
 
   mutating func water(_ amount: Int, at instant: Int64) throws {
@@ -104,18 +129,36 @@ struct BILWearableDiaryWatchQueue: Codable {
     if response.nutrition != nil, request.nutritionV != 1 { throw BILWearableDiaryError.invalid }
     if response.quickCalorieV != nil, request.quickCalorieV != 1 { throw BILWearableDiaryError.invalid }
     if response.familiarFoods != nil, request.familiarFoodV != 1 { throw BILWearableDiaryError.invalid }
-    if response.status == "retry" { lastStatus = "retry"; return true }
+    let isWaterSummaryRefresh = request.id == waterSummaryRefreshId
+    if response.status == "retry" {
+      if !isWaterSummaryRefresh { lastStatus = "retry" }
+      return true
+    }
     switch (request.type, response.status) {
+    case ("refresh", "ready") where isWaterSummaryRefresh && request.epoch != ticket?.epoch:
+      // Consume a late response without replacing a newer pairing.
+      break
+    case ("refresh", "rejected") where isWaterSummaryRefresh && request.epoch != ticket?.epoch:
+      break
     case ("pair", "paired"), ("refresh", "ready"):
       let next = try response.ticket()
-      if ticket?.dayKey != next.dayKey || ticket?.epoch != next.epoch { waterMl = nil }
+      if isWaterSummaryRefresh, next.epoch != request.epoch { throw BILWearableDiaryError.invalid }
+      let changedDay = ticket?.dayKey != next.dayKey || ticket?.epoch != next.epoch
+      if changedDay {
+        waterMl = nil
+        waterSummaryNeedsRefresh = nil
+      }
       ticket = next
       requiresDayRefresh = false
       waterMl = response.waterMl ?? waterMl
-      lastStatus = "ready"
+      if !isWaterSummaryRefresh || changedDay { lastStatus = "ready" }
     case ("water", "stored"):
-      // Commit receipt is value-free. Only an explicit live Refresh supplies
-      // the authorized total; never invent a total by adding the preset here.
+      // A commit receipt never contains the total. Schedule a scoped live read
+      // only for the currently displayed ticket.
+      if let ticket, request.epoch == ticket.epoch, request.dayKey == ticket.dayKey,
+         request.dayTicket == ticket.dayTicket {
+        waterSummaryNeedsRefresh = true
+      }
       lastStatus = "stored"
     case ("calories", "stored"):
       // Amount/meal are committed on phone; receipt cannot invent macro totals.
@@ -129,6 +172,7 @@ struct BILWearableDiaryWatchQueue: Codable {
         if request.epoch == ticket?.epoch {
           ticket = nil
           waterMl = nil
+          waterSummaryNeedsRefresh = nil
         }
         lastStatus = "not_paired"
       case "invalid_ticket", "diary_closed":
@@ -141,6 +185,7 @@ struct BILWearableDiaryWatchQueue: Codable {
       }
     default: throw BILWearableDiaryError.invalid
     }
+    if isWaterSummaryRefresh { waterSummaryRefreshId = nil }
     pending.removeAll { $0.id == response.id }
     acceptedResponseIds.append(response.id)
     if acceptedResponseIds.count > 256 { acceptedResponseIds.removeFirst(acceptedResponseIds.count - 256) }

@@ -24,6 +24,129 @@ void main() {
       .map(BilLocalePolicy.canonicalTag)
       .toSet();
 
+  test('reviewed rice crackers retain their complete Arabic identity', () {
+    for (final catalogName in <String?>[null, 'أرز', 'مقرمشات الأرز']) {
+      expect(
+        FoodPresentationLocalizer.foodName(
+          name: 'Rice crackers',
+          localeTag: 'ar',
+          arabicName: catalogName,
+        ),
+        'مقرمشات الأرز',
+      );
+      expect(
+        FoodPresentationLocalizer.hasSafeSearchDisplayName(
+          name: 'Rice crackers',
+          localeTag: 'ar',
+          arabicName: catalogName,
+        ),
+        isTrue,
+      );
+    }
+    expect(
+      FoodPresentationLocalizer.foodName(
+        name: 'Crackers, rice',
+        localeTag: 'ar',
+      ),
+      'مقرمشات الأرز',
+    );
+    expect(
+      FoodPresentationLocalizer.foodName(
+        name: 'Rice crackers, cooked, white with chili',
+        localeTag: 'ar',
+        arabicName: 'أَرُزّ',
+      ),
+      'Rice crackers, cooked, white with chili',
+    );
+    expect(
+      FoodPresentationLocalizer.hasSafeSearchDisplayName(
+        name: 'Rice crackers, cooked, white with chili',
+        localeTag: 'ar',
+        arabicName: 'أرز أبيض مطهو',
+        query: 'مقرمشات الأرز',
+      ),
+      isTrue,
+    );
+    expect(
+      FoodPresentationLocalizer.hasSafeSearchDisplayName(
+        name: 'Rice crackers, cooked, white with chili',
+        localeTag: 'ar',
+        arabicName: 'أرز أبيض مطهو',
+        query: 'أرز',
+      ),
+      isFalse,
+    );
+    expect(
+      FoodPresentationLocalizer.foodName(name: 'أرز أبيض نيئ', localeTag: 'ar'),
+      'أرز أبيض نيئ',
+    );
+    expect(
+      FoodPresentationLocalizer.foodName(
+        name: 'Rice flour',
+        localeTag: 'ar',
+        arabicName: 'الأرز',
+      ),
+      'دقيق الأرز',
+    );
+    expect(
+      FoodPresentationLocalizer.hasSafeSearchDisplayName(
+        name: 'Rice pilaf',
+        localeTag: 'ar',
+        arabicName: 'أرز مطهو',
+      ),
+      isFalse,
+    );
+    expect(
+      FoodPresentationLocalizer.foodName(
+        name: 'Chicken and rice pilaf',
+        localeTag: 'ar',
+        arabicName: 'أرز كبسة بالدجاج',
+      ),
+      'أرز كبسة بالدجاج',
+    );
+    expect(
+      FoodPresentationLocalizer.foodName(
+        name: 'Market Brand Rice Crackers',
+        localeTag: 'ar',
+        arabicName: 'أرز',
+        source: 'branded',
+      ),
+      'Market Brand Rice Crackers',
+    );
+  });
+
+  test('generic cached translation cannot relabel a rice compound', () {
+    addTearDown(
+      FoodPresentationLocalizer.clearTrustedRuntimeTranslationsForTesting,
+    );
+    const food = 'Rice pilaf';
+    FoodPresentationLocalizer.registerTrustedRuntimeTranslation(
+      canonicalName: food,
+      localeTag: 'ar',
+      localizedName: 'أَرُزّ',
+    );
+    expect(
+      FoodPresentationLocalizer.hasSafeSearchDisplayName(
+        name: food,
+        localeTag: 'ar',
+      ),
+      isFalse,
+    );
+    FoodPresentationLocalizer.registerTrustedRuntimeTranslation(
+      canonicalName: food,
+      localeTag: 'ar',
+      localizedName: 'بيلاف الأرز',
+    );
+    expect(
+      FoodPresentationLocalizer.foodName(
+        name: food,
+        localeTag: 'ar',
+        allowCloudTranslation: true,
+      ),
+      'بيلاف الأرز',
+    );
+  });
+
   test('reviewed foods resolve locally in all 25 locales', () {
     expect(tags, FoodPresentationLocalizer.supportedLocaleTags);
     for (final tag in tags) {

@@ -40,6 +40,11 @@ final class BILWatchSession: NSObject, ObservableObject, WCSessionDelegate {
         guard request.watchId == restored.watchId else { throw BILWearableDiaryError.storage }
       }
       if let capability = restored.ticket?.quickCalorieV, capability != 1 { throw BILWearableDiaryError.storage }
+      if let refreshId = restored.waterSummaryRefreshId {
+        guard restored.pending.contains(where: {
+          $0.id == refreshId && $0.type == "refresh" && $0.nutritionV == nil && $0.familiarFoodV == nil
+        }) else { throw BILWearableDiaryError.storage }
+      }
       try disk.save(restored)
       store = disk
       state = restored
@@ -205,6 +210,21 @@ final class BILWatchSession: NSObject, ObservableObject, WCSessionDelegate {
     guard storageReady, let session, session.activationState == .activated,
           session.isCompanionAppInstalled else { reachable = false; clearNutrition(); clearFamiliarFoods(); return }
     reachable = session.isReachable
+    if foreground, reachable, state.waterSummaryNeedsRefresh == true {
+      guard let store else { return }
+      do {
+        var next = state
+        if try next.refreshWaterSummary(at: BILWearableDiaryWire.nowMs()) {
+          try store.save(next)
+          state = next
+        }
+      } catch {
+        storageReady = false
+        clearNutrition()
+        clearFamiliarFoods()
+        return
+      }
+    }
     if !reachable { clearNutrition() }
     if !reachable { clearFamiliarFoods() }
     for request in state.pending {
@@ -228,11 +248,13 @@ final class BILWatchSession: NSObject, ObservableObject, WCSessionDelegate {
           response.isDurableReceipt || allowSnapshot, storageReady, let store else { return false }
     do {
       let pending = state.pending.first { $0.id == response.id }
+      let isWaterSummaryRefresh = pending.map { $0.id == state.waterSummaryRefreshId } ?? false
+      if isWaterSummaryRefresh, response.status == "ready", !foreground { return false }
       var next = state
       guard try next.receive(body) else { return false }
       try store.save(next)
       state = next
-      if ["paired", "ready"].contains(response.status) {
+      if !isWaterSummaryRefresh && ["paired", "ready"].contains(response.status) {
         liveNutrition.replace(from: response, ticket: state.ticket, wasPending: pending != nil,
                               foreground: foreground, at: BILWearableDiaryWire.nowMs())
         scheduleNutritionExpiry()

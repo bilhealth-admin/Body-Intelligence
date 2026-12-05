@@ -55,8 +55,9 @@ BillingResponse? unscopedAndroidCheckoutResponse(PurchaseDetails purchase) {
       : null;
 }
 
-/// Only explicit recovery invokes this read-only proof. Both official native
-/// queries must succeed twice, with a fresh canonical owner read in between.
+/// Witnessed cancellation or explicit recovery invokes this read-only proof.
+/// Both official native queries must succeed twice, with a fresh canonical
+/// owner read in between.
 /// It changes no entitlement, credit, receipt, native finish or account state.
 final class AndroidCheckoutFailureRecovery {
   const AndroidCheckoutFailureRecovery({

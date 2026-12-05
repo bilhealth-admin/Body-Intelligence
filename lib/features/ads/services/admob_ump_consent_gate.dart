@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import '../../../app/environment/app_environment.dart';
+import '../../../shared/consent/consent_presentation_queue.dart';
 import 'admob_qa_configuration.dart';
 import 'admob_qa_native_identity.dart';
 import 'ios_no_idfa_ad_sdk_boundary.dart';
@@ -156,12 +157,7 @@ final class AdMobUmpConsentGate extends ChangeNotifier
     if (!force && _snapshot.phase == UmpConsentPhase.ready) {
       return Future.value(_snapshot);
     }
-    late final Future<UmpConsentSnapshot> operation;
-    operation = _refresh(stillEligible).whenComplete(() {
-      if (identical(_inFlight, operation)) _inFlight = null;
-    });
-    _inFlight = operation;
-    return operation;
+    return _scheduleConsentChange(() => _refresh(stillEligible));
   }
 
   Future<UmpConsentSnapshot> _awaitRefreshForAudience(
@@ -187,14 +183,6 @@ final class AdMobUmpConsentGate extends ChangeNotifier
   );
 
   Future<UmpConsentSnapshot> _refresh(bool Function()? stillEligible) async {
-    _operationGeneration++;
-    _publish(
-      UmpConsentSnapshot(
-        phase: UmpConsentPhase.updating,
-        canRequestAds: false,
-        privacyOptionsRequirement: _snapshot.privacyOptionsRequirement,
-      ),
-    );
     try {
       _requireCurrentUmpAudience(stillEligible);
       // Google's guidance requires a fresh update once per process launch;
@@ -305,14 +293,17 @@ final class AdMobUmpConsentGate extends ChangeNotifier
     if (!isApplicable || !_snapshot.privacyOptionsRequired) {
       return Future.value(_snapshot);
     }
-    final operation = _showPrivacyOptions();
-    _inFlight = operation;
-    return operation.whenComplete(() {
-      if (identical(_inFlight, operation)) _inFlight = null;
-    });
+    return _scheduleConsentChange(_showPrivacyOptions);
   }
 
-  Future<UmpConsentSnapshot> _showPrivacyOptions() async {
+  Future<UmpConsentSnapshot> _scheduleConsentChange(
+    Future<UmpConsentSnapshot> Function() change,
+  ) {
+    final result = Completer<UmpConsentSnapshot>();
+    final operation = result.future;
+    _inFlight = operation;
+    // Taking a re-consent request closes the previous ad grant immediately,
+    // even while another privacy decision owns the presentation queue.
     _operationGeneration++;
     _publish(
       UmpConsentSnapshot(
@@ -321,6 +312,20 @@ final class AdMobUmpConsentGate extends ChangeNotifier
         privacyOptionsRequirement: _snapshot.privacyOptionsRequirement,
       ),
     );
+
+    Future<UmpConsentSnapshot> present() async {
+      try {
+        return await bilConsentPresentationQueue.run(change);
+      } finally {
+        if (identical(_inFlight, operation)) _inFlight = null;
+      }
+    }
+
+    result.complete(present());
+    return operation;
+  }
+
+  Future<UmpConsentSnapshot> _showPrivacyOptions() async {
     try {
       // This form belongs to the user and must remain open for as long as the
       // user needs. Machine read limits apply only after the form completes.

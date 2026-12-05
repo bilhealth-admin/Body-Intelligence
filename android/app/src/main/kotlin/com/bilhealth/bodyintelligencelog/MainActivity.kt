@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.provider.ContactsContract
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.WindowCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentFactory
 import io.flutter.embedding.android.FlutterFragment
@@ -110,6 +111,11 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            // Configure the native window before the first frame. Flutter
+            // continues to handle system-bar icons and content insets.
+            WindowCompat.enableEdgeToEdge(window)
+        }
     }
 
     override fun createFlutterFragment(): FlutterFragment {

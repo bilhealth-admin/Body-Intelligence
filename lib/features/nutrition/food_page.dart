@@ -198,6 +198,7 @@ class _FoodPageState extends ConsumerState<FoodPage> {
             incoming,
             retained,
             limit: 50,
+            query: trimmed,
           );
         }
         if (widget.userOwnedOnly) runtimeSearchPending = false;
@@ -584,6 +585,7 @@ class _FoodPageState extends ConsumerState<FoodPage> {
                                     localeTag: resultLocale,
                                     isCustom: food.isCustom,
                                     source: food.sourceLabel,
+                                    query: activeQuery,
                                   ),
                             )
                             .toList(growable: false)

@@ -416,6 +416,165 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  for (final canonical in ['free', 'paid']) {
+    test(
+      'witnessed subscription cancellation recovers in-visit only after both inventories and fresh $canonical proof',
+      () async {
+        canonicalMode = canonical;
+        await ready('subscription');
+        await buy('subscription');
+        final entitlement = store.entitlement;
+        final benefitRevision = store.verifiedBenefitRevision;
+        final creditRevision = boost.verifiedCreditsRevision;
+        events.clear();
+        api.queryCount = 0;
+        final firstInventory = Completer<PurchasesResultWrapper>();
+        api.read = (_, index) => index < 2
+            ? firstInventory.future
+            : Future.value(_result(BillingResponse.ok));
+        try {
+          api.emit(_result(BillingResponse.userCanceled));
+          await _drain();
+          expect(store.hasAndroidCheckoutFailure, isTrue);
+          expect(store.presentationMessageCode, 'purchase_cancelled');
+          expect(store.isRecoveringSubscription, isTrue);
+          expectBlocked('subscription');
+          expect(api.queryCount, 2);
+          expect(events, ['native:inapp', 'native:subs']);
+          expect(api.launches, 1);
+          expect(native.restores, 0);
+          expectNoFinancialMutation();
+
+          final recovery = store.continueVerification();
+          expect(identical(recovery, store.continueVerification()), isTrue);
+          firstInventory.complete(_result(BillingResponse.ok));
+          await recovery;
+          await _drain();
+          expect(events, [
+            'native:inapp',
+            'native:subs',
+            'cloud:closed',
+            'cloud:store',
+            'cloud:admin',
+            'native:inapp',
+            'native:subs',
+          ]);
+          expect(api.queryCount, 4);
+          expect(store.canStartPurchase, isTrue);
+          expect(store.messageCode, 'purchase_cancelled');
+          expect(store.hasAndroidCheckoutFailure, isFalse);
+          expect(identical(store.entitlement, entitlement), isTrue);
+          expect(store.verifiedBenefitRevision, benefitRevision);
+          expect(boost.verifiedCreditsRevision, creditRevision);
+          expect(api.launches, 1);
+          expect(native.restores, 0);
+          expectNoFinancialMutation();
+        } finally {
+          if (!firstInventory.isCompleted) {
+            firstInventory.complete(_result(BillingResponse.ok));
+          }
+        }
+      },
+    );
+  }
+
+  for (final nativeState in [
+    PurchaseStateWrapper.pending,
+    PurchaseStateWrapper.purchased,
+  ]) {
+    test(
+      'automatic cancellation proof never releases a native $nativeState item',
+      () async {
+        await ready('subscription');
+        await buy('subscription');
+        events.clear();
+        api.queryCount = 0;
+        api.read = (_, _) async => _result(BillingResponse.ok, [
+          _purchase('foreign-unconfigured-item', nativeState),
+        ]);
+        api.emit(_result(BillingResponse.userCanceled));
+        await _drain();
+        expectBlocked('subscription');
+        expect(store.hasAndroidCheckoutFailure, isTrue);
+        expect(store.canContinueVerification, isTrue);
+        expect(api.queryCount, 2);
+        expect(events, ['native:inapp', 'native:subs']);
+        expect(api.launches, 1);
+        expect(native.restores, 0);
+        expectNoFinancialMutation();
+      },
+    );
+  }
+
+  test('owner A B A retires held automatic cancellation proof', () async {
+    await ready('subscription');
+    await buy('subscription');
+    events.clear();
+    api.queryCount = 0;
+    final firstInventory = Completer<PurchasesResultWrapper>();
+    api.read = (_, _) => firstInventory.future;
+    try {
+      api.emit(_result(BillingResponse.userCanceled));
+      await _drain();
+      expect(api.queryCount, 2);
+      expect(store.isRecoveringSubscription, isTrue);
+      final recovery = store.continueVerification();
+      await _signIn(_other);
+      await _drain();
+      expect(store.messageCode, 'authentication_required');
+      await _signIn(_owner);
+      await _drain();
+      firstInventory.complete(_result(BillingResponse.ok));
+      await recovery;
+      await _drain();
+      expect(store.canStartPurchase, isFalse);
+      expect(store.messageCode, 'authentication_required');
+      expect(events, ['native:inapp', 'native:subs']);
+      expect(api.launches, 1);
+      expect(native.restores, 0);
+      expectNoFinancialMutation();
+    } finally {
+      if (!firstInventory.isCompleted) {
+        firstInventory.complete(_result(BillingResponse.ok));
+      }
+    }
+  });
+
+  test('late native pending receipt retires automatic cancellation proof', () async {
+    await ready('subscription');
+    await buy('subscription');
+    events.clear();
+    api.queryCount = 0;
+    final firstInventory = Completer<PurchasesResultWrapper>();
+    api.read = (_, _) => firstInventory.future;
+    try {
+      api.emit(_result(BillingResponse.userCanceled));
+      await _drain();
+      expect(api.queryCount, 2);
+      final recovery = store.continueVerification();
+      api.emit(_result(BillingResponse.ok, [
+        _purchase(_sku, PurchaseStateWrapper.pending),
+      ]));
+      await _drain();
+      expect(store.state, VerifiedStoreState.purchasePending);
+      final message = store.messageCode;
+      firstInventory.complete(_result(BillingResponse.ok));
+      await recovery;
+      await _drain();
+      expect(store.state, VerifiedStoreState.purchasePending);
+      expect(store.messageCode, message);
+      expect(store.canStartPurchase, isFalse);
+      expect(events, ['native:inapp', 'native:subs']);
+      expect(api.launches, 1);
+      expect(native.restores, 0);
+      expectNoFinancialMutation();
+    } finally {
+      if (!firstInventory.isCompleted) {
+        firstInventory.complete(_result(BillingResponse.ok));
+      }
+    }
+  });
+
   testWidgets(
     'actual plugin blank cancellation then empty Restore keeps public recovery and requires fresh proof',
     (tester) async {
@@ -424,7 +583,13 @@ void main() {
         canonicalMode = 'free';
         await tester.runAsync(() async {
           await ready('subscription');
+          // An inconclusive automatic proof must retain the same public
+          // recovery/Restore protections exercised by this widget fixture.
+          api.read = (_, _) async => _result(BillingResponse.error);
           await reject('subscription', response: BillingResponse.userCanceled);
+          api.read = null;
+          events.clear();
+          api.queryCount = 0;
         });
         final benefitRevision = store.verifiedBenefitRevision;
         final creditRevision = boost.verifiedCreditsRevision;
@@ -1020,7 +1185,13 @@ void main() {
       'actual plugin blank cancellation still needs empty proof in $lane',
       () async {
         await ready(lane);
+        if (lane == 'subscription') {
+          api.read = (_, _) async => _result(BillingResponse.error);
+        }
         await reject(lane, response: BillingResponse.userCanceled);
+        api.read = null;
+        events.clear();
+        api.queryCount = 0;
         await retry(lane);
         await _drain();
         expect(api.queryCount, 4);

@@ -64,6 +64,23 @@ extension VerifiedAndroidCheckoutRecovery on VerifiedStorePurchaseService {
     state = VerifiedStoreState.failed;
     messageCode = 'purchase_status_unknown';
     notifyListeners();
+    if (response == BillingResponse.userCanceled) {
+      final witnessed = _androidCheckoutAttempt;
+      // A recognized cancellation can initiate the existing negative proof,
+      // but is never sufficient to release checkout on its own. Defer until
+      // this native batch has reserved every receipt, including other lanes.
+      _notificationZone.run(() {
+        scheduleMicrotask(() {
+          if (!identical(_androidCheckoutAttempt, witnessed) ||
+              !hasAndroidCheckoutFailure) {
+            return;
+          }
+          // This coalesces with a manual tap and still requires both empty
+          // inventories, fresh owner authority, and the unchanged race guards.
+          unawaited(continueVerification());
+        });
+      });
+    }
     return true;
   }
 

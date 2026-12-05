@@ -8,6 +8,7 @@ import 'package:body_intelligence_log/features/ads/presentation/ad_runtime_boots
 import 'package:body_intelligence_log/features/ads/services/admob_contextual_ad_gateway.dart';
 import 'package:body_intelligence_log/features/ads/services/admob_ump_consent_gate.dart';
 import 'package:body_intelligence_log/features/commerce/presentation/app_purchase_presentation_routes.dart';
+import 'package:body_intelligence_log/shared/consent/consent_presentation_queue.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -171,6 +172,49 @@ void main() {
     expect(snapshot.phase, UmpConsentPhase.ready);
     expect(snapshot.canRequestAds, isTrue);
     expect(snapshot.privacyOptionsRequired, isTrue);
+  });
+
+  test('banner consent waits for the existing backup choice', () async {
+    final decision = Completer<void>();
+    addTearDown(() {
+      if (!decision.isCompleted) decision.complete();
+    });
+    final backup = bilConsentPresentationQueue.run(() => decision.future);
+    final platform = _FakeUmpPlatform(canRequest: true);
+    final gate = AdMobUmpConsentGate(platform: platform, isApplicable: true);
+    final request = gate.verifyCanRequestAds();
+
+    await Future<void>.delayed(Duration.zero);
+    expect(platform.updateCalls, 0);
+    expect(platform.formCalls, 0);
+    decision.complete();
+    await backup;
+    expect((await request).canRequestAds, isTrue);
+    expect(platform.formCalls, 1);
+  });
+
+  test('backup choice waits for an open Google consent form', () async {
+    final decision = Completer<void>();
+    addTearDown(() {
+      if (!decision.isCompleted) decision.complete();
+    });
+    final platform = _FakeUmpPlatform(canRequest: true)..pendingForm = decision;
+    final gate = AdMobUmpConsentGate(platform: platform, isApplicable: true);
+    final request = gate.refresh();
+    await Future<void>.delayed(Duration.zero);
+    expect(platform.formCalls, 1);
+
+    var presented = false;
+    final backup = bilConsentPresentationQueue.run(() async {
+      presented = true;
+    });
+    await Future<void>.delayed(Duration.zero);
+    expect(presented, isFalse);
+
+    decision.complete();
+    await request;
+    await backup;
+    expect(presented, isTrue);
   });
 
   test('UMP error fails closed without an ad request grant', () async {
@@ -802,6 +846,7 @@ final class _FakeUmpPlatform implements UmpPlatformBridge {
   Object? failure;
   Object? formFailure;
   Completer<void>? pendingUpdate;
+  Completer<void>? pendingForm;
   int updateCalls = 0;
   int formCalls = 0;
   int privacyFormCalls = 0;
@@ -824,6 +869,7 @@ final class _FakeUmpPlatform implements UmpPlatformBridge {
     formCalls++;
     final error = formFailure;
     if (error != null) throw error;
+    await pendingForm?.future;
   }
 
   @override

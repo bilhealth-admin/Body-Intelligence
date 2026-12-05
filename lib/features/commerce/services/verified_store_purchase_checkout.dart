@@ -63,6 +63,7 @@ extension _VerifiedStorePurchaseCheckout on VerifiedStorePurchaseService {
     required String ownerId,
     required int generation,
     String? expectedStoreCountryCode,
+    BilStoreOfferMetadata? expectedAppleIntroductoryOffer,
   }) async {
     if (defaultTargetPlatform != TargetPlatform.android &&
         defaultTargetPlatform != TargetPlatform.iOS) {
@@ -163,7 +164,17 @@ extension _VerifiedStorePurchaseCheckout on VerifiedStorePurchaseService {
         if (refreshed != null &&
             refreshed.currencyCode == displayed.currencyCode &&
             (refreshed.rawPrice - displayed.rawPrice).abs() < 0.000001) {
-          return refreshed;
+          if (expectedAppleIntroductoryOffer == null) return refreshed;
+          final matches = await appleCheckoutMatchesIntroductoryOffer(
+            refreshed,
+            expectedAppleIntroductoryOffer,
+          );
+          if (!isCurrent()) return null;
+          if (matches) {
+            final checkoutCountry = await readStorefrontCountry();
+            if (!isCurrent()) return null;
+            if (checkoutCountry == afterCountry) return refreshed;
+          }
         }
       }
 

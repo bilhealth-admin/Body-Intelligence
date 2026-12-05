@@ -57,7 +57,7 @@ extension _BilStorePlansRender on _BilStorePlansPageState {
             defaultTargetPlatform == TargetPlatform.android,
           _ => false,
         };
-    final store = widget.store ?? _ownedStore;
+    final store = _configuration.store ?? _ownedStore;
     PurchaseOwnershipConflictStore? ownershipConflict;
     try {
       ownershipConflict = ref.watch(purchaseOwnershipConflictStoreProvider);
@@ -66,10 +66,15 @@ extension _BilStorePlansRender on _BilStorePlansPageState {
     }
     final blockedPurchaseKinds =
         ownershipConflict?.blockedKinds ?? const <BilStoreProductKind>{};
+    final recoverablePreviousTransaction =
+        store?.canRecoverSubscriptionBlocker == true;
     final purchaseFeedbackKey =
         _purchaseFeedbackKey == 'purchase_owned_by_another_account'
         ? null
-        : _purchaseFeedbackKey;
+        : _purchaseFeedbackKey ??
+              (recoverablePreviousTransaction
+                  ? 'purchase_reconciliation_failed'
+                  : null);
     return Scaffold(
       backgroundColor: pageBackground,
       appBar: AppBar(
@@ -152,12 +157,15 @@ extension _BilStorePlansRender on _BilStorePlansPageState {
               onContinueVerification:
                   (_sharedBoost?.canRecoverPlayLicense == true ||
                       _sharedBoost?.canRetry == true ||
+                      recoverablePreviousTransaction ||
                       store?.canContinueVerification == true)
                   ? () async {
                       if (_sharedBoost?.canRecoverPlayLicense == true) {
                         await _sharedBoost!.recoverPlayLicense();
                       } else if (_sharedBoost?.canRetry == true) {
                         await _sharedBoost!.retryPendingTransaction();
+                      } else if (store?.canRecoverSubscriptionBlocker == true) {
+                        await store!.recoverSubscriptionBlocker();
                       } else {
                         await store!.continueVerification();
                       }
@@ -189,7 +197,7 @@ extension _BilStorePlansRender on _BilStorePlansPageState {
                           ? manageSubscription
                           : null,
                     ),
-              initialFocus: widget.initialFocus,
+              initialFocus: _configuration.initialFocus,
               initialSelectedProductId: _ownedActiveProductHint(
                 store,
                 currentPlan,

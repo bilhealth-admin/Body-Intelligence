@@ -16,6 +16,7 @@ import '../domain/barcode_volume_portions.dart';
 import '../domain/serving_measure.dart';
 import 'active_mobile_catalog_resolver.dart';
 import 'barcode_food_contract.dart';
+import 'food_rice_identity.dart';
 import 'food_search_normalizer.dart';
 import 'food_search_request_scope.dart';
 import 'food_search_assistance.dart';

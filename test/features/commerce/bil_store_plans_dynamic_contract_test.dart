@@ -13,6 +13,8 @@ import 'package:body_intelligence_log/app/localization/app_localizations.dart';
 import 'package:body_intelligence_log/app/localization/runtime_copy.dart';
 import 'package:body_intelligence_log/features/commerce/services/verified_store_purchase_service.dart';
 import 'package:body_intelligence_log/features/commerce/providers/commerce_providers.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -921,6 +923,46 @@ void main() {
 
     expect(catalog.loadCalls, 2);
     expect(find.text('EGP 129.99'), findsWidgets);
+  });
+
+  testWidgets('iOS refreshes a priced catalog after returning to Plans', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    const refreshed = BilStoreOfferMetadata(
+      productId: 'premium.monthly',
+      kind: BilStoreProductKind.premiumSubscription,
+      localizedTitle: 'Monthly',
+      localizedPrice: 'EGP 149.99',
+      currencyCode: 'EGP',
+      priceMicros: 149990000,
+      billingPeriodIso8601: 'P1M',
+    );
+    final catalog = _SequencedCatalog([
+      const [_monthlyOffer],
+      const [refreshed],
+    ]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BilStorePlansPage(
+          catalog: catalog,
+          productIds: const {'premium.monthly'},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(catalog.loadCalls, 1);
+    expect(find.text('EGP 129.99'), findsWidgets);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(catalog.loadCalls, 2);
+    expect(find.text('EGP 149.99'), findsWidgets);
+    expect(find.text('EGP 129.99'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('malformed catalog remains reloadable after app resume', (

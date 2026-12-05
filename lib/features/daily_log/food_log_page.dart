@@ -625,7 +625,10 @@ class _FoodLogPageState extends ConsumerState<FoodLogPage> {
     }
     final generation = _searchGeneration;
     final authority = ref.read(foodRuntimeSearchAuthorityProvider);
-    final foodIdentity = FoodServingSearchIntent.foodIdentity(query);
+    final foodIdentity = FoodServingSearchIntent.foodIdentity(
+      query,
+      localeTag: Localizations.localeOf(context).toLanguageTag(),
+    );
     final retained = authority.retainPickerMatches(
       searchResults ?? const <NutritionPickerSearchRow>[],
       foodIdentity,
@@ -653,6 +656,7 @@ class _FoodLogPageState extends ConsumerState<FoodLogPage> {
                   result.rows,
                   retained,
                   limit: 30,
+                  query: foodIdentity,
                 );
               }
               searchIncomplete = result.degraded;

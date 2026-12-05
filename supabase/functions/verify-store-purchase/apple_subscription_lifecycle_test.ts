@@ -33,18 +33,21 @@ test("recognizes trials for both Premium AI Coach subscription products", () => 
   }
 });
 
-test("keeps regular Premium eligible but never classifies it as an AI trial", () => {
+test("recognizes a signed seven-day free trial for both regular Premium products", () => {
   for (const productId of ["bil_premium", "bil_premium_annual"]) {
+    const payload = trialPayload({ productId, environment: "Production" });
+    assert.equal(appleTransactionLifecycle(payload, nowMs), "trial");
     assert.equal(
-      appleTransactionLifecycle(trialPayload({ productId }), nowMs),
-      "active",
+      appleTransactionLifecycle({ ...payload, expiresDate: undefined }, nowMs),
+      "expired",
     );
     assert.equal(
-      appleTransactionLifecycle(
-        trialPayload({ productId, expiresDate: undefined }),
-        nowMs,
-      ),
-      "expired",
+      appleTransactionLifecycle({
+        ...payload,
+        offerDiscountType: "PAY_AS_YOU_GO",
+        price: 1000,
+      }, nowMs),
+      "active",
     );
   }
 });
@@ -92,6 +95,9 @@ test("fails closed for discounted intros, malformed metadata, and unknown ids", 
     const productId of [
       null,
       "",
+      "BIL_PREMIUM",
+      "bil_premium_annual ",
+      "bil_premium_legacy",
       " bil_premium_ai_coach",
       "bil_premium_ai_coach ",
       "BIL_PREMIUM_AI_COACH",
@@ -170,9 +176,14 @@ test("maps server lifecycle failures without silently granting access", () => {
   assert.equal(appleServerStatusLifecycle(0, "unexpected"), "revoked");
 });
 
-test("accelerated signed Sandbox free trials retain trial-sized allowance", () => {
+test("accelerated signed Sandbox free trials use Apple's expiry for each subscription", () => {
   for (
-    const productId of ["bil_premium_ai_coach", "bil_premium_ai_coach_annual"]
+    const productId of [
+      "bil_premium",
+      "bil_premium_annual",
+      "bil_premium_ai_coach",
+      "bil_premium_ai_coach_annual",
+    ]
   ) {
     const payload = trialPayload({
       productId,
@@ -199,14 +210,6 @@ test("Sandbox acceleration does not invent production trials or extend signed bo
       "active",
     );
   }
-  assert.equal(
-    appleTransactionLifecycle({
-      ...shortTrial,
-      environment: "Sandbox",
-      productId: "bil_premium",
-    }, nowMs),
-    "active",
-  );
   assert.equal(
     appleTransactionLifecycle({
       ...shortTrial,
