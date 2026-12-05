@@ -305,7 +305,9 @@ void main() {
           try {
             await expectLater(
               find.byKey(const Key('compact-consent-golden-boundary')),
-              matchesGoldenFile('goldens/cloud_sync_consent_compact/$suffix.png'),
+              matchesGoldenFile(
+                'goldens/cloud_sync_consent_compact/$suffix.png',
+              ),
             );
           } finally {
             // Finish the modal before disposing the router so this test
