@@ -1,22 +1,12 @@
-name: verify
+# Manual original, exact application source verification.
+# GitHub-only successor verification. Results required before release preparation.
+# This workflow tests source bytes only and never handles signing or store delivery.
+# Exact source verification controller. Start manually from its dedicated branch.
+# Tests-only evidence. This workflow never grants release approval.
+name: BIL public exact Flutter and Chrome tests
+run-name: BIL public exact Flutter and Chrome tests - 927760c74115575bbf709c7e3b50f47a114b33e6
 
 on:
-  push:
-    branches:
-      - phase-3-product-excellence
-      - codex/bil43-android35-verified-20261108
-      - codex/bil44-android36-verified-20261115
-      - codex/bil45-android37-inactive-catalog-20261115
-      - codex/bil46-android38-reviewer-fixes-20261116
-      - codex/bil47-android39-subscription-stability-20261116
-      - codex/bil48-android40-passive-reconciliation-20261117
-      - codex/bil49-android41-native40-fixes-20261120
-      - fix/admob-clean-production-2026-10-02
-      - bil39/integration-20261025
-      - codex/bil40-device-fixes-20261028
-      - codex/bil41-android33-release-20261106
-      - codex/bil-full-fix-batch-20261106
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -26,434 +16,14 @@ concurrency:
   group: verify-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  SOURCE_SHA: 927760c74115575bbf709c7e3b50f47a114b33e6
+  SOURCE_TREE: 76f191f59bc4965b4e44f3b9a7dfa57fbb6e0a90
+  CONTROLLER_BRANCH: codex/bil-927760c-flutter-full-20261205
+
 jobs:
-  source:
-    name: source-checks
-    runs-on: windows-latest
-    timeout-minutes: 30
-    steps:
-      - name: Configure Git LF checkout
-        shell: pwsh
-        run: |
-          git config --global core.autocrlf false
-          git config --global core.eol lf
-
-      - name: Check out accepted source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install Flutter stable
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
-        with:
-          flutter-version: 3.50.1
-          cache: true
-
-      - name: Resolve packages
-        id: source_dependencies
-        run: flutter pub get
-
-      - name: Check formatting
-        shell: pwsh
-        run: |
-          if ($env:GITHUB_EVENT_NAME -eq "pull_request") {
-            $baseRef = $env:GITHUB_BASE_REF
-            if (-not $baseRef -or $baseRef.Contains("..")) {
-              throw "The pull-request base ref is missing or invalid."
-            }
-            $remoteRef = "refs/remotes/origin/$baseRef"
-            git fetch --no-tags --depth=1 origin "refs/heads/$baseRef`:$remoteRef"
-            if ($LASTEXITCODE -ne 0) { throw "Unable to fetch the pull-request base ref." }
-            $baseSha = git rev-parse $remoteRef
-            if ($LASTEXITCODE -ne 0) { throw "Unable to resolve the pull-request base SHA." }
-            $targets = git diff --name-only $baseSha HEAD -- '*.dart' |
-              Where-Object {
-                (Test-Path $_) -and (
-                  $_ -like 'lib/*' -or
-                  $_ -like 'test/*' -or
-                  $_ -like 'integration_test/*'
-                )
-              }
-            if (-not $targets) {
-              Write-Host "No changed Dart files to format-check."
-              exit 0
-            }
-            Write-Host "Format-checking $($targets.Count) changed Dart files."
-            dart format --language-version=3.12 --output=none --set-exit-if-changed @targets
-          } else {
-            $targets = @('lib', 'test')
-            if (Test-Path integration_test) { $targets += 'integration_test' }
-            dart format --language-version=3.12 --output=none --set-exit-if-changed @targets
-          }
-
-      - name: Diagnose exact formatter diff on failure
-        if: ${{ failure() && steps.source_dependencies.outcome == 'success' }}
-        shell: pwsh
-        run: |
-          # Diagnostic only; source-checks remains FAILED on formatting errors.
-          # Show the exact SDK patch for the known scoped sources and tests.
-          $formatTargets = @(
-            'lib/features/settings/settings_page.dart',
-            'lib/features/settings/help_center_page.dart',
-            'test/visual_closure/actual_data_pages_golden_test.dart',
-            'test/epic15_store_screenshot_golden_test.dart',
-            'test/premium_splash_experience_test.dart',
-            'lib/data/repositories/meal_repository.dart',
-            'lib/features/connected_health/widgets/live_health_watch.dart',
-            'lib/features/dashboard/dashboard_page.dart',
-            'lib/features/dashboard/widgets/dashboard_first_use_experience.dart',
-            'lib/features/dashboard/widgets/first_use_context_coachmark.dart',
-            'lib/features/dashboard/widgets/first_use_glass_surface.dart',
-            'lib/features/dashboard/widgets/first_value_handoff_card.dart',
-            'lib/features/daily_log/food_log_page.dart',
-            'lib/features/daily_log/food_log_actions.dart',
-            'test/features/dashboard/first_meal_celebration_visual_test.dart',
-            'test/features/dashboard/first_use_context_coachmark_test.dart',
-            'test/features/daily_log/food_log_first_use_coachmark_test.dart',
-            'lib/features/dashboard/widgets/dashboard_grid.dart',
-            'lib/features/dashboard/widgets/dashboard_header.dart',
-            'lib/features/dashboard/widgets/dashboard_reference_goal_components.dart',
-            'lib/features/dashboard/widgets/dashboard_reference_phone_components.dart',
-            'lib/features/dashboard/widgets/first_meal_celebration.dart',
-            'test/data/repositories/first_food_milestone_commit_test.dart',
-            'test/features/dashboard/dashboard_first_use_guidance_test.dart',
-            'lib/app/router/bil_external_route_navigator.dart',
-            'lib/app/router/bil_safe_return_button.dart',
-            'lib/features/notifications/services/inactivity_reminder_coordinator.dart',
-            'test/app/router/audited_route_return_source_contract_test.dart',
-            'test/app/router/notification_return_navigation_test.dart',
-            'test/features/community/community_reference_navigation_test.dart',
-            'lib/features/meal_planner/presentation/meal_planner_page.dart',
-            'lib/features/meal_planner/presentation/meal_planner_copy.dart',
-            'lib/features/daily_log/daily_log_navigation_actions.dart',
-            'test/features/meal_planner/meal_planner_e2e_contract_test.dart',
-            'test/features/meal_planner/meal_planner_recovery_contract_test.dart',
-            'lib/features/meal_planner/presentation/meal_planner_persistence.dart',
-            'test/features/meal_planner/meal_planner_recovery_widget_test.dart',
-            'lib/app/theme/bil_navigation_press_style.dart',
-            'lib/shared/widgets/bil_crystal_arrow.dart',
-            'lib/shared/widgets/secondary_page_app_bar.dart',
-            'test/bil_crystal_arrow_test.dart'
-          )
-          dart format --language-version=3.12 @formatTargets
-          git diff -- @formatTargets
-
-      - name: Analyze complete source
-        # Report analyzer failures in the *same* run if formatting is red.
-        # The source job still fails; this never bypasses any required gate.
-        if: ${{ always() && !cancelled() && steps.source_dependencies.outcome == 'success' }}
-        run: flutter analyze --no-pub
-
-      - name: Verify adaptive calendar presentation negative controls
-        if: ${{ always() && !cancelled() && steps.source_dependencies.outcome == 'success' }}
-        run: dart run tool/test_verify_bil39_pinned_calendar.dart
-
-      - name: Prove pinned calendar date logic is unchanged
-        if: ${{ always() && !cancelled() && steps.source_dependencies.outcome == 'success' }}
-        run: dart run tool/verify_bil39_pinned_calendar.dart
-
-      - name: Verify native observation, IME and capture negative controls
-        if: ${{ always() && !cancelled() && steps.source_dependencies.outcome == 'success' }}
-        shell: pwsh
-        run: |
-          # Live cloud cycles retain their explicit isolated runner and credentials.
-          # This phase runs every host-safe native observer/transport control.
-          $bilNativeQaFiles = @(Get-ChildItem -LiteralPath tools/qa/flutter -File -Filter 'native_*_test.dart' |
-            Sort-Object Name | ForEach-Object { $_.FullName })
-          if ($bilNativeQaFiles.Count -eq 0) { throw 'Native QA controls must not be empty' }
-          flutter test --no-pub --concurrency=1 @bilNativeQaFiles
-
-      - name: Verify first-food commits, optional Skip and reviewer entitlement
-        if: ${{ always() && !cancelled() && steps.source_dependencies.outcome == 'success' }}
-        shell: pwsh
-        run: >
-          flutter test --no-pub --timeout=2m
-          test/data/repositories/first_food_milestone_commit_test.dart
-          test/features/dashboard/dashboard_first_use_guidance_test.dart
-          test/features/dashboard/first_use_context_coachmark_test.dart
-          test/features/dashboard/first_meal_celebration_visual_test.dart
-          test/features/daily_log/food_log_first_use_coachmark_test.dart
-          test/features/commerce/reviewer_subscription_mirror_fallback_test.dart
-
-      - name: Verify cold and warm notification Back navigation
-        if: ${{ always() && !cancelled() && steps.source_dependencies.outcome == 'success' }}
-        shell: pwsh
-        run: >
-          flutter test --no-pub --timeout=2m
-          test/app/router/notification_return_navigation_test.dart
-          test/app/router/audited_route_return_source_contract_test.dart
-          test/features/notifications/ios_notification_navigation_test.dart
-          test/features/community/community_deep_link_test.dart
-
-      - name: Verify More UI behavior before Golden captures
-        if: ${{ always() && !cancelled() && steps.source_dependencies.outcome == 'success' }}
-        shell: pwsh
-        run: >
-          flutter test --no-pub
-          test/features/settings/more_section_headings_test.dart
-          test/features/settings/more_language_entry_test.dart
-          test/features/settings/more_latest_weight_test.dart
-          test/features/settings/more_premium_polish_contract_test.dart
-
-      - name: Verify Meal Planner recovery and Review & log
-        if: ${{ always() && !cancelled() && steps.source_dependencies.outcome == 'success' }}
-        shell: pwsh
-        run: >
-          flutter test --no-pub --timeout=2m
-          test/features/meal_planner/meal_planner_e2e_contract_test.dart
-          test/features/meal_planner/meal_planner_recovery_contract_test.dart
-          test/features/meal_planner/meal_planner_recovery_widget_test.dart
-
-  p0:
-    # Collect critical regressions independently. The final aggregate still
-    # requires these tests and every other quality gate to pass before release.
-    name: p0-regressions (${{ matrix.suite }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      max-parallel: 5
-      matrix:
-        include:
-          - suite: food-atomic-commits
-            path: test/features/nutrition/coach_food_commit_test.dart
-          - suite: coach-meal-journal
-            path: test/features/nutrition/coach_meal_commit_boundary_test.dart
-          - suite: vision-review
-            path: test/features/nutrition/meal_vision_premium_review_test.dart
-          - suite: vision-capture
-            path: test/features/nutrition/meal_vision_flutter_capture_test.dart
-          - suite: architecture
-            path: test/architecture_source_file_size_guard_test.dart
-          - suite: coach-vision-page-bridge
-            path: test/parallel/bil02/coach_media_page_overlay_test.dart
-          - suite: coach-image-source-bridge
-            path: test/features/intelligence_center/coach_image_source_regression_test.dart
-          - suite: arabic-meal-image-review
-            path: test/features/nutrition/meal_image_language_regression_test.dart
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Verify POSIX StoreKit restore overlay isolation and reentry
-        if: ${{ matrix.suite == 'architecture' }}
-        run: python3 -B -m unittest discover -s tool/release -p 'test_prepare_ios_storekit_restore_codec_overlay*.py' -v
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
-        with:
-          flutter-version: 3.50.1
-          cache: true
-      - run: flutter pub get
-      - name: Run critical regression test without weakening assertions
-        run: flutter test --no-pub --timeout=3m "${{ matrix.path }}"
-      - name: Preserve real Flutter Vision renderings
-        if: ${{ always() && matrix.suite == 'vision-capture' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: qa-vision-renderings-${{ github.sha }}
-          path: build/vision-captures/*.png
-          if-no-files-found: ignore
-          retention-days: 7
-
-  focused:
-    # A source or other-suite failure must not hide remaining test failures.
-    # These independent results remain mandatory in the final aggregate.
-    name: focused-regressions (${{ matrix.suite }})
-    runs-on: windows-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      max-parallel: 5
-      matrix:
-        include:
-          - suite: store-captures
-            path: test/epic15_store_screenshot_golden_test.dart
-          - suite: production-goldens
-            path: test/visual_closure/actual_production_pages_golden_test.dart
-          - suite: data-goldens
-            path: test/visual_closure/actual_data_pages_golden_test.dart
-          - suite: splash-golden
-            path: test/premium_splash_experience_test.dart
-          - suite: transaction-queue
-            path: test/features/commerce/store_transaction_queue_test.dart
-    steps:
-      - name: Configure Git LF checkout
-        shell: pwsh
-        run: |
-          git config --global core.autocrlf false
-          git config --global core.eol lf
-
-      - name: Check out accepted source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install Flutter stable
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
-        with:
-          flutter-version: 3.50.1
-          cache: true
-
-      - name: Resolve packages
-        run: flutter pub get
-
-      - name: Archive stale generated Golden comparison images
-        shell: pwsh
-        run: |
-          $bilTestRoot = [IO.Path]::GetFullPath((Join-Path $env:GITHUB_WORKSPACE 'test'))
-          $bilPrefix = $bilTestRoot + [IO.Path]::DirectorySeparatorChar
-          $bilArchive = [IO.Path]::GetFullPath((Join-Path $env:RUNNER_TEMP 'bil39-stale-focused-comparisons'))
-          $bilTempPrefix = [IO.Path]::GetFullPath($env:RUNNER_TEMP) + [IO.Path]::DirectorySeparatorChar
-          if (-not $bilArchive.StartsWith($bilTempPrefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid archive root' }
-          Get-ChildItem -LiteralPath $bilTestRoot -File -Recurse -Filter '*.png' |
-            Where-Object { $_.Directory.Name -eq 'failures' -and $_.Name -match '_(masterImage|testImage|isolatedDiff|maskedDiff)\.png$' } |
-            ForEach-Object {
-              $bilSource = [IO.Path]::GetFullPath($_.FullName)
-              if (-not $bilSource.StartsWith($bilPrefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Comparison escaped test root' }
-              if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Refusing a comparison symlink' }
-              $bilDestination = [IO.Path]::GetFullPath((Join-Path $bilArchive $bilSource.Substring($bilPrefix.Length)))
-              if (-not $bilDestination.StartsWith($bilArchive + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid archive target' }
-              New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($bilDestination)) -Force | Out-Null
-              Move-Item -LiteralPath $bilSource -Destination $bilDestination
-            }
-
-      - name: Run focused Golden or transaction regression suite
-        shell: pwsh
-        run: |
-          if ("${{ matrix.suite }}" -eq "splash-golden") {
-            # A hanging image codec must fail promptly, never occupy the runner
-            # for the default ten-minute per-test timeout.
-            flutter test --no-pub --timeout=2m "${{ matrix.path }}"
-          } else {
-            flutter test --no-pub "${{ matrix.path }}"
-          }
-
-      # Temporary, read-only evidence export for the eight reviewed icon-only
-      # Goldens. Exact PNG hashes prevent accepting unreviewed visual changes.
-      # No files are overwritten, no checks are skipped, and protected
-      # Home/Log Food screens are absent from this fixed whitelist.
-      - name: Export reviewed flat-icon PNG candidates with SHA guards
-        if: ${{ failure() && (matrix.suite == 'data-goldens' || matrix.suite == 'production-goldens' || matrix.suite == 'store-captures') }}
-        shell: pwsh
-        run: |
-          $approved = @{
-            'visual_closure_more_phone' = '121e02c2f58ff4be2c130293ea5fd08b73529105c78cece9c929edcb82404716'
-            'visual_closure_more_lower_phone' = '6638633ee207054ce6a50adda4f92868b5f46b24a2237a28a01976bf5d7e171c'
-            'visual_closure_settings_phone' = '0e72b314d3a62a59e6edaea992217975e4064e1f269fdcabc79a9ec4638cbd0d'
-            'visual_closure_settings_phone_2' = 'fcc7e6265ccbf07b2acfc5be3a33e76ad02980f67d5b45ac9a95f643c195aafd'
-            'visual_closure_settings_phone_3' = '02bab03c9e648309f6b1e22c8988f7219c5d1e38974d774b6d06f6526826ed61'
-            'visual_closure_settings_phone_4' = '4cd79085013d883b7cc3feb75edb581689f9201f8e994bdef14eb53d69cbd910'
-            'visual_closure_notification_settings_phone' = '580aaf65d46eb0afa2d22fdec5d8d081a89c4bd9c734e41d23f2d9dbaa1011bf'
-            'visual_closure_wellness_library_phone' = 'fe31b02a66a7f0e92e998dee28723932692af7a68b42d2862db98bc72c415421'
-            'visual_closure_community_signed_out_phone' = '02fcc2ee35a1747b1f3e36d6269355b788f39ad70e536662a857efe3f0e053c2'
-            'visual_closure_community_messages_phone' = 'c40af20baca72398c8be1d11cb8738d17e3b6b350d058098fe57102ea381f726'
-            'visual_closure_community_hub_authenticated_phone' = '72145d6a99c9c913bf7e93ed3570ae3ebe7fda5b6ed2b0cd1f4f2447a0b25e87'
-            'visual_closure_community_navigation_menu_authenticated_phone' = '0d30d714162cc65cf52ba037e7e878e7b2aab819437fcc440369a788f1b8bc55'
-            'visual_closure_community_inbox_authenticated_phone' = 'c61126c2e404b13f2b3fa7a62c105862a5816c6d679bb4200ee352151ae90b9b'
-            'visual_closure_community_sent_authenticated_phone' = '3b45ccee35a5053b99da3e7f7b835582ed89b6d43351529bb31a35ad25ca5e98'
-            'visual_closure_community_notifications_empty_authenticated_phone' = '8ed868db9e463f023e59e41bd8786628bb119dbd9a18f59f505501445da51fe7'
-            'visual_closure_ai_coach_conversation_phone' = '18836860b5710a099853379b514e796633bdbc5dc37a082e798896f98e2778f6'
-            'visual_closure_local_export_selected_day_phone' = '6587d9261ad294fa49df5f4726b27c6f5934d82c3558ec005c0cf9aaa50ae16d'
-            'epic15_evidence_en_recipe_library' = '3e32a8cb6f02af47c9c2324c35446a06357df7feffc063dabe46f69dc6f77a51'
-            'epic15_iphone_69_en_06_privacy_settings' = '17f858bd97fe37f3c3e9836826d61ece6bc2bfb493272ab53970b85ba5a25e68'
-            'epic15_iphone_69_ar_08_privacy_settings_dark' = '01f5026f767e40676e5af4e3572bd303ac71dfcead2f1c3daad3826dacf82499'
-            'epic15_android_phone_en_06_privacy_settings' = 'ae963daf74bed9f540732a0c9a3d27c7efcc89b85064531e0b477f4b24b19612'
-            'epic15_evidence_en_workout_library' = 'a35a14eac5008ab1bbaf3cdb1c846ebecf99a9d144321cef67300eb10ab5b928'
-          }
-          foreach ($item in $approved.GetEnumerator()) {
-            $file = "test/visual_closure/failures/$($item.Key)_testImage.png"
-            if ($item.Key.StartsWith('epic15_')) {
-              $file = "test/failures/$($item.Key)_testImage.png"
-            }
-            if (-not (Test-Path $file)) { continue }
-            $digest = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLowerInvariant()
-            if ($digest -ne $item.Value) {
-              # A changed PNG is NOT approved. Preserve the original failing
-              # Golden verdict, and skip this optional evidence export only.
-              Write-Warning "Unreviewed Golden candidate $($item.Key): $digest"
-              continue
-            }
-            # Git blobs accept base64. Emit bounded lines for later independent
-            # review and SHA verification; never push from this test runner.
-            $encoded = [Convert]::ToBase64String(
-              [System.IO.File]::ReadAllBytes($file)
-            )
-            Write-Host "BIL_REVIEWED_IMAGE_BEGIN:$($item.Key):$digest"
-            for ($offset = 0; $offset -lt $encoded.Length; $offset += 4096) {
-              $size = [Math]::Min(4096, $encoded.Length - $offset)
-              Write-Host $encoded.Substring($offset, $size)
-            }
-            Write-Host "BIL_REVIEWED_IMAGE_END:$($item.Key)"
-          }
-
-      - name: Preserve failed Golden screenshots from focused suite
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: focused-golden-failures-${{ matrix.suite }}
-          path: test/**/failures/**
-          if-no-files-found: ignore
-          retention-days: 7
-          compression-level: 0
-
-  broad:
-    # Run every historically failing full-suite file in smaller domain groups.
-    # The final aggregate requires these focused regressions and all full shards.
-    name: broad-regressions (${{ matrix.suite }})
-    runs-on: windows-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      max-parallel: 6
-      matrix:
-        include:
-          - suite: dashboard-nutrition
-            files: >-
-              test/dashboard_polish/dashboard_reference_nutrition_cards_test.dart test/dashboard_polish/dashboard_polish_layout_review_test.dart test/features/dashboard/composition/dashboard_unknown_nutrition_flow_test.dart test/dashboard_polish/dashboard_current_preview_test.dart
-          - suite: dashboard-contract-health
-            files: >-
-              test/dashboard_composition_contract_test.dart test/dashboard_epic_completion_contract_test.dart test/dashboard_polish/dashboard_live_health_hub_contract_test.dart test/dashboard_polish/dashboard_p9_r15_final_visual_contract_test.dart test/dashboard_polish/live_health_watch_layout_golden_test.dart test/dashboard_polish/live_health_watch_visibility_test.dart
-          - suite: weekly-onboarding-goldens
-            files: >-
-              test/epic8_weekly_report_golden_test.dart test/features/onboarding/onboarding_visual_golden_test.dart test/premium_dashboard_benchmark_test.dart
-          - suite: settings-language-icons
-            files: >-
-              test/semantic_icon_badge_spacing_test.dart test/bil_semantic_icons_test.dart test/launch_readiness/navigation_and_more_master_closure_test.dart test/localization/bil_25_locale_fallback_closure_test.dart test/visual_closure/visual_defect_regression_test.dart
-          - suite: wellness-commerce
-            files: >-
-              test/features/commerce/verified_entitlement_surface_contract_test.dart test/features/wellness/recipe_library_polish_test.dart test/features/wellness/workout_reference_golden_test.dart
-          - suite: community-cold-back
-            files: >-
-              test/features/community/community_chat_auth_session_test.dart
-    steps:
-      - name: Configure Git LF checkout
-        shell: pwsh
-        run: |
-          git config --global core.autocrlf false
-          git config --global core.eol lf
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
-        with:
-          flutter-version: 3.50.1
-          cache: true
-      - run: flutter pub get
-      - name: Reproduce all historically failing domains before full shards
-        shell: pwsh
-        run: |
-          $targets = @("${{ matrix.files }}".Split(' ', [StringSplitOptions]::RemoveEmptyEntries))
-          Write-Host "Testing $($targets.Count) known failure files in ${{ matrix.suite }}"
-          flutter test --no-pub --timeout=3m @targets
-      - name: Preserve reviewed-only Golden failure evidence
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: broad-regression-failures-${{ matrix.suite }}
-          path: test/**/failures/**
-          if-no-files-found: ignore
-          retention-days: 7
-
   shards:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     name: flutter-tests (shard ${{ matrix.shard }} of 8)
     runs-on: windows-latest
     timeout-minutes: 60
@@ -472,7 +42,127 @@ jobs:
       - name: Check out accepted source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: 927760c74115575bbf709c7e3b50f47a114b33e6
           persist-credentials: false
+
+      - name: Verify immutable source and one-file controller provenance
+        shell: pwsh
+        env:
+          BINDING_JOB_KEY: shard-${{ matrix.shard }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          @'
+          """Embedded in a future tests-only GitHub controller. Never run locally."""
+          import base64
+          import datetime
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          
+          def require(condition, code):
+              if not condition:
+                  raise RuntimeError(code)
+          
+          def git(*args, env=None):
+              try:
+                  result = subprocess.run(['git', *args], env=env, capture_output=True, timeout=90)
+              except (subprocess.TimeoutExpired, OSError):
+                  raise RuntimeError('PROVENANCE_GIT_TIMEOUT_OR_OS_ERROR_NO_RAW_OUTPUT') from None
+              require(result.returncode == 0, 'PROVENANCE_GIT_FAILED_NO_RAW_STDERR')
+              return result.stdout
+          
+          
+          def fetch_controller(controller, fetch_env):
+              # Retry only this read of the same immutable controller, never a ref or push.
+              # A successful fetch still grants no binding: all checks below must finish.
+              for attempt in range(1, 3):
+                  try:
+                      result = subprocess.run(
+                          ['git', 'fetch', '--no-tags', '--depth=1', 'origin', controller],
+                          env=fetch_env, capture_output=True, timeout=180,
+                      )
+                  except (subprocess.TimeoutExpired, OSError):
+                      fetched = False
+                  else:
+                      fetched = result.returncode == 0
+                  if fetched:
+                      return
+                  if attempt < 2:
+                      print(json.dumps({'provenance_fetch_attempt': attempt,
+                                        'status': 'RETRYING_SAME_IMMUTABLE_CONTROLLER'}))
+              raise RuntimeError('PROVENANCE_FETCH_FAILED_AFTER_2_ATTEMPTS_NO_RAW_OUTPUT') from None
+          
+          source = os.environ['SOURCE_SHA']
+          source_tree = os.environ['SOURCE_TREE']
+          controller = os.environ['GITHUB_SHA']
+          branch = os.environ['CONTROLLER_BRANCH']
+          workflow = '.github/workflows/verify.yml'
+          require(all(re.fullmatch('[a-f0-9]{40}', value) for value in (source, source_tree, controller)), 'INVALID_IMMUTABLE_BINDING')
+          require(source != controller, 'SOURCE_AND_CONTROLLER_MUST_BE_DISTINCT')
+          require(os.environ['GITHUB_REPOSITORY'] == 'bilhealth-admin/Body-Intelligence', 'WRONG_REPOSITORY')
+          require(os.environ['GITHUB_EVENT_NAME'] == 'workflow_dispatch', 'DISPATCH_ONLY')
+          require(os.environ['GITHUB_REF'] == 'refs/heads/' + branch, 'WRONG_CONTROLLER_REF')
+          require(os.environ['GITHUB_WORKFLOW_SHA'] == controller, 'WORKFLOW_AND_RUN_CONTROLLER_DIFFER')
+          require(git('rev-parse', 'HEAD').decode().strip() == source, 'SOURCE_HEAD_DRIFT')
+          require(git('rev-parse', 'HEAD^{tree}').decode().strip() == source_tree, 'SOURCE_TREE_DRIFT')
+          require(not git('status', '--porcelain', '--untracked-files=no').strip(), 'SOURCE_NOT_PRISTINE')
+          # Git credentials remain disabled in the checkout. Only this read-only child
+          # receives an ephemeral header; no token/header is printed, stored or in argv.
+          fetch_env = dict(os.environ)
+          fetch_env.update(GIT_TERMINAL_PROMPT='0', GCM_INTERACTIVE='Never', GCM_GUI_PROMPT='0')
+          token = fetch_env.get('GH_TOKEN')
+          require(isinstance(token, str) and bool(token), 'READONLY_GITHUB_TOKEN_REQUIRED')
+          config_count = fetch_env.get('GIT_CONFIG_COUNT', '0')
+          require(re.fullmatch(r'\d+', config_count) is not None and int(config_count) < 100, 'GIT_CHILD_CONFIG_COUNT_INVALID')
+          slot = str(int(config_count))
+          fetch_env['GIT_CONFIG_KEY_' + slot] = 'http.https://github.com/.extraheader'
+          fetch_env['GIT_CONFIG_VALUE_' + slot] = 'AUTHORIZATION: basic ' + base64.b64encode(('x-access-token:' + token).encode()).decode()
+          fetch_env['GIT_CONFIG_COUNT'] = str(int(config_count) + 1)
+          for key in list(fetch_env):
+              if key.upper().startswith(('GIT_TRACE', 'GCM_TRACE')) or key.upper() == 'GIT_CURL_VERBOSE':
+                  fetch_env.pop(key)
+          try:
+              fetch_controller(controller, fetch_env)
+          finally:
+              fetch_env.pop('GH_TOKEN', None)
+              fetch_env.pop('GIT_CONFIG_VALUE_' + slot, None)
+              token = None
+          require(git('rev-parse', 'FETCH_HEAD').decode().strip() == controller, 'CONTROLLER_FETCH_DRIFT')
+          commit = git('cat-file', '-p', controller).decode('utf-8')
+          parents = [line.split(' ', 1)[1] for line in commit.split('\n\n', 1)[0].splitlines() if line.startswith('parent ')]
+          require(parents == [source], 'CONTROLLER_MUST_HAVE_EXACT_SOURCE_PARENT')
+          changed = git('diff-tree', '--no-commit-id', '--no-abbrev', '--raw', '-r', source, controller).decode().splitlines()
+          require(len(changed) == 1, 'CONTROLLER_MUST_CHANGE_EXACTLY_ONE_WORKFLOW')
+          fields = changed[0].split('\t')
+          require(len(fields) == 2 and fields[1] == workflow, 'CONTROLLER_CHANGED_UNREVIEWED_PATH')
+          metadata = fields[0].split()
+          require(len(metadata) == 5 and metadata[0:2] == [':100644', '100644'] and metadata[4] == 'M', 'CONTROLLER_WORKFLOW_MODE_OR_OPERATION_CHANGED')
+          workflow_bytes = git('show', controller + ':' + workflow)
+          report = {
+              'schema': 'bil49.tests-only-source-controller-binding.v1',
+              'status': 'VERIFIED_BINDING_ONLY_NOT_TEST_RESULT',
+              'source_sha': source, 'source_tree': source_tree,
+              'controller_sha': controller,
+              'controller_tree': git('rev-parse', controller + '^{tree}').decode().strip(),
+              'controller_parent': source, 'controller_branch': branch,
+              'workflow_path': workflow,
+              'workflow_sha256': hashlib.sha256(workflow_bytes).hexdigest(),
+              'run_id': int(os.environ['GITHUB_RUN_ID']),
+              'run_attempt': int(os.environ['GITHUB_RUN_ATTEMPT']),
+              'job_key': os.environ['BINDING_JOB_KEY'],
+              'event': 'workflow_dispatch',
+              'utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              'release_approval': False,
+          }
+          out = Path(os.environ['RUNNER_TEMP']) / 'bil49-source-binding' / 'source-provenance.json'
+          out.parent.mkdir(parents=True, exist_ok=True)
+          out.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+          print(json.dumps({key: report[key] for key in ('source_sha', 'source_tree', 'controller_sha', 'controller_tree', 'job_key', 'status')}))
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Install Flutter stable
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
@@ -481,9 +171,105 @@ jobs:
           cache: true
 
       - name: Resolve packages
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
-      - name: Archive stale generated Golden comparison images
+      - name: Verify the bound source after Windows package setup
+        shell: pwsh
+        run: |
+          $root = [IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
+          $approved = @{
+            'windows/flutter/generated_plugin_registrant.cc' = @(
+              @('522e9e2744dcede666929bb42e481e1feae998b38410c7c08613ffc984597517', 'f612ddb0cdc566e80410a2c2c5a15618e076f7fa421f385b3487a67dcc0e58ec'),
+              @('d6fab58f97e0a9686ddd6ddbf6db4a82b296dadf7bf90d5514e589c7fe4f7091', '0e16cae23224842bdcef08781fcbbe207ac001c3b5d72efcbf5d90fb68ec074a')
+            )
+            'windows/flutter/generated_plugins.cmake' = @(
+              @('54023a6c7716e03025bcb409e3db4cd1204a9ce690fe5c74a0134a49838bc05e', '2c784edb83ad322e31e5279f72b8d4ac64ab2def564f3009677ce61ef92b4d07'),
+              @('95521acf2294f5395428e4bcc745449a775b7697be780dc23b19b521240594ec', '6308fdae318a134009a995ed19f8370649fccbff121f9404e1979f266e21a960')
+            )
+            'linux/flutter/generated_plugin_registrant.cc' = @(
+              '820a2feb3b6a2451a1e31b819b232bcaa090cf889f0419d48511c721c066346c',
+              '820a2feb3b6a2451a1e31b819b232bcaa090cf889f0419d48511c721c066346c'
+            )
+            'linux/flutter/generated_plugins.cmake' = @(
+              '274c39aaa4a7f351340b978250cf54599a0ea82f3263610a89c7fa5a5b8fc7c6',
+              '274c39aaa4a7f351340b978250cf54599a0ea82f3263610a89c7fa5a5b8fc7c6'
+            )
+            'macos/Flutter/GeneratedPluginRegistrant.swift' = @(
+              '61528fd03837079838326b4d48fb7a3bc3d3e8a140061bd7259b5a8a3b1b58c1',
+              '61528fd03837079838326b4d48fb7a3bc3d3e8a140061bd7259b5a8a3b1b58c1'
+            )
+          }
+          $changed = @(git -C $root diff --name-only --no-renames --)
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to inspect the runner worktree' }
+          git -C $root diff --quiet --cached HEAD --
+          if ($LASTEXITCODE -ne 0) { throw 'Expected an unchanged Git index' }
+          $lock = (Get-FileHash -LiteralPath (Join-Path $root 'pubspec.lock') -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($lock -cne 'd12853e463b77f6644568d0c6502131c36f50276b08fee5cf61d41856384ec88') {
+            throw 'Unexpected dependency lock for generated outputs'
+          }
+          foreach ($path in $changed) {
+            if (-not $approved.ContainsKey($path)) { throw "Unexpected generated path: $path" }
+            $file = Join-Path $root $path
+            if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -cnotin @($approved[$path][1])) {
+              throw "Unexpected generated bytes: $path"
+            }
+          }
+          foreach ($path in $changed) {
+            git -C $root restore --source=HEAD --worktree -- $path
+            if ($LASTEXITCODE -ne 0) { throw "Unable to restore verified generated path: $path" }
+            $file = Join-Path $root $path
+            if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -cnotin @($approved[$path][0])) {
+              throw "Unexpected restored source bytes: $path"
+            }
+          }
+          git -C $root diff --quiet HEAD --
+          if ($LASTEXITCODE -ne 0) { throw 'Tool setup changed tracked source' }
+
+      - name: Stage checksum-verified SQLite for Windows x64
+        shell: pwsh
+        run: |
+          $hash = '3f59880b6e502836e2aee92bacd2618857a51b35a25c9ba4951ed88adf7b424c'
+          $size = 1726464
+          $packageConfig = Join-Path $env:GITHUB_WORKSPACE '.dart_tool/package_config.json'
+          $config = Get-Content -LiteralPath $packageConfig -Raw | ConvertFrom-Json
+          $sqlite = @($config.packages | Where-Object name -EQ 'sqlite3')
+          if ($sqlite.Count -ne 1 -or ([uri]$sqlite[0].rootUri).AbsolutePath.TrimEnd('/').Split('/')[-1] -cne 'sqlite3-3.9.2') {
+            throw 'Unexpected SQLite runtime package'
+          }
+          $directory = Join-Path $env:GITHUB_WORKSPACE '.dart_tool/hooks_runner/shared/sqlite3/build/download-3f59880b'
+          New-Item -ItemType Directory -Path $directory -Force | Out-Null
+          $cache = Join-Path $directory 'sqlite3.dll'
+          function Test-SqliteAsset([string] $path) {
+            $asset = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+            if ($null -eq $asset -or $asset.Length -ne $size -or ($asset.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+              return $false
+            }
+            return (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $hash
+          }
+          if (Test-SqliteAsset $cache) {
+            Write-Output "SQLite verified from runner cache SHA256 $hash"
+            return
+          }
+          $urls = @(
+            'https://api.github.com/repos/simolus3/sqlite3.dart/releases/assets/780096531',
+            'https://github.com/simolus3/sqlite3.dart/releases/download/sqlite3-3.9.2/sqlite3.x64.windows.dll'
+          )
+          foreach ($url in $urls) {
+            $pending = Join-Path $directory ('sqlite3-verify-' + [guid]::NewGuid().ToString('N') + '.tmp')
+            try {
+              curl.exe --silent --show-error --fail --location --max-time 20 --retry 1 --retry-max-time 40 --proto '=https' --proto-redir '=https' --header 'Accept: application/octet-stream' --output $pending $url
+              if ($LASTEXITCODE -ne 0 -or -not (Test-SqliteAsset $pending)) { continue }
+              [IO.File]::Move($pending, $cache, $true)
+              if (-not (Test-SqliteAsset $cache)) { throw 'SQLite cache changed after staging' }
+              Write-Output "SQLite verified from pinned release SHA256 $hash"
+              return
+            } finally {
+              if (Test-Path -LiteralPath $pending) { Remove-Item -LiteralPath $pending }
+            }
+          }
+          throw 'Neither official SQLite route supplied the pinned asset'
+
+      - name: Archive stale untracked Golden comparison images
         shell: pwsh
         run: |
           $bilTestRoot = [IO.Path]::GetFullPath((Join-Path $env:GITHUB_WORKSPACE 'test'))
@@ -491,44 +277,305 @@ jobs:
           $bilArchive = [IO.Path]::GetFullPath((Join-Path $env:RUNNER_TEMP 'bil39-stale-shard-comparisons'))
           $bilTempPrefix = [IO.Path]::GetFullPath($env:RUNNER_TEMP) + [IO.Path]::DirectorySeparatorChar
           if (-not $bilArchive.StartsWith($bilTempPrefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid archive root' }
+          $bilWorkspace = [IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
+          $bilTracked = @(git -C $bilWorkspace -c core.quotePath=false ls-files -- test)
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to read tracked Golden paths' }
+          $bilTrackedPaths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+          foreach ($path in $bilTracked) { $null = $bilTrackedPaths.Add($path) }
           Get-ChildItem -LiteralPath $bilTestRoot -File -Recurse -Filter '*.png' |
             Where-Object { $_.Directory.Name -eq 'failures' -and $_.Name -match '_(masterImage|testImage|isolatedDiff|maskedDiff)\.png$' } |
             ForEach-Object {
               $bilSource = [IO.Path]::GetFullPath($_.FullName)
               if (-not $bilSource.StartsWith($bilPrefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Comparison escaped test root' }
               if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Refusing a comparison symlink' }
+              $relative = [IO.Path]::GetRelativePath($bilWorkspace, $bilSource).Replace('\', '/')
+              if ($bilTrackedPaths.Contains($relative)) { return }
               $bilDestination = [IO.Path]::GetFullPath((Join-Path $bilArchive $bilSource.Substring($bilPrefix.Length)))
               if (-not $bilDestination.StartsWith($bilArchive + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid archive target' }
               New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($bilDestination)) -Force | Out-Null
               Move-Item -LiteralPath $bilSource -Destination $bilDestination
             }
 
-      - name: Run complete Flutter test suite shard ${{ matrix.shard }} of 8
+      - name: Prepare exact measured Flutter workload weights
+        shell: pwsh
+        run: |
+          $entry = Join-Path $env:RUNNER_TEMP 'bil_public_measured_plan.py'
+          if (Test-Path -LiteralPath $entry) { throw 'Expected a fresh measured planner wrapper' }
+          @'
+          """Controller-owned weights for the original BIL file planner and coverage verifier."""
+
+          import base64
+          from hashlib import sha256
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+          import zlib
+
+
+          PROFILE_CHUNKS = (
+              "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",
+              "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",
+              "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",
+              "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",
+              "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",
+              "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",
+          )
+          PROFILE_SHA256 = "26b3966b05ba8aae8877d05c77622ac4033c020d7f4b4d43acf8585bd9a5ce48"
+          PROFILE_RAW_BYTES = 126757
+          PROFILE_TESTS = 1826
+          BROWSER_PATH = "test/features/cloud_platform/web_diary_browser_test.dart"
+          EXPECTED_SOURCE_INDEX = "6af0ea13883397b9947bc61ce0a52c23b90eaaa0de02cc8f118a0988ed6d9fe8"
+          EXPECTED_PLANNER_SHA256 = "ade911ec85751c664ff97ef4a955b1e9f4007126b5edfc83e24ae8b624a6aaf7"
+
+
+          def digest(data):
+              return sha256(data).hexdigest()
+
+
+          def require(condition, error):
+              if not condition:
+                  raise ValueError(error)
+
+
+          def unique_object(pairs):
+              keys = {key for key, value in pairs}
+              require(len(keys) == len(pairs), "MEASURED_PROFILE_DUPLICATE_JSON_KEY")
+              return dict(pairs)
+
+
+          def load_profile(chunks=PROFILE_CHUNKS):
+              require(0 < len(chunks) <= 32 and all(0 < len(chunk) <= 6000 for chunk in chunks),
+                      "MEASURED_PROFILE_CHUNK_BOUNDS")
+              packed = base64.b64decode("".join(chunks), validate=True)
+              inflater = zlib.decompressobj()
+              raw = inflater.decompress(packed, PROFILE_RAW_BYTES + 1)
+              require(len(raw) == PROFILE_RAW_BYTES and inflater.eof and not inflater.unused_data and
+                      not inflater.unconsumed_tail and digest(raw) == PROFILE_SHA256,
+                      "MEASURED_PROFILE_SHA256_OR_SIZE_MISMATCH")
+              profile = json.loads(raw, object_pairs_hook=unique_object)
+              require(set(profile) == {"schema", "candidate_index_sha256", "inventory_sha256",
+                                       "browser_reserve_ms", "weight_policy", "weights_ms", "weights_input_sha256"},
+                      "MEASURED_PROFILE_SCHEMA_FIELDS_CHANGED")
+              require(profile["schema"] == "bil.public.measured-eight-group-weights.v2" and
+                      profile["weights_input_sha256"] == "7b96cfef69f12a94eaeff57d3cefcc0c2f1e71c4240387ebe05678a9fb7f56f9" and
+                      profile["candidate_index_sha256"] == EXPECTED_SOURCE_INDEX and
+                      re.fullmatch("[a-f0-9]{64}", profile["inventory_sha256"]) and
+                      type(profile["weights_ms"]) is dict and len(profile["weights_ms"]) == PROFILE_TESTS and
+                      all(type(weight) is int and 0 < weight <= 3_600_000 for weight in profile["weights_ms"].values()) and
+                      profile["browser_reserve_ms"] == profile["weights_ms"].get(BROWSER_PATH) == 75000,
+                      "MEASURED_PROFILE_SCOPE_CHANGED")
+              return profile
+
+
+          def select_weights(files, profile):
+              inventory_sha = digest(json.dumps(files, sort_keys=True).encode())
+              require(len(files) == PROFILE_TESTS and set(files) == set(profile["weights_ms"]) and
+                      inventory_sha == profile["inventory_sha256"],
+                      "MEASURED_PROFILE_EXACT_TEST_PATH_OR_HASH_MISMATCH")
+              return profile["weights_ms"]
+
+
+          def ensure_identity(planner, root):
+              env = os.environ
+              identity = (env.get("SOURCE_SHA"), env.get("SOURCE_TREE"))
+              require(all(value and re.fullmatch("[a-f0-9]{40}", value) for value in identity),
+                      "MEASURED_PROFILE_UNBOUND_SOURCE_IDENTITY")
+              require(tuple(subprocess.check_output(
+                  ["git", "-C", str(root), "rev-parse", "HEAD", "HEAD^{tree}"], text=True).split()) == identity,
+                  "MEASURED_PROFILE_CHECKOUT_COMMIT_OR_TREE_MISMATCH")
+              require(Path(planner.__file__).resolve() == (root / "tools/qa/bil39_full_suite_files.py").resolve() and
+                      digest(Path(planner.__file__).read_bytes()) == EXPECTED_PLANNER_SHA256,
+                      "MEASURED_PROFILE_PLANNER_CODE_MISMATCH")
+
+
+          def configure(planner, root):
+              ensure_identity(planner, root)
+              profile = load_profile()
+
+              def weights(files, _historical):
+                  return select_weights(files, profile)
+
+              # The original planner owns assignment, path checks, thresholds and strict receipt verification.
+              planner._runtime_weights = weights
+              return {"profile_sha256": PROFILE_SHA256,
+                      "candidate_index_sha256": profile["candidate_index_sha256"],
+                      "test_inventory_sha256": profile["inventory_sha256"],
+                      "test_files": PROFILE_TESTS,
+                      "browser_reserve_ms": profile["browser_reserve_ms"],
+                      "weight_policy": profile["weight_policy"],
+                      "weights_input_sha256": profile["weights_input_sha256"]}
+
+
+          def main():
+              root = Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
+              sys.path.insert(0, str(root / "tools" / "qa"))
+              import bil39_full_suite_files as suite
+
+              configure(suite, root)
+              return suite.main()
+
+
+          if __name__ == "__main__":
+              raise SystemExit(main())
+          '@ | Set-Content -LiteralPath $entry -Encoding utf8
+
+      - name: Run complete Flutter VM shard ${{ matrix.shard }} of 8
+        id: flutter_vm
         shell: pwsh
         run: |
           $bilEvidence=Join-Path $env:RUNNER_TEMP 'bil39-full-shard-${{ matrix.shard }}'
           New-Item -ItemType Directory -Path $bilEvidence -Force | Out-Null
-          python tools/qa/bil39_full_suite_files.py --source-sha $env:GITHUB_SHA --index ${{ matrix.shard }} --total 8 --output (Join-Path $bilEvidence 'plan.json')
+          python -B (Join-Path $env:RUNNER_TEMP 'bil_public_measured_plan.py') --source-sha $env:SOURCE_SHA --index ${{ matrix.shard }} --total 8 --output (Join-Path $bilEvidence 'plan.json')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git diff --quiet HEAD --
+          if ($LASTEXITCODE -ne 0) { throw 'Expected unchanged tracked source before running Flutter' }
           $bilTestFiles = @((Get-Content -LiteralPath (Join-Path $bilEvidence 'plan.json') -Raw | ConvertFrom-Json).files)
-          if ($bilTestFiles.Count -eq 0) { throw 'An empty complete-suite partition cannot pass' }
+          $browserOnly = 'test/features/cloud_platform/web_diary_browser_test.dart'
+          $browserOwner = $bilTestFiles -contains $browserOnly
+          "browser_owner=$($browserOwner.ToString().ToLowerInvariant())" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          $bilTestFiles = @($bilTestFiles | Where-Object { $_ -ne $browserOnly })
+          if ($bilTestFiles.Count -eq 0) { throw 'An empty VM partition cannot pass' }
           $bilDart = Join-Path $env:FLUTTER_ROOT 'bin/cache/dart-sdk/bin/dart.exe'
           $bilFlutterTools = Join-Path $env:FLUTTER_ROOT 'bin/cache/flutter_tools.snapshot'
           & $bilDart $bilFlutterTools test `
             --no-pub `
             --machine `
             --dart-define=BIL_PAYMENTS_ENABLED=true `
+            --dart-define=BIL_LIVE_WORKOUT_STREAM_CHECK=true `
             --concurrency=1 `
             @bilTestFiles 2>&1 | Tee-Object -FilePath (Join-Path $bilEvidence 'events.jsonl')
           $bilFlutterExit=$LASTEXITCODE
-          python tools/qa/bil39_flutter_event_receipt.py --log (Join-Path $bilEvidence 'events.jsonl') --source-sha $env:GITHUB_SHA --test-exit $bilFlutterExit --output (Join-Path $bilEvidence 'receipt.json')
+          python tools/qa/bil39_flutter_event_receipt.py --log (Join-Path $bilEvidence 'events.jsonl') --source-sha $env:SOURCE_SHA --test-exit $bilFlutterExit --output (Join-Path $bilEvidence 'receipt.json')
           exit $LASTEXITCODE
+
+      - name: Run the single browser-only Flutter test
+        timeout-minutes: 8
+        if: ${{ !cancelled() && steps.flutter_vm.outputs.browser_owner == 'true' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $browser = 'test/features/cloud_platform/web_diary_browser_test.dart'
+          $vm = Join-Path $env:RUNNER_TEMP 'bil39-full-shard-${{ matrix.shard }}'
+          $evidence = Join-Path $env:RUNNER_TEMP 'bil-public-browser-${{ matrix.shard }}'
+          $chrome = Join-Path $env:ProgramFiles 'Google/Chrome/Application/chrome.exe'
+          if (-not (Test-Path -LiteralPath $chrome -PathType Leaf)) {
+            throw 'The standard Windows runner did not provide Chrome'
+          }
+          $env:CHROME_EXECUTABLE = $chrome
+          $plan = Join-Path $vm 'plan.json'
+          $planData = Get-Content -LiteralPath $plan -Raw | ConvertFrom-Json
+          if (@($planData.files | Where-Object { $_ -eq $browser }).Count -ne 1) {
+            throw 'Browser coverage is not owned by this exact source shard'
+          }
+          New-Item -ItemType Directory -Path $evidence -Force | Out-Null
+          $binding = [ordered]@{
+            schema = 'bil.public.browser-shard-proof.v1'
+            source_sha = $env:SOURCE_SHA
+            source_tree = $env:SOURCE_TREE
+            controller_sha = $env:GITHUB_SHA
+            run_id = [long]$env:GITHUB_RUN_ID
+            run_attempt = [int]$env:GITHUB_RUN_ATTEMPT
+            shard_index = ${{ matrix.shard }}
+            platform = 'chrome'
+            path = $browser
+            file_sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $browser).Hash.ToLowerInvariant()
+            owner_plan_sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $plan).Hash.ToLowerInvariant()
+          }
+          $binding | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $evidence 'plan.json') -Encoding utf8
+          # Browser-only Flutter Tools overlay executed by the reviewed GitHub workflow.
+          # The application dependency graph, tests, definitions and machine format are unchanged.
+          $dart = Join-Path $env:FLUTTER_ROOT 'bin/cache/dart-sdk/bin/dart.exe'
+          $flutterSDKVersion = flutter --version --machine | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $flutterSDKVersion.frameworkVersion -ne '3.50.1' -or
+              $flutterSDKVersion.dartSdkVersion -ne '3.14.0' -or
+              $flutterSDKVersion.frameworkRevision -ne 'ae9b586f34a8443573f82ef57c3bf914a908cbf7') {
+            throw 'Unexpected SDK for the reviewed Windows Chrome correction'
+          }
+          $originalTools = Join-Path $env:FLUTTER_ROOT 'packages/flutter_tools'
+          $originalConfig = Join-Path $originalTools '.dart_tool/package_config.json'
+          $chromeTools = Join-Path $env:RUNNER_TEMP 'bil-public-chrome-flutter-tools'
+          if (Test-Path -LiteralPath $chromeTools) { throw 'A fresh Chrome tool directory is required' }
+          $utf8 = [Text.UTF8Encoding]::new($false)
+          $originalPubspec = [IO.File]::ReadAllText((Join-Path $originalTools 'pubspec.yaml'), $utf8).Replace("`r`n", "`n")
+          $pubspecSha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($originalPubspec))).ToLowerInvariant()
+          if ($pubspecSha -ne '02a8ca0e64ceb56b6030c7dea98bfeeb4fe96249fd17ab91a7e1c9f0b0afc002') {
+            throw 'Unexpected bundled Flutter Tools dependency declarations'
+          }
+          $graph = Get-Content -LiteralPath $originalConfig -Raw | ConvertFrom-Json
+          $graphBase = [uri]::new([IO.Path]::GetFullPath($originalConfig))
+          if ($graph.configVersion -ne 2) { throw 'Expected the bundled Dart package graph' }
+          $names = @($graph.packages | ForEach-Object name)
+          if (@($names | Sort-Object -Unique).Count -ne $names.Count) { throw 'Duplicate Flutter tool package names' }
+          $tools = @($graph.packages | Where-Object name -ceq 'flutter_tools')
+          $testPackage = @($graph.packages | Where-Object name -ceq 'test')
+          if ($tools.Count -ne 1 -or $testPackage.Count -ne 1) { throw 'Missing exact Flutter Tools packages' }
+          foreach ($package in $graph.packages) {
+            $absolute = [uri]::new($graphBase, [string]$package.rootUri)
+            if (-not $absolute.IsFile -or -not (Test-Path -LiteralPath $absolute.LocalPath -PathType Container)) {
+              throw 'Flutter Tools packages must remain rooted in the installed SDK graph'
+            }
+            $package.rootUri = $absolute.AbsoluteUri
+          }
+          $toolsOrigin = ([uri]$tools[0].rootUri).LocalPath.TrimEnd('\', '/')
+          if (-not [string]::Equals($toolsOrigin, [IO.Path]::GetFullPath($originalTools).TrimEnd('\', '/'), [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Flutter Tools package config does not bind the installed SDK'
+          }
+          $testRoot = ([uri]$testPackage[0].rootUri).LocalPath.TrimEnd('\', '/')
+          if ((Split-Path $testRoot -Leaf) -ne 'test-1.32.0' -or
+              -not (Test-Path -LiteralPath (Join-Path $testRoot 'lib/src/runner/browser/static/host.dart.js') -PathType Leaf) -or
+              -not (Test-Path -LiteralPath (Join-Path $testRoot 'lib/dart.js') -PathType Leaf)) {
+            throw 'Expected exact bundled Chrome test host assets'
+          }
+          if (@($graph.packages | Where-Object name -ceq 'flutter_tools_core').Count -ne 1) {
+            throw 'Expected the Flutter Tools workspace dependency graph'
+          }
+          New-Item -ItemType Directory -Path $chromeTools | Out-Null
+          Copy-Item -LiteralPath (Join-Path $originalTools 'lib'), (Join-Path $originalTools 'bin') -Destination $chromeTools -Recurse
+          $handler = Join-Path $chromeTools 'lib/src/test/flutter_web_platform.dart'
+          $text = [IO.File]::ReadAllText($handler, $utf8).Replace("`r`n", "`n")
+          $sourceHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($text))).ToLowerInvariant()
+          if ($sourceHash -ne '90ccba6827a42c73c963897609cf3624f9b85259dcb0f8a733679d7f63e42499') {
+            throw 'Windows browser handler differs from the exact Flutter 3.50.1 source'
+          }
+          $before = 'final String fullPath = _fileSystem.path.fromUri(request.url);'
+          $selectorBefore = 'final String path = _fileSystem.path.fromUri(request.url);'
+          if ([regex]::Matches($text, [regex]::Escape($before)).Count -ne 1 -or
+              [regex]::Matches($text, [regex]::Escape($selectorBefore)).Count -ne 1) {
+            throw 'Expected exactly one CanvasKit request and one wrapper selector conversion'
+          }
+          # These strings are HTTP paths and cannot use Windows backslashes.
+          $fixed = $text.Replace($before, 'final String fullPath = request.url.path;').Replace($selectorBefore, 'final String path = request.url.path;')
+          [IO.File]::WriteAllText($handler, $fixed, $utf8)
+          $toolPackages = Join-Path $chromeTools 'package_config.json'
+          $tools[0].rootUri = ([uri]::new([IO.Path]::GetFullPath($chromeTools) + [IO.Path]::DirectorySeparatorChar)).AbsoluteUri
+          $json = $graph | ConvertTo-Json -Depth 10
+          [IO.File]::WriteAllText($toolPackages, $json, $utf8)
+          $flutter = Join-Path $chromeTools 'bin/flutter_tools.dart'
+          & $dart "--packages=$toolPackages" $flutter --no-version-check test --no-pub --machine --platform chrome --concurrency=1 `
+            --dart-define=BIL_PAYMENTS_ENABLED=true `
+            --dart-define=BIL_LIVE_WORKOUT_STREAM_CHECK=true `
+            $browser 2>&1 | Tee-Object -FilePath (Join-Path $evidence 'events.jsonl')
+          $browserExit = $LASTEXITCODE
+          python tools/qa/bil39_flutter_event_receipt.py --log (Join-Path $evidence 'events.jsonl') --source-sha $env:SOURCE_SHA --test-exit $browserExit --output (Join-Path $evidence 'receipt.json')
+          exit $LASTEXITCODE
+
+      - name: Preserve the original browser-only events and source binding
+        if: ${{ always() && steps.flutter_vm.outputs.browser_owner == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bil-public-browser-${{ matrix.shard }}-${{ env.SOURCE_SHA }}-${{ github.sha }}
+          path: ${{ runner.temp }}/bil-public-browser-${{ matrix.shard }}/
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Preserve exact-source complete test outcomes even on failure
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: bil39-full-shard-${{ matrix.shard }}-${{ github.sha }}
+          name: bil39-full-shard-${{ matrix.shard }}-${{ env.SOURCE_SHA }}
           path: ${{ runner.temp }}/bil39-full-shard-${{ matrix.shard }}/
           if-no-files-found: error
           retention-days: 30
@@ -543,87 +590,642 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-  integration-tools:
-    name: Exact-source QA receipt and orchestration regression tests
-    runs-on: windows-latest
-    timeout-minutes: 20
-    env:
-      PYTHONUTF8: '1'
-    steps:
-      - name: Configure Git LF checkout
-        shell: pwsh
-        run: |
-          git config --global core.autocrlf false
-          git config --global core.eol lf
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Preserve immutable shard provenance separately from original receipt archive
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0, Node24
-        with:
-          python-version: '3.14'
-      - name: Execute all QA tool regression tests
-        run: python -m unittest discover -s tools/qa -p 'test_*.py' -v
-      - name: Verify StoreKit restore overlay isolation and reentry
-        run: python -B -m unittest discover -s tool/release -p 'test_prepare_ios_storekit_restore_codec_overlay*.py' -v
-      - name: Verify bounded Maven HTTP429 recovery and failure propagation
-        run: python -B -m unittest discover -s tool/release -p test_retry_android_maven429_build.py -v
-      - name: Verify CI-owned Supabase ports and exact database identity
-        run: python -B -m unittest discover -s tool/release -p test_prepare_local_supabase_ci_stack.py -v
-      - name: Verify Android startup workflow retains its offline integrity controls
-        run: python -B -m unittest discover -s tool/release -p test_android_startup_workflow.py -v
+          name: bil49-source18-provenance-shard-${{ matrix.shard }}-${{ env.SOURCE_SHA }}-${{ github.sha }}
+          path: ${{ runner.temp }}/bil49-source-binding/source-provenance.json
+          if-no-files-found: error
+          retention-days: 30
 
-  flutter:
-    name: flutter
-    if: ${{ always() }}
-    needs: [source, p0, focused, broad, shards, integration-tools]
+  coverage:
+    name: tests-only complete file coverage
+    if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' }}
+    needs: [shards]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     permissions:
       contents: read
       actions: read
     steps:
-      - name: Require analysis, formatting and all eight shards to pass
-        shell: bash
-        env:
-          SOURCE_RESULT: ${{ needs.source.result }}
-          P0_RESULT: ${{ needs.p0.result }}
-          BROAD_RESULT: ${{ needs.broad.result }}
-          FOCUSED_RESULT: ${{ needs.focused.result }}
-          SHARDS_RESULT: ${{ needs.shards.result }}
-          TOOLS_RESULT: ${{ needs.integration-tools.result }}
-        run: |
-          echo "Formatting and analysis: $SOURCE_RESULT"
-          echo "P0 critical data, Vision, architecture: $P0_RESULT"
-          echo "Broader targeted regressions: $BROAD_RESULT"
-          echo "Focused Goldens and commerce: $FOCUSED_RESULT"
-          echo "All eight Flutter test shards: $SHARDS_RESULT"
-          echo "QA tool regression tests: $TOOLS_RESULT"
-          if [[ "$SOURCE_RESULT" != "success" || "$P0_RESULT" != "success" || "$FOCUSED_RESULT" != "success" || "$BROAD_RESULT" != "success" || "$SHARDS_RESULT" != "success" || "$TOOLS_RESULT" != "success" ]]; then
-            echo "::error::All five quality phases must pass: source, P0, focused, broad, and the complete eight-shard suite."
-            exit 1
-          fi
-          echo "All quality gates passed."
-
-      - name: Checkout exact sources for complete file-coverage verification
+      - name: Checkout exact tested source for original coverage verification
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: 927760c74115575bbf709c7e3b50f47a114b33e6
           persist-credentials: false
 
-      - name: Prove all complete-suite files ran exactly once
+      - name: Verify immutable source and one-file controller provenance
         shell: bash
         env:
+          BINDING_JOB_KEY: coverage
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 tools/qa/bil39_full_suite_artifacts.py --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" \
-            --branch "$GITHUB_REF_NAME" --total 8 --output "$RUNNER_TEMP/bil39-full-coverage"
-          python3 tools/qa/bil39_full_suite_files.py --source-sha "$GITHUB_SHA" --total 8 \
-            --verify "$RUNNER_TEMP/bil39-full-coverage" --output "$RUNNER_TEMP/bil39-full-coverage.json"
+          python3 - <<'PY'
+          """Embedded in a future tests-only GitHub controller. Never run locally."""
+          import base64
+          import datetime
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          
+          def require(condition, code):
+              if not condition:
+                  raise RuntimeError(code)
+          
+          def git(*args, env=None):
+              try:
+                  result = subprocess.run(['git', *args], env=env, capture_output=True, timeout=90)
+              except (subprocess.TimeoutExpired, OSError):
+                  raise RuntimeError('PROVENANCE_GIT_TIMEOUT_OR_OS_ERROR_NO_RAW_OUTPUT') from None
+              require(result.returncode == 0, 'PROVENANCE_GIT_FAILED_NO_RAW_STDERR')
+              return result.stdout
+          
+          
+          def fetch_controller(controller, fetch_env):
+              # Retry only this read of the same immutable controller, never a ref or push.
+              # A successful fetch still grants no binding: all checks below must finish.
+              for attempt in range(1, 3):
+                  try:
+                      result = subprocess.run(
+                          ['git', 'fetch', '--no-tags', '--depth=1', 'origin', controller],
+                          env=fetch_env, capture_output=True, timeout=180,
+                      )
+                  except (subprocess.TimeoutExpired, OSError):
+                      fetched = False
+                  else:
+                      fetched = result.returncode == 0
+                  if fetched:
+                      return
+                  if attempt < 2:
+                      print(json.dumps({'provenance_fetch_attempt': attempt,
+                                        'status': 'RETRYING_SAME_IMMUTABLE_CONTROLLER'}))
+              raise RuntimeError('PROVENANCE_FETCH_FAILED_AFTER_2_ATTEMPTS_NO_RAW_OUTPUT') from None
+          
+          source = os.environ['SOURCE_SHA']
+          source_tree = os.environ['SOURCE_TREE']
+          controller = os.environ['GITHUB_SHA']
+          branch = os.environ['CONTROLLER_BRANCH']
+          workflow = '.github/workflows/verify.yml'
+          require(all(re.fullmatch('[a-f0-9]{40}', value) for value in (source, source_tree, controller)), 'INVALID_IMMUTABLE_BINDING')
+          require(source != controller, 'SOURCE_AND_CONTROLLER_MUST_BE_DISTINCT')
+          require(os.environ['GITHUB_REPOSITORY'] == 'bilhealth-admin/Body-Intelligence', 'WRONG_REPOSITORY')
+          require(os.environ['GITHUB_EVENT_NAME'] == 'workflow_dispatch', 'DISPATCH_ONLY')
+          require(os.environ['GITHUB_REF'] == 'refs/heads/' + branch, 'WRONG_CONTROLLER_REF')
+          require(os.environ['GITHUB_WORKFLOW_SHA'] == controller, 'WORKFLOW_AND_RUN_CONTROLLER_DIFFER')
+          require(git('rev-parse', 'HEAD').decode().strip() == source, 'SOURCE_HEAD_DRIFT')
+          require(git('rev-parse', 'HEAD^{tree}').decode().strip() == source_tree, 'SOURCE_TREE_DRIFT')
+          require(not git('status', '--porcelain', '--untracked-files=no').strip(), 'SOURCE_NOT_PRISTINE')
+          # Git credentials remain disabled in the checkout. Only this read-only child
+          # receives an ephemeral header; no token/header is printed, stored or in argv.
+          fetch_env = dict(os.environ)
+          fetch_env.update(GIT_TERMINAL_PROMPT='0', GCM_INTERACTIVE='Never', GCM_GUI_PROMPT='0')
+          token = fetch_env.get('GH_TOKEN')
+          require(isinstance(token, str) and bool(token), 'READONLY_GITHUB_TOKEN_REQUIRED')
+          config_count = fetch_env.get('GIT_CONFIG_COUNT', '0')
+          require(re.fullmatch(r'\d+', config_count) is not None and int(config_count) < 100, 'GIT_CHILD_CONFIG_COUNT_INVALID')
+          slot = str(int(config_count))
+          fetch_env['GIT_CONFIG_KEY_' + slot] = 'http.https://github.com/.extraheader'
+          fetch_env['GIT_CONFIG_VALUE_' + slot] = 'AUTHORIZATION: basic ' + base64.b64encode(('x-access-token:' + token).encode()).decode()
+          fetch_env['GIT_CONFIG_COUNT'] = str(int(config_count) + 1)
+          for key in list(fetch_env):
+              if key.upper().startswith(('GIT_TRACE', 'GCM_TRACE')) or key.upper() == 'GIT_CURL_VERBOSE':
+                  fetch_env.pop(key)
+          try:
+              fetch_controller(controller, fetch_env)
+          finally:
+              fetch_env.pop('GH_TOKEN', None)
+              fetch_env.pop('GIT_CONFIG_VALUE_' + slot, None)
+              token = None
+          require(git('rev-parse', 'FETCH_HEAD').decode().strip() == controller, 'CONTROLLER_FETCH_DRIFT')
+          commit = git('cat-file', '-p', controller).decode('utf-8')
+          parents = [line.split(' ', 1)[1] for line in commit.split('\n\n', 1)[0].splitlines() if line.startswith('parent ')]
+          require(parents == [source], 'CONTROLLER_MUST_HAVE_EXACT_SOURCE_PARENT')
+          changed = git('diff-tree', '--no-commit-id', '--no-abbrev', '--raw', '-r', source, controller).decode().splitlines()
+          require(len(changed) == 1, 'CONTROLLER_MUST_CHANGE_EXACTLY_ONE_WORKFLOW')
+          fields = changed[0].split('\t')
+          require(len(fields) == 2 and fields[1] == workflow, 'CONTROLLER_CHANGED_UNREVIEWED_PATH')
+          metadata = fields[0].split()
+          require(len(metadata) == 5 and metadata[0:2] == [':100644', '100644'] and metadata[4] == 'M', 'CONTROLLER_WORKFLOW_MODE_OR_OPERATION_CHANGED')
+          workflow_bytes = git('show', controller + ':' + workflow)
+          report = {
+              'schema': 'bil49.tests-only-source-controller-binding.v1',
+              'status': 'VERIFIED_BINDING_ONLY_NOT_TEST_RESULT',
+              'source_sha': source, 'source_tree': source_tree,
+              'controller_sha': controller,
+              'controller_tree': git('rev-parse', controller + '^{tree}').decode().strip(),
+              'controller_parent': source, 'controller_branch': branch,
+              'workflow_path': workflow,
+              'workflow_sha256': hashlib.sha256(workflow_bytes).hexdigest(),
+              'run_id': int(os.environ['GITHUB_RUN_ID']),
+              'run_attempt': int(os.environ['GITHUB_RUN_ATTEMPT']),
+              'job_key': os.environ['BINDING_JOB_KEY'],
+              'event': 'workflow_dispatch',
+              'utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              'release_approval': False,
+          }
+          out = Path(os.environ['RUNNER_TEMP']) / 'bil49-source-binding' / 'source-provenance.json'
+          out.parent.mkdir(parents=True, exist_ok=True)
+          out.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+          print(json.dumps({key: report[key] for key in ('source_sha', 'source_tree', 'controller_sha', 'controller_tree', 'job_key', 'status')}))
+          PY
 
-      - name: Preserve exact-source full-suite coverage proof
+      - name: Prepare the identical measured workload weights for coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -o noclobber
+          cat > "$RUNNER_TEMP/bil_public_measured_plan.py" <<'PY_BIL_MEASURED'
+          """Controller-owned weights for the original BIL file planner and coverage verifier."""
+
+          import base64
+          from hashlib import sha256
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+          import zlib
+
+
+          PROFILE_CHUNKS = (
+              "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",
+              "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",
+              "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",
+              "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",
+              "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",
+              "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",
+          )
+          PROFILE_SHA256 = "26b3966b05ba8aae8877d05c77622ac4033c020d7f4b4d43acf8585bd9a5ce48"
+          PROFILE_RAW_BYTES = 126757
+          PROFILE_TESTS = 1826
+          BROWSER_PATH = "test/features/cloud_platform/web_diary_browser_test.dart"
+          EXPECTED_SOURCE_INDEX = "6af0ea13883397b9947bc61ce0a52c23b90eaaa0de02cc8f118a0988ed6d9fe8"
+          EXPECTED_PLANNER_SHA256 = "ade911ec85751c664ff97ef4a955b1e9f4007126b5edfc83e24ae8b624a6aaf7"
+
+
+          def digest(data):
+              return sha256(data).hexdigest()
+
+
+          def require(condition, error):
+              if not condition:
+                  raise ValueError(error)
+
+
+          def unique_object(pairs):
+              keys = {key for key, value in pairs}
+              require(len(keys) == len(pairs), "MEASURED_PROFILE_DUPLICATE_JSON_KEY")
+              return dict(pairs)
+
+
+          def load_profile(chunks=PROFILE_CHUNKS):
+              require(0 < len(chunks) <= 32 and all(0 < len(chunk) <= 6000 for chunk in chunks),
+                      "MEASURED_PROFILE_CHUNK_BOUNDS")
+              packed = base64.b64decode("".join(chunks), validate=True)
+              inflater = zlib.decompressobj()
+              raw = inflater.decompress(packed, PROFILE_RAW_BYTES + 1)
+              require(len(raw) == PROFILE_RAW_BYTES and inflater.eof and not inflater.unused_data and
+                      not inflater.unconsumed_tail and digest(raw) == PROFILE_SHA256,
+                      "MEASURED_PROFILE_SHA256_OR_SIZE_MISMATCH")
+              profile = json.loads(raw, object_pairs_hook=unique_object)
+              require(set(profile) == {"schema", "candidate_index_sha256", "inventory_sha256",
+                                       "browser_reserve_ms", "weight_policy", "weights_ms", "weights_input_sha256"},
+                      "MEASURED_PROFILE_SCHEMA_FIELDS_CHANGED")
+              require(profile["schema"] == "bil.public.measured-eight-group-weights.v2" and
+                      profile["weights_input_sha256"] == "7b96cfef69f12a94eaeff57d3cefcc0c2f1e71c4240387ebe05678a9fb7f56f9" and
+                      profile["candidate_index_sha256"] == EXPECTED_SOURCE_INDEX and
+                      re.fullmatch("[a-f0-9]{64}", profile["inventory_sha256"]) and
+                      type(profile["weights_ms"]) is dict and len(profile["weights_ms"]) == PROFILE_TESTS and
+                      all(type(weight) is int and 0 < weight <= 3_600_000 for weight in profile["weights_ms"].values()) and
+                      profile["browser_reserve_ms"] == profile["weights_ms"].get(BROWSER_PATH) == 75000,
+                      "MEASURED_PROFILE_SCOPE_CHANGED")
+              return profile
+
+
+          def select_weights(files, profile):
+              inventory_sha = digest(json.dumps(files, sort_keys=True).encode())
+              require(len(files) == PROFILE_TESTS and set(files) == set(profile["weights_ms"]) and
+                      inventory_sha == profile["inventory_sha256"],
+                      "MEASURED_PROFILE_EXACT_TEST_PATH_OR_HASH_MISMATCH")
+              return profile["weights_ms"]
+
+
+          def ensure_identity(planner, root):
+              env = os.environ
+              identity = (env.get("SOURCE_SHA"), env.get("SOURCE_TREE"))
+              require(all(value and re.fullmatch("[a-f0-9]{40}", value) for value in identity),
+                      "MEASURED_PROFILE_UNBOUND_SOURCE_IDENTITY")
+              require(tuple(subprocess.check_output(
+                  ["git", "-C", str(root), "rev-parse", "HEAD", "HEAD^{tree}"], text=True).split()) == identity,
+                  "MEASURED_PROFILE_CHECKOUT_COMMIT_OR_TREE_MISMATCH")
+              require(Path(planner.__file__).resolve() == (root / "tools/qa/bil39_full_suite_files.py").resolve() and
+                      digest(Path(planner.__file__).read_bytes()) == EXPECTED_PLANNER_SHA256,
+                      "MEASURED_PROFILE_PLANNER_CODE_MISMATCH")
+
+
+          def configure(planner, root):
+              ensure_identity(planner, root)
+              profile = load_profile()
+
+              def weights(files, _historical):
+                  return select_weights(files, profile)
+
+              # The original planner owns assignment, path checks, thresholds and strict receipt verification.
+              planner._runtime_weights = weights
+              return {"profile_sha256": PROFILE_SHA256,
+                      "candidate_index_sha256": profile["candidate_index_sha256"],
+                      "test_inventory_sha256": profile["inventory_sha256"],
+                      "test_files": PROFILE_TESTS,
+                      "browser_reserve_ms": profile["browser_reserve_ms"],
+                      "weight_policy": profile["weight_policy"],
+                      "weights_input_sha256": profile["weights_input_sha256"]}
+
+
+          def main():
+              root = Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
+              sys.path.insert(0, str(root / "tools" / "qa"))
+              import bil39_full_suite_files as suite
+
+              configure(suite, root)
+              return suite.main()
+
+
+          if __name__ == "__main__":
+              raise SystemExit(main())
+          PY_BIL_MEASURED
+
+      - name: Verify eight VM streams, one Chrome stream and exact file coverage
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHARDS_RESULT: ${{ needs.shards.result }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          """Embedded collector: exact controller transport, unchanged source consumers."""
+          import datetime
+          import hashlib
+          import io
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import stat
+          import subprocess
+          import sys
+          import zipfile
+          
+          sys.dont_write_bytecode = True
+          sys.path.insert(0, os.environ['RUNNER_TEMP'])
+          from bil_public_measured_plan import configure as configure_measured
+          sys.path.insert(0, str(Path.cwd() / 'tools' / 'qa'))
+          import bil39_full_suite_artifacts as transport
+          import bil39_full_suite_files as suite
+          from bil39_flutter_event_receipt import summarize
+          from bil_owner_full_test_runner import Ledger
+          
+          class Refused(RuntimeError):
+              pass
+          
+          def require(condition, code):
+              if not condition:
+                  raise Refused(code)
+          
+          def api(path, binary=False):
+              result = subprocess.run(['gh', 'api', '--hostname', 'github.com', '--method', 'GET',
+                                       'repos/bilhealth-admin/Body-Intelligence' + path],
+                                      capture_output=True, timeout=60)
+              require(result.returncode == 0, 'EXACT_RUN_GITHUB_GET_FAILED')
+              require(len(result.stdout) <= (transport.MAX_ZIP if binary else 2 * 1024 * 1024), 'GITHUB_RESPONSE_TOO_LARGE')
+              return result.stdout if binary else json.loads(result.stdout)
+          
+          def timestamp(value):
+              parsed = datetime.datetime.fromisoformat(value.replace('Z', '+00:00'))
+              require(parsed.tzinfo is not None, 'ARTIFACT_TIME_MUST_BE_EXPLICIT')
+              return parsed
+          
+          source = os.environ['SOURCE_SHA']
+          source_tree = os.environ['SOURCE_TREE']
+          controller = os.environ['GITHUB_SHA']
+          branch = os.environ['CONTROLLER_BRANCH']
+          run_id = int(os.environ['GITHUB_RUN_ID'])
+          attempt = int(os.environ['GITHUB_RUN_ATTEMPT'])
+          out = Path(os.environ['RUNNER_TEMP']) / 'bil49-tests-only-coverage'
+          out.mkdir(parents=True, exist_ok=False)
+          report = {
+              'schema': 'bil49.comprehensive-flutter-tests-only.v1',
+              'status': 'FAIL', 'source_sha': source, 'source_tree': source_tree,
+              'controller_sha': controller, 'controller_branch': branch,
+              'run_id': run_id, 'run_attempt': attempt,
+              'scope': 'Complete test/**/*_test.dart Flutter execution on GitHub only; eight original partitions plus exact coverage aggregation.',
+              'release_approval': False,
+              'all_defined_host_cases_passed': False,
+              'separate_signed_artifact_or_native_or_store_claim': False,
+              'live_public_range_opt_in': True,
+              'required_skip_count': 0,
+              'historical_execution_evidence_reused': False,
+              'selected_artifacts': [], 'shard_outcomes': [],
+              'live_public_range_execution': [],
+          }
+          
+          MEASURED_GROUP_ESTIMATES = [{'index': 0, 'estimated_ms': 995685, 'includes_chrome_case': False}, {'index': 1, 'estimated_ms': 995444, 'includes_chrome_case': False}, {'index': 2, 'estimated_ms': 995966, 'includes_chrome_case': False}, {'index': 3, 'estimated_ms': 995396, 'includes_chrome_case': False}, {'index': 4, 'estimated_ms': 995968, 'includes_chrome_case': False}, {'index': 5, 'estimated_ms': 995604, 'includes_chrome_case': True}, {'index': 6, 'estimated_ms': 995977, 'includes_chrome_case': False}, {'index': 7, 'estimated_ms': 995958, 'includes_chrome_case': False}]
+
+          def job_elapsed(item):
+              start = item.get('started_at')
+              complete = item.get('completed_at')
+              if start is None or complete is None:
+                  return None
+              elapsed = int((timestamp(complete) - timestamp(start)).total_seconds())
+              require(elapsed >= 0, 'NEGATIVE_EXACT_JOB_OR_STEP_DURATION')
+              return elapsed
+
+          def actual_matrix_timing(jobs, estimates):
+              by_name = {job['name']: job for job in jobs}
+              rows = []
+              for index, estimate in enumerate(estimates):
+                  job = by_name[f'flutter-tests (shard {index} of 8)']
+                  vm_name = f'Run complete Flutter VM shard {index} of 8'
+                  browser_name = 'Run the single browser-only Flutter test'
+                  recorded = [step for step in job.get('steps', []) if step.get('name') in {vm_name, browser_name}]
+                  require(len(recorded) <= 2 and len(recorded) == len({step['name'] for step in recorded}),
+                          'AMBIGUOUS_JOB_TIMING_STEP_NAMES')
+                  step_times = {step['name']: job_elapsed(step) for step in recorded if step.get('conclusion') != 'skipped'}
+                  rows.append({
+                      'shard_index': index, 'job_id': job['id'], 'conclusion': job.get('conclusion'),
+                      'estimated_test_workload_ms': estimate['estimated_ms'],
+                      'includes_chrome_case': estimate['includes_chrome_case'],
+                      'job_wall_time_seconds': job_elapsed(job),
+                      'flutter_vm_step_seconds': step_times.get(vm_name),
+                      'chrome_step_seconds': step_times.get(browser_name),
+                  })
+              wall = [row['job_wall_time_seconds'] for row in rows if row['job_wall_time_seconds'] is not None]
+              return {'observed_job_wall_time_count': len(wall),
+                      'wall_time_spread_seconds': max(wall) - min(wall) if len(wall) == 8 else None,
+                      'groups': rows}
+
+          def write_matrix_timing_summary(timing):
+              def length(value):
+                  return 'Unavailable' if value is None else f'{value // 60}m {value % 60:02d}s'
+
+              lines = [
+                  '### GitHub test group durations',
+                  '', 'Estimates describe test workload. Job wall time includes runner setup and artifacts.',
+                  'The Chrome group includes a 60-second planning allowance. Its actual step duration is listed when available.',
+                  '', '| Group | Result | Estimated test workload | Actual job wall time | Actual VM step | Actual Chrome step |',
+                  '| --- | --- | ---: | ---: | ---: | ---: |',
+              ]
+              for row in timing['groups']:
+                  lines.append(f"| {row['shard_index'] + 1} | {row['conclusion'] or 'Unavailable'} | "
+                               f"{length(row['estimated_test_workload_ms'] // 1000)} | "
+                               f"{length(row['job_wall_time_seconds'])} | {length(row['flutter_vm_step_seconds'])} | "
+                               f"{length(row['chrome_step_seconds']) if row['includes_chrome_case'] else '—'} |")
+              lines.extend(['', f"Longest minus shortest job: {length(timing['wall_time_spread_seconds'])}.", ''])
+              with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a', encoding='utf-8') as handle:
+                  handle.write('\n'.join(lines))
+
+          def select(rows, name, start):
+              candidates = [row for row in rows if row.get('name') == name]
+              require(bool(candidates), 'MISSING_CURRENT_ATTEMPT_ARTIFACT_' + name)
+              for row in candidates:
+                  identity = row.get('workflow_run', {})
+                  require(identity.get('head_sha') == controller and identity.get('id') == run_id and
+                          identity.get('head_branch') == branch and row.get('expired') is False and
+                          type(row.get('id')) is int and row['id'] > 0 and
+                          type(row.get('size_in_bytes')) is int and 0 < row['size_in_bytes'] <= transport.MAX_ZIP and
+                          re.fullmatch(r'sha256:[a-f0-9]{64}', row.get('digest') or '') is not None,
+                          'ARTIFACT_CONTROLLER_IDENTITY_OR_DIGEST_INVALID')
+                  timestamp(row['created_at'])
+              current = [row for row in candidates if timestamp(row['created_at']) >= start]
+              require(bool(current), 'NO_ARTIFACT_FROM_CURRENT_RUN_ATTEMPT')
+              newest = max(timestamp(row['created_at']) for row in current)
+              latest = [row for row in current if timestamp(row['created_at']) == newest]
+              require(len(latest) == 1, 'AMBIGUOUS_NEWEST_ARTIFACT')
+              chosen = latest[0]
+              selected = {key: chosen[key] for key in ('id', 'name', 'digest', 'created_at')}
+              selected['superseded_artifact_ids'] = sorted(row['id'] for row in candidates if row is not chosen)
+              report['selected_artifacts'].append(selected)
+              return selected
+          
+          def download(row):
+              raw = api('/actions/artifacts/' + str(row['id']) + '/zip', binary=True)
+              require('sha256:' + hashlib.sha256(raw).hexdigest() == row['digest'], 'DOWNLOADED_ARCHIVE_DIGEST_MISMATCH')
+              return raw
+          
+          def provenance(raw, job_key, reference):
+              with zipfile.ZipFile(io.BytesIO(raw)) as bundle:
+                  members = bundle.infolist()
+                  require(len(members) == 1 and members[0].filename == 'source-provenance.json' and
+                          not members[0].is_dir() and not stat.S_ISLNK(members[0].external_attr >> 16) and
+                          0 < members[0].file_size <= 32768, 'INVALID_SOURCE_PROVENANCE_ARCHIVE')
+                  value = json.loads(bundle.read(members[0]))
+              expected = dict(reference, job_key=job_key)
+              # A timestamp records when each immutable binding was proved, not identity.
+              require(set(value) == set(expected) and all(value[key] == expected[key]
+                      for key in expected if key != 'utc'), 'SHARD_SOURCE_CONTROLLER_BINDING_DRIFT')
+              timestamp(value['utc'])
+              return value
+          
+          browser_test = 'test/features/cloud_platform/web_diary_browser_test.dart'
+
+          def proof_for_browser(rows, destination, index, start):
+              require(Path(browser_test).read_bytes().startswith(b"@TestOn('browser')"),
+                      'REVIEWED_BROWSER_ONLY_DECLARATION_CHANGED')
+              name = f'bil-public-browser-{index}-{source}-{controller}'
+              artifact = select(rows, name, start)
+              archive = out / f'browser-{index}.zip'
+              archive.write_bytes(download(artifact))
+              browser = out / f'browser-{index}'
+              transport.extract(archive, browser, digest=artifact['digest'])
+              binding = json.loads((browser / 'plan.json').read_text(encoding='utf-8-sig'))
+              require(binding == {
+                  'schema': 'bil.public.browser-shard-proof.v1',
+                  'source_sha': source,
+                  'source_tree': source_tree,
+                  'controller_sha': controller,
+                  'run_id': run_id,
+                  'run_attempt': attempt,
+                  'shard_index': index,
+                  'platform': 'chrome',
+                  'path': browser_test,
+                  'file_sha256': hashlib.sha256(Path(browser_test).read_bytes()).hexdigest(),
+                  'owner_plan_sha256': hashlib.sha256((destination / 'plan.json').read_bytes()).hexdigest(),
+              }, 'BROWSER_EXECUTION_SOURCE_CONTROLLER_OR_OWNER_DRIFT')
+              receipt = json.loads((browser / 'receipt.json').read_text(encoding='utf-8-sig'))
+              require(type(receipt.get('process_exit')) is int, 'INVALID_BROWSER_PROCESS_EXIT')
+              lines = (browser / 'events.jsonl').read_text(encoding='utf-8-sig', errors='replace').splitlines()
+              actual = summarize(lines, source, receipt['process_exit'])
+              require(actual == receipt, 'BROWSER_RECEIPT_DIFFERS_FROM_ORIGINAL_RAW_MACHINE_EVENTS')
+              suites = set()
+              for line in lines:
+                  try:
+                      event = json.loads(line)
+                  except ValueError:
+                      continue
+                  if isinstance(event, dict) and event.get('type') == 'suite':
+                      suites.add(event['suite'].get('platform'))
+              require(suites == {'chrome'} and set(actual['files']) == {browser_test},
+                      'BROWSER_ONLY_FILE_MUST_HAVE_ACTUAL_CHROME_OUTCOMES')
+              require(actual['status'] == 'PASS' and actual['counts']['success'] > 0
+                      and actual['counts']['skip'] == 0 and not actual['skips'],
+                      'BROWSER_LANE_NOT_A_GENUINE_SKIP_FREE_PASS')
+              report['browser_lane'] = {'binding': binding, 'artifact_id': artifact['id'],
+                                        'counts': actual['counts']}
+              return actual
+
+          def union_for_coverage(vm, browser):
+              require(browser_test not in vm['files'] and set(browser['files']) == {browser_test},
+                      'BROWSER_FILE_WAS_EXECUTED_MORE_THAN_ONCE')
+              require(vm['source_sha'] == browser['source_sha'] == source,
+                      'BROWSER_VM_SOURCE_MISMATCH')
+              return {
+                  **vm,
+                  'schema': 'bil.public.browser-vm-coverage-union.v1',
+                  'counts': {
+                      key: vm['counts'][key] + browser['counts'][key]
+                      for key in ('success', 'failure', 'error', 'skip')
+                  },
+                  'files': {**vm['files'], **browser['files']},
+                  'scope': 'Derived coverage input. The independent original raw streams are retained.',
+              }
+
+          try:
+              require(all(re.fullmatch('[a-f0-9]{40}', value) for value in (source, source_tree, controller)), 'INVALID_SHA_BINDING')
+              reference_path = Path(os.environ['RUNNER_TEMP']) / 'bil49-source-binding' / 'source-provenance.json'
+              reference = json.loads(reference_path.read_text(encoding='utf-8'))
+              require(reference['source_sha'] == source and reference['source_tree'] == source_tree and
+                      reference['controller_sha'] == controller and reference['controller_branch'] == branch and
+                      reference['run_id'] == run_id and reference['run_attempt'] == attempt and
+                      reference['job_key'] == 'coverage', 'COVERAGE_BINDING_DRIFT')
+              report['source_controller_binding'] = reference
+              run = api('/actions/runs/' + str(run_id))
+              require(run.get('id') == run_id and run.get('head_sha') == controller and
+                      run.get('head_branch') == branch and run.get('event') == 'workflow_dispatch' and
+                      run.get('path') == '.github/workflows/verify.yml' and run.get('run_attempt') == attempt,
+                      'EXACT_CONTROLLER_RUN_IDENTITY_MISMATCH')
+              current = api('/actions/runs/' + str(run_id) + '/attempts/' + str(attempt))
+              require(current.get('id') == run_id and current.get('head_sha') == controller and
+                      current.get('run_attempt') == attempt, 'EXACT_ATTEMPT_IDENTITY_MISMATCH')
+              start = timestamp(current['run_started_at'])
+              jobs = api('/actions/runs/' + str(run_id) + '/attempts/' + str(attempt) + '/jobs?per_page=100')
+              expected_names = {'flutter-tests (shard ' + str(index) + ' of 8)' for index in range(8)}
+              expected_names.add('tests-only complete file coverage')
+              require(jobs.get('total_count') == 9 and len(jobs.get('jobs', [])) == 9 and
+                      {job.get('name') for job in jobs['jobs']} == expected_names,
+                      'EXPECTED_EXACTLY_EIGHT_SHARDS_AND_ONE_COVERAGE_JOB')
+              report['jobs'] = [{key: job.get(key) for key in ('id', 'name', 'status', 'conclusion')} for job in jobs['jobs']]
+              report['shard_timing'] = actual_matrix_timing(jobs['jobs'], MEASURED_GROUP_ESTIMATES)
+              write_matrix_timing_summary(report['shard_timing'])
+              report['measured_plan'] = configure_measured(suite, Path.cwd())
+              rows = []
+              for page in range(1, 11):
+                  batch = api('/actions/runs/' + str(run_id) + '/artifacts?per_page=100&page=' + str(page))['artifacts']
+                  rows.extend(batch)
+                  if len(batch) < 100:
+                      break
+              else:
+                  raise Refused('UNBOUNDED_ARTIFACT_INVENTORY')
+              execution = out / 'execution'
+              execution.mkdir()
+              coverage_input = out / 'coverage-input'
+              coverage_input.mkdir()
+              browser_owner = None
+              for index in range(8):
+                  selected = select(rows, 'bil39-full-shard-' + str(index) + '-' + source, start)
+                  archive = out / ('shard-' + str(index) + '.zip')
+                  archive.write_bytes(download(selected))
+                  destination = execution / ('shard-' + str(index))
+                  # Original reviewed digest/size/member/link checks, unchanged.
+                  transport.extract(archive, destination, digest=selected['digest'])
+                  p = select(rows, 'bil49-source18-provenance-shard-' + str(index) + '-' + source + '-' + controller, start)
+                  binding = provenance(download(p), 'shard-' + str(index), reference)
+                  (out / ('provenance-shard-' + str(index) + '.json')).write_text(json.dumps(binding, indent=2) + '\n', encoding='utf-8')
+                  receipt = json.loads((destination / 'receipt.json').read_text(encoding='utf-8-sig'))
+                  require(type(receipt.get('process_exit')) is int, 'INVALID_RECORDED_PROCESS_EXIT')
+                  event_lines = (destination / 'events.jsonl').read_text(encoding='utf-8-sig', errors='replace').splitlines()
+                  actual = summarize(event_lines, source, receipt['process_exit'])
+                  require(actual == receipt, 'RECEIPT_DIFFERS_FROM_ORIGINAL_RAW_MACHINE_EVENTS')
+                  raw_plan = (destination / 'plan.json').read_bytes()
+                  plan = json.loads(raw_plan.decode('utf-8-sig'))
+                  vm_files = set(plan['files']) - {browser_test}
+                  require(set(actual['files']) == vm_files, 'SHARD_VM_EXECUTED_FILE_COVERAGE_DRIFT')
+                  combined = actual
+                  if browser_test in plan['files']:
+                      require(browser_owner is None, 'MULTIPLE_BROWSER_SHARD_OWNERS')
+                      browser_owner = index
+                      combined = union_for_coverage(actual, proof_for_browser(rows, destination, index, start))
+                  coverage_shard = coverage_input / ('shard-' + str(index))
+                  coverage_shard.mkdir()
+                  (coverage_shard / 'plan.json').write_bytes(raw_plan)
+                  (coverage_shard / 'receipt.json').write_text(json.dumps(combined, indent=2) + '\n', encoding='utf-8')
+                  ledger = Ledger()
+                  for line in event_lines:
+                      try:
+                          event = json.loads(line)
+                      except ValueError:
+                          continue
+                      if isinstance(event, dict):
+                          ledger.event(event)
+                  for key, outcome in ledger.outcomes.items():
+                      test = ledger.tests[key]
+                      file = ledger.file_for(test)
+                      if (file == 'test/features/wellness/wellness_video_stream_live_test.dart' and
+                              test.get('name') == 'live public BIL stream supports pinned native range delivery'):
+                          report['live_public_range_execution'].append({'shard': index, 'file': file,
+                              'name': test['name'], 'outcome': outcome,
+                              'evidence': 'Original raw nonhidden Flutter machine testDone outcome; exact Source18 bytes.'})
+                  report['shard_outcomes'].append({'index': index, 'status': actual['status'], 'counts': actual['counts'],
+                      'process_exit': actual['process_exit'], 'protocol_success': actual['protocol_success'],
+                      'error_events': actual['error_events'], 'skips': actual['skips']})
+                  require(actual['counts'].get('skip', 0) == 0 and not actual['skips'] and
+                          not actual['unexpected_skips'], 'ANY_SKIP_PREVENTS_ALL_CASES_PASS')
+              require(len(report['live_public_range_execution']) == 1 and
+                      report['live_public_range_execution'][0]['outcome'] == 'success',
+                      'EXACT_CURRENT_SOURCE_LIVE_PUBLIC_RANGE_CASE_MUST_PASS_ONCE')
+              selection = {'source_sha': source, 'controller_sha': controller, 'controller_branch': branch,
+                  'run_id': run_id, 'run_attempt': attempt, 'artifacts': report['selected_artifacts'],
+                  'prior_artifacts_deleted': False, 'scope': 'Current exact controller attempt; tested source independently bound.'}
+              (execution / 'artifact-selection.json').write_text(json.dumps(selection, indent=2) + '\n', encoding='utf-8')
+              require(browser_owner is not None, 'REQUIRED_BROWSER_FILE_FELL_OUT_OF_PLANNER')
+              expected_browser_artifact = f'bil-public-browser-{browser_owner}-{source}-{controller}'
+              browser_candidates = [row for row in report['selected_artifacts'] if
+                                    row['name'].startswith('bil-public-browser-')]
+              require([row['name'] for row in browser_candidates] == [expected_browser_artifact],
+                      'EXPECTED_EXACTLY_ONE_VERIFIED_BROWSER_ARTIFACT')
+              # The existing verifier checks full source inventory against the verified union.
+              coverage = suite.verify(Path.cwd(), coverage_input, sha=source, total=8)
+              require(coverage['counts'].get('skip', 0) == 0 and coverage['counts'].get('failure', 0) == 0 and
+                      coverage['counts'].get('error', 0) == 0, 'NONZERO_SKIP_FAILURE_OR_ERROR')
+              require(os.environ['SHARDS_RESULT'] == 'success', 'SHARD_JOB_AGGREGATE_NOT_SUCCESS')
+              require(all(job['status'] == 'completed' and job['conclusion'] == 'success'
+                          for job in jobs['jobs'] if job['name'] != 'tests-only complete file coverage'),
+                      'ORIGINAL_SHARD_JOBS_NOT_ALL_SUCCESS')
+              report['complete_file_coverage'] = coverage
+              report['status'] = 'ALL_DEFINED_HOST_FLUTTER_CASES_PASSED_ZERO_SKIPS'
+              report['all_defined_host_cases_passed'] = True
+          except Refused as error:
+              report['refusal_code'] = str(error)
+          except Exception:
+              report['refusal_code'] = 'UNEXPECTED_COLLECTOR_ERROR_NO_RAW_STDERR'
+          finally:
+              (out / 'tests-only-result.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+              print(json.dumps({key: report[key] for key in ('source_sha', 'source_tree', 'controller_sha', 'status', 'all_defined_host_cases_passed', 'release_approval')}))
+              print(json.dumps({'refusal_code': report.get('refusal_code'), 'recorded_shards': len(report['shard_outcomes'])}))
+          raise SystemExit(not report['all_defined_host_cases_passed'])
+          PY
+
+      - name: Preserve tests-only coverage and provenance even on failure
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: bil39-complete-file-coverage-${{ github.sha }}
-          path: ${{ runner.temp }}/bil39-full-coverage.json
+          name: bil49-tests-only-coverage-${{ env.SOURCE_SHA }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/bil49-tests-only-coverage/
+            ${{ runner.temp }}/bil49-source-binding/source-provenance.json
           if-no-files-found: error
           retention-days: 30
