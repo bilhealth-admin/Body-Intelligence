@@ -86,9 +86,12 @@ Future<AppleStoreOfferMetadata?> appleStoreOfferMetadata(
     AppStoreProduct2Details(:final sk2Product) =>
       sk2Product.subscription == null
           ? null
-          : _storeKit2PeriodIso8601(sk2Product.subscription!.subscriptionPeriod),
-    AppStoreProductDetails(:final skProduct) =>
-      _storeKit1PeriodIso8601(skProduct.subscriptionPeriod),
+          : _storeKit2PeriodIso8601(
+              sk2Product.subscription!.subscriptionPeriod,
+            ),
+    AppStoreProductDetails(:final skProduct) => _storeKit1PeriodIso8601(
+      skProduct.subscriptionPeriod,
+    ),
     _ => null,
   };
   if (billingPeriod == null) return null;

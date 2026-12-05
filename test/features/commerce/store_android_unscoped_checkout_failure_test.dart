@@ -540,40 +540,45 @@ void main() {
     }
   });
 
-  test('late native pending receipt retires automatic cancellation proof', () async {
-    await ready('subscription');
-    await buy('subscription');
-    events.clear();
-    api.queryCount = 0;
-    final firstInventory = Completer<PurchasesResultWrapper>();
-    api.read = (_, _) => firstInventory.future;
-    try {
-      api.emit(_result(BillingResponse.userCanceled));
-      await _drain();
-      expect(api.queryCount, 2);
-      final recovery = store.continueVerification();
-      api.emit(_result(BillingResponse.ok, [
-        _purchase(_sku, PurchaseStateWrapper.pending),
-      ]));
-      await _drain();
-      expect(store.state, VerifiedStoreState.purchasePending);
-      final message = store.messageCode;
-      firstInventory.complete(_result(BillingResponse.ok));
-      await recovery;
-      await _drain();
-      expect(store.state, VerifiedStoreState.purchasePending);
-      expect(store.messageCode, message);
-      expect(store.canStartPurchase, isFalse);
-      expect(events, ['native:inapp', 'native:subs']);
-      expect(api.launches, 1);
-      expect(native.restores, 0);
-      expectNoFinancialMutation();
-    } finally {
-      if (!firstInventory.isCompleted) {
+  test(
+    'late native pending receipt retires automatic cancellation proof',
+    () async {
+      await ready('subscription');
+      await buy('subscription');
+      events.clear();
+      api.queryCount = 0;
+      final firstInventory = Completer<PurchasesResultWrapper>();
+      api.read = (_, _) => firstInventory.future;
+      try {
+        api.emit(_result(BillingResponse.userCanceled));
+        await _drain();
+        expect(api.queryCount, 2);
+        final recovery = store.continueVerification();
+        api.emit(
+          _result(BillingResponse.ok, [
+            _purchase(_sku, PurchaseStateWrapper.pending),
+          ]),
+        );
+        await _drain();
+        expect(store.state, VerifiedStoreState.purchasePending);
+        final message = store.messageCode;
         firstInventory.complete(_result(BillingResponse.ok));
+        await recovery;
+        await _drain();
+        expect(store.state, VerifiedStoreState.purchasePending);
+        expect(store.messageCode, message);
+        expect(store.canStartPurchase, isFalse);
+        expect(events, ['native:inapp', 'native:subs']);
+        expect(api.launches, 1);
+        expect(native.restores, 0);
+        expectNoFinancialMutation();
+      } finally {
+        if (!firstInventory.isCompleted) {
+          firstInventory.complete(_result(BillingResponse.ok));
+        }
       }
-    }
-  });
+    },
+  );
 
   testWidgets(
     'actual plugin blank cancellation then empty Restore keeps public recovery and requires fresh proof',

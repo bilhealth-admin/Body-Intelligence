@@ -218,7 +218,10 @@ void main() {
       ]);
       expect(offers.map((offer) => offer.billingPeriodIso8601), ['P1M', 'P1Y']);
       expect(offers.map((offer) => offer.trialPeriodIso8601), ['P1W', 'P7D']);
-      expect(offers.every((offer) => offer.appleIntroductoryTrialVerified), isTrue);
+      expect(
+        offers.every((offer) => offer.appleIntroductoryTrialVerified),
+        isTrue,
+      );
       expect(preferredStoreProduct(null, monthly), same(monthly));
     },
   );
@@ -269,10 +272,7 @@ void main() {
         price: 6.99,
         displayPrice: r'$6.99',
       ),
-      productWithOffer(
-        productId: 'bil_premium',
-        trialPeriodCount: 2,
-      ),
+      productWithOffer(productId: 'bil_premium', trialPeriodCount: 2),
     ]) {
       expect(
         await appleCheckoutMatchesIntroductoryOffer(

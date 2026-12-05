@@ -194,7 +194,8 @@ bool _appleProductHasFreeIntroductoryOffer(ProductDetails value) {
 /// Returns the exact free introductory period for a supported Apple SKU.
 String? approvedAppleSevenDayTrialPeriod(ProductDetails value) {
   final binding = StoreCatalogConfiguration.bindingForProduct(value.id);
-  if (binding == null || !_storeProductMatchesBindingTerm(value, binding.term)) {
+  if (binding == null ||
+      !_storeProductMatchesBindingTerm(value, binding.term)) {
     return null;
   }
   if (value is AppStoreProduct2Details) {

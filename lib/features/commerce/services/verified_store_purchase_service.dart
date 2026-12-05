@@ -293,7 +293,9 @@ class VerifiedStorePurchaseService extends ChangeNotifier {
   );
 
   Future<void> purchaseApplePremiumTrial(BilStoreOfferMetadata offer) async {
-    final binding = StoreCatalogConfiguration.bindingForProduct(offer.productId);
+    final binding = StoreCatalogConfiguration.bindingForProduct(
+      offer.productId,
+    );
     if (defaultTargetPlatform != TargetPlatform.iOS ||
         binding == null ||
         binding.plan != CommercePlan.premium ||

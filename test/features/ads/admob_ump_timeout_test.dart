@@ -95,45 +95,50 @@ void main() {
     expect(platform.updateCalls, 2);
   });
 
-  test('queued privacy change invalidates an older grant immediately', () async {
-    final platform = _ControllableUmpPlatform()
-      ..canRequest = true
-      ..privacyRequirement = UmpPrivacyOptionsRequirement.required;
-    final gate = AdMobUmpConsentGate(platform: platform, isApplicable: true);
-    await gate.refresh(force: true);
-    final stale = Completer<bool>();
-    final backup = Completer<void>();
-    addTearDown(() {
-      if (!backup.isCompleted) backup.complete();
-      if (!stale.isCompleted) stale.complete(false);
-    });
-    platform.pendingCanRequest = stale;
-    var verificationReturned = false;
-    final check = gate.verifyCanRequestAds().then((value) {
-      verificationReturned = true;
-      return value;
-    });
-    await _drainMicrotasks();
-    expect(platform.canRequestCalls, 2);
+  test(
+    'queued privacy change invalidates an older grant immediately',
+    () async {
+      final platform = _ControllableUmpPlatform()
+        ..canRequest = true
+        ..privacyRequirement = UmpPrivacyOptionsRequirement.required;
+      final gate = AdMobUmpConsentGate(platform: platform, isApplicable: true);
+      await gate.refresh(force: true);
+      final stale = Completer<bool>();
+      final backup = Completer<void>();
+      addTearDown(() {
+        if (!backup.isCompleted) backup.complete();
+        if (!stale.isCompleted) stale.complete(false);
+      });
+      platform.pendingCanRequest = stale;
+      var verificationReturned = false;
+      final check = gate.verifyCanRequestAds().then((value) {
+        verificationReturned = true;
+        return value;
+      });
+      await _drainMicrotasks();
+      expect(platform.canRequestCalls, 2);
 
-    final existingChoice = bilConsentPresentationQueue.run(() => backup.future);
-    final privacy = gate.showPrivacyOptions();
-    expect(gate.snapshot.phase, UmpConsentPhase.updating);
-    expect(gate.snapshot.canRequestAds, isFalse);
-    stale.complete(true);
-    await _drainMicrotasks();
-    expect(verificationReturned, isFalse);
-    expect(platform.privacyFormCalls, 0);
+      final existingChoice = bilConsentPresentationQueue.run(
+        () => backup.future,
+      );
+      final privacy = gate.showPrivacyOptions();
+      expect(gate.snapshot.phase, UmpConsentPhase.updating);
+      expect(gate.snapshot.canRequestAds, isFalse);
+      stale.complete(true);
+      await _drainMicrotasks();
+      expect(verificationReturned, isFalse);
+      expect(platform.privacyFormCalls, 0);
 
-    platform
-      ..pendingCanRequest = null
-      ..canRequest = false;
-    backup.complete();
-    await existingChoice;
-    expect((await privacy).canRequestAds, isFalse);
-    expect((await check).canRequestAds, isFalse);
-    expect(platform.privacyFormCalls, 1);
-  });
+      platform
+        ..pendingCanRequest = null
+        ..canRequest = false;
+      backup.complete();
+      await existingChoice;
+      expect((await privacy).canRequestAds, isFalse);
+      expect((await check).canRequestAds, isFalse);
+      expect(platform.privacyFormCalls, 1);
+    },
+  );
 
   test('ready user-denied state stays cached without form re-prompt', () async {
     final platform = _ControllableUmpPlatform()..canRequest = false;

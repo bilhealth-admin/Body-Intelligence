@@ -1,4 +1,5 @@
-"""Regression coverage for the version51 source and the frozen version50 boundary."""
+"""Regression coverage for frozen version51 source and the reviewed successor."""
+import hashlib
 from pathlib import Path
 import subprocess
 import tempfile
@@ -6,8 +7,21 @@ import unittest
 
 import bil50_protected_purchase_contract as previous
 import bil51_protected_purchase_contract as gate
+from bil_purchase_historical_fixture import FIXTURES, historical_bytes
 
 ROOT = Path(__file__).resolve().parents[2]
+
+def version51_bytes(path):
+    if path == gate.PRESS:
+        return historical_bytes(49, path)
+    if path != gate.STORE:
+        raise ValueError('Unknown version51 protected path')
+    fixture = FIXTURES / 'bil51_dynamic_store_components.dart.blob'
+    data = fixture.read_bytes()
+    if (fixture.is_symlink() or
+            hashlib.sha256(data).hexdigest() != 'bd3f792f6ee8e8edada27d52f2c6653d478fbc11319c8733a007ffb0ffd0aed3'):
+        raise ValueError('Frozen version51 purchase fixture changed')
+    return data
 
 
 def source_event(head):
@@ -27,7 +41,18 @@ class Version51PurchaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             previous.validate_observed(pins)
         for path, blob in pins.items():
-            with self.subTest(path=path):
+            with self.subTest(historical_path=path):
+                observed = subprocess.check_output(
+                    ['git', 'hash-object', '--stdin'], input=version51_bytes(path)
+                ).decode().strip()
+                self.assertEqual(observed, blob)
+
+        successor_pins = {
+            gate.STORE: '8d2153cee509388e067561138c50a197448de355',
+            gate.PRESS: '653d424ddb6cca8adeb0d394f5c8f8866da3792d',
+        }
+        for path, blob in successor_pins.items():
+            with self.subTest(successor_path=path):
                 self.assertEqual(gate.git(ROOT, 'ls-tree', 'HEAD', '--', path), f'100644 blob {blob}\t{path}')
                 self.assertEqual(gate.git(ROOT, 'hash-object', path), blob)
 
@@ -63,7 +88,7 @@ class Version51PurchaseTests(unittest.TestCase):
             for path in gate.PROTECTED51:
                 target = root / path
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(subprocess.check_output(['git', '-C', str(ROOT), 'cat-file', 'blob', 'HEAD:' + path]))
+                target.write_bytes(version51_bytes(path))
             git('add', '.')
             git('commit', '-qm', 'reviewed source')
             head = git('rev-parse', 'HEAD')

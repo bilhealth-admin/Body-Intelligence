@@ -95,10 +95,14 @@ class _CloudSyncConsentNoticeState
           final choice = await bilConsentPresentationQueue.run(() async {
             operation.check();
             if (!mounted || _observedOwnerId != ownerId) return null;
-            final current = ref.read(cloudSyncConsentStateProvider).asData?.value;
+            final current = ref
+                .read(cloudSyncConsentStateProvider)
+                .asData
+                ?.value;
             if (current == null ||
                 current.ownerId != ownerId ||
-                current.availability != CloudSyncConsentAvailability.available ||
+                current.availability !=
+                    CloudSyncConsentAvailability.available ||
                 current.recordedAt != null) {
               _scheduled = false;
               return null;
@@ -284,14 +288,10 @@ class _CloudSyncConsentNoticeState
                 const SizedBox(height: 8),
                 TextButton(
                   key: const Key('cloud-sync-keep-local'),
-                  onPressed: () => _closeChoice(
-                    sheetContext,
-                    _CloudConsentChoice.keepLocal,
-                  ),
+                  onPressed: () =>
+                      _closeChoice(sheetContext, _CloudConsentChoice.keepLocal),
                   child: Text(
-                    sheetContext.strings.text(
-                      CloudSyncConsentCopy.localAction,
-                    ),
+                    sheetContext.strings.text(CloudSyncConsentCopy.localAction),
                   ),
                 ),
               ],
