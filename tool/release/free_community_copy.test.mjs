@@ -56,7 +56,7 @@ for (const lang of ['en', 'ar']) {
     assert.match(sharing, lang === 'en' ? /Health data is not sold/ : /لا تُباع البيانات الصحية/);
     // The reviewed Smart Plan privacy disclosure superseded the October20 copy.
     // Require the approved date and the complete matching non-JavaScript page.
-    assert.equal(privacy.updated, lang === 'en' ? '23 October 2026' : '23 أكتوبر 2026');
+    assert.equal(privacy.updated, lang === 'en' ? '5 December 2026' : '5 ديسمبر 2026');
     const collection = privacy.sections.find(([key]) => key === 'collection')[2];
     assert.match(collection, lang === 'en' ? /Saved Smart Plans stay on the device/ : /تبقى الخطط الذكية المحفوظة على الجهاز/);
     const staticPolicy = fs.readFileSync(new URL(`../../public_site/policy-pages/privacy.${lang}.html`, import.meta.url), 'utf8');
@@ -78,8 +78,8 @@ test('no-script privacy retains the current Android and iOS provider disclosure'
   const html = fs.readFileSync(new URL('../../public_site/index.html', import.meta.url), 'utf8');
   const fallback = html.match(/<noscript>([\s\S]*?)<\/noscript>/)?.[1];
   assert.ok(fallback, 'Actual no-script legal fallback must remain readable');
-  assert.match(fallback, /Last updated: 23 October 2026/);
-  assert.match(fallback, /آخر تحديث: 23 أكتوبر 2026/);
+  assert.match(fallback, /Last updated: 5 December 2026/);
+  assert.match(fallback, /آخر تحديث: 5 ديسمبر 2026/);
   assert.match(fallback, /Google Mobile Ads.*supported Android and iOS builds/);
   assert.doesNotMatch(fallback, /Google Mobile Ads.*supported Android builds/);
   assert.match(fallback, /Health data is not sold, shared with data brokers, or used to target ads/);

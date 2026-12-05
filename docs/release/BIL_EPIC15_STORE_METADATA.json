@@ -76,9 +76,9 @@
     "terms_path": "/terms",
     "support_path": "/support",
     "account_deletion_path": "/account-deletion",
-    "status": "LIVE_HTTP_CONTENT_MATCH_2026_10_19_LEGAL_APPROVAL_NOT_CLAIMED",
+    "status": "LIVE_HTTP_CONTENT_MATCH_2026_12_05_LEGAL_APPROVAL_NOT_CLAIMED",
     "legal_approval": "NOT_CLAIMED",
-    "publication_verification_evidence": "docs/release/BIL_EPIC15_PUBLICATION_VERIFICATION_2026-10-19.json"
+    "publication_verification_evidence": "docs/release/BIL_EPIC15_PUBLICATION_VERIFICATION_2026-12-05.json"
   },
   "subscriptions": {
     "group": "OWNER_INPUT_REQUIRED_APPLE_SUBSCRIPTION_GROUP",

@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "status": "VERIFIED_LIVE_HTTP_200_LOCAL_CONTENT_SHA256_MATCH",
+  "verification_scope": "PUBLIC_ENDPOINT_AVAILABILITY_AND_DEPLOYED_STATIC_ASSET_BYTE_IDENTITY",
+  "legal_approval": "NOT_CLAIMED",
+  "method": "GET_ONLY_NO_STORE_OR_SITE_MUTATION",
+  "domain": "bilhealth.com",
+  "verified_at_utc": "2026-12-05T19:15:18.430249+00:00",
+  "local_asset": {
+    "path": "public_site/app.js",
+    "bytes": 99896,
+    "sha256": "e50c13068f23911d792eb2a5675cec646022653cecfbc2e7d76d84e91fef101f"
+  },
+  "remote_asset": {
+    "url": "https://www.bilhealth.com/app.js",
+    "final_url": "https://www.bilhealth.com/app.js",
+    "http_status": 200,
+    "content_type": "text/javascript",
+    "redirected": false,
+    "bytes": 99896,
+    "sha256": "e50c13068f23911d792eb2a5675cec646022653cecfbc2e7d76d84e91fef101f",
+    "byte_identical_to_local": true
+  },
+  "routes": [
+    {
+      "name": "privacy",
+      "path": "/privacy",
+      "url": "https://www.bilhealth.com/privacy",
+      "final_url": "https://www.bilhealth.com/privacy",
+      "http_status": 200,
+      "content_type": "text/html",
+      "redirected": false,
+      "bytes": 17622,
+      "response_sha256": "52c3c0a2a32785f4698951c6b8e452e29b1c35eb4023f0c4fba3f1f93564a9c9"
+    },
+    {
+      "name": "terms",
+      "path": "/terms",
+      "url": "https://www.bilhealth.com/terms",
+      "final_url": "https://www.bilhealth.com/terms",
+      "http_status": 200,
+      "content_type": "text/html",
+      "redirected": false,
+      "bytes": 7647,
+      "response_sha256": "9efeab9a7071dd879cbeb3abc059bebdc59af0e41577cf5b54430bc4ff03e200"
+    },
+    {
+      "name": "support",
+      "path": "/support",
+      "url": "https://www.bilhealth.com/support",
+      "final_url": "https://www.bilhealth.com/support",
+      "http_status": 200,
+      "content_type": "text/html",
+      "redirected": false,
+      "bytes": 5683,
+      "response_sha256": "79164c49eedc74126c454902f83532c71567ecf5381741d8fb788d83938e8cdc"
+    },
+    {
+      "name": "account_deletion",
+      "path": "/account-deletion",
+      "url": "https://www.bilhealth.com/account-deletion",
+      "final_url": "https://www.bilhealth.com/account-deletion",
+      "http_status": 200,
+      "content_type": "text/html",
+      "redirected": false,
+      "bytes": 6604,
+      "response_sha256": "45550462517730abb940c5571c4ef7659e8ecfc639a94a562b2610cea3ce17e5"
+    }
+  ],
+  "content_assertions": {
+    "privacy_en_adults_only": "BIL is intended only for adults aged 18 or older",
+    "privacy_ar_adults_only": "التطبيق مخصص فقط للبالغين بعمر 18 عامًا فأكثر",
+    "terms_en_minimum_age": "You must be at least 18 years old",
+    "terms_ar_minimum_age": "يجب أن يكون عمرك 18 عامًا على الأقل"
+  },
+  "published_site_source": {
+    "repository": "bilhealth-admin/Body-Intelligence",
+    "source_commit": "24b8cd0178f13a01514362c5f73ac4ffa66ed061",
+    "source_tree": "673ae7a8da2b3f1824a9a8e7921ee6bd8ef16dce",
+    "deploy_run": 47556641538,
+    "deploy_job": 145788296915,
+    "cloudflare_version": "63854763-0575-48e9-82ba-6881859ea7e9",
+    "matched_asset_sha256": {
+      "public_site/app.js": "e50c13068f23911d792eb2a5675cec646022653cecfbc2e7d76d84e91fef101f",
+      "public_site/index.html": "bcd882f0ca0439e0cb1776e5d84b8318d303fbd185b68ae548f4fce17d5916fd",
+      "public_site/policy-pages/privacy.en.html": "52c3c0a2a32785f4698951c6b8e452e29b1c35eb4023f0c4fba3f1f93564a9c9",
+      "public_site/policy-pages/privacy.ar.html": "30c7710251c6f26587808bae85409d4189e2909637cf71264bcfbdce5c5a13de"
+    }
+  }
+}

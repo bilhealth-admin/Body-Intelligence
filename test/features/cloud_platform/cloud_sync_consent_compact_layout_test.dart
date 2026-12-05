@@ -302,10 +302,17 @@ void main() {
           final suffix =
               '${locale.languageCode}_${size.width.toInt()}_'
               '${(scale * 100).round()}';
-          await expectLater(
-            find.byKey(const Key('compact-consent-golden-boundary')),
-            matchesGoldenFile('goldens/cloud_sync_consent_compact/$suffix.png'),
-          );
+          try {
+            await expectLater(
+              find.byKey(const Key('compact-consent-golden-boundary')),
+              matchesGoldenFile('goldens/cloud_sync_consent_compact/$suffix.png'),
+            );
+          } finally {
+            // Finish the modal before disposing the router so this test
+            // releases the app-wide consent queue before the next fixture.
+            await tester.tap(find.byKey(const Key('cloud-sync-keep-local')));
+            await tester.pumpAndSettle();
+          }
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pumpAndSettle();
         });
