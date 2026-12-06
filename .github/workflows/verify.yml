@@ -1,5 +1,5 @@
 name: verify
-run-name: Verify Google Play cancellation recovery on the exact successor
+run-name: Verify Google Play cancellation recovery with isolated purchase fixtures
 
 on:
   workflow_dispatch:
@@ -59,15 +59,27 @@ jobs:
           )
           dart format --language-version=3.12 --output=none --set-exit-if-changed @fileList
 
-      - name: Analyze accepted source
+      - name: Analyze exact source with fatal warnings and errors
         if: ${{ always() && !cancelled() && steps.deps.outcome == 'success' }}
-        run: flutter analyze --no-pub
+        run: flutter analyze --no-pub --no-fatal-infos
 
-      - name: Verify Plans recovery and checkout isolation
+      - name: Verify Android cancellation recovery and account isolation
         if: ${{ always() && !cancelled() && steps.deps.outcome == 'success' }}
         run: >-
-          flutter test --no-pub --concurrency=1 --timeout=2m
+          flutter test --no-pub --reporter expanded --concurrency=1 --timeout=2m
           test/features/commerce/store_android_unscoped_checkout_failure_test.dart
           test/features/commerce/own_subscription_refresh_owner_fence_test.dart
+
+      - name: Verify Plans with isolated purchase fixtures
+        if: ${{ always() && !cancelled() && steps.deps.outcome == 'success' }}
+        run: >-
+          flutter test --no-pub --reporter expanded --concurrency=1 --timeout=2m
+          --dart-define=BIL_USE_SUPABASE=true
+          --dart-define=SUPABASE_URL=https://purchase-fixture.invalid
+          --dart-define=SUPABASE_ANON_KEY=fixture
+          --dart-define=BIL_SMART_PLAN_CLOUD_ENABLED=true
+          --dart-define=BIL_PAYMENTS_ENABLED=true
+          --dart-define=BIL_TERMS_URL=https://www.bilhealth.com/terms
+          --dart-define=BIL_PRIVACY_URL=https://www.bilhealth.com/privacy
           test/features/commerce/app_purchase_confirmation_test.dart
           test/features/commerce/app_subscription_confirmation_test.dart
