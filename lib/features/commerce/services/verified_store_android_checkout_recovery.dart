@@ -54,6 +54,10 @@ extension VerifiedAndroidCheckoutRecovery on VerifiedStorePurchaseService {
                 messageCode == 'purchase_status_unknown'))) {
       return false;
     }
+    if (response == BillingResponse.userCanceled && attempt.cancelled) {
+      // Keep the first cancellation and its in-flight recovery proof.
+      return true;
+    }
     _purchaseWatchdog?.cancel();
     _purchaseWatchdog = null;
     _androidCheckoutAttempt = attempt.withResponse(

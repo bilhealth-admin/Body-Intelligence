@@ -478,6 +478,53 @@ void main() {
     );
   }
 
+  test('duplicate cancellation keeps its first recovery', () async {
+    canonicalMode = 'free';
+    await ready('subscription');
+    await buy('subscription');
+    events.clear();
+    api.queryCount = 0;
+    final firstInventory = Completer<PurchasesResultWrapper>();
+    api.read = (_, index) => index < 2
+        ? firstInventory.future
+        : Future.value(_result(BillingResponse.ok));
+    try {
+      api.emit(_result(BillingResponse.userCanceled));
+      await _drain();
+      expect(store.isRecoveringSubscription, isTrue);
+      expectBlocked('subscription');
+      expect(events, ['native:inapp', 'native:subs']);
+      final recovery = store.continueVerification();
+
+      api.emit(_result(BillingResponse.userCanceled));
+      await _drain();
+      expect(identical(recovery, store.continueVerification()), isTrue);
+      expectBlocked('subscription');
+      expect(events, ['native:inapp', 'native:subs']);
+
+      firstInventory.complete(_result(BillingResponse.ok));
+      await recovery;
+      expect(events, [
+        'native:inapp',
+        'native:subs',
+        'cloud:closed',
+        'cloud:store',
+        'cloud:admin',
+        'native:inapp',
+        'native:subs',
+      ]);
+      expect(store.canStartPurchase, isTrue);
+      expect(store.messageCode, 'purchase_cancelled');
+      expect(api.launches, 1);
+      expect(native.restores, 0);
+      expectNoFinancialMutation();
+    } finally {
+      if (!firstInventory.isCompleted) {
+        firstInventory.complete(_result(BillingResponse.ok));
+      }
+    }
+  });
+
   for (final nativeState in [
     PurchaseStateWrapper.pending,
     PurchaseStateWrapper.purchased,
